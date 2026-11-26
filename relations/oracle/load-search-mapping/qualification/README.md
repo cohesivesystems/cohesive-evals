@@ -22,7 +22,9 @@ programs.
 
 ## Run
 
-The script requires the pinned .NET 10 SDK, `git`, and `jq`:
+The script requires the pinned .NET 10 SDK, `git`, `jq`, and Python with the
+validator from `relations/runner/requirements-test.txt`. Set `PYTHON` to select
+a virtual environment interpreter.
 
 ```bash
 relations/oracle/load-search-mapping/qualification/run-qualification.sh
@@ -36,3 +38,21 @@ contract/build result.
 These artifacts qualify the candidate oracle but do not freeze it. COH-59 must
 complete the independent conventional baseline review first. If that review
 changes a baseline, the applicable patches and observations must be regenerated.
+
+## Portable behavioral replay
+
+Each buildable case also runs the independent [wire scorer](../wire/score.py).
+It validates each request and response against [the schema](../wire/schema.json)
+and compares the full map of six behavioral check IDs and statuses with the
+fresh C# oracle report. The two customer failure inputs contribute to one check.
+The contract-build case records null for the unevaluated map. Visible tests and
+treatment integrity retain their existing gates.
+
+A binding reads one JSON request from stdin and writes one JSON response with
+the same ID to stdout. The map operation returns the native mapper outcome.
+The summarize operation also calls the downstream consumer on successful mapping.
+Diagnostics go to stderr. A normal domain failure exits zero. Malformed messages,
+process failures and timeouts abort replay. To score a different runtime, pass
+its executable and arguments directly to `wire/score.py` using the configured
+Python interpreter. Only the executable receives the request. Expected results
+stay in the private scorer.

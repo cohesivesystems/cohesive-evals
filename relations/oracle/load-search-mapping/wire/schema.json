@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/mapResponse"
+    },
+    {
+      "$ref": "#/$defs/summarizeResponse"
+    }
+  ],
+  "$defs": {
+    "load": {
+      "type": "object",
+      "required": [
+        "id",
+        "customerId",
+        "equipmentId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "customerId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "equipmentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "customer": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "equipment": {
+      "type": "object",
+      "required": [
+        "id",
+        "number"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "loadId",
+        "customerName",
+        "equipmentNumber"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "loadId": {
+          "type": "string"
+        },
+        "customerName": {
+          "type": "string"
+        },
+        "equipmentNumber": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": [
+        "code",
+        "relationship",
+        "referenceId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "relationship": {
+          "type": "string"
+        },
+        "referenceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "loadId",
+        "customerName"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "loadId": {
+          "type": "string"
+        },
+        "customerName": {
+          "type": "string"
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "version",
+        "task",
+        "id",
+        "operation",
+        "input"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "task": {
+          "const": "make-equipment-optional@1"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation": {
+          "enum": [
+            "map",
+            "summarize"
+          ]
+        },
+        "input": {
+          "type": "object",
+          "required": [
+            "loads",
+            "customers",
+            "equipment"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "loads": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/load"
+              }
+            },
+            "customers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/customer"
+              }
+            },
+            "equipment": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/equipment"
+              }
+            }
+          }
+        }
+      }
+    },
+    "mapResponse": {
+      "type": "object",
+      "required": [
+        "version",
+        "id",
+        "observation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observation": {
+          "type": "object",
+          "required": [
+            "succeeded",
+            "results",
+            "failure"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "succeeded": {
+              "type": "boolean"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/result"
+              }
+            },
+            "failure": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/failure"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "summarizeResponse": {
+      "type": "object",
+      "required": [
+        "version",
+        "id",
+        "observation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observation": {
+          "type": "object",
+          "required": [
+            "succeeded",
+            "results",
+            "failure",
+            "summaries"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "succeeded": {
+              "type": "boolean"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/result"
+              }
+            },
+            "failure": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/failure"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "summaries": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/summary"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -2,6 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using LoadSearch.Oracle;
 
+if (args is ["--wire"])
+    return WireBinding.Run();
+
 var options = ParseArguments(args);
 var behavioral = BehavioralChecks.Execute();
 var treatment = TreatmentIntegrityChecks.Execute(options.Condition, options.SubmissionRoot);
