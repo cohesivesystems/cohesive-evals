@@ -31,7 +31,7 @@ def percentile(values):
     return result if result != inf else 'infinite'
 
 
-async def run_one(arm, size, build, out, smoke):
+async def run_one(arm, size, build, out, smoke, *, explain=None):
     """Run controls, warm-up and one measured repetition. Never reuse database state."""
     out.mkdir(parents=True)
     started = monotonic()
@@ -80,8 +80,11 @@ async def run_one(arm, size, build, out, smoke):
             await listening()
             require(await get(first[0])==GOLD['pages'][first[0]][1],'restart catch-up')
             await mutate(db,(first[0],'hold',first[2],False))
-            sql = (ROOT/'candidate/pick-list.sql').read_text()
-            plan = await db.fetchval('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+sql,'L00')
+            if explain:
+                plan = await explain(db, app, out)
+            else:
+                sql = (ROOT/'candidate/pick-list.sql').read_text()
+                plan = await db.fetchval('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) '+sql,'L00')
             (out/'plan.json').write_text(plan)
             (out/'postgres.json').write_text(json.dumps(dict(version=await db.fetchval('select version()'),
                 extensions=[dict(r) for r in await db.fetch('select extname,extversion from pg_extension')],
@@ -89,11 +92,21 @@ async def run_one(arm, size, build, out, smoke):
             ready = monotonic()-started
             warm = 1 if smoke else 60
             warm_start = monotonic()
+            errors = []
+            async def load_read(loc):
+                """Record a failed HTTP observation so other scheduled samples still run."""
+                try:
+                    return await get(loc)
+                except (TimeoutError, aiohttp.ClientError, AssertionError) as error:
+                    observation = f'error:{type(error).__name__}:{error}'
+                    errors.append(observation)
+                    return observation
             async def warm_read(i):
                 """Exercise the same read mix as foreground clients before measurement."""
                 await asyncio.sleep(max(0,warm_start+i/32-monotonic()))
                 loc = LOCATIONS[i%32]
-                require(await get(loc)==GOLD['pages'][loc][0],f'warm page {loc}')
+                if await load_read(loc) != GOLD['pages'][loc][0]:
+                    errors.append(f'warm page {loc}')
             await asyncio.gather(*(warm_read(i) for i in range(warm*32)))
 
             async def buffers():
@@ -105,7 +118,7 @@ async def run_one(arm, size, build, out, smoke):
             duration = 13 if smoke else 600
             count = duration*10
             # Entries are [class, index, scheduled lag ms, latency ms, observed hash].
-            raw, read_times, freshness, read_lag, write_lag, errors = [],[],[],[],[],[]
+            raw, read_times, freshness, read_lag, write_lag = [],[],[],[],[]
             states = {loc:[GOLD['pages'][loc][0]] for loc in LOCATIONS}
             epochs = dict.fromkeys(LOCATIONS,0)
             probes, foreground = [],[]
@@ -116,7 +129,7 @@ async def run_one(arm, size, build, out, smoke):
                 loc = LOCATIONS[i%32]
                 sent = monotonic()
                 prior = set(states[loc][-2:])
-                observed = await get(loc)
+                observed = await load_read(loc)
                 finished = monotonic()
                 if observed not in prior.union(states[loc][-2:]):
                     errors.append(f'foreground {i} invalid page {observed}')
@@ -131,7 +144,7 @@ async def run_one(arm, size, build, out, smoke):
                 attempt = 0
                 while epochs[loc]==epoch and monotonic()-ack < 3.2:
                     await asyncio.sleep(max(0,ack+.1*attempt-monotonic()))
-                    observed = await get(loc)
+                    observed = await load_read(loc)
                     delay = (monotonic()-ack)*1000
                     raw.append(['probe',i,attempt,delay,observed])
                     if epochs[loc]==epoch and observed==wanted:
@@ -168,10 +181,12 @@ async def run_one(arm, size, build, out, smoke):
                     probes.append(asyncio.create_task(visibility(i,loc,wanted,ack,epochs[loc])))
                 last = ack
                 while True:
-                    results = await asyncio.gather(*(get(loc) for loc in LOCATIONS))
+                    results = await asyncio.gather(*(load_read(loc) for loc in LOCATIONS))
                     if results==[states[l][-1] for l in LOCATIONS]:
                         break
-                    require(monotonic()-last < 2,'final exact pages within deadline')
+                    if monotonic()-last >= 2:
+                        errors.append('final exact pages within deadline')
+                        break
                     await asyncio.sleep(.05)
                 return monotonic()-last
 
