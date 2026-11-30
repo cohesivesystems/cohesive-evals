@@ -39,7 +39,7 @@ async def run(build, output, smoke):
             folder = output / f'{scale}-{repetition}-cohesive'
             print(folder.name, flush=True)
             try:
-                await run_one('cohesive', scale, build, folder, smoke, explain=explain)
+                await run_one('cohesive', scale, build, folder, smoke, explain=explain, retain_failed_samples=True)
             except Exception as error:
                 category = 'behavior' if isinstance(error, AssertionError) else 'infrastructure'
                 (folder / 'failure.json').write_text(json.dumps(dict(category=category, detail=str(error))))

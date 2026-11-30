@@ -31,7 +31,7 @@ def percentile(values):
     return result if result != inf else 'infinite'
 
 
-async def run_one(arm, size, build, out, smoke, *, explain=None):
+async def run_one(arm, size, build, out, smoke, *, explain=None, retain_failed_samples=False):
     """Run controls, warm-up and one measured repetition. Never reuse database state."""
     out.mkdir(parents=True)
     started = monotonic()
@@ -98,6 +98,8 @@ async def run_one(arm, size, build, out, smoke, *, explain=None):
                 try:
                     return await get(loc)
                 except (TimeoutError, aiohttp.ClientError, AssertionError) as error:
+                    if not retain_failed_samples:
+                        raise
                     observation = f'error:{type(error).__name__}:{error}'
                     errors.append(observation)
                     return observation
@@ -106,6 +108,7 @@ async def run_one(arm, size, build, out, smoke, *, explain=None):
                 await asyncio.sleep(max(0,warm_start+i/32-monotonic()))
                 loc = LOCATIONS[i%32]
                 if await load_read(loc) != GOLD['pages'][loc][0]:
+                    require(retain_failed_samples, f'warm page {loc}')
                     errors.append(f'warm page {loc}')
             await asyncio.gather(*(warm_read(i) for i in range(warm*32)))
 
@@ -185,6 +188,7 @@ async def run_one(arm, size, build, out, smoke, *, explain=None):
                     if results==[states[l][-1] for l in LOCATIONS]:
                         break
                     if monotonic()-last >= 2:
+                        require(retain_failed_samples, 'final exact pages within deadline')
                         errors.append('final exact pages within deadline')
                         break
                     await asyncio.sleep(.05)
