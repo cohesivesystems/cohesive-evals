@@ -1,0 +1,488 @@
+{
+  "100000-1-cohesive": {
+    "qualification": {
+      "category": "behavior",
+      "detail": "load acceptance"
+    },
+    "raw": {
+      "write": 6000,
+      "probe": 6000,
+      "read": 19200,
+      "readErrors": 19092,
+      "probeErrors": 2493
+    },
+    "metrics": {
+      "arm": "cohesive",
+      "orders": 100000,
+      "writes": 6000,
+      "reads": 19200,
+      "durationSeconds": 874.757959584007,
+      "foregroundP99Ms": 5996.4198330417275,
+      "visibilityP99Ms": "infinite",
+      "overTwoSeconds": 2854,
+      "unseen": 2545,
+      "readLagP99Ms": 4.478708957321942,
+      "writeLagP99Ms": 352537.3156670481,
+      "maxReadLagMs": 25.65270906779915,
+      "maxWriteLagMs": 353038.87779195793,
+      "finalSeconds": 3.4156371250282973,
+      "cpuSeconds": {
+        "db": 1749.549637,
+        "app": 55.686716
+      },
+      "rssBytes": {
+        "db": 250044416,
+        "app": 201695232
+      },
+      "bufferHitsPerWrite": 8089.9695,
+      "bufferReadsPerWrite": 0.001,
+      "firstReadySeconds": 2.9943330420646816,
+      "setupThroughRestartSeconds": 11.422006875043735,
+      "seedSeconds": 0.23391566693317145,
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "plans": {
+      "sql-initial": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 0,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-initial": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 100,
+        "rejectedPerLoop": 99900,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": 100
+      },
+      "sql-shortage": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 8,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-shortage": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 100,
+        "rejectedPerLoop": 99900,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": 92
+      }
+    }
+  },
+  "100000-2-cohesive": {
+    "qualification": {
+      "category": "behavior",
+      "detail": "load acceptance"
+    },
+    "raw": {
+      "write": 6000,
+      "read": 19200,
+      "probe": 6002,
+      "readErrors": 19078,
+      "probeErrors": 2626
+    },
+    "metrics": {
+      "arm": "cohesive",
+      "orders": 100000,
+      "writes": 6000,
+      "reads": 19200,
+      "durationSeconds": 879.9935049170163,
+      "foregroundP99Ms": 5972.835124935955,
+      "visibilityP99Ms": "infinite",
+      "overTwoSeconds": 3186,
+      "unseen": 2700,
+      "readLagP99Ms": 1.3429580722004175,
+      "writeLagP99Ms": 338652.7022920782,
+      "maxReadLagMs": 12.503333040513098,
+      "maxWriteLagMs": 339451.10908299685,
+      "finalSeconds": 3.6287899590097368,
+      "cpuSeconds": {
+        "db": 1760.03322,
+        "app": 52.499882
+      },
+      "rssBytes": {
+        "db": 222732288,
+        "app": 201859072
+      },
+      "bufferHitsPerWrite": 8061.245,
+      "bufferReadsPerWrite": 0.0006666666666666666,
+      "firstReadySeconds": 3.316578541067429,
+      "setupThroughRestartSeconds": 11.895657666027546,
+      "seedSeconds": 0.24292683391831815,
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "plans": {
+      "sql-initial": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 0,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-initial": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 100,
+        "rejectedPerLoop": 99900,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": 100
+      },
+      "sql-shortage": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 8,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-shortage": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 100,
+        "rejectedPerLoop": 99900,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": 92
+      }
+    }
+  },
+  "100000-3-cohesive": {
+    "qualification": {
+      "category": "behavior",
+      "detail": "load acceptance"
+    },
+    "raw": {
+      "write": 6000,
+      "read": 19200,
+      "probe": 6000,
+      "readErrors": 19129,
+      "probeErrors": 2442
+    },
+    "metrics": {
+      "arm": "cohesive",
+      "orders": 100000,
+      "writes": 6000,
+      "reads": 19200,
+      "durationSeconds": 905.3741863749456,
+      "foregroundP99Ms": 5990.562207996845,
+      "visibilityP99Ms": "infinite",
+      "overTwoSeconds": 3135,
+      "unseen": 2537,
+      "readLagP99Ms": 2.320999978110194,
+      "writeLagP99Ms": 357644.97254090384,
+      "maxReadLagMs": 21.65266592055559,
+      "maxWriteLagMs": 358049.7483329382,
+      "finalSeconds": 3.2251111660152674,
+      "cpuSeconds": {
+        "db": 1810.859199,
+        "app": 57.115307
+      },
+      "rssBytes": {
+        "db": 231280640,
+        "app": 340877312
+      },
+      "bufferHitsPerWrite": 7832.555833333333,
+      "bufferReadsPerWrite": 0.0006666666666666666,
+      "firstReadySeconds": 3.335890999995172,
+      "setupThroughRestartSeconds": 11.676186041906476,
+      "seedSeconds": 0.25884516700170934,
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "plans": {
+      "sql-initial": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 0,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-initial": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 100,
+        "rejectedPerLoop": 99900,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": 100
+      },
+      "sql-shortage": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 8,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-shortage": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 100,
+        "rejectedPerLoop": 99900,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": 92
+      }
+    }
+  },
+  "1000000-1-cohesive": {
+    "qualification": {
+      "category": "behavior",
+      "detail": "load acceptance"
+    },
+    "raw": {
+      "write": 6000,
+      "read": 19200,
+      "probe": 6000,
+      "readErrors": 19190,
+      "probeErrors": 3156
+    },
+    "metrics": {
+      "arm": "cohesive",
+      "orders": 1000000,
+      "writes": 6000,
+      "reads": 19200,
+      "durationSeconds": 1060.8670999999158,
+      "foregroundP99Ms": 5987.63891600538,
+      "visibilityP99Ms": "infinite",
+      "overTwoSeconds": 5936,
+      "unseen": 4131,
+      "readLagP99Ms": 2.3132499773055315,
+      "writeLagP99Ms": 454230.76162489597,
+      "maxReadLagMs": 32.92908298317343,
+      "maxWriteLagMs": 455635.79433299607,
+      "finalSeconds": 5.224747083964758,
+      "cpuSeconds": {
+        "db": 2122.044426,
+        "app": 53.088354
+      },
+      "rssBytes": {
+        "db": 364515328,
+        "app": 201490432
+      },
+      "bufferHitsPerWrite": 33006.11116666667,
+      "bufferReadsPerWrite": 0.0006666666666666666,
+      "firstReadySeconds": 2.907619333011098,
+      "setupThroughRestartSeconds": 13.019161249976605,
+      "seedSeconds": 1.0520947920158505,
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "plans": {
+      "sql-initial": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 0,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-initial": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 33,
+        "rejectedPerLoop": 333300,
+        "orderLoops": 3,
+        "returned": 50,
+        "sortInput": 100
+      },
+      "sql-shortage": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 8,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-shortage": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 33,
+        "rejectedPerLoop": 333300,
+        "orderLoops": 3,
+        "returned": 50,
+        "sortInput": 92
+      }
+    }
+  },
+  "1000000-2-cohesive": {
+    "qualification": {
+      "category": "behavior",
+      "detail": "load acceptance"
+    },
+    "raw": {
+      "write": 6000,
+      "probe": 6000,
+      "read": 19200,
+      "readErrors": 19189,
+      "probeErrors": 2937
+    },
+    "metrics": {
+      "arm": "cohesive",
+      "orders": 1000000,
+      "writes": 6000,
+      "reads": 19200,
+      "durationSeconds": 1059.5176157499664,
+      "foregroundP99Ms": 5980.586999910884,
+      "visibilityP99Ms": "infinite",
+      "overTwoSeconds": 5829,
+      "unseen": 3721,
+      "readLagP99Ms": 1.3281659921631217,
+      "writeLagP99Ms": 452094.8102909606,
+      "maxReadLagMs": 24.604707956314087,
+      "maxWriteLagMs": 454000.7093749242,
+      "finalSeconds": 5.815436000004411,
+      "cpuSeconds": {
+        "db": 2120.652512,
+        "app": 51.070234
+      },
+      "rssBytes": {
+        "db": 347303936,
+        "app": 203341824
+      },
+      "bufferHitsPerWrite": 32850.8065,
+      "bufferReadsPerWrite": 0.0006666666666666666,
+      "firstReadySeconds": 3.1087557499995455,
+      "setupThroughRestartSeconds": 13.452763749985024,
+      "seedSeconds": 1.0635853330604732,
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "plans": {
+      "sql-initial": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 0,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-initial": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 33,
+        "rejectedPerLoop": 333300,
+        "orderLoops": 3,
+        "returned": 50,
+        "sortInput": 100
+      },
+      "sql-shortage": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 8,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-shortage": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 33,
+        "rejectedPerLoop": 333300,
+        "orderLoops": 3,
+        "returned": 50,
+        "sortInput": 92
+      }
+    }
+  },
+  "1000000-3-cohesive": {
+    "qualification": {
+      "category": "behavior",
+      "detail": "load acceptance"
+    },
+    "raw": {
+      "write": 6000,
+      "read": 19200,
+      "probe": 6002,
+      "readErrors": 19189,
+      "probeErrors": 3325
+    },
+    "metrics": {
+      "arm": "cohesive",
+      "orders": 1000000,
+      "writes": 6000,
+      "reads": 19200,
+      "durationSeconds": 1072.4625730419066,
+      "foregroundP99Ms": 5985.475041088648,
+      "visibilityP99Ms": "infinite",
+      "overTwoSeconds": 5954,
+      "unseen": 4318,
+      "readLagP99Ms": 1.3285420136526227,
+      "writeLagP99Ms": 465460.76937499456,
+      "maxReadLagMs": 15.071625006385148,
+      "maxWriteLagMs": 467067.808124912,
+      "finalSeconds": 5.387428584042937,
+      "cpuSeconds": {
+        "db": 2145.388921,
+        "app": 47.789965
+      },
+      "rssBytes": {
+        "db": 356478976,
+        "app": 367824896
+      },
+      "bufferHitsPerWrite": 32308.549,
+      "bufferReadsPerWrite": 0.0006666666666666666,
+      "firstReadySeconds": 2.899815334007144,
+      "setupThroughRestartSeconds": 13.095028750016354,
+      "seedSeconds": 1.0529530420899391,
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "plans": {
+      "sql-initial": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 0,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-initial": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 33,
+        "rejectedPerLoop": 333300,
+        "orderLoops": 3,
+        "returned": 50,
+        "sortInput": 100
+      },
+      "sql-shortage": {
+        "orderAccess": "Index Only Scan",
+        "orderIndex": "pick_queue",
+        "orderRowsPerLoop": 50,
+        "rejectedPerLoop": 8,
+        "orderLoops": 1,
+        "returned": 50,
+        "sortInput": null
+      },
+      "typed-shortage": {
+        "orderAccess": "Seq Scan",
+        "orderIndex": null,
+        "orderRowsPerLoop": 33,
+        "rejectedPerLoop": 333300,
+        "orderLoops": 3,
+        "returned": 50,
+        "sortInput": 92
+      }
+    }
+  }
+}
