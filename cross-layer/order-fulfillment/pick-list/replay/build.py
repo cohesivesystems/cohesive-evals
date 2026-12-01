@@ -1,17 +1,36 @@
 """Build the replay from a copy of the locked Cohesive baseline and export its actual SQL invocation."""
+import argparse
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 HERE = Path(__file__).resolve().parent
 
 
-def build(baseline, output):
-    """Replace only the read endpoint on a disposable host, keeping its G0 SDK and source facts."""
+def install_sdk(folder, app):
+    """Verify the published packages and install the replay's frozen project lock."""
+    pin = HERE / 'ranked'
+    manifest = json.loads((pin / 'dependency-manifest.json').read_text())
+    for entry in manifest['packages']:
+        package = pin / 'sdk' / entry['file']
+        if hashlib.sha256(package.read_bytes()).hexdigest() != entry['sha256']:
+            raise ValueError(f'Package checksum mismatch: {package.name}')
+        shutil.copyfile(package, folder / 'packages' / package.name)
+    project = app / 'Fulfillment.Application.csproj'
+    original = json.loads((folder / 'dependency-manifest.json').read_text())['packageVersion']
+    project.write_text(project.read_text().replace(f'[{original}]', f"[{manifest['packageVersion']}]"))
+    shutil.copyfile(pin / 'packages.lock.json', app / 'packages.lock.json')
+
+
+def build(baseline, output, ranked=False):
+    """Replace only the read endpoint on a disposable host, optionally installing the ranked compiler SDK."""
     folder = output / 'cohesive'
     shutil.copytree(baseline / 'cohesive', folder, ignore=shutil.ignore_patterns('bin', 'obj', 'published'))
     app = folder / 'src/Fulfillment.Application'
+    if ranked:
+        install_sdk(folder, app)
     shutil.copyfile(HERE / 'PickList.cs', app / 'PickList.cs')
     program = app / 'Program.cs'
     anchor = 'var builder = WebApplication.CreateBuilder(args);'
@@ -29,4 +48,9 @@ def build(baseline, output):
 
 
 if __name__ == '__main__':
-    build(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('baseline', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--ranked', action='store_true')
+    args = parser.parse_args()
+    build(args.baseline.resolve(), args.output.resolve(), args.ranked)

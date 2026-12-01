@@ -1,4 +1,5 @@
 """Verify replay samples against the frozen workload and summarize executor work below LIMIT."""
+import argparse
 from collections import Counter
 import gzip
 import json
@@ -22,7 +23,9 @@ def summarize_plan(file):
     nodes = list(plan_nodes(explain['Plan']))
     order, = [n for n in nodes if n.get('Relation Name') == 'cohesive_orders']
     limit, = [n for n in nodes if n['Node Type'] == 'Limit']
-    sort = next((n for n in plan_nodes(limit) if n['Node Type'] == 'Sort'), None)
+    # A sort inside a single candidate's eligibility subplan does not block the queue.
+    sort = next((n for n in plan_nodes(limit) if n['Node Type'] in ('Sort', 'Incremental Sort')
+                 and any(child is order for child in plan_nodes(n))), None)
     return dict(orderAccess=order['Node Type'], orderIndex=order.get('Index Name'),
                 orderRowsPerLoop=order['Actual Rows'], rejectedPerLoop=order.get('Rows Removed by Filter', 0),
                 orderLoops=order['Actual Loops'], returned=limit['Actual Rows'],
@@ -73,5 +76,26 @@ def summarize(root):
     return result
 
 
+def require_ranked(results):
+    """Check every paired plan against the frozen initial and shortage candidate counts."""
+    expected = {f'{scale}-{rep}-cohesive' for scale in (100000, 1000000) for rep in (1, 2, 3)}
+    if set(results) != expected:
+        raise ValueError('Expected three repetitions at each scale')
+    for trial, evidence in results.items():
+        for label, rejected in [('initial', 0), ('shortage', 8)]:
+            for query in ('sql', 'typed'):
+                plan = evidence['plans'][f'{query}-{label}']
+                if (plan['returned'], plan['orderIndex'], plan['orderLoops'], plan['orderRowsPerLoop'],
+                    plan['rejectedPerLoop'], plan['sortInput']) != (50, 'pick_queue', 1, 50, rejected, None):
+                    raise AssertionError(f'{trial}/{query}-{label}: unexpected candidate scan: {plan}')
+
+
 if __name__ == '__main__':
-    print(json.dumps(summarize(Path(sys.argv[1])), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path)
+    parser.add_argument('--require-ranked', action='store_true')
+    args = parser.parse_args()
+    results = summarize(args.root)
+    if args.require_ranked:
+        require_ranked(results)
+    print(json.dumps(results, indent=2))
