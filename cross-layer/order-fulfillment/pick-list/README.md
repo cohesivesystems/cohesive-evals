@@ -38,3 +38,5 @@ python3.13 -B "$pilot/summarize.py" /tmp/pick-runs
 Use fresh output directories. A short plumbing check can use `--smoke --scales 4000 --repetitions 1`. Only the default run qualifies the issue workload. The harness commits mutations directly to source tables, allowing it to measure from PostgreSQL commit acknowledgment and isolate the read path. Logs record scheduler lag separately from request latency. Anonymous resident bytes are end-of-run snapshots, not peak RSS. Database block counters include foreground reads, visibility probes and write-related activity. Work per write divides whole-workload cost by the number of source commits.
 
 [Protocol](protocol.md) · [Frozen fixture and independent oracle](workload.py) · [Expected hashes](golden.json)
+
+[EF Core comparison with the typed Cohesive relation](replay/ef/README.md)
