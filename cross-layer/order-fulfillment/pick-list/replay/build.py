@@ -9,9 +9,8 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 
 
-def install_sdk(folder, app):
+def install_sdk(folder, app, pin):
     """Verify the published packages and install the replay's frozen project lock."""
-    pin = HERE / 'ranked'
     manifest = json.loads((pin / 'dependency-manifest.json').read_text())
     for entry in manifest['packages']:
         package = pin / 'sdk' / entry['file']
@@ -24,14 +23,15 @@ def install_sdk(folder, app):
     shutil.copyfile(pin / 'packages.lock.json', app / 'packages.lock.json')
 
 
-def build(baseline, output, ranked=False):
+def build(baseline, output, variant=None):
     """Replace only the read endpoint on a disposable host, optionally installing the ranked compiler SDK."""
     folder = output / 'cohesive'
     shutil.copytree(baseline / 'cohesive', folder, ignore=shutil.ignore_patterns('bin', 'obj', 'published'))
     app = folder / 'src/Fulfillment.Application'
-    if ranked:
-        install_sdk(folder, app)
-    shutil.copyfile(HERE / 'PickList.cs', app / 'PickList.cs')
+    if variant:
+        install_sdk(folder, app, HERE / variant)
+    source_folder = HERE / 'linq' if variant == 'linq' else HERE
+    shutil.copyfile(source_folder / 'PickList.cs', app / 'PickList.cs')
     program = app / 'Program.cs'
     anchor = 'var builder = WebApplication.CreateBuilder(args);'
     source = program.read_text()
@@ -51,6 +51,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--ranked', action='store_true')
+    sdk = parser.add_mutually_exclusive_group()
+    sdk.add_argument('--ranked', dest='variant', action='store_const', const='ranked')
+    sdk.add_argument('--linq', dest='variant', action='store_const', const='linq')
     args = parser.parse_args()
-    build(args.baseline.resolve(), args.output.resolve(), args.ranked)
+    build(args.baseline.resolve(), args.output.resolve(), args.variant)
