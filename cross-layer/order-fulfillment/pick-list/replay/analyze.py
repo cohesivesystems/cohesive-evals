@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from audit import audit_run
 from workload import freeze
 
 
@@ -94,9 +95,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('--require-ranked', action='store_true')
+    parser.add_argument('--audit-p99', action='store_true', help='Recompute both p99s from the raw HTTP trace')
     parser.add_argument('--arm', choices=('ef', 'cohesive'), default='cohesive')
     args = parser.parse_args()
     results = summarize(args.root, args.arm)
     if args.require_ranked:
         require_ranked(results, args.arm)
+    if args.audit_p99:
+        golden = freeze()
+        for trial in results:
+            audit_run(args.root / trial, golden)
     print(json.dumps(results, indent=2))
