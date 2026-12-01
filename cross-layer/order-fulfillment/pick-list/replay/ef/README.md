@@ -7,9 +7,9 @@ The [EF query](PickList.cs) runs on the conventional G0 application and its exis
 | Express eligibility | For each packed, unheld order, require a line and check that every SKU group's summed quantity fits its stock. The explicit line check excludes empty orders, which would otherwise satisfy LINQ's `All`. | Join eligible orders to lines, aggregate demand by order and SKU, then require every demand group to match sufficient stock. The inner join excludes empty orders. |
 | Order and limit | `OrderByDescending`, `ThenBy` with explicit C collation, `Take(50)`. | Typed ordering and `Take(50)`. The PostgreSQL binding supplies collation and ordering guarantees. |
 | Map once | One [DbContext](PickContext.cs) maps two views and the stock table. The line view can be keyless. | A reusable [PostgreSQL mapping](../linq/PickList.cs) declares identities, numeric and ordering guarantees. Two additional source views expose identity columns. |
-| Serve a request | Inject the context, pass the location and cancellation token, materialize the projected rows with `ToListAsync`. | Prepare the relation at startup, bind the location, pass parameters to Npgsql, then read the typed response rows. |
+| Serve a request | Inject the context, pass the location and cancellation token, materialize the projected rows with `ToListAsync`. | Prepare the typed reader once, then call `pickList.ReadAsync(id, ct)` for the projected rows. |
 
-Both approaches type-check the C# field references and parameterize the location. EF also materializes the projection directly. Cohesive makes the assumptions its compiler uses for ordering and aggregation explicit and keeps its relation separate from PostgreSQL placement. This task exercises one query and one provider. Cross-store portability and maintenance savings would require additional tasks.
+Both approaches type-check the C# field references and parameterize the location. Both materialize the projection directly. Cohesive makes the assumptions its compiler uses for ordering and aggregation explicit and keeps its relation separate from PostgreSQL placement. This task exercises one query and one provider. Cross-store portability and maintenance savings would require additional tasks.
 
 EF translates grouped `All` to a correlated `NOT EXISTS` with a grouped `HAVING`. The [generated SQL](compiled.sql) also uses an indexed stock lookup per SKU. The frozen SQL expresses eligibility with `bool_and`. Plan capture wraps EF's own parameterized command in EXPLAIN outside the measured workload.
 
@@ -26,7 +26,7 @@ All 163 isolated checks passed at each scale. All six 600-second trials passed t
 | 1,000,000 | 2 | 7.20 | 5.67 | 46.07 | 9.58 | 8.14 | 1727.13 |
 | 1,000,000 | 3 | 7.04 | 5.88 | 43.18 | 9.68 | 8.08 | 1727.29 |
 
-EF and Cohesive were measured in separate sessions. Their timings describe each run on this workload. Only EF and frozen SQL plans were captured against the same snapshots in these six trials. [EF evidence](evidence/summary.json) · [Earlier Cohesive results](../linq/README.md)
+EF and Cohesive were measured in separate sessions. Their timings describe each run on this workload. Only EF and frozen SQL plans were captured against the same snapshots in these six trials. [EF evidence](evidence/summary.json) · [Cohesive reader results and prior run](../linq/README.md)
 
 ## Reproduce
 

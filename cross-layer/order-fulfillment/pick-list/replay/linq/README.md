@@ -1,22 +1,28 @@
-# Grouped All and prepared mappings
+# Typed PostgreSQL pick-list reader
 
-The [typed query](PickList.cs) uses the [published SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-0a75de4c). It groups by order and priority, keeps groups where every SKU demand row matched sufficient stock, orders by descending priority then ascending order ID and takes 50. The left join compares the matched SKU to the required SKU to produce a definite coverage flag, including for a missing stock row. An order with no reservations produces no group.
+The endpoint prepares the grouped relation once and calls `pickList.ReadAsync(id, ct)`. The reader binds the location, executes the priority-ordered query and returns `Pick[]`. [Application](PickList.cs) · [SDK release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-08e7bc47) · [Reader change](https://github.com/cohesivesystems/cohesive/pull/609)
 
-Warehouse declares the three read mappings once. Prepare selects demanded fields for this query and retains the existing ordering, collation and numeric evidence. The generated [SQL](compiled.sql) contains BOOL_AND.
+The previous pin compiled the application but rejected this grouped `Take(50)` query during startup. The new reader executes the compiler's ordered offset page directly and enforces the row and decoded-byte bounds while reading it. The contract allows 50 rows and gives ASCII order IDs no smaller length limit than PostgreSQL text. The byte budget is therefore `50 × (2³⁰ + 4)`, covering one text value plus an int32 per row. This is a ceiling on cumulative scalar bytes. The reader allocates for the returned data within the same 2 GiB application container limit.
 
-All 163 isolated page checks passed per scale. The frozen SQL and typed query both used the pick_queue index in each of the 24 paired plans. They each examined 50 candidates initially and 58 under shortage. All six measured trials passed.
+Outside the timed interval, a diagnostic copy of the published HTTP host serves one GET per database state. PostgreSQL's session-local `auto_explain` records the exact command, bound parameters, buffers and observed plan for that GET. The frozen SQL is explained on the same database snapshots. The diagnostic host is removed before warm-up. [Capture code](../reader_plan.py)
+
+## Measured results
+
+All six 600-second trials passed. At each scale all 163 isolated observations matched the historical frozen results. The independent audit verified 115,200 foreground reads, 36,000 commits and the reported p99s. Across all 24 plans, SQL and the typed reader visited 50 candidates initially and 58 under shortage, using `pick_queue` with no blocking queue sort. The captured reader SQL matched [the compiler output](compiled.sql) in all 12 HTTP plans. [Raw evidence and summaries](reader-evidence/summary.json)
 
 | Orders | Run | GET p99 ms | Visibility p99 ms | Final pages ms | DB CPU ms/write | App CPU ms/write | Buffer hits/write |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 100,000 | 1 | 6.1 | 5.1 | 33.3 | 11.33 | 5.03 | 1206.6 |
-| 100,000 | 2 | 6.3 | 5.4 | 44.3 | 11.61 | 5.03 | 1207.0 |
-| 100,000 | 3 | 6.4 | 4.9 | 115.6 | 11.62 | 5.25 | 1205.6 |
-| 1,000,000 | 1 | 6.4 | 5.2 | 106.3 | 11.59 | 5.21 | 1207.0 |
-| 1,000,000 | 2 | 6.4 | 4.8 | 44.8 | 11.51 | 5.30 | 1206.7 |
-| 1,000,000 | 3 | 6.5 | 5.5 | 40.1 | 11.65 | 5.26 | 1206.0 |
+| 100,000 | 1 | 6.70 | 5.43 | 39.86 | 11.36 | 5.80 | 1207.03 |
+| 100,000 | 2 | 6.50 | 5.31 | 43.40 | 11.10 | 5.24 | 1206.50 |
+| 100,000 | 3 | 6.41 | 5.27 | 35.72 | 10.89 | 5.17 | 1207.16 |
+| 1,000,000 | 1 | 6.50 | 5.29 | 41.28 | 11.07 | 5.31 | 1206.51 |
+| 1,000,000 | 2 | 6.61 | 5.62 | 83.18 | 11.29 | 5.20 | 1206.04 |
+| 1,000,000 | 3 | 6.61 | 5.46 | 38.90 | 11.20 | 5.25 | 1206.53 |
 
-Median work per write at 1M relative to 100k was 1.00× for database CPU, 1.05× for application CPU and 1.00× for buffer accesses. Each run scheduled 19,200 foreground reads and 6,000 writes in 600 seconds. The independent raw-sample audit checked page hashes, completeness and the reported p99s. Host scheduling lag, missed deadlines, RSS and buffer reads are in [the per-run evidence](evidence/summary.json).
+Median work per commit at one million relative to 100,000 orders was 1.01× for database CPU, 1.00× for application CPU and 1.00× for buffer hits.
 
-The [original SQL workload](../../RESULTS.md) and [previous ranked replay](../ranked/README.md) retain their original results. Only the query plans for the SQL baseline were recaptured on these fresh databases.
+The [earlier handwritten endpoint and timings](https://github.com/cohesivesystems/cohesive-evals/blob/7670b05/cross-layer/order-fulfillment/pick-list/replay/linq/README.md) and [its raw evidence](evidence/summary.json) are retained. EF and both Cohesive variants were timed in separate sessions.
 
-To reproduce from the repository root, use the [replay commands](../README.md) with `--linq` on the build and `--require-ranked` on the analysis. Use fresh output directories.
+## Reproduce
+
+Follow the [replay commands](../README.md) using `--linq` for build, `--reader` for qualification and `--require-ranked --audit-p99` for analysis. Use the same isolated page checks and fresh output directories.

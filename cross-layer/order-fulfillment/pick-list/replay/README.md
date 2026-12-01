@@ -1,6 +1,6 @@
 # Typed pick-list replay
 
-The [LINQ-style pick list](linq/PickList.cs) is the latest replay. Its warehouse mapping is reusable across queries, and its grouped All is compiled to PostgreSQL BOOL_AND. Use `--linq` on the build command below and `--require-ranked` on the analysis command to reproduce the [qualified replay](linq/README.md).
+The [LINQ-style pick list](linq/PickList.cs) is the latest replay. Its warehouse mapping is reusable across queries, and its grouped All is compiled to PostgreSQL BOOL_AND. Use `--linq` on the build command below with `--reader` on qualification and `--require-ranked --audit-p99` on analysis to reproduce the [qualified replay](linq/README.md).
 
 The original replay uses the same locked G0 Cohesive SDK as the two original hosts. In [PickList.cs](PickList.cs), the Relations DSL groups reservation lines by order and SKU, then left joins physical stock on location, SKU and sufficient units. For each order it compares the number of demand groups with the number of matched stock identities. No reservation produces no group; missing or insufficient stock produces an unmatched group. The final aggregate query orders by priority descending and ASCII order ID ascending, then takes 50. The terminal is a location-wide aggregation query; a rooted materialization is unnecessary.
 
