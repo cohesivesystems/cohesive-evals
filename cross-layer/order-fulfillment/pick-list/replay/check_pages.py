@@ -21,7 +21,7 @@ async def check(build, output, scale, arm):
     folder = output / str(scale)
     folder.mkdir(parents=True)
     observations = []
-    with hosts(build/'cohesive/published', folder) as (_, _, dsn, http_port):
+    with hosts(build/arm/'published', folder) as (_, _, dsn, http_port):
         db = await asyncpg.connect(dsn)
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
             async def observe(location, phase):
