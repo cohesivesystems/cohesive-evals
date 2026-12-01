@@ -16,7 +16,7 @@ from qualify import GOLD, LOCATIONS
 from workload import digest, freeze, trace
 
 
-async def check(build, output, scale):
+async def check(build, output, scale, arm):
     """Exercise baseline pages, all 128 location/phase changes and the six adverse fixtures."""
     folder = output / str(scale)
     folder.mkdir(parents=True)
@@ -44,7 +44,7 @@ async def check(build, output, scale):
                     if monotonic() >= deadline:
                         raise
                     await asyncio.sleep(.1)
-            await seed(db, 'cohesive', scale)
+            await seed(db, arm, scale)
             for location in [*LOCATIONS, 'controls', 'unknown']:
                 await observe(location, 0)
             for index, change in enumerate(islice(trace(), 128)):
@@ -54,13 +54,13 @@ async def check(build, output, scale):
     return observations
 
 
-async def main(build, output):
+async def main(build, output, arm):
     """Keep the two scales serial and record all observed hashes."""
     if freeze() != GOLD:
         raise ValueError('Frozen oracle drift')
     results = {}
     for scale in (100000, 1000000):
-        results[scale] = await check(build, output, scale)
+        results[scale] = await check(build, output, scale, arm)
     (output/'controls.json').write_text(json.dumps(results, separators=(',', ':'))+'\n')
 
 
@@ -68,5 +68,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('build', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--arm', choices=('ef', 'cohesive'), default='cohesive')
     args = parser.parse_args()
-    asyncio.run(main(args.build.resolve(), args.output.resolve()))
+    asyncio.run(main(args.build.resolve(), args.output.resolve(), args.arm))

@@ -29,17 +29,17 @@ async def explain(db, app, out):
     return initial
 
 
-async def run(build, output, smoke):
+async def run(build, output, smoke, arm):
     """Keep each failed trial and continue the panel, retaining its original failure category."""
     if freeze() != GOLD:
         raise ValueError('Frozen oracle drift')
     failures = []
     for scale in (100000, 1000000):
         for repetition in range(1, 2 if smoke else 4):
-            folder = output / f'{scale}-{repetition}-cohesive'
+            folder = output / f'{scale}-{repetition}-{arm}'
             print(folder.name, flush=True)
             try:
-                await run_one('cohesive', scale, build, folder, smoke, explain=explain, retain_failed_samples=True)
+                await run_one(arm, scale, build, folder, smoke, explain=explain, retain_failed_samples=True)
             except Exception as error:
                 category = 'behavior' if isinstance(error, AssertionError) else 'infrastructure'
                 (folder / 'failure.json').write_text(json.dumps(dict(category=category, detail=str(error))))
@@ -53,5 +53,6 @@ if __name__ == '__main__':
     parser.add_argument('build', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--arm', choices=('ef', 'cohesive'), default='cohesive')
     args = parser.parse_args()
-    asyncio.run(run(args.build.resolve(), args.output.resolve(), args.smoke))
+    asyncio.run(run(args.build.resolve(), args.output.resolve(), args.smoke, args.arm))

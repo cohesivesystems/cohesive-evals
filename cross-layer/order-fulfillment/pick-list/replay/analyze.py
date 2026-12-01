@@ -17,12 +17,12 @@ def plan_nodes(node):
         yield from plan_nodes(child)
 
 
-def summarize_plan(file):
+def summarize_plan(file, relation='cohesive_orders'):
     """Return order access and blocking-sort input counts; EXPLAIN rows are per-loop averages."""
     explain = json.loads(file.read_text())[0]
     nodes = list(plan_nodes(explain['Plan']))
-    order, = [n for n in nodes if n.get('Relation Name') == 'cohesive_orders']
-    limit, = [n for n in nodes if n['Node Type'] == 'Limit']
+    order, = [n for n in nodes if n.get('Relation Name') == relation]
+    limit = next(n for n in nodes if n['Node Type'] == 'Limit' and any(child is order for child in plan_nodes(n)))
     # A sort inside a single candidate's eligibility subplan does not block the queue.
     sort = next((n for n in plan_nodes(limit) if n['Node Type'] in ('Sort', 'Incremental Sort')
                  and any(child is order for child in plan_nodes(n))), None)
@@ -57,7 +57,7 @@ def audit(folder, pages):
     return dict(counts)
 
 
-def summarize(root):
+def summarize(root, arm='cohesive'):
     """Summarize all measured trials including failed service-level objectives."""
     pages = freeze()['pages']
     result = {}
@@ -71,14 +71,14 @@ def summarize(root):
             qualification=json.loads(failure.read_text()) if failure.exists() else 'passed',
             raw=audit(folder, pages),
             metrics={k: v for k, v in report.items() if k != 'errors'},
-            plans={file.stem: summarize_plan(file) for label in ('initial', 'shortage')
+            plans={file.stem: summarize_plan(file, 'orders' if arm == 'ef' else 'cohesive_orders') for label in ('initial', 'shortage')
                    for file in folder.glob(f'*-{label}.json')})
     return result
 
 
-def require_ranked(results):
+def require_ranked(results, arm='cohesive'):
     """Check every paired plan against the frozen initial and shortage candidate counts."""
-    expected = {f'{scale}-{rep}-cohesive' for scale in (100000, 1000000) for rep in (1, 2, 3)}
+    expected = {f'{scale}-{rep}-{arm}' for scale in (100000, 1000000) for rep in (1, 2, 3)}
     if set(results) != expected:
         raise ValueError('Expected three repetitions at each scale')
     for trial, evidence in results.items():
@@ -94,8 +94,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('--require-ranked', action='store_true')
+    parser.add_argument('--arm', choices=('ef', 'cohesive'), default='cohesive')
     args = parser.parse_args()
-    results = summarize(args.root)
+    results = summarize(args.root, args.arm)
     if args.require_ranked:
-        require_ranked(results)
+        require_ranked(results, args.arm)
     print(json.dumps(results, indent=2))
