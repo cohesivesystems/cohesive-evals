@@ -1,5 +1,7 @@
 # Typed pick-list replay
 
+The [LINQ-style pick list](linq/PickList.cs) is the latest replay. Its warehouse mapping is reusable across queries, and its grouped All is compiled to PostgreSQL BOOL_AND. Use `--linq` on the build command below and `--require-ranked` on the analysis command to reproduce the [qualified replay](linq/README.md).
+
 The original replay uses the same locked G0 Cohesive SDK as the two original hosts. In [PickList.cs](PickList.cs), the Relations DSL groups reservation lines by order and SKU, then left joins physical stock on location, SKU and sufficient units. For each order it compares the number of demand groups with the number of matched stock identities. No reservation produces no group; missing or insufficient stock produces an unmatched group. The final aggregate query orders by priority descending and ASCII order ID ascending, then takes 50. The terminal is a location-wide aggregation query; a rooted materialization is unnecessary.
 
 The graph uses three typed read shapes bound to the existing PostgreSQL data. The G0 order entity and repository mapping stay frozen. The SQL adapter compiles the graph once at startup. Npgsql executes the bound statement at each GET. Two ordinary [source views](sources.sql) expose typed scalar fields and a stable stock identity. They contain no eligibility calculation, aggregation, sorting or limit. The ASCII check enforces the ID ordering contract; integer source fields cast to numeric(28,0) provide the adapter's decimal sum domain for this bounded fixture.
