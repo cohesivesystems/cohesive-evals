@@ -37,14 +37,18 @@ def build(baseline, output, variant=None):
     source = program.read_text()
     if source.count(anchor) != 1:
         raise ValueError('G0 startup changed')
-    program.write_text(source.replace(anchor, 'if (args is ["--describe", var directory]) { PickList.Describe(directory); return; }\nif (args is ["--explain"]) { await PickList.Explain(Environment.GetEnvironmentVariable("ConnectionStrings__Orders")!); return; }\n' + anchor))
+    if variant != 'linq':
+        diagnostics = ('if (args is ["--describe", var directory]) { PickList.Describe(directory); return; }\n'
+                       'if (args is ["--explain"]) { await PickList.Explain(Environment.GetEnvironmentVariable("ConnectionStrings__Orders")!); return; }')
+        program.write_text(source.replace(anchor, diagnostics + '\n' + anchor))
     published = folder / 'published'
     subprocess.run(['dotnet', 'restore', '--locked-mode'], cwd=app, check=True)
     subprocess.run(['dotnet', 'publish', '--no-restore', '-c', 'Release', '-p:UseAppHost=false',
                     '-o', str(published)], cwd=app, check=True)
     schema = (baseline / 'cohesive/published/pick-schema.sql').read_text()
     (published / 'pick-schema.sql').write_text(schema + (HERE / 'sources.sql').read_text())
-    subprocess.run(['dotnet', str(published / 'Fulfillment.Application.dll'), '--describe', str(output)], check=True)
+    if variant != 'linq':
+        subprocess.run(['dotnet', str(published / 'Fulfillment.Application.dll'), '--describe', str(output)], check=True)
 
 
 if __name__ == '__main__':

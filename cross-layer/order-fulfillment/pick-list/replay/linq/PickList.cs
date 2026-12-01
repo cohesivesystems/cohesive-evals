@@ -1,8 +1,5 @@
-using Cohesive.Relations.IR;
 using Npgsql;
-using Cohesive.Adapters.Sql;
 using Cohesive.Adapters.Postgres;
-using Cohesive.Model;
 using Cohesive.Relations.Authoring;
 
 namespace Fulfillment.Application;
@@ -15,45 +12,18 @@ public static class PickList
         await using var migration = database.CreateCommand(await File.ReadAllTextAsync(
             Path.Combine(AppContext.BaseDirectory, "pick-schema.sql")));
         await migration.ExecuteNonQueryAsync();
-        var artifact = Compile();
-        app.MapGet("/locations/{id}/pick-list", async (string id, CancellationToken cancellation) =>
-        {
-            var statement = Bind(artifact, id);
-            await using var command = database.CreateCommand(statement.Text);
-            foreach (var parameter in statement.Parameters)
-                command.Parameters.AddWithValue(parameter.Value!);
-            await using var reader = await command.ExecuteReaderAsync(cancellation);
-            var rows = new List<Pick>(50);
-            while (await reader.ReadAsync(cancellation))
-                rows.Add(new(reader.GetString(reader.GetOrdinal(nameof(Pick.OrderId))),
-                    reader.GetInt32(reader.GetOrdinal(nameof(Pick.Priority)))));
-            return rows;
-        });
+        var pickList = Prepare(database);
+        app.MapGet("/locations/{id}/pick-list", (string id, CancellationToken ct) =>
+            pickList.ReadAsync(id, ct));
     }
 
-    public static async Task Explain(string connection)
-    {
-        await using var database = NpgsqlDataSource.Create(connection);
-        var statement = Bind(Compile(), "L00");
-        await using var command = database.CreateCommand("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement.Text);
-        foreach (var parameter in statement.Parameters)
-            command.Parameters.AddWithValue(parameter.Value!);
-        Console.WriteLine(await command.ExecuteScalarAsync());
-    }
+    const int PageSize = 50;
+    // The contract has no ID length limit. Allow a PostgreSQL text value and an int32 per row.
+    const long PageScalarBytes = PageSize * ((1L << 30) + sizeof(int));
 
-    public static void Describe(string directory) =>
-        File.WriteAllText(Path.Combine(directory, "compiled.sql"), Bind(Compile(), "L00").Text);
-
-    static SqlStatement Bind(PostgresRelationQueryCompiledArtifact artifact, string location) =>
-        artifact.Bind(new Dictionary<QueryParameterId, ObservationValue>
-        {
-            [new("location")] = ObservationValue.FromString(location)
-        });
-
-    static PostgresRelationQueryCompiledArtifact Compile()
-    {
-        return Warehouse.Prepare(BuildQuery());
-    }
+    internal static PostgresQueryReader<string, Pick[]> Prepare(NpgsqlDataSource database) =>
+        Warehouse.Bind(database, authority: "orders")
+            .Query(BuildQuery(), maximumRows: PageSize, maximumBytes: PageScalarBytes);
 
     static RelationQuery<string, Pick[]> BuildQuery()
     {
@@ -79,7 +49,7 @@ public static class PickList
             .Select(g => new Pick(g.Key.OrderId, g.Key.Priority))
             .OrderByDescending(p => p.Priority)
             .ThenBy(p => p.OrderId)
-            .Take(50)
+            .Take(PageSize)
             .BuildArrayQuery(new("warehouse/pick-list"), new("PickList"), location);
     }
 
