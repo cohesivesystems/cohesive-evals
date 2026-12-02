@@ -1,0 +1,23 @@
+--- a/PickContext.cs
++++ b/PickContext.cs
+@@ -18,7 +18,8 @@
+ internal sealed record StockLevel(
+     [property: Column("location")] string Location,
+     [property: Column("sku")] string Sku,
+-    [property: Column("units")] int Units);
++    [property: Column("units")] int Units,
++    [property: Column("quarantined")] bool Quarantined);
+ 
+ internal sealed class PickContext(DbContextOptions<PickContext> options) : DbContext(options)
+ {
+--- a/PickList.cs
++++ b/PickList.cs
+@@ -13,7 +13,7 @@
+             && db.Lines.Where(l => l.OrderId == o.Id)
+                 .GroupBy(l => l.Sku)
+                 .All(g => g.Sum(l => (long)l.Quantity) <=
+-                    (db.Stock.Where(s => s.Location == o.Location && s.Sku == g.Key)
++                    (db.Stock.Where(s => s.Location == o.Location && s.Sku == g.Key && !s.Quarantined)
+                         .Select(s => (int?)s.Units).FirstOrDefault() ?? 0)))
+             .OrderByDescending(o => o.Priority)
+             .ThenBy(o => EF.Functions.Collate(o.Id, "C"))
