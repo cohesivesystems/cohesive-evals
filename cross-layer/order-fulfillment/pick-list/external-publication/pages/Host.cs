@@ -13,7 +13,22 @@ if (args.Contains("--publish"))
     await Publisher.Build(db, target);
     return;
 }
+IndexWorker? worker = null;
+if (builder.Configuration.GetValue<bool>("IndexWorker"))
+{
+    var source = NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Orders")!);
+    builder.Services.AddSingleton(_ => source);
+    worker = new IndexWorker(source, elastic, index, Publisher.ForLocation(source));
+    await worker.Initialize(CancellationToken.None);
+    builder.Services.AddHostedService(_ => worker);
+}
 var app = builder.Build();
+if (worker != null)
+{
+    app.MapGet("/backfill", worker.Status);
+    app.MapPost("/backfill/{rate:int}", worker.Begin);
+    app.MapPut("/backfill/{rate:int}", worker.SetRate);
+}
 app.MapGet("/locations/{id}/pick-list", target.Read);
 await app.RunAsync();
 
