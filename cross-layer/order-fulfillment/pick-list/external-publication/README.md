@@ -16,3 +16,5 @@
 Record raw observations, target request evidence, generation/checkpoint history, component CPU/RSS and index write counts. Distinguish build/setup and unsupported capabilities from behavioral failures. Qualification should detect a publisher that evicts the eight ineligible orders without refilling the page, and an API that silently falls back to PostgreSQL. The PostgreSQL 50/58 check stays with the source-query pilot. For this task the external read evidence and ordered page hashes establish which store served the result.
 
 **Freeze verification.** Run `python3.13 -B publication_trace.py` from this directory. The 6,000 write/expected-hash pairs are derived from #76’s independent source-fact oracle. Reuse [#79's controls](../quarantine/golden.json) for untimed behavior. The 30 s recovery and 10 min rebuild deadlines are pilot criteria for these fixed outages, separate from the steady-state latency targets.
+
+[Initial Elasticsearch publication and cold-read qualification](pages/README.md) exercises the initial-build and external-store read gates in both conditions.
