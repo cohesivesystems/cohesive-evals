@@ -39,3 +39,16 @@ PYTHONPATH=. /tmp/pick-venv/bin/python -B "$p/controlled/verify.py" \
 ```
 
 Each trial writes the observed page digest, operating windows, checkpoint and promotion status, and a compressed series of scheduled-read, scheduled-commit and commit-to-visible latencies. Visibility polling runs every 100 ms and adds traffic beyond the scheduled 32 GET/s. Planned restarts are outside measured windows. Throughput counts completed baseline pages; incremental replacements are separate. Effective throughput can be below the configured ceiling because the worker waits between completed pages. Compare the short intervals as functional evidence of control.
+
+## Observed results
+
+| Source orders | Query | 16 pages/s cap | 4 cap | Paused | 32 cap | Worst window GET p99 | Worst window visibility p99 |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 100k | EF | 13.00 | 3.83 | 0 | 23.83 | 29.4 ms | 334.1 ms |
+| 100k | Cohesive | 13.83 | 4.00 | 0 | 23.99 | 16.3 ms | 130.7 ms |
+| 1M | Cohesive | 13.66 | 3.83 | 0 | 23.66 | 28.8 ms | 131.0 ms |
+| 1M | EF | 13.33 | 4.00 | 0 | 23.66 | 26.4 ms | 340.3 ms |
+
+Throughput columns are observed pages/s. Latencies round up to the next tenth of a millisecond and include the two-second drain windows when work continued through promotion. Each run accounted for 600 scheduled writes and 1,920 scheduled GETs, plus the visibility polls. All four preserved the paused generation and checkpoint, caught the offline writes, promoted exactly one alias and served all 1,058 final location checks from a cold reader. These are single runs per condition and scale. The common worker and short windows limit attribution of timing differences to the query implementation. [Results and raw windows](evidence/)
+
+The first development trial caught a real promotion defect. The Elastic client received two operations on a single action descriptor and retained both indexes behind the alias. Passing two action descriptors produced one atomic replacement. The verifier queries Elasticsearch for the alias membership independently of the worker's status.
