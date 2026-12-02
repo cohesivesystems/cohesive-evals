@@ -1,21 +1,26 @@
-# External publication capability audit
+# Publish the complete pick list per location
 
-SDK source `08e7bc47c5ec1bd6ccf3ff60501897d823399f65`. Both candidates start at evals `f54873ed4ee703b05582bed7d80a614a119b4fc6`.
+The endpoint and publication definition share `PickList.ByLocation`, a public `RelationQuery<string, Pick[]>`. The host prepares one typed PostgreSQL reader from that instance. The audit calls the same application method as the HTTP endpoint. [Application code](../replay/linq/PickList.cs) · [Published SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-f00e0028) · [SDK PR](https://github.com/cohesivesystems/cohesive/pull/610)
 
-| Question | Evidence | Consequence for implementation |
-|---|---|---|
-| Can Cohesive reuse the eligibility calculation? | #79 executes the quarantine-aware `RelationQuery<string, Pick[]>` through its prepared PostgreSQL reader. The audit compiled that same method and selected its complete aggregate output. | A publisher can invoke that reader with an affected location and use its entire ordered result. EF can invoke its existing LINQ query in the same way. |
-| Can the existing SDK derive publication directly from that terminal? | The generic materialization declaration built. Preparation with Aspire’s inverse-traversal policy returned `materialization.relation.outputUnsupported`, requiring one complete rooted Relation output. [Executable](audit/Program.cs) · [Observed diagnostic](audit/result.json) | The direct declaration cannot supply location impacts, page refill or an executable publication job on this pin. An explicit location-level recompute is a candidate approach. Any revised SDK gets a distinct pin and a fresh admission result. |
-| What can the target already do? | The Elasticsearch adapter implements isolated generations, versioned bulk writes and atomic read-alias publication. Aspire’s example hydrates an order-rooted relation, tracks a PostgreSQL replication position and catches up a shadow generation. Its example leaves promotion and scheduling to the host. [Target](https://github.com/cohesivesystems/cohesive/blob/08e7bc47/src/adapters/Cohesive.Adapters.Elastic/README.md) · [Aspire example](https://github.com/cohesivesystems/cohesive/blob/08e7bc47/eng/examples/aspire-first/OrderMaterialization/README.md) | These are reusable SDK components to evaluate. Live end-to-end publication of this location page, alias reads during source outages, and rebuild correctness still need qualification. |
-| Does the eval pin include the Elastic adapter? | The #77 [package manifest](../replay/linq/dependency-manifest.json) includes the PostgreSQL and Storage assemblies. It omits `Cohesive.Adapters.Elastic`. | For native target use, publish and checksum the matching adapter before candidate runs; keep package acquisition distinct from behavior. |
+| Source | How the publisher selects the location |
+|---|---|
+| Order | Preparation infers the route from the required `o.Location == location.Value` filter on the order source. A move recomputes both locations. |
+| Stock | The explicit typed route returns the stock image's location. |
+| Reservation line | The typed route resolves the image's order ID to its location. The audit keeps parent locations stable during reparenting. A live publisher must provide lookups at the appropriate before/after cut. |
 
-**Reproduce the admission check.** Build the quarantine-aware Cohesive host with the [#79 commands](../quarantine/README.md). From this directory, point the audit at the generated project:
+The audit rebuilt 33 keys on #79’s 100,000-order fixture, then exercised five committed changes. Each replacement used the actual typed PostgreSQL query. An independent oracle checked the exact keys written and complete ordered rows. Quarantine refilled eight positions at L00, release restored the page, order and reservation moves each refreshed L00 and L01, and the final control wrote an empty array. [Audit code](audit/Program.cs) · [Verifier](audit/verify.py) · [Observed page hashes](audit/result.json)
+
+The audit uses an in-memory replacement target to isolate publication routing and query reuse. The full pilot still has to qualify PostgreSQL change capture, checkpointing, an Elasticsearch target and read path, and recovery. Rebuild uses host-supplied key enumeration; an external publisher must coordinate this with the source cut and catch-up. Aspire's order-rooted example demonstrates generation isolation and retained-feed catch-up. [Aspire example](https://github.com/cohesivesystems/cohesive/blob/08e7bc47/eng/examples/aspire-first/OrderMaterialization/README.md) · [Frozen protocol](README.md)
+
+The original pin rejected this aggregate output through rooted inverse-impact preparation. The new per-input API uses the typed query directly. [Prior diagnostic](https://github.com/cohesivesystems/cohesive-evals/blob/fe41152/cross-layer/order-fulfillment/pick-list/external-publication/audit/result.json)
+
+## Reproduce
+
+Build the quarantine-aware host using the [quarantine build commands](../quarantine/README.md) in this revision. From the repo root and the pilot's Python environment:
 
 ```sh
-host=/tmp/quarantine-build/cohesive
-project="$host/src/Fulfillment.Application/Fulfillment.Application.csproj"
-dotnet restore audit/Audit.csproj -p:PickListProject="$project" --configfile "$host/NuGet.config"
-dotnet run --project audit/Audit.csproj -p:PickListProject="$project" --no-restore
+p=cross-layer/order-fulfillment/pick-list
+PYTHONPATH=. /tmp/pick-venv/bin/python -B "$p/external-publication/audit/verify.py" /tmp/quarantine-build/cohesive /tmp/per-input-audit
 ```
 
-This check runs offline through the SDK's public generic materialization API. Reflection is confined to invoking the host's private query factory. No database server or candidate changes are required for the audit.
+The verifier restores and builds the audit against the generated host, creates a fresh database, seeds the fixture, and compares the observed publications with independently computed pages. Use a fresh output directory.
