@@ -13,7 +13,7 @@ Use one application/container for both reader and indexing work. Initialize an a
 
 Kill and restart the worker while paused. Verify the retained generation and cursor and an additional offline commit. Resume, drain and promote within 10 min. Verify all pages, including changes committed after baseline started, the controls location and unknown location, using a cold reader. Observe the Elasticsearch read alias before and after promotion. Keep the earlier quiescent snapshot and 600-second steady-state gates separate. These short operating windows qualify scheduling behavior and do not estimate production capacity.
 
-## What this measures
+## Original shared-worker reference (#86)
 
 This is a controlled operating experiment. EF executes the existing LINQ query and Cohesive executes the existing prepared relation. Both use the same [worker](IndexWorker.cs), transactionally maintained [dirty-location queue](state.sql), Elasticsearch client and control endpoints. The direct writes in this workload are changes to stock. The reference worker observes that table. Order and reservation writes are outside this worker’s capture scope.
 
@@ -40,7 +40,7 @@ PYTHONPATH=. /tmp/pick-venv/bin/python -B "$p/controlled/verify.py" \
 
 Each trial writes the observed page digest, operating windows, checkpoint and promotion status, and a compressed series of scheduled-read, scheduled-commit and commit-to-visible latencies. Visibility polling runs every 100 ms and adds traffic beyond the scheduled 32 GET/s. Planned restarts are outside measured windows. Throughput counts completed baseline pages; incremental replacements are separate. Effective throughput can be below the configured ceiling because the worker waits between completed pages. Compare the short intervals as functional evidence of control.
 
-## Observed results
+## Original shared-worker observations
 
 | Source orders | Query | 16 pages/s cap | 4 cap | Paused | 32 cap | Worst window GET p99 | Worst window visibility p99 |
 |---:|---|---:|---:|---:|---:|---:|---:|
@@ -52,3 +52,12 @@ Each trial writes the observed page digest, operating windows, checkpoint and pr
 Throughput columns are observed pages/s. Latencies round up to the next tenth of a millisecond and include the two-second drain windows when work continued through promotion. Each run accounted for 600 scheduled writes and 1,920 scheduled GETs, plus the visibility polls. All four preserved the paused generation and checkpoint, caught the offline writes, promoted exactly one alias and served all 1,058 final location checks from a cold reader. These are single runs per condition and scale. The common worker and short windows limit attribution of timing differences to the query implementation. [Results and raw windows](evidence/)
 
 The first development trial caught a real promotion defect. The Elastic client received two operations on a single action descriptor and retained both indexes behind the alias. Passing two action descriptors produced one atomic replacement. The verifier queries Elasticsearch for the alias membership independently of the worker's status.
+
+
+## SDK-hosted replay
+
+The [Cohesive publisher](../pages/cohesive/Publisher.cs) now registers a PostgreSQL per-input index and an Elasticsearch page target. The [Cohesive host](../pages/cohesive/Program.cs) maps the same control and read endpoints. The conventional project alone compiles the original worker and trigger SQL. Both conditions compile the same Elasticsearch read handler. The workload, oracle, budgets, phase ordering, generation names and grader come from #86. The original observations above remain the shared-worker reference.
+
+The native worker establishes transaction-time capture before its initial scan. The frozen harness still prepopulates generation one before starting the worker, so the native worker revalidates it with an initial scan before serving. Timed phases begin after startup. Stock has a directly captured location key. Orders and reservation lines are explicitly fixed for this workload; the separate routing audit still exercises their moves.
+
+[SDK PR](https://github.com/cohesivesystems/cohesive/pull/612) · [Published eval packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-6d0a68dc) · [Replay evidence](sdk-replay/)
