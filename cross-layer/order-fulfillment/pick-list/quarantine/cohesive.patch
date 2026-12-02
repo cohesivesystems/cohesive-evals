@@ -18,3 +18,12 @@
  record Line(string OrderId, int Priority, string Location, string Sku, decimal Quantity);
  record Demand(string OrderId, int Priority, string Location, string Sku, decimal Required);
  record Checked(string OrderId, int Priority, bool Covered);
+--- a/sources.sql
++++ b/sources.sql
+@@ -13,5 +13,5 @@
+ SELECT reservation_id AS id, order_id, sku, quantity::numeric(28,0) AS quantity
+ FROM cohesive_reservations WHERE partition_key = 'local';
+ CREATE OR REPLACE VIEW replay_stock AS
+-SELECT jsonb_build_array(location, sku)::text AS id, location, sku, units::numeric(28,0) AS units
++SELECT jsonb_build_array(location, sku)::text AS id, location, sku, units::numeric(28,0) AS units, quarantined
+ FROM pick_stock;

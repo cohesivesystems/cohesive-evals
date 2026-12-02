@@ -40,3 +40,5 @@ Use fresh output directories. A short plumbing check can use `--smoke --scales 4
 [Protocol](protocol.md) · [Frozen fixture and independent oracle](workload.py) · [Expected hashes](golden.json)
 
 [EF Core comparison with the typed Cohesive relation](replay/ef/README.md)
+
+[Location-specific quarantine evolution and comparison](quarantine/README.md)

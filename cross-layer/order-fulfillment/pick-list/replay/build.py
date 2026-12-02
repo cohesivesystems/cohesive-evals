@@ -23,7 +23,7 @@ def install_sdk(folder, app, pin):
     shutil.copyfile(pin / 'packages.lock.json', app / 'packages.lock.json')
 
 
-def build(baseline, output, variant=None):
+def build(baseline, output, variant=None, quarantine=False):
     """Replace only the read endpoint on a disposable host, optionally installing the ranked compiler SDK."""
     folder = output / 'cohesive'
     shutil.copytree(baseline / 'cohesive', folder, ignore=shutil.ignore_patterns('bin', 'obj', 'published'))
@@ -32,6 +32,11 @@ def build(baseline, output, variant=None):
         install_sdk(folder, app, HERE / variant)
     source_folder = HERE / 'linq' if variant == 'linq' else HERE
     shutil.copyfile(source_folder / 'PickList.cs', app / 'PickList.cs')
+    shutil.copyfile(HERE / 'sources.sql', app / 'sources.sql')
+    if quarantine:
+        if variant != 'linq':
+            raise ValueError('Quarantine uses the typed LINQ reader checkpoint')
+        subprocess.run(['git', 'apply', '--no-index', str(HERE.parent / 'quarantine/cohesive.patch')], cwd=app, check=True)
     program = app / 'Program.cs'
     anchor = 'var builder = WebApplication.CreateBuilder(args);'
     source = program.read_text()
@@ -46,7 +51,9 @@ def build(baseline, output, variant=None):
     subprocess.run(['dotnet', 'publish', '--no-restore', '-c', 'Release', '-p:UseAppHost=false',
                     '-o', str(published)], cwd=app, check=True)
     schema = (baseline / 'cohesive/published/pick-schema.sql').read_text()
-    (published / 'pick-schema.sql').write_text(schema + (HERE / 'sources.sql').read_text())
+    if quarantine:
+        schema += (HERE.parent / 'quarantine/stock.sql').read_text()
+    (published / 'pick-schema.sql').write_text(schema + (app / 'sources.sql').read_text())
     if variant != 'linq':
         subprocess.run(['dotnet', str(published / 'Fulfillment.Application.dll'), '--describe', str(output)], check=True)
 
@@ -58,5 +65,6 @@ if __name__ == '__main__':
     sdk = parser.add_mutually_exclusive_group()
     sdk.add_argument('--ranked', dest='variant', action='store_const', const='ranked')
     sdk.add_argument('--linq', dest='variant', action='store_const', const='linq')
+    parser.add_argument('--quarantine', action='store_true')
     args = parser.parse_args()
-    build(args.baseline.resolve(), args.output.resolve(), args.variant)
+    build(args.baseline.resolve(), args.output.resolve(), args.variant, args.quarantine)
