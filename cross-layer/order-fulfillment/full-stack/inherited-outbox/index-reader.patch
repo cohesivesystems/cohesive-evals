@@ -1,0 +1,24 @@
+--- a/src/Fulfillment.Application/WarehousePublication.cs
++++ b/src/Fulfillment.Application/WarehousePublication.cs
+@@ -67,6 +67,8 @@
+         await using var tx = await conn.BeginTransactionAsync(ct);
+         await using var control = new NpgsqlCommand("SELECT active FROM pick_publication FOR UPDATE",conn,tx);
+         if (await control.ExecuteScalarAsync(ct) is not bool published) return false;
++        await using var events = new NpgsqlCommand("SELECT index_warehouse_line_events()", conn, tx);
++        await events.ExecuteNonQueryAsync(ct);
+         await using var claim = new NpgsqlCommand("""
+             DELETE FROM pick_dirty WHERE location=(SELECT location FROM pick_dirty ORDER BY location LIMIT 1 FOR UPDATE)
+             RETURNING location
+@@ -78,7 +80,11 @@
+             await tx.CommitAsync(ct);
+             return true;
+         }
+-        if (published) return false;
++        if (published)
++        {
++            await tx.CommitAsync(ct);
++            return false;
++        }
+         // A writer must commit both the source change and its dirty marker before or after this cut.
+         await using var fence = new NpgsqlCommand("LOCK TABLE pick_dirty IN SHARE MODE",conn,tx);
+         await fence.ExecuteNonQueryAsync(ct);
