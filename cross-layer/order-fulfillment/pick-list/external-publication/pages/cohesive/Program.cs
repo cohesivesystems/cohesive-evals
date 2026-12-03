@@ -21,7 +21,11 @@ var indexing = builder.Configuration.GetValue<bool>("IndexWorker");
 if (indexing)
 {
     builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Orders")!));
-    builder.Services.AddSingleton(sp => Publisher.Host(sp.GetRequiredService<NpgsqlDataSource>(), new(elastic, index)));
+    builder.Services.AddSingleton(sp =>
+    {
+        var host = Publisher.Host(sp.GetRequiredService<NpgsqlDataSource>(), new(elastic, index));
+        return builder.Configuration.GetValue<bool>("IndexReplicatedWrites") ? host.IncludeReplicatedWrites() : host;
+    });
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PostgresPerInputIndex<Pick[]>>());
 }
 
