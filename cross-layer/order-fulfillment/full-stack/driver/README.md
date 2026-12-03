@@ -31,3 +31,5 @@ The two shell arms must return the exact working directory, Linux kernel name an
 ### Independent step-one oracle
 
 `python3 -m unittest discover -s cross-layer/order-fulfillment/full-stack/driver` checks the worked release example and all 468 outgoing command edges of the 26 reachable states for this three-unit fixture. Quantities include −1 through 4 and the maximum signed 32-bit integer. This finite check covers the specified sequential model. Test candidate binaries separately against the same expected outcomes, including concurrent writes, migration and restart.
+
+For the participant-side database check, run `check_author_database.py WORKSPACES REPORT`. Each application cold-builds inside its isolated shell and reads the carried order through its own HTTP endpoint. PostgreSQL shares that shell's loopback interface. No database port is published on the host. [Observed state in all three shells](evidence/carried-database.json)
