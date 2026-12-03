@@ -1,0 +1,28 @@
+CREATE TABLE IF NOT EXISTS pick_sync (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    active integer NOT NULL DEFAULT 1,
+    building integer,
+    pages_per_second integer NOT NULL DEFAULT 0 CHECK (pages_per_second >= 0),
+    completed integer NOT NULL DEFAULT 0,
+    next_page timestamptz NOT NULL DEFAULT '-infinity'
+);
+INSERT INTO pick_sync(singleton) VALUES (true) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS pick_backfill (location text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS pick_dirty (location text PRIMARY KEY, touched_at timestamptz NOT NULL);
+
+-- Capture the stock transaction even when the writer uses SQL directly.
+CREATE OR REPLACE FUNCTION pick_stock_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        INSERT INTO pick_dirty VALUES (OLD.location, clock_timestamp())
+        ON CONFLICT (location) DO UPDATE SET touched_at = excluded.touched_at;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        INSERT INTO pick_dirty VALUES (NEW.location, clock_timestamp())
+        ON CONFLICT (location) DO UPDATE SET touched_at = excluded.touched_at;
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER pick_stock_changed AFTER INSERT OR UPDATE OR DELETE ON pick_stock
+FOR EACH ROW EXECUTE FUNCTION pick_stock_changed();

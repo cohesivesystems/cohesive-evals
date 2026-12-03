@@ -18,3 +18,5 @@ Record raw observations, target request evidence, generation/checkpoint history,
 **Freeze verification.** Run `python3.13 -B publication_trace.py` from this directory. The 6,000 write/expected-hash pairs are derived from #76’s independent source-fact oracle. Reuse [#79's controls](../quarantine/golden.json) for untimed behavior. The 30 s recovery and 10 min rebuild deadlines are pilot criteria for these fixed outages, separate from the steady-state latency targets.
 
 [Initial Elasticsearch publication and cold-read qualification](pages/README.md) exercises the initial-build and external-store read gates in both conditions.
+
+[Freshness during controlled backfill](controlled/README.md) adds a live foreground workload during rebuild, with independently adjustable backfill pacing, restart and promotion checks.
