@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
 from agent_calibration import controller, rpc
@@ -117,6 +118,9 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
     logical = bool(stage and checkpoint.get("logicalReplication"))
     if logical:
         extra += ["-e", "Shippable__PositionKey=" + checkpoint["fixturePositionKey"]]
+    planner = bool(stage and checkpoint.get("productPlanner"))
+    if planner:
+        extra.extend(["-e", "Planner__Endpoint=http://127.0.0.1:8484", "-e", "Planner__Model=dispatch-planner"])
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":
@@ -146,7 +150,13 @@ and check its contents before inspecting the new snapshot.
                 raise ValueError("Inherited provider ledger digest mismatch")
             provider = vendor(container, output / "provider-ledger.json", initial=previous_ledger) if partner else nullcontext()
             processor = vendor(container, output / "payment-ledger.json", payment=True) if payment else nullcontext()
-            with carried_database(container, archive, digest, output / "database.dump", logical=logical), elastic, provider, processor:
+            if planner:
+                sys.path.insert(0, str(HERE.parent / "shipment-planner"))
+                from gateway import gateway
+                inference = gateway(container, output / "planner-transcript.jsonl")
+            else:
+                inference = nullcontext()
+            with carried_database(container, archive, digest, output / "database.dump", logical=logical), elastic, provider, processor, inference:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
