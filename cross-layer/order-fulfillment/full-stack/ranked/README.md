@@ -7,3 +7,13 @@ Each of the three participants starts with its own upgraded database from step 2
 The deterministic qualification fixture contains 120 added orders. It puts two Unicode identifiers at the 50th-place tie, reduces physical stock below a repeated SKU's combined demand, moves a ranked order across locations and grants a held order its allowance in two increments. The cancelled legacy order and its inventory credit must survive restart. The inherited conventional host fails the first complete-page comparison with HTTP 404.
 
 Each author receives 45 minutes or 100,000 reported model tokens, whichever comes first, using the existing fresh-session driver. Retain the earlier PRs' qualification evidence separately from each new submission's behavior.
+
+## Fresh authoring results
+
+| Arm | Time | Total model tokens | Frozen submission |
+|---|---:|---:|---|
+| Conventional | 35.1 s | 117,063 | Passed all 15 ranked-page and continuity checks. SQL computes demand and coverage in one statement. C# sorts eligible rows with StringComparer.Ordinal before taking 50. |
+| Cohesive | 24.0 s | 118,928 | No source change. The first page returned 404. |
+| Cohesive + MCP | 16.5 s | 115,372 | Queried the semantic workspace. No source change. The first page returned 404. |
+
+The controller stopped each author on the first reported token count at or above 100,000, including cached inputs. All three exhausted this limit long before 45 minutes. Conventional produced a working read endpoint but omitted participant tests and SUBMISSION.md. The two 404s tell us the authors did not implement the feature within this budget. The experiment did not measure a Cohesive query's correctness or speed.

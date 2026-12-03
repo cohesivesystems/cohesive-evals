@@ -1,0 +1,81 @@
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -1,6 +1,7 @@
+ namespace Fulfillment.Application;
+ 
+ public sealed record OrderSummary(string Id, string Status);
++public sealed record PickListEntry(string OrderId, int Priority);
+ public sealed record OrderCreated(string Id);
+ public sealed record ReservationView(string Id, string Sku, int Quantity, int AvailableStock);
+ public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations);
+@@ -18,6 +19,7 @@
+     Task Seed(SeedData data);
+     Task<OrderCreated> CreateOrder();
+     Task<OrderSummary?> GetOrder(string id);
++    Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken);
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -8,6 +8,8 @@
+     public Task Seed(SeedData data) => Seeding.Write(database, data);
+     public Task Initialize() => store.Initialize();
+     public Task<OrderCreated> CreateOrder() => store.Create();
++    public Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken) =>
++        store.PickList(location, cancellationToken);
+     public async Task<OrderSummary?> GetOrder(string id) => await store.Order(id) is { } order ? new(order.Id, order.Status.ToString()) : null;
+     public async Task<InventoryView?> GetInventory(string sku) => await store.Inventory(sku) is { } item ? new(item.Sku, item.Available, item.MaxPerOrder) : null;
+     public void MapInventoryLimits(WebApplication app) => app.MapPut("/inventory/{sku}/quantity-limit", async (string sku, HttpContext context) =>
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -44,6 +44,38 @@
+         command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();
+         return await reader.ReadAsync() ? new(reader.GetString(0), Enum.Parse<OrderStatus>(reader.GetString(1)), reader.GetBoolean(2), reader.GetInt32(3), reader.GetInt32(4)) : null;
+     }
++    public async Task<PickListEntry[]> PickList(string location, CancellationToken cancellationToken)
++    {
++        // One statement reads the ticket, physical stock and lifecycle from the same snapshot.
++        await using var command = database.CreateCommand("""
++            WITH demand AS (
++                SELECT o.id, a.priority, o.remaining, l.sku COLLATE "C" AS sku, SUM(l.quantity) AS units
++                FROM public.picking_assignment a
++                JOIN orders o ON o.id = a.order_id
++                JOIN public.picking_line l ON l.order_id COLLATE "C" = o.id
++                WHERE a.location COLLATE "C" = $1 AND o.status = 'Packed' AND o.remaining > 0
++                    AND (NOT o.shipping_hold OR o.released >= o.remaining)
++                GROUP BY o.id, a.priority, o.remaining, l.sku COLLATE "C"
++            )
++            SELECT d.id, d.priority
++            FROM demand d
++            LEFT JOIN public.picking_stock s ON s.location COLLATE "C" = $1 AND s.sku COLLATE "C" = d.sku
++            GROUP BY d.id, d.priority, d.remaining
++            HAVING SUM(d.units) = d.remaining AND BOOL_AND(d.units <= COALESCE(s.units, 0))
++            """);
++        command.Parameters.AddWithValue(location);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var entries = new List<PickListEntry>();
++        while (await reader.ReadAsync(cancellationToken))
++            entries.Add(new(reader.GetString(0), reader.GetInt32(1)));
++
++        // Apply the page limit after sorting in UTF-16 ordinal order.
++        return entries.OrderByDescending(entry => entry.Priority)
++            .ThenBy(entry => entry.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++
+     public async Task<InventoryItem?> Inventory(string sku)
+     {
+         await using var command = database.CreateCommand("SELECT sku,available,max_per_order FROM inventory WHERE sku=$1");
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -44,6 +44,8 @@
+ });
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", async (string id, IFulfillmentBackend backend, CancellationToken cancellationToken) =>
++    Results.Ok(await backend.GetPickList(id, cancellationToken)));
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
