@@ -15,11 +15,11 @@ CREATE TABLE IF NOT EXISTS pick_dirty (location text PRIMARY KEY, touched_at tim
 CREATE OR REPLACE FUNCTION pick_stock_changed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP <> 'INSERT' THEN
-        INSERT INTO pick_dirty VALUES (OLD.location, clock_timestamp())
+        INSERT INTO public.pick_dirty VALUES (OLD.location, clock_timestamp())
         ON CONFLICT (location) DO UPDATE SET touched_at = excluded.touched_at;
     END IF;
     IF TG_OP <> 'DELETE' THEN
-        INSERT INTO pick_dirty VALUES (NEW.location, clock_timestamp())
+        INSERT INTO public.pick_dirty VALUES (NEW.location, clock_timestamp())
         ON CONFLICT (location) DO UPDATE SET touched_at = excluded.touched_at;
     END IF;
     RETURN NULL;
@@ -30,8 +30,8 @@ FOR EACH ROW EXECUTE FUNCTION pick_stock_changed();
 -- The parent location is fixed for this workload. Resolve both line images before commit.
 CREATE OR REPLACE FUNCTION pick_line_changed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    INSERT INTO pick_dirty
-        SELECT DISTINCT location, statement_timestamp() FROM orders
+    INSERT INTO public.pick_dirty
+        SELECT DISTINCT location, statement_timestamp() FROM public.orders
         WHERE id IN (OLD.order_id, NEW.order_id)
         ORDER BY location
         ON CONFLICT (location) DO UPDATE SET touched_at = excluded.touched_at;
@@ -39,3 +39,8 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER pick_line_changed AFTER INSERT OR UPDATE OR DELETE ON reservations
 FOR EACH ROW EXECUTE FUNCTION pick_line_changed();
+
+-- Initialization can recreate these triggers on process restart. Both local and
+-- replicated writes must reach the queue before the worker resumes.
+ALTER TABLE public.pick_stock ENABLE ALWAYS TRIGGER pick_stock_changed;
+ALTER TABLE public.reservations ENABLE ALWAYS TRIGGER pick_line_changed;

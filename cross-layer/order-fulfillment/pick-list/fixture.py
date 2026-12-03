@@ -23,7 +23,7 @@ def port(container, internal):
 
 
 @contextmanager
-def hosts(published, out):
+def hosts(published, out, *, postgres_args=()):
     """Start isolated capped containers and preserve logs plus deployment metadata on exit."""
     name = 'pick-' + uuid4().hex[:10]
     pg, app = name + '-pg', name + '-app'
@@ -32,7 +32,7 @@ def hosts(published, out):
     try:
         docker('run', '-d', '--name', pg, '--network', name, '--network-alias', 'db',
                '--cpus', '2', '--memory', '4g', '--memory-swap', '4g', '-p', '127.0.0.1::5432',
-               '-e', 'POSTGRES_DB=orders', '-e', 'POSTGRES_PASSWORD=fixture', PG)
+               '-e', 'POSTGRES_DB=orders', '-e', 'POSTGRES_PASSWORD=fixture', PG, *postgres_args)
         created.append(pg)
         for _ in range(120):
             try:
