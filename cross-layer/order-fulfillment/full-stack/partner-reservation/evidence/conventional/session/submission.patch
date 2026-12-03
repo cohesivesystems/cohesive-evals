@@ -1,0 +1,221 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -27,6 +27,12 @@
+             CREATE TABLE IF NOT EXISTS reservations(id text COLLATE "C" PRIMARY KEY, order_id text COLLATE "C" NOT NULL REFERENCES orders(id),
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
+             CREATE INDEX IF NOT EXISTS reservations_order_id_idx ON reservations(order_id);
++            CREATE TABLE IF NOT EXISTS partner_reservations(
++                order_id text COLLATE "C" PRIMARY KEY REFERENCES orders(id),
++                sku bytea NOT NULL CHECK(octet_length(sku) > 0), quantity integer NOT NULL CHECK(quantity > 0),
++                provider_key text NOT NULL UNIQUE, provider_reference text);
++            CREATE INDEX IF NOT EXISTS partner_reservations_pending_idx ON partner_reservations(order_id)
++                WHERE provider_reference IS NULL;
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+             """);
+         await command.ExecuteNonQueryAsync();
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -0,0 +1,82 @@
++using System.Text;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
++internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent);
++internal sealed record PartnerReservationView(string State, string? Reference, int Revision);
++
++internal sealed class PartnerReservationStore(NpgsqlDataSource database)
++{
++    public async Task<int> Admit(PartnerIntent intent)
++    {
++        // Store UTF-8 bytes so all JSON strings (including embedded NULs) round-trip.
++        var sku = Encoding.UTF8.GetBytes(intent.Sku);
++        await using var insert = database.CreateCommand("""
++            INSERT INTO partner_reservations (order_id, sku, quantity, provider_key)
++            SELECT id, $2, $3, $4 FROM orders WHERE id = $1
++            ON CONFLICT (order_id) DO NOTHING
++            """);
++        insert.Parameters.AddWithValue(intent.OrderId);
++        insert.Parameters.AddWithValue(sku);
++        insert.Parameters.AddWithValue(intent.Quantity);
++        insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
++        if (await insert.ExecuteNonQueryAsync() == 1) return StatusCodes.Status202Accepted;
++
++        // A separate statement gets a fresh snapshot if the insert waited on concurrent admission.
++        await using var read = database.CreateCommand("""
++            SELECT sku = $2 AND quantity = $3 FROM partner_reservations WHERE order_id = $1
++            """);
++        read.Parameters.AddWithValue(intent.OrderId);
++        read.Parameters.AddWithValue(sku);
++        read.Parameters.AddWithValue(intent.Quantity);
++        return (await read.ExecuteScalarAsync()) switch
++        {
++            true => StatusCodes.Status202Accepted,
++            false => StatusCodes.Status409Conflict,
++            _ => StatusCodes.Status404NotFound
++        };
++    }
++
++    public async Task<PartnerReservationView?> Read(string orderId)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT provider_reference FROM partner_reservations WHERE order_id = $1
++            """);
++        command.Parameters.AddWithValue(orderId);
++        return (await command.ExecuteScalarAsync()) switch
++        {
++            string reference => new("Reserved", reference, 1),
++            DBNull => new("Pending", null, 0),
++            _ => null
++        };
++    }
++
++    public async Task<List<PendingPartnerReservation>> ReadPending(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT provider_key, order_id, sku, quantity FROM partner_reservations
++            WHERE provider_reference IS NULL
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var pending = new List<PendingPartnerReservation>();
++        while (await reader.ReadAsync(cancellationToken))
++        {
++            pending.Add(new(reader.GetString(0),
++                new(reader.GetString(1), Encoding.UTF8.GetString(reader.GetFieldValue<byte[]>(2)), reader.GetInt32(3))));
++        }
++        return pending;
++    }
++
++    public async Task Complete(string key, string reference, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations SET provider_reference = $2
++            WHERE provider_key = $1 AND provider_reference IS NULL
++            """);
++        command.Parameters.AddWithValue(key);
++        command.Parameters.AddWithValue(reference);
++        await command.ExecuteNonQueryAsync(cancellationToken);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -0,0 +1,94 @@
++using System.Net;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PartnerReservations(
++    PartnerReservationStore store,
++    IHttpClientFactory clients,
++    ILogger<PartnerReservations> logger) : BackgroundService
++{
++    private sealed record Request(string Sku, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity);
++    private sealed record ProviderReply(string? Reference);
++
++    public static void Map(WebApplication app)
++    {
++        const string route = "/orders/{id}/partner-reservation";
++        app.MapPost(route, async (string id, Request request, PartnerReservationStore store) =>
++        {
++            if (string.IsNullOrWhiteSpace(request.Sku) || request.Quantity <= 0)
++                return Results.BadRequest();
++
++            return Results.StatusCode(await store.Admit(new(id, request.Sku, request.Quantity)));
++        });
++        app.MapGet(route, async (string id, PartnerReservationStore store) =>
++            await store.Read(id) is { } reservation ? Results.Ok(reservation) : Results.NotFound());
++    }
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                var pending = await store.ReadPending(stoppingToken);
++                await Parallel.ForEachAsync(pending, new ParallelOptions
++                {
++                    MaxDegreeOfParallelism = 8,
++                    CancellationToken = stoppingToken
++                }, Reconcile);
++            }
++            catch (NpgsqlException ex)
++            {
++                logger.LogWarning(ex, "Could not read pending partner reservations.");
++            }
++            await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken);
++        }
++    }
++
++    private async ValueTask Reconcile(PendingPartnerReservation pending, CancellationToken cancellationToken)
++    {
++        try
++        {
++            using var client = clients.CreateClient("PartnerInventory");
++            using var lookup = await client.GetAsync(
++                $"reservations/by-key/{Uri.EscapeDataString(pending.Key)}", cancellationToken);
++
++            string? reference;
++            if (lookup.StatusCode == HttpStatusCode.OK)
++            {
++                reference = await ReadReference(lookup, cancellationToken);
++            }
++            else if (lookup.StatusCode == HttpStatusCode.NotFound)
++            {
++                using var request = new HttpRequestMessage(HttpMethod.Post, "reservations")
++                {
++                    Content = JsonContent.Create(pending.Intent)
++                };
++                request.Headers.Add("Idempotency-Key", pending.Key);
++                using var reply = await client.SendAsync(request, cancellationToken);
++                if (reply.StatusCode == HttpStatusCode.Conflict)
++                    logger.LogError("Partner rejected the stored idempotency key {Key}.", pending.Key);
++                if (reply.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK)) return;
++                reference = await ReadReference(reply, cancellationToken);
++            }
++            else
++            {
++                return;
++            }
++
++            if (!string.IsNullOrEmpty(reference))
++                await store.Complete(pending.Key, reference, cancellationToken);
++        }
++        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
++            ex is HttpRequestException or OperationCanceledException or JsonException or NpgsqlException)
++        {
++            logger.LogDebug(ex, "Partner reservation {Key} remains pending.", pending.Key);
++        }
++    }
++
++    private static async Task<string?> ReadReference(HttpResponseMessage response, CancellationToken cancellationToken) =>
++        (await response.Content.ReadFromJsonAsync<ProviderReply>(cancellationToken))?.Reference;
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -24,6 +24,13 @@
+ builder.Services.AddHostedService(p => p.GetRequiredService<WarehousePublication>());
+ builder.Services.AddSingleton<ReadReviews>(p => ReviewReader.Prepare(p.GetRequiredService<NpgsqlDataSource>()));
+ builder.Services.AddHostedService<ReviewService>();
++builder.Services.AddSingleton<PartnerReservationStore>();
++builder.Services.AddHttpClient("PartnerInventory", client =>
++{
++    client.BaseAddress = new Uri("http://127.0.0.1:8181/");
++    client.Timeout = TimeSpan.FromSeconds(1);
++}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++builder.Services.AddHostedService<PartnerReservations>();
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration.GetValue<bool>("migrate-only"))
+@@ -44,6 +51,7 @@
+     return;
+ }
+ HistoryImport.Map(app);
++PartnerReservations.Map(app);
+ WarehousePublication.Map(app);
+ ReviewService.Map(app);
+ HostSetup.Configure(app);
