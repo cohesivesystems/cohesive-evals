@@ -121,6 +121,9 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
     planner = bool(stage and checkpoint.get("productPlanner"))
     if planner:
         extra.extend(["-e", "Planner__Endpoint=http://127.0.0.1:8484", "-e", "Planner__Model=dispatch-planner"])
+    scheduler = checkpoint.get("schedulerImage") if stage else None
+    if scheduler:
+        extra.extend(["-e", "ConnectionStrings__Scheduler=Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"])
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":
@@ -156,7 +159,13 @@ and check its contents before inspecting the new snapshot.
                 inference = gateway(container, output / "planner-transcript.jsonl")
             else:
                 inference = nullcontext()
-            with carried_database(container, archive, digest, output / "database.dump", logical=logical), elastic, provider, processor, inference:
+            if scheduler:
+                sys.path.insert(0, str(HERE.parents[3]))
+                from cohesive_evals.runtime import durable_task_scheduler
+                durable = durable_task_scheduler(scheduler, participant=container)
+            else:
+                durable = nullcontext()
+            with carried_database(container, archive, digest, output / "database.dump", logical=logical), elastic, provider, processor, inference, durable:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
