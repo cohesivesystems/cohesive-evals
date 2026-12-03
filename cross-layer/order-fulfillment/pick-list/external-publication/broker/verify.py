@@ -131,6 +131,15 @@ async def scenario(
     await reviews([])
     if before != await versions():
         raise AssertionError("rollback/target-rewrite")
+    async def replica_versions():
+        """Read both stored revisions directly at fences, independently of the SDK writer."""
+        query = """SELECT observation_version FROM cohesive_reservations
+                   WHERE reservation_id='moving' AND partition_key='local'"""
+        return {name: await db.fetchval(query) for name, db in (("indexing", idx), ("workflow", wf))}
+
+    mapped = lines == "cohesive_reservations"
+    if mapped:
+        pre_duplicate = await replica_versions()
     await start("stop-workflow")
 
     async def drained():
@@ -176,6 +185,11 @@ async def scenario(
     result["brokerDuplicate"] = dict(eventId=duplicate_id, offsets=offsets)
     await start("workflow")
     await reached(wf, 3)
+    if mapped:
+        after_duplicate = await replica_versions()
+        if any(after_duplicate[name] != version + 1 for name, version in pre_duplicate.items()):
+            raise AssertionError(f"broker/duplicate-version: {pre_duplicate} -> {after_duplicate}")
+        result["storedVersions"] = dict(before=pre_duplicate, after=after_duplicate)
     forward, reverse = ("A01", "C01"), ("C01", "A01")
     await reviews([forward])
     await start("stop-indexing")
@@ -414,7 +428,7 @@ async def trial(arm, args, folder):
                     container(
                         network,
                         "-v",
-                        f"{args.delivery}:/app:ro",
+                        f"{args.delivery / arm}:/app:ro",
                         "-e",
                         f"Database=Host=db;Database={database};Username=postgres;Password=fixture",
                         "-e",

@@ -51,13 +51,7 @@ if (mode == "relay")
     }
 }
 if (mode is not ("workflow" or "indexing")) throw new ArgumentException("Unknown subscriber");
-var native = Get("Condition") switch { "cohesive" => true, "ef" => false, _ => throw new ArgumentException("Unknown condition") };
-var table = native ? "cohesive_reservations" : "reservations";
-var identity = native ? "reservation_id" : "id";
-var key = native ? "partition_key,reservation_id" : "id";
-var scope = native ? " AND partition_key='local'" : "";
-var extraColumns = native ? ",partition_key,observation_version" : "";
-var extraValues = native ? ",'local',0" : "";
+var reservations = new ReservationReplica();
 await using (var setup = db.CreateCommand("""
     CREATE TABLE IF NOT EXISTS warehouse_inbox(event_id uuid PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS warehouse_fence(n int PRIMARY KEY);
@@ -89,27 +83,21 @@ while (true)
         }
         else
         {
-            await using var role = new NpgsqlCommand("SET LOCAL session_replication_role=replica",conn,tx);
-            await role.ExecuteNonQueryAsync();
-            var after = body.GetProperty("after");
-            var deleted = after.ValueKind == JsonValueKind.Null;
-            var image = deleted ? body.GetProperty("before") : after;
-            var sql = deleted
-                ? $"DELETE FROM {table} WHERE {identity}=$1{scope}"
-                : $"INSERT INTO {table}({identity},order_id,sku,quantity{extraColumns}) VALUES($1,$2,$3,$4{extraValues}) "
-                  + $"ON CONFLICT ({key}) DO UPDATE SET order_id=EXCLUDED.order_id,sku=EXCLUDED.sku,quantity=EXCLUDED.quantity"
-                  + (native ? $",observation_version={table}.observation_version+1" : "");
-            await using var write = new NpgsqlCommand(sql,conn,tx);
-            write.Parameters.AddWithValue(image.GetProperty("id").GetString()!);
-            if (!deleted)
-            {
-                write.Parameters.AddWithValue(image.GetProperty("orderId").GetString()!);
-                write.Parameters.AddWithValue(image.GetProperty("sku").GetString()!);
-                write.Parameters.AddWithValue(image.GetProperty("quantity").GetInt32());
-            }
-            await write.ExecuteNonQueryAsync();
+            var change = body.Deserialize<LineChange>(Wire.Json)
+                ?? throw new InvalidDataException("Missing reservation change.");
+            await reservations.ApplyAsync(tx, change);
         }
     }
     await tx.CommitAsync();
     consumer.Commit(record);
+}
+
+internal sealed record LineImage(string Id, string OrderId, string Sku, int Quantity);
+internal sealed record LineChange(LineImage? Before, LineImage? After)
+{
+    public string DeletedId => Before?.Id ?? throw new InvalidDataException("Delete requires a before image.");
+}
+internal static class Wire
+{
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 }

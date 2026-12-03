@@ -7,7 +7,7 @@
 | Responsibility | Conventional | Cohesive |
 |---|---|---|
 | Capture | Trigger stores old/new logical line images and a stable event UUID in the writer's transaction. Binds the physical conventional line ID. | Same trigger and wire contract; binds the Cohesive reservation ID and local partition. |
-| Delivery | One Npgsql relay reads pending events and uses Confluent.Kafka to publish. Two consumer groups each atomically insert an inbox ID and apply the event to their local PostgreSQL projection. Broker offset commit follows the database commit. | Same transport, relay and consumer code. The subscriber maps the logical image to its storage columns. |
+| Delivery | One Npgsql relay reads pending events and uses Confluent.Kafka to publish. Two consumer groups each atomically insert an inbox ID and apply the event to their local PostgreSQL projection. Broker offset commit follows the database commit. | Same transport, relay and inbox. The subscriber converts the wire image to a Reservation. The SDK applies it through the host’s existing PostgreSQL mapping in the inbox transaction. |
 | Indexing | Existing EF query, conventional dirty-location trigger and index worker. | Existing typed relation, relation-derived routing, SDK index worker and replica-trigger enrollment. |
 | Workflow | Existing fulfillment review trigger records a committed reassignment. | Same. |
 
@@ -17,6 +17,8 @@ The Kafka record key is the stable event UUID. Values expose old/new line ID, or
 
 The grader stops the review group, pauses the publisher after broker acknowledgment, verifies the source progress is still uncommitted, and kills that process. A fresh producer publishes the same event again. The grader reads the broker log independently to check distinct offsets for the same UUID and verifies all four distinct committed line changes, including the initial quantity update. Both groups see the same logical history. The three committed moves produce three review items. Page checks include all 50 rows and priorities for A, C and U. The active alias and U's document version stay fixed.
 
+In the mapped-writer run, Kafka offsets 3 and 4 contain the same event. Independent SQL reads at the surrounding fences found version 1 before and version 2 afterward in both the indexing and workflow databases. [Released SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-f38efb91)
+
 The initial handoff uses a quiescent seeded writer. PostgreSQL replication still supplies other index inputs; reservation updates after cutover travel through the broker. This is a local development reference. The test covers single-node restart and duplicate delivery, and measures neither production availability nor throughput. Adding the broker mainly exercised shared delivery infrastructure; the earlier relation and worker pilots contain the indexing-specific implementation differences.
 
 ## Reproduce
@@ -25,7 +27,9 @@ Build the [inherited hosts and pages](../controlled/README.md#reproduce) using t
 
 ```sh
 p=cross-layer/order-fulfillment/pick-list/external-publication/broker
-dotnet restore "$p/worker/Delivery.csproj" --locked-mode
-dotnet publish "$p/worker/Delivery.csproj" --no-restore -c Release -o /tmp/warehouse-delivery
+dotnet publish "$p/worker/Delivery.csproj" -c Release -p:RestoreLockedMode=true -o /tmp/warehouse-delivery/ef
+dotnet publish "$p/cohesive-worker/Delivery.csproj" -c Release -p:RestoreLockedMode=true \
+    -p:HostSource="$hosts/cohesive/src/Fulfillment.Application" \
+    --configfile "$hosts/cohesive/NuGet.config" -o /tmp/warehouse-delivery/cohesive
 PYTHONPATH=. "$py" "$p/verify.py" "$hosts" "$binaries" /tmp/warehouse-delivery /tmp/fresh-broker-observations
 ```
