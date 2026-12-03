@@ -1,20 +1,14 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
-using Cohesive.Storage.Materialization;
 using Fulfillment.Application;
 using Npgsql;
 
 // Run only against the dedicated seeded fixture supplied by verify.py.
 await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("AUDIT_DATABASE")
     ?? throw new InvalidOperationException("Run through verify.py against a disposable fixture."));
-var definition = Materialization.DefinePerInput(new("warehouse/pick-list"), PickList.ByLocation)
-    .Route<LocationStock>((stock, _, _) => ValueTask.FromResult(stock.Location))
-    .Route<ReservationLine>((line, side, ct) => LocateOrder(line.OrderId, side, ct));
-
 var replacements = new Dictionary<string, Pick[]>();
 var written = new List<string>();
 var evidence = new Dictionary<string, Dictionary<string, Pick[]>>();
-var publication = definition.Prepare(PickList.Prepare(db), Locations, (key, value, _) =>
+var publication = PickListPublication.Prepare(db, (key, value, _) =>
 {
     replacements[key] = value;
     written.Add(key);
@@ -56,21 +50,6 @@ void Record(string stage)
     // Duplicate replacements for the same key in a single change are a failed audit.
     evidence.Add(stage, written.ToDictionary(key => key, key => replacements[key]));
     written.Clear();
-}
-
-async IAsyncEnumerable<string> Locations([EnumeratorCancellation] CancellationToken ct)
-{
-    await using var command = db.CreateCommand("SELECT DISTINCT location FROM pick_orders ORDER BY location");
-    await using var reader = await command.ExecuteReaderAsync(ct);
-    while (await reader.ReadAsync(ct)) yield return reader.GetString(0);
-}
-
-async ValueTask<string> LocateOrder(string id, MaterializationImageSide side, CancellationToken ct)
-{
-    await using var command = db.CreateCommand("SELECT location FROM pick_orders WHERE id=$1");
-    command.Parameters.AddWithValue(id);
-    return await command.ExecuteScalarAsync(ct) as string
-        ?? throw new InvalidOperationException($"Missing {side} parent location for {id}.");
 }
 
 async Task Change(string sql)
