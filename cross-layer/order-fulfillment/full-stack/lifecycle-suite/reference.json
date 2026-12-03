@@ -1,0 +1,446 @@
+[
+  {
+    "name": "held dispatch",
+    "steps": [
+      {
+        "command": "ship:1",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 1
+      },
+      {
+        "command": "ship:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 0
+      },
+      {
+        "command": "ship:1",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "sequential grants",
+    "steps": [
+      {
+        "command": "release-quantity:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 1
+      },
+      {
+        "command": "release-quantity:2",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 3
+      },
+      {
+        "command": "ship:3",
+        "accepted": true,
+        "status": "Shipped",
+        "held": true,
+        "remaining": 0,
+        "released": 0
+      },
+      {
+        "command": "hold",
+        "accepted": false,
+        "status": "Shipped",
+        "held": true,
+        "remaining": 0,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "repeated partial grant",
+    "steps": [
+      {
+        "command": "release-quantity:2",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 2
+      },
+      {
+        "command": "release-quantity:2",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 2
+      },
+      {
+        "command": "ship:2",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 1,
+        "released": 0
+      },
+      {
+        "command": "ship:1",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 1,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "renewed hold",
+    "steps": [
+      {
+        "command": "release-quantity:2",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 2
+      },
+      {
+        "command": "hold",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:1",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:3",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 3
+      }
+    ]
+  },
+  {
+    "name": "unheld dispatch",
+    "steps": [
+      {
+        "command": "release",
+        "accepted": true,
+        "status": "Packed",
+        "held": false,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:1",
+        "accepted": false,
+        "status": "Packed",
+        "held": false,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:2",
+        "accepted": true,
+        "status": "Packed",
+        "held": false,
+        "remaining": 1,
+        "released": 0
+      },
+      {
+        "command": "ship:1",
+        "accepted": true,
+        "status": "Shipped",
+        "held": false,
+        "remaining": 0,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "invalid quantities",
+    "steps": [
+      {
+        "command": "release-quantity:0",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:-1",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:2147483647",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:0",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "unpack and resume",
+    "steps": [
+      {
+        "command": "unpack",
+        "accepted": true,
+        "status": "Submitted",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:1",
+        "accepted": false,
+        "status": "Submitted",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "pack",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "release-quantity:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 1
+      }
+    ]
+  },
+  {
+    "name": "permitted repeats",
+    "steps": [
+      {
+        "command": "pack",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "unpack",
+        "accepted": true,
+        "status": "Submitted",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "unpack",
+        "accepted": true,
+        "status": "Submitted",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "pack",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "completed shipment",
+    "steps": [
+      {
+        "command": "release-quantity:3",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 3
+      },
+      {
+        "command": "ship:3",
+        "accepted": true,
+        "status": "Shipped",
+        "held": true,
+        "remaining": 0,
+        "released": 0
+      },
+      {
+        "command": "release",
+        "accepted": false,
+        "status": "Shipped",
+        "held": true,
+        "remaining": 0,
+        "released": 0
+      },
+      {
+        "command": "ship:1",
+        "accepted": false,
+        "status": "Shipped",
+        "held": true,
+        "remaining": 0,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "draw down in parts",
+    "steps": [
+      {
+        "command": "release-quantity:3",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 3
+      },
+      {
+        "command": "ship:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 2
+      },
+      {
+        "command": "ship:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 1,
+        "released": 1
+      },
+      {
+        "command": "ship:1",
+        "accepted": true,
+        "status": "Shipped",
+        "held": true,
+        "remaining": 0,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "order capacity",
+    "steps": [
+      {
+        "command": "release",
+        "accepted": true,
+        "status": "Packed",
+        "held": false,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:4",
+        "accepted": false,
+        "status": "Packed",
+        "held": false,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:-1",
+        "accepted": false,
+        "status": "Packed",
+        "held": false,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:3",
+        "accepted": true,
+        "status": "Shipped",
+        "held": false,
+        "remaining": 0,
+        "released": 0
+      }
+    ]
+  },
+  {
+    "name": "full release clears allowance",
+    "steps": [
+      {
+        "command": "release-quantity:1",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 1
+      },
+      {
+        "command": "release",
+        "accepted": true,
+        "status": "Packed",
+        "held": false,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "hold",
+        "accepted": true,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      },
+      {
+        "command": "ship:1",
+        "accepted": false,
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 0
+      }
+    ]
+  }
+]
