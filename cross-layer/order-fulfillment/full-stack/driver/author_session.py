@@ -114,6 +114,9 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
 """
     if payment:
         packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])
+    logical = bool(stage and checkpoint.get("logicalReplication"))
+    if logical:
+        extra += ["-e", "Shippable__PositionKey=" + checkpoint["fixturePositionKey"]]
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":
@@ -143,7 +146,7 @@ and check its contents before inspecting the new snapshot.
                 raise ValueError("Inherited provider ledger digest mismatch")
             provider = vendor(container, output / "provider-ledger.json", initial=previous_ledger) if partner else nullcontext()
             processor = vendor(container, output / "payment-ledger.json", payment=True) if payment else nullcontext()
-            with carried_database(container, archive, digest, output / "database.dump"), elastic, provider, processor:
+            with carried_database(container, archive, digest, output / "database.dump", logical=logical), elastic, provider, processor:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
@@ -158,6 +161,8 @@ and check its contents before inspecting the new snapshot.
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
     final = dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest())
+    if logical:
+        final.update(logicalReplication=True,fixturePositionKey=checkpoint["fixturePositionKey"])
     if search:
         final["searchSha256"] = hashlib.sha256((output/"search.tar.gz").read_bytes()).hexdigest()
     record(output / "checkpoint.json", final)
