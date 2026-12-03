@@ -13,8 +13,8 @@ CONNECTION = "Host=127.0.0.1;Port=5432;Database=orders;Username=postgres;Passwor
 
 
 @contextmanager
-def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False):
-    """Restore a checked archive, optionally capture the completed session's database and always clean up."""
+def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False, exclude_dump_data=()):
+    """Restore a checked archive and optionally dump it, omitting explicitly named nonportable table data."""
     if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
         raise ValueError("Inherited database hash does not match the admitted seed")
     network = subprocess.check_output(["docker", "inspect", "-f", "{{.HostConfig.NetworkMode}}", participant],
@@ -41,7 +41,8 @@ def carried_database(participant, snapshot, digest, final_dump=None, *, logical=
         if final_dump:
             tmp = final_dump.with_suffix(".partial")
             with tmp.open("xb") as data:
-                subprocess.run(["docker", "exec", name, "pg_dump", "-U", "postgres", "-Fc", "orders"],
+                subprocess.run(["docker", "exec", name, "pg_dump", "-U", "postgres", "-Fc",
+                                *(f"--exclude-table-data={table}" for table in exclude_dump_data), "orders"],
                                check=True, stdout=data)
             tmp.replace(final_dump)
     finally:
