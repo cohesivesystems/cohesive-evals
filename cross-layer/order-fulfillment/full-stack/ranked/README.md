@@ -17,3 +17,5 @@ Each author receives 45 minutes or 100,000 reported model tokens, whichever come
 | Cohesive + MCP | 16.5 s | 115,372 | Queried the semantic workspace. No source change. The first page returned 404. |
 
 The controller stopped each author on the first reported token count at or above 100,000, including cached inputs. All three exhausted this limit long before 45 minutes. Conventional produced a working read endpoint but omitted participant tests and SUBMISSION.md. The two 404s tell us the authors did not implement the feature within this budget. The experiment did not measure a Cohesive query's correctness or speed.
+
+After freezing, each submitted application passed the 310 retained cancellation observations and 3,452 offline lifecycle comparisons. These checks distinguish the native arms' missing new endpoint from a regression in the inherited behavior.
