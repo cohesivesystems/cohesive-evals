@@ -8,11 +8,15 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <SubmissionRoot Condition="'$(SubmissionRoot)' == ''">__submission_root_not_set__</SubmissionRoot>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(SequenceStep)' == '2'">
+  <PropertyGroup Condition="'$(SequenceStep)' == '2' Or '$(SequenceStep)' == '3'">
     <DefineConstants>$(DefineConstants);EQUIPMENT_TYPE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(SequenceStep)' == '3'">
+    <DefineConstants>$(DefineConstants);STOPS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(SubmissionRoot)/src/LoadSearch.Application/LoadSearch.Application.csproj" />
-    <Compile Remove="EquipmentTypeChecks.cs" Condition="'$(SequenceStep)' != '2'" />
+    <Compile Remove="EquipmentTypeChecks.cs" Condition="'$(SequenceStep)' != '2' And '$(SequenceStep)' != '3'" />
+    <Compile Remove="StopsChecks.cs" Condition="'$(SequenceStep)' != '3'" />
   </ItemGroup>
 </Project>

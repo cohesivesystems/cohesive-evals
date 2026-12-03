@@ -15,8 +15,16 @@ from cohesive_evals.runtime import run
 ROOT = Path(__file__).resolve().parents[2]
 CASE = Path("relations/cases/load-search-mapping/conditions")
 ORACLE = ROOT / "relations/oracle/load-search-mapping"
+REFERENCES = ROOT / "relations/sequence/references"
 BASELINE = "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2"
 DOTNET = os.environ.get("DOTNET_CLI", "dotnet")
+NESTED_SDK_DIR = ROOT / "cross-layer/order-fulfillment/pick-list/replay/linq/sdk"
+NESTED_SDK_HASHES = {
+    "Cohesive.0.1.0-eval.cb45a558.nupkg":
+        "8c2d8c1774fd0052498ab55f3dd1192a0fa92f35f8b926b9fb037fbd5589fd66",
+    "Cohesive.Relations.0.1.0-eval.cb45a558.nupkg":
+        "6f350e1fe46261b6a156e78200e7f2144aeffb1e5b7ec205c563a82c198e0b4b",
+}
 
 
 def snapshot(condition, workspace, patches):
@@ -28,7 +36,17 @@ def snapshot(condition, workspace, patches):
         run("git", "apply", "--whitespace=error-all", patch, cwd=workspace)
 
 
-def build(workspace, oracle, report_dir):
+def install_nested_sdk(workspace):
+    """Reuse the published nested-materialization SDK from an existing fixture."""
+    for name, expected in NESTED_SDK_HASHES.items():
+        package = NESTED_SDK_DIR / name
+        if sha(package) != expected:
+            raise AdapterError("configuration", f"Unexpected nested result SDK package: {name}")
+        shutil.copy2(package, workspace / "packages" / name)
+    return NESTED_SDK_HASHES
+
+
+def build(workspace, oracle, report_dir, check_step):
     """Locked restore, build and run visible tests. Preserve logs on any development failure."""
     def dotnet(label, *arguments):
         """Record one .NET command and classify failure separately from assertions."""
@@ -44,7 +62,7 @@ def build(workspace, oracle, report_dir):
     dotnet("build", "build", "LoadSearch.slnx", "--no-restore")
     dotnet("visible-tests", "test", "LoadSearch.slnx", "--no-build", "--no-restore")
     dotnet("oracle-build", "build", oracle / "LoadSearch.Oracle.csproj", "--configfile", nuget,
-           f"-p:SubmissionRoot={workspace}", "-p:SequenceStep=2")
+           f"-p:SubmissionRoot={workspace}", f"-p:SequenceStep={check_step}")
 
 
 def observe(workspace, dll, report_dir, name, *arguments):
@@ -63,53 +81,88 @@ def observe(workspace, dll, report_dir, name, *arguments):
         raise AdapterError("protocol", f"{name}: invalid scoring report") from error
 
 
-def qualify(output, conditions):
-    """Verify both positive references and the named always-null failures cumulatively."""
-    references = ROOT / "relations/sequence/references/02-equipment-type"
+def patch_chain(condition, step, mode):
+    """Resolve the ordered reference ancestry and optional seeded defect."""
+    original_name = "LSM-QUAL-GOOD-COH.patch" if condition == "cohesive" else "LSM-QUAL-GOOD-CONV.patch"
+    patches = [ORACLE / "qualification/patches" / condition / original_name]
+    if step == 2 and mode == "baseline":
+        return patches
+    equipment_type = REFERENCES / "02-equipment-type"
+    patches.append(equipment_type / f"{condition}.patch")
+    if mode == "always-null":
+        patches.append(equipment_type / f"{condition}-always-null.patch")
+    if step == 3:
+        stops = REFERENCES / "03-stops"
+        if condition == "cohesive":
+            patches.append(stops / "cohesive-sdk.patch")
+        if mode != "baseline":
+            patches.append(stops / f"{condition}.patch")
+        if mode == "id-order":
+            patches.append(stops / f"{condition}-id-order.patch")
+    return patches
+
+
+def named_checks(workspace, dll, report_dir, name, prefix, failures=()):
+    """Require the full verdict set and the exit code for exactly the expected failures."""
+    code, observed = observe(workspace, dll, report_dir, name, f"--{name}")
+    expected = {f"{prefix}-{index:03}": index not in failures for index in range(1, 6)}
+    if code != int(bool(failures)) or observed != expected:
+        raise RuntimeError(f"{report_dir}: unexpected {name} verdicts {observed}")
+    return observed
+
+
+def qualify(output, conditions, step):
+    """Verify both starting checkpoints, references and seeded defects cumulatively."""
     results = []
+    defect = {2: "always-null", 3: "id-order"}[step]
     for condition in conditions:
-        original_name = "LSM-QUAL-GOOD-COH.patch" if condition == "cohesive" else "LSM-QUAL-GOOD-CONV.patch"
-        original = ORACLE / "qualification/patches" / condition / original_name
-        for mode in ("reference", "always-null"):
-            patches = [original, references / f"{condition}.patch"]
-            if mode == "always-null":
-                patches.append(references / f"{condition}-always-null.patch")
+        for mode in ("baseline", "reference", defect):
+            patches = patch_chain(condition, step, mode)
             report_dir = output / f"{condition}-{mode}"
             report_dir.mkdir()
             workspace = report_dir / "workspace"
             snapshot(condition, workspace, patches)
+            packages = install_nested_sdk(workspace) if step == 3 and condition == "cohesive" else {}
             oracle = report_dir / "oracle"
             shutil.copytree(ORACLE / "src/LoadSearch.Oracle", oracle, ignore=shutil.ignore_patterns("bin", "obj"))
-            build(workspace, oracle, report_dir)
+            check_step = step - 1 if mode == "baseline" else step
+            build(workspace, oracle, report_dir, check_step)
             dll = oracle / "bin/Debug/net10.0/LoadSearch.Oracle.dll"
             earlier_exit, earlier = observe(workspace, dll, report_dir, "equipment-optional",
                                             "--condition", condition, "--submission-root", workspace)
             earlier_checks = {entry["id"]: entry["status"] for entry in earlier["obligations"]}
             earlier_ids = {f"REL-EVAL-{index:03}" for index in range(1, 9)}
-            if earlier_exit or earlier["treatmentIntegrity"] != "passed" or earlier_checks != dict.fromkeys(earlier_ids, "passed"):
+            if (earlier_exit or earlier["treatmentIntegrity"] != "passed"
+                    or earlier_checks != dict.fromkeys(earlier_ids, "passed")):
                 raise RuntimeError(f"{report_dir}: step 1 failed")
-            type_exit, type_checks = observe(workspace, dll, report_dir, "equipment-type", "--equipment-type")
-            expected = {f"LSM-TYPE-{index:03}": True for index in range(1, 6)}
-            if mode == "always-null":
-                expected["LSM-TYPE-001"] = False
-            if type_exit != int(mode == "always-null") or type_checks != expected:
-                raise RuntimeError(f"{report_dir}: unexpected step 2 verdicts {type_checks}")
-            results.append({"condition": condition, "mode": mode,
-                            "patches": [{"path": str(p.relative_to(ROOT)), "sha256": sha(p)} for p in patches],
-                            "earlierObligations": earlier_checks, "equipmentTypeChecks": type_checks})
-            print(f"{condition} {mode}: matched expected step 1 and step 2 verdicts", flush=True)
-    dump(output / "qualification.json", {"baseline": BASELINE, "runs": results})
+            record = {
+                "condition": condition, "mode": mode, "packages": packages,
+                "patches": [{"path": str(p.relative_to(ROOT)), "sha256": sha(p)} for p in patches],
+                "earlierObligations": earlier_checks,
+            }
+            if check_step >= 2:
+                record["equipmentTypeChecks"] = named_checks(
+                    workspace, dll, report_dir, "equipment-type", "LSM-TYPE",
+                    (1,) if mode == "always-null" else ())
+            if check_step >= 3:
+                record["stopsChecks"] = named_checks(
+                    workspace, dll, report_dir, "stops", "LSM-STOPS",
+                    (2, 3) if mode == "id-order" else ())
+            results.append(record)
+            print(f"{condition} {mode}: matched expected verdicts through step {check_step}", flush=True)
+    dump(output / "qualification.json", {"baseline": BASELINE, "step": step, "runs": results})
 
 
 def main():
     """Run the qualification in a new evidence directory. Existing runs are immutable."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--step", type=int, choices=(2, 3), default=2)
     parser.add_argument("--condition", choices=("conventional", "cohesive"))
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir()
-    qualify(output, (args.condition,) if args.condition else ("conventional", "cohesive"))
+    qualify(output, (args.condition,) if args.condition else ("conventional", "cohesive"), args.step)
 
 
 if __name__ == "__main__":

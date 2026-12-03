@@ -6,7 +6,7 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 | --- | --- | --- | --- |
 | 1 | [Make Equipment optional](../cases/load-search-mapping/README.md) | In-process search and summary | Drop a load without equipment. |
 | 2 | [Project optional EquipmentType](tasks/equipment-type.md) | In-process search and summary | Return null for every equipment type. |
-| 3 | [Materialize ordered stops](tasks/stops.md) | In-process search and summary | Duplicate a parent for each stop or emit stops in source order. |
+| 3 | [Materialize ordered stops](tasks/stops.md) | In-process search and summary | Order stops by ID alone, ignoring sequence. |
 | 4 | [Filter by customer region across two databases](tasks/customer-region.md) | Search backed by two database files | Keep only the first load per customer. |
 | 5 | [Expose the region filter and pagination over HTTP](tasks/http-search.md) | Real HTTP requests | Page the unfiltered rows before applying the region filter. |
 | 6 | [Persist dispatch note edits](tasks/dispatch-note.md) | Public write operation and independent storage read | Report success without writing the note. |
@@ -21,11 +21,12 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 
 ## Qualification
 
-Replay step 2's conventional and Cohesive references and the corresponding
-always-null faults with a new output directory:
+Replay both conditions' starting snapshots, references and seeded defects with
+new output directories:
 
 ```sh
-python3 -m relations.sequence.qualify /tmp/load-search-step-2
+python3 -m relations.sequence.qualify --step 2 /tmp/load-search-step-2
+python3 -m relations.sequence.qualify --step 3 /tmp/load-search-step-3
 ```
 
 The replay starts at the pinned v0.1 candidate snapshot, applies the existing
@@ -33,6 +34,13 @@ optional-equipment references followed by the step 2 patch, and scores both
 sets of obligations. Check `LSM-TYPE-001` must detect each fault while the
 remaining checks, step 1 obligations, and visible tests pass. Evidence includes
 the reference chain hashes and the individual verdicts.
+
+Step 3 first checks the step 2 reference snapshot in each condition. The
+Cohesive step 3 snapshot uses the pinned nested-result SDK already released
+for the pick-list eval. The reference assembles one collection per load with
+the relation and applies the requested ordering to the assembled collection.
+The ID-only fault must fail the two stop ordering checks and preserve the
+rest, including the earlier obligations.
 
 The existing pilot checks whether the comparison can run fairly. Linear marks
 its baseline review done, while the Git audit still lacks independent sign-off.

@@ -9,6 +9,10 @@ if (args is ["--wire"])
 if (args is ["--equipment-type"])
     return EquipmentTypeChecks.Run();
 #endif
+#if STOPS
+if (args is ["--stops"])
+    return StopsChecks.Run();
+#endif
 
 var options = ParseArguments(args);
 var behavioral = BehavioralChecks.Execute();
