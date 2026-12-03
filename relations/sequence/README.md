@@ -76,12 +76,18 @@ if a setup path or patch conflicts with the candidate.
 ```sh
 python3 -m relations.sequence.campaign prepare /tmp/load-search-candidate --condition conventional --step 3
 python3 -m relations.sequence.campaign replay /tmp/load-search-reference-replay
+python3 -m relations.sequence.grade /tmp/load-search-candidate /tmp/load-search-grade
 ```
 
 The [reference replay](evidence/reference-replay.json) verified that the
 independent and carried-forward paths produce identical starting files and
-reference submissions at all six steps in both conditions. Agent sessions
-still require a runner that confines tools to the candidate workspace. Linear
+reference submissions at all six steps in both conditions. The local grader
+copies trusted submitted code into a separate scoring directory and preserves
+individual earlier and current verdicts. The [grading smoke
+results](evidence/grading-smoke.json) include a carried-forward EquipmentType
+regression with passing Stops checks, a compiler-rejected contract, and a
+workspace rejected by the leakage audit. Agent sessions still require a runner
+that confines tools to the candidate workspace. Linear
 marks the original pilot's baseline review done, while the Git audit and the
 attached PR record only the provisional maintainer review. The independent
 sign-off is needed for scored live pilot runs.

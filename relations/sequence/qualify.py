@@ -4,12 +4,14 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
 from cohesive_evals.errors import AdapterError
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import run
+from relations.runner.run import visible_result
 from .http_checks import check_http
 
 
@@ -29,6 +31,15 @@ NESTED_SDK_HASHES = {
     "Cohesive.Relations.0.1.0-eval.cb45a558.nupkg":
         "6f350e1fe46261b6a156e78200e7f2144aeffb1e5b7ec205c563a82c198e0b4b",
 }
+
+
+class SubmissionBuildFailure(RuntimeError):
+    """A compiler rejected the submission or its public contract."""
+
+    def __init__(self, detail, visible_tests="notEvaluated"):
+        """Carry earlier visible-test evidence when the private adapter cannot compile."""
+        super().__init__(detail)
+        self.visible_tests = visible_tests
 
 
 def setup_files(condition, step):
@@ -69,7 +80,7 @@ def install_nested_sdk(workspace):
     return NESTED_SDK_HASHES
 
 
-def build(workspace, oracle, report_dir, check_step):
+def build(workspace, oracle, report_dir, check_step, *, require_visible=True):
     """Locked restore, build and run visible tests. Preserve logs on any development failure."""
     def dotnet(label, *arguments):
         """Record one .NET command and classify failure separately from assertions."""
@@ -78,14 +89,41 @@ def build(workspace, oracle, report_dir, check_step):
                 run(DOTNET, *arguments, "-m:1", "-p:UseSharedCompilation=false", "-nr:false",
                     cwd=workspace, stdout=log, stderr=subprocess.STDOUT, timeout=180)
             except AdapterError as error:
-                raise AdapterError("build", f"{label}: {log.name}: {error}") from error
+                if isinstance(error.__cause__, subprocess.CalledProcessError):
+                    return error.__cause__.returncode
+                raise AdapterError("infrastructure", f"{label}: {log.name}: {error}") from error
+        return 0
+
+    def compile_project(label, project, *extra, visible_tests="notEvaluated"):
+        """Separate attributable compiler diagnostics from restore and launcher failures."""
+        arguments = ("build", project, "--no-restore", *extra)
+        code = dotnet(label, *arguments)
+        diagnostics = (report_dir / f"{label}.log").read_text(errors="replace")
+        if code and re.search(r'MSB6006: "csc" exited with code (134|139)', diagnostics):
+            label += "-retry"
+            code = dotnet(label, *arguments)
+            diagnostics = (report_dir / f"{label}.log").read_text(errors="replace")
+        if code == 1 and re.search(r"\berror (?:CS|FS|BC)\d+\b", diagnostics):
+            raise SubmissionBuildFailure(f"{label}: compiler rejected the submitted contract", visible_tests)
+        if code:
+            raise AdapterError("infrastructure", f"{label}: build process failed without compiler diagnostics")
 
     nuget = workspace / "NuGet.config"
-    dotnet("restore", "restore", "LoadSearch.slnx", "--locked-mode", "--configfile", nuget)
-    dotnet("build", "build", "LoadSearch.slnx", "--no-restore")
-    dotnet("visible-tests", "test", "LoadSearch.slnx", "--no-build", "--no-restore")
-    dotnet("oracle-build", "build", oracle / "LoadSearch.Oracle.csproj", "--configfile", nuget,
-           f"-p:SubmissionRoot={workspace}", f"-p:SequenceStep={check_step}")
+    if dotnet("restore", "restore", "LoadSearch.slnx", "--locked-mode", "--configfile", nuget):
+        raise AdapterError("infrastructure", "Application dependency restore failed")
+    compile_project("build", "LoadSearch.slnx")
+    visible_dir = report_dir / "visible-results"
+    code = dotnet("visible-tests", "test", "LoadSearch.slnx", "--no-build", "--no-restore",
+                  "--logger", "trx", "--results-directory", visible_dir)
+    visible = visible_result(visible_dir, code)
+    if require_visible and visible != "passed":
+        raise RuntimeError("Visible tests failed during qualification")
+    project = oracle / "LoadSearch.Oracle.csproj"
+    extra = (f"-p:SubmissionRoot={workspace}", f"-p:SequenceStep={check_step}")
+    if dotnet("oracle-restore", "restore", project, "--configfile", nuget, *extra):
+        raise AdapterError("infrastructure", "Oracle dependency restore failed")
+    compile_project("oracle-build", project, *extra, visible_tests=visible)
+    return visible
 
 
 def observe(workspace, dll, report_dir, name, *arguments):
