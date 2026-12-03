@@ -28,6 +28,9 @@ def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
     mounts = ["-v", f"{source}:/provider.py:ro"]
     if payment:
         mounts.extend(["-v", f"{root / 'payment/processor.py'}:/processor.py:ro"])
+    if expiry:
+        entry = "/provider_expiry.py"
+        mounts.extend(["-v", f"{root / 'expiry/provider_expiry.py'}:{entry}:ro"])
     port = 8282 if payment else 8181
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "container:" + host,
                     "--read-only", "--cap-drop", "ALL", "--tmpfs", "/tmp:mode=1777", "--user", "65534:65534",
@@ -42,6 +45,11 @@ def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
             time.sleep(.1)
         else:
             raise RuntimeError("Reservation provider did not become ready")
+        if expiry:
+            # Verify this specific provider capability before dispatching a budgeted participant.
+            subprocess.run(["docker", "exec", name, "python", "-c",
+                "import sqlite3; sqlite3.connect('/tmp/partner.sqlite').execute('SELECT replacement FROM replacements LIMIT 0')"],
+                check=True, capture_output=True)
         if inherited:
             database, table, columns = ("payment", "authorizations", 6) if payment else ("partner", "reservations", 5)
             placeholders = ",".join("?" for _ in range(columns))
