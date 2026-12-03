@@ -42,10 +42,10 @@ def exercise(host,db,arm):
         until=time.monotonic()+3
         while True:
             response=get(host,"/orders/"+order+"/shippable")
-            if response==expected and time.monotonic()<=until:
+            if response==expected and (first or time.monotonic()<=until):
                 return
             if first or time.monotonic()>=until:
-                raise WrongObservation("quantity-"+order,expected,response)
+                raise WrongObservation("quantity-"+order,expected,dict(reply=response,firstRead=first,elapsedSeconds=round(time.monotonic()-(until-3),3)))
             time.sleep(.04)
 
     version_sql="SELECT xmin::text FROM order_shippable WHERE order_id='control'"
