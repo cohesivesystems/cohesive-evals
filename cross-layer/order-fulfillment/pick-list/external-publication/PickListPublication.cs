@@ -5,14 +5,14 @@ using Npgsql;
 
 internal static class PickListPublication
 {
-    public static PerInputMaterialization<string, Pick[]> Define(NpgsqlDataSource db) =>
+    public static PerInputMaterialization<string, Pick[]> Define() =>
         Materialization.DefinePerInput(new("warehouse/pick-list"), PickList.ByLocation)
-            .Route<LocationStock>(stock => stock.Location)
-            .Route<ReservationLine>((line, side, ct) => LocateOrder(db, line.OrderId, side, ct));
+            .Route<LocationStock>(stock => stock.Location);
 
     public static PreparedPerInputMaterialization<string, Pick[]> Prepare(NpgsqlDataSource db,
         Func<string, Pick[], CancellationToken, Task> replace) =>
-        Define(db).Prepare(PickList.Prepare(db), ct => Locations(db, ct), replace);
+        Define().Route<ReservationLine>((line, side, ct) => LocateOrder(db, line.OrderId, side, ct))
+            .Prepare(PickList.Prepare(db), ct => Locations(db, ct), replace);
 
     public static async IAsyncEnumerable<string> Locations(NpgsqlDataSource db, [EnumeratorCancellation] CancellationToken ct)
     {

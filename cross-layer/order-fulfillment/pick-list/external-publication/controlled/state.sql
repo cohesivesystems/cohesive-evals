@@ -26,3 +26,16 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER pick_stock_changed AFTER INSERT OR UPDATE OR DELETE ON pick_stock
 FOR EACH ROW EXECUTE FUNCTION pick_stock_changed();
+
+-- The parent location is fixed for this workload. Resolve both line images before commit.
+CREATE OR REPLACE FUNCTION pick_line_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO pick_dirty
+        SELECT DISTINCT location, statement_timestamp() FROM orders
+        WHERE id IN (OLD.order_id, NEW.order_id)
+        ORDER BY location
+        ON CONFLICT (location) DO UPDATE SET touched_at = excluded.touched_at;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER pick_line_changed AFTER INSERT OR UPDATE OR DELETE ON reservations
+FOR EACH ROW EXECUTE FUNCTION pick_line_changed();

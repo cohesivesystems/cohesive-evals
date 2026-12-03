@@ -119,8 +119,8 @@ internal sealed class IndexWorker(NpgsqlDataSource db, ElasticsearchClient elast
             }
             else if (liveKey == null)
             {
-                // Fence direct stock writers at the cut. A racing commit leaves a dirty key for the next tick.
-                await using var fence = new NpgsqlCommand("LOCK TABLE pick_stock IN SHARE MODE", conn, tx);
+                // Fence watched source writers at the cut. A racing commit leaves a dirty key for the next tick.
+                await using var fence = new NpgsqlCommand("LOCK TABLE pick_stock, reservations IN SHARE MODE", conn, tx);
                 await fence.ExecuteNonQueryAsync(ct);
                 await using var pending = new NpgsqlCommand("SELECT EXISTS(SELECT FROM pick_dirty)", conn, tx);
                 if (await pending.ExecuteScalarAsync(ct) is false)
