@@ -1,0 +1,104 @@
+{
+  "engine": "ollama/ollama@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4",
+  "model": "qwen3:1.7b",
+  "modelManifestSha256": "0f45bae8cd2fec097cf09b400b078cf42388a1f5702f4058d2d6d641a09db46d",
+  "status": 503,
+  "result": null,
+  "preserved": true,
+  "transcript": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "First call order_actions with the requested orderId. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"legacy\",\"quantity\":2}"
+          }
+        ],
+        "model": "qwen3:1.7b",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "description": "Inspect feasible dispatch actions for this order.",
+              "name": "order_actions",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "orderId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-707",
+        "object": "chat.completion",
+        "created": 1796293595,
+        "model": "qwen3:1.7b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "",
+              "reasoning": "Okay, let's see. The user provided an order with orderId \"legacy\" and quantity 2. They want me to process this using the order_actions function. The function's description says it inspects feasible dispatch actions and returns a JSON with orderId, requested, shipNow, and supervisorReview.\n\nFirst, I need to determine the available quantity. The problem states that ship maxQuantity is zero when absent. But the user's input doesn't mention available quantity. Wait, maybe the available quantity is the same as the requested quantity? Or perhaps it's assumed that the requested quantity is the available one? The problem says to use ship maxQuantity (zero when absent). Since the user provided quantity 2, maybe the available is 2. So shipNow would be min(2, 2) which is 2. Then supervisorReview would be 2 - 2 = 0. So the JSON should have orderId \"legacy\", requested 2, shipNow 2, supervisorReview 0. But I need to check if the available is indeed 2. Since the user didn't specify available, maybe it's safe to assume that the requested is the available. So the output would be as above.\n",
+              "tool_calls": [
+                {
+                  "id": "call_mybsvbmn",
+                  "index": 0,
+                  "type": "function",
+                  "function": {
+                    "name": "order_actions",
+                    "arguments": "{\"orderId\":\"legacy\",\"quantity\":2}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 195,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens": 275,
+          "total_tokens": 470
+        }
+      }
+    }
+  ],
+  "toolTraffic": [
+    {
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {
+          "name": "Fulfillment.Application",
+          "version": "1.0.0.0"
+        }
+      },
+      "id": 1,
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "notifications/initialized",
+      "params": {},
+      "jsonrpc": "2.0"
+    }
+  ]
+}

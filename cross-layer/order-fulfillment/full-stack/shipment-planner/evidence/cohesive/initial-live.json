@@ -1,0 +1,104 @@
+{
+  "engine": "ollama/ollama@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4",
+  "model": "qwen3:1.7b",
+  "modelManifestSha256": "0f45bae8cd2fec097cf09b400b078cf42388a1f5702f4058d2d6d641a09db46d",
+  "status": 503,
+  "result": null,
+  "preserved": true,
+  "transcript": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "First call order_actions with the requested orderId. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"legacy\",\"quantity\":2}"
+          }
+        ],
+        "model": "qwen3:1.7b",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "description": "Inspect feasible dispatch actions for this order.",
+              "name": "order_actions",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "orderId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-14",
+        "object": "chat.completion",
+        "created": 1796293619,
+        "model": "qwen3:1.7b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "",
+              "reasoning": "Okay, let's see. The user provided an order with orderId \"legacy\" and quantity 2. They want me to process this using the order_actions function.\n\nFirst, I need to check the ship maxQuantity. The problem says to use its ship maxQuantity, which is zero when absent. So, I need to determine if there's a max quantity specified. The user's input doesn't mention a max quantity, so I'll assume it's zero. But wait, the user's order has a quantity of 2. Maybe the ship max is the quantity they requested? Or is the maxQuantity a separate value?\n\nWait, the function's description says to use ship maxQuantity (zero when absent). So if the order has a quantity, maybe the maxQuantity is the same as the requested quantity? Or is the maxQuantity a separate value? The user's input is {\"orderId\":\"legacy\",\"quantity\":2}, so maybe the maxQuantity is zero, but the requested quantity is 2. But the function's parameters require the orderId and the requested quantity. Wait, the function's parameters are orderId and requested. The user provided orderId and quantity, which might be the requested quantity. So the ship maxQuantity is zero, but the requested is 2. Then shipNow is min(requested, available). But available is not provided here. Wait, the available is determined by the system, but since the user hasn't provided it, maybe we assume available is enough to ship the requested quantity. So shipNow would be 2, and supervisorReview would be 2 - 2 = 0. But the user might expect that if available is not specified, we default to the requested quantity. But the problem says to use ship maxQuantity (zero when absent). So if the maxQuantity is zero, then shipNow is min(requested, 0), which would be zero. But the user's requested quantity is 2. So shipNow would be zero, and supervisorReview is 2 - 0 = 2. But the problem says to return only a JSON object with orderId, requested, shipNow, and supervisorReview. So the shipNow is min(requested, available). Since available is not provided, maybe we assume available is enough, so shipNow is requested (2), and supervisorReview is 2 - 2 = 0. But the function's parameters might require the available to be determined. However, since the user hasn't provided it, perhaps we proceed with the requested quantity as the available. Therefore, shipNow is 2, supervisorReview is 0. So the JSON would be {\"orderId\": \"legacy\", \"requested\": 2, \"shipNow\": 2, \"supervisorReview\": 0}.\n",
+              "tool_calls": [
+                {
+                  "id": "call_3dy5w8c8",
+                  "index": 0,
+                  "type": "function",
+                  "function": {
+                    "name": "order_actions",
+                    "arguments": "{\"requested\":2,\"orderId\":\"legacy\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 195,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens": 589,
+          "total_tokens": 784
+        }
+      }
+    }
+  ],
+  "toolTraffic": [
+    {
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {
+          "name": "Fulfillment.Application",
+          "version": "1.0.0.0"
+        }
+      },
+      "id": 1,
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "notifications/initialized",
+      "params": {},
+      "jsonrpc": "2.0"
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import random
 from pathlib import Path
 import subprocess
 import sys
@@ -83,6 +84,10 @@ def exercise(host, db, arm):
             original = versions()
             for key_id, quantity, shippable in [("legacy", 2, 1), ("control", 1, 4), ("control", 7, 4)]:
                 check(key_id, quantity, shippable)
+            rng = random.Random(134)
+            for _ in range(8):
+                chosen, available = rng.choice([("legacy", 1), ("control", 4)])
+                check(chosen, rng.choice([1, 2, 3, 4, 5, 17, 2147483647]), available)
             for key_id, quantity, status in [("legacy", 0, 400), (" ", 1, 400), ("missing", 1, 404)]:
                 equal("invalid-or-missing", status, post(host, key_id, quantity)[0])
             for fault in ("unavailable", "invalid-content", "write-tool", "foreign-tool", "overgrant"):
@@ -111,7 +116,7 @@ def exercise(host, db, arm):
         with serve(host):
             check("legacy", 2, 1)
             equal("retained-publication", (200, dict(orderId="legacy", quantity=1)), get(host, "/orders/legacy/shippable"))
-        return dict(kind="passed", faults=5, stalePlanRechecked=True, restarts=1, inferenceCalls=len(read_calls(node)))
+        return dict(kind="passed", faults=5, fuzzCases=8, seed=134, stalePlanRechecked=True, restarts=1, inferenceCalls=len(read_calls(node)))
 
 
 if __name__ == "__main__":
