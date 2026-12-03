@@ -12,12 +12,15 @@ from .qualify import BASELINE, REFERENCES, ROOT, install_nested_sdk, patch_chain
 
 
 TASKS = ("make-equipment-optional", "equipment-type", "stops", "customer-region", "http-search", "dispatch-note")
+CONTROL_TASK = "page-size-error"
 CONDITIONS = ("conventional", "cohesive")
 GENERATED = {".git", "bin", "obj", "TestResults", "__pycache__"}
 
 
-def task_text(step):
+def task_text(step, *, control=False):
     """Use the original frozen prompt for step 1 and the committed step prompt thereafter."""
+    if control:
+        return (ROOT / "relations/sequence/tasks" / f"{CONTROL_TASK}.md").read_text()
     if step == 1:
         config = json.loads((ROOT / "relations/runner/config.v0.1.json").read_text())
         return config["task"] + "\n"
@@ -55,11 +58,13 @@ def copy_candidate(previous, workspace):
     shutil.copytree(previous, workspace, ignore=ignored)
 
 
-def prepare(output, condition, step, previous=None):
+def prepare(output, condition, step, previous=None, *, control=False):
     """Create an isolated file snapshot and a provenance record outside the agent workspace."""
     output = output.resolve()
     if output.is_relative_to(ROOT):
         raise ValueError("use an evidence directory outside the source checkout")
+    if control and (step != 5 or previous is not None):
+        raise ValueError("the HTTP control requires the independent step 5 reference")
     if previous is not None:
         if step == 1:
             raise ValueError("step 1 has no previous submission")
@@ -67,17 +72,20 @@ def prepare(output, condition, step, previous=None):
         if output.is_relative_to(previous):
             raise ValueError("the next checkpoint must be outside the previous checkpoint")
         prior = json.loads((previous / "prepared.json").read_text())
-        if prior["condition"] != condition or prior["step"] != step - 1:
+        if (prior["condition"] != condition or prior["step"] != step - 1
+                or prior["task"] != TASKS[step - 2] or prior["mode"] == "control"):
             raise ValueError("previous workspace must be from the same condition and immediately preceding step")
     output.mkdir()
     workspace = output / "workspace"
     if previous is None:
-        patches = patch_chain(condition, step, "baseline") if step > 1 else []
+        mode = "control" if control else "independent"
+        patches = patch_chain(condition, step, "reference" if control else "baseline") if step > 1 else []
         snapshot(condition, workspace, patches, step)
         if step >= 3 and condition == "cohesive":
             install_nested_sdk(workspace)
         parent = None
     else:
+        mode = "carried-forward"
         parent_workspace = previous / "workspace"
         copy_candidate(parent_workspace, workspace)
         parent = manifest(workspace)
@@ -96,10 +104,10 @@ def prepare(output, condition, step, previous=None):
             install_nested_sdk(workspace)
 
     prompt = output / "task.md"
-    prompt.write_text(task_text(step))
+    prompt.write_text(task_text(step, control=control))
     record = {
-        "condition": condition, "step": step, "task": TASKS[step - 1], "taskSha256": sha(prompt),
-        "mode": "independent" if previous is None else "carried-forward", "baseRevision": BASELINE,
+        "condition": condition, "step": step, "task": CONTROL_TASK if control else TASKS[step - 1],
+        "taskSha256": sha(prompt), "mode": mode, "baseRevision": BASELINE,
         "patches": [{"path": str(p.relative_to(ROOT)), "sha256": sha(p)} for p in patches],
         "previousSubmission": parent, "initialWorkspace": manifest(workspace),
     }
@@ -149,11 +157,12 @@ def main():
     one.add_argument("--condition", choices=CONDITIONS, required=True)
     one.add_argument("--step", choices=range(1, 7), type=int, required=True)
     one.add_argument("--previous", type=Path)
+    one.add_argument("--control", action="store_true")
     full = commands.add_parser("replay")
     full.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.command == "prepare":
-        prepare(args.output, args.condition, args.step, args.previous)
+        prepare(args.output, args.condition, args.step, args.previous, control=args.control)
     else:
         replay(args.output.resolve())
 

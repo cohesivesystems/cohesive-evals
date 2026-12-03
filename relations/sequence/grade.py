@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from cohesive_evals.errors import AdapterError
 from cohesive_evals.evidence import dump, sha
 from relations.runner.run import InfrastructureError, audit, manifest, validate_oracle
-from .campaign import CONDITIONS, TASKS, copy_candidate
+from .campaign import CONDITIONS, CONTROL_TASK, TASKS, copy_candidate
 from .http_checks import check_http
 from .qualify import DOTNET, ORACLE, ROOT, SubmissionBuildFailure, build, observe
 
@@ -45,7 +45,12 @@ def score_checks(record, workspace, oracle, output, config):
         checks[TASKS[3]] = read_checks(
             workspace, oracle, output, "database-region", "LSM-REGION", 5, region_data, "reference")
     if step >= 5:
-        checks[TASKS[4]] = check_http(DOTNET, workspace, oracle, output, "reference")
+        control = record["task"] == CONTROL_TASK
+        checks[TASKS[4]] = check_http(DOTNET, workspace, oracle, output, "control" if control else "reference")
+        if control:
+            # The control supersedes the original page-size response. Other
+            # HTTP checks remain attached to the earlier checkpoint.
+            checks[CONTROL_TASK] = {"LSM-HTTP-004": checks[TASKS[4]].pop("LSM-HTTP-004")}
     if step >= 6:
         edit_data = output / "edit-data"
         edit_data.mkdir()
@@ -62,14 +67,18 @@ def grade(prepared, output):
     metadata_path = prepared / "prepared.json"
     metadata = json.loads(metadata_path.read_text())
     step, condition = metadata["step"], metadata["condition"]
-    if step not in range(1, 7) or condition not in CONDITIONS or metadata["task"] != TASKS[step - 1]:
+    if step not in range(1, 7) or condition not in CONDITIONS:
+        raise ValueError("invalid prepared checkpoint identity")
+    control = metadata["mode"] == "control"
+    task = CONTROL_TASK if control else TASKS[step - 1]
+    if metadata["task"] != task or (control and step != 5):
         raise ValueError("invalid prepared checkpoint identity")
     if sha(prepared / "task.md") != metadata["taskSha256"]:
         raise ValueError("prepared task prompt changed")
 
     output.mkdir()
     record = {
-        "condition": condition, "step": step, "task": TASKS[step - 1], "mode": metadata["mode"],
+        "condition": condition, "step": step, "task": task, "mode": metadata["mode"],
         "preparedManifestSha256": sha(metadata_path), "validity": "valid", "outcome": "incomplete",
         "contractBuild": "notEvaluated", "visibleTests": "notEvaluated",
         "treatmentIntegrity": "notEvaluated", "checks": {},

@@ -75,6 +75,7 @@ if a setup path or patch conflicts with the candidate.
 
 ```sh
 python3 -m relations.sequence.campaign prepare /tmp/load-search-candidate --condition conventional --step 3
+python3 -m relations.sequence.campaign prepare /tmp/load-search-control --condition conventional --step 5 --control
 python3 -m relations.sequence.campaign replay /tmp/load-search-reference-replay
 python3 -m relations.sequence.grade /tmp/load-search-candidate /tmp/load-search-grade
 ```
@@ -86,11 +87,46 @@ copies trusted submitted code into a separate scoring directory and preserves
 individual earlier and current verdicts. The [grading smoke
 results](evidence/grading-smoke.json) include a carried-forward EquipmentType
 regression with passing Stops checks, a compiler-rejected contract, and a
-workspace rejected by the leakage audit. Agent sessions still require a runner
-that confines tools to the candidate workspace. Linear
-marks the original pilot's baseline review done, while the Git audit and the
+workspace rejected by the leakage audit.
+
+## Offline session and scoring checks
+
+The Docker session mounts the candidate and a read-only dependency cache.
+The cache is restored from a trusted starting fixture before agent execution.
+The model tool container has no external network, runs as a non-root user,
+and has a read-only root. Its probes verify that the evaluator sentinel and
+host environment canary are absent. The SDK image is pinned to 10.0.201 by digest.
+
+```sh
+docker pull mcr.microsoft.com/dotnet/sdk@sha256:127d7d4d601ae26b8e04c54efb37e9ce8766931bded0ee59fcd799afd21d6850
+python3 -m relations.sequence.sandbox matrix /tmp/load-search-sandbox-matrix
+python3 -m relations.sequence.responses_driver /tmp/load-search-control /tmp/load-search-replay \
+  relations/sequence/evidence/scripted-driver-profile.json \
+  --replay relations/sequence/evidence/scripted-driver-turns.json
+score_image_id=$(python3 -m relations.sequence.container_grade image)
+python3 -m relations.sequence.container_grade score /tmp/load-search-replay \
+  /tmp/load-search-container-grade --image "$score_image_id"
+```
+
+The [offline matrix](evidence/sandbox-matrix.json) covers all twelve task
+snapshots and both control snapshots. The [scripted tool
+replay](evidence/scripted-driver-results.json) applies and grades the HTTP
+control through the same tool boundary in both conditions. The command accepts
+scripted Responses API turns. Its host-side transport is tested without an API
+call, and the controller retains tool logs, a binary-safe patch, and the
+submitted source manifest. The grader runs in a separate network-disabled
+container against a copy of that source. It receives only the scorer bundle and
+the pinned package cache.
+
+The model protocol follows the [Responses function-calling
+guide](https://developers.openai.com/api/docs/guides/function-calling) and
+[stateless conversation
+state](https://developers.openai.com/api/docs/guides/conversation-state).
+The demonstration model and token records are synthetic. A live pilot still
+needs a pinned serving profile and review of the exact admitted artifacts.
+Linear marks the original pilot's baseline review done, while the Git audit and
 attached PR record only the provisional maintainer review. The independent
-sign-off is needed for scored live pilot runs.
+sign-off is needed for scored live runs.
 
 ## Runtime measurement
 
