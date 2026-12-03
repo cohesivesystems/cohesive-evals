@@ -1,32 +1,22 @@
 using System.ClientModel;
-using System.ClientModel.Primitives;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using OpenAI;
-using OpenAI.Chat;
 
 namespace Fulfillment.Application;
 
 public sealed record PlanRequest(string OrderId, int Quantity);
 public sealed record ShipmentPlan(string OrderId, int Requested, int ShipNow, int SupervisorReview);
 
-public sealed class ShipmentPlanner(IConfiguration config)
+public sealed class ShipmentPlanner(IConfiguration config, Func<IShipmentModel> createModel)
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         RespectRequiredConstructorParameters = true
     };
-    static readonly ChatTool Inspect = ChatTool.CreateFunctionTool("order_actions",
-        "Inspect feasible dispatch actions for this order.",
-        BinaryData.FromString("""{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"],"additionalProperties":false}"""), functionSchemaIsStrict: true);
-    const string Instructions =
-        "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. " +
-        "Use its ship maxQuantity (zero when absent). " +
-        "Return only a JSON object with orderId, requested, shipNow=min(requested,available), " +
-        "and supervisorReview=requested-shipNow. You are a read-only planner.";
+    readonly Lazy<IShipmentModel> inference = new(createModel);
 
     public async Task<IResult> Plan(PlanRequest request, CancellationToken token)
     {
@@ -35,9 +25,7 @@ public sealed class ShipmentPlanner(IConfiguration config)
         timeout.CancelAfter(TimeSpan.FromSeconds(config.GetValue("Planner:TimeoutSeconds", 12)));
         try
         {
-            var model = new ChatClient(config["Planner:Model"]!, new ApiKeyCredential("local-only"),
-                new OpenAIClientOptions { Endpoint = new Uri(config["Planner:Endpoint"]!.TrimEnd('/') + "/v1"),
-                    RetryPolicy = new ClientRetryPolicy(0) });
+            var model = inference.Value;
             var transport = new StdioClientTransport(new()
             {
                 Name = "fulfillment-actions", Command = config["Planner:ToolCommand"] ?? "dotnet",
@@ -46,24 +34,16 @@ public sealed class ShipmentPlanner(IConfiguration config)
             await using var tools = await McpClient.CreateAsync(transport, cancellationToken: timeout.Token);
             for (int attempt = 0; attempt < 2; attempt++)
             {
-                List<ChatMessage> messages = [new SystemChatMessage(Instructions),
-                    new UserChatMessage(JsonSerializer.Serialize(request, Json))];
-                ChatCompletion prompt = await model.CompleteChatAsync(messages, new() { Tools = { Inspect } }, timeout.Token);
-                if (prompt.ToolCalls.Count != 1) return Unavailable();
-                var call = prompt.ToolCalls[0];
-                if (call.FunctionName != "order_actions") return Unavailable();
-                using var args = JsonDocument.Parse(call.FunctionArguments.ToMemory());
+                var call = await model.Select(request, timeout.Token);
+                if (call.Name != "order_actions") return Unavailable();
+                using var args = JsonDocument.Parse(call.Arguments);
                 var input = args.RootElement;
                 if (input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Count() != 1 ||
                     !input.TryGetProperty("orderId", out var key) || key.ValueKind != JsonValueKind.String ||
                     key.GetString() != request.OrderId) return Unavailable();
                 var offer = await Read(tools, request.OrderId, timeout.Token);
                 if (offer is null) return Results.NotFound();
-                messages.Add(new AssistantChatMessage(prompt));
-                messages.Add(new ToolChatMessage(call.Id, JsonSerializer.Serialize(offer, Json)));
-                ChatCompletion reply = await model.CompleteChatAsync(messages, new ChatCompletionOptions(), timeout.Token);
-                if (reply.ToolCalls.Count != 0 || reply.Content.Count != 1) return Unavailable();
-                var candidate = JsonSerializer.Deserialize<ShipmentPlan>(reply.Content[0].Text, Json);
+                var candidate = await model.Propose(new(request, call, offer), timeout.Token);
                 if (candidate != Feasible(request, offer)) return Unavailable();
                 var current = await Read(tools, request.OrderId, timeout.Token);
                 if (current is null) return Results.NotFound();

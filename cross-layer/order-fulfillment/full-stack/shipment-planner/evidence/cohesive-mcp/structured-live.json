@@ -1,0 +1,209 @@
+{
+  "order": "legacy",
+  "requested": 3,
+  "engine": "ollama/ollama@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4",
+  "model": "qwen2.5:3b",
+  "modelManifestSha256": "cd232a7a8d590449a99eb8fe29b614ef9bf3624d2d17faa496e1135ba4188be0",
+  "status": 503,
+  "result": null,
+  "preserved": true,
+  "transcript": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"legacy\",\"quantity\":3}"
+          }
+        ],
+        "model": "qwen2.5:3b",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "description": "Inspect feasible dispatch actions for this order.",
+              "name": "order_actions",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "orderId"
+                ],
+                "additionalProperties": false
+              },
+              "strict": true
+            }
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-230",
+        "object": "chat.completion",
+        "created": 1796294155,
+        "model": "qwen2.5:3b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_gdjndzc8",
+                  "index": 0,
+                  "type": "function",
+                  "function": {
+                    "name": "order_actions",
+                    "arguments": "{\"orderId\":\"legacy\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 205,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens": 20,
+          "total_tokens": 225
+        }
+      }
+    },
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"legacy\",\"quantity\":3}"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call_gdjndzc8",
+                "type": "function",
+                "function": {
+                  "name": "order_actions",
+                  "arguments": "{\"orderId\":\"legacy\"}"
+                },
+                "index": 0
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_gdjndzc8",
+            "content": "{\"orderId\":\"legacy\",\"actions\":[{\"name\":\"hold\"},{\"name\":\"pack\"},{\"name\":\"release\"},{\"name\":\"release-quantity\",\"minQuantity\":1,\"maxQuantity\":1},{\"name\":\"ship\",\"minQuantity\":1,\"maxQuantity\":1},{\"name\":\"unpack\"}]}"
+          }
+        ],
+        "model": "qwen2.5:3b",
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "shipment_plan",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string"
+                },
+                "requested": {
+                  "type": "integer"
+                },
+                "shipNow": {
+                  "type": "integer"
+                },
+                "supervisorReview": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "orderId",
+                "requested",
+                "shipNow",
+                "supervisorReview"
+              ],
+              "additionalProperties": false
+            },
+            "strict": true
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-767",
+        "object": "chat.completion",
+        "created": 1796294156,
+        "model": "qwen2.5:3b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\n    \"orderId\": \"legacy\",\n    \"requested\": 1,\n    \"shipNow\": 1,\n    \"supervisorReview\": 0\n}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 177,
+          "prompt_tokens_details": {
+            "cached_tokens": 67
+          },
+          "completion_tokens": 34,
+          "total_tokens": 211
+        }
+      }
+    }
+  ],
+  "toolTraffic": [
+    {
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {
+          "name": "Fulfillment.Application",
+          "version": "1.0.0.0"
+        }
+      },
+      "id": 1,
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "notifications/initialized",
+      "params": {},
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "tools/call",
+      "params": {
+        "name": "order_actions",
+        "arguments": {
+          "orderId": "legacy"
+        }
+      },
+      "id": 2,
+      "jsonrpc": "2.0"
+    }
+  ]
+}
