@@ -46,3 +46,5 @@ To reproduce, download the package assets from the linked SDK release to one dir
 dotnet restore verification/Protocol.csproj --source "$feed" --source https://api.nuget.org/v3/index.json
 dotnet run --no-restore --project verification/Protocol.csproj
 ```
+
+After the original recovery gates, both live conditions ran seed 9701 through the real broker. Across 24 steps it interleaves eight new quantities and sixteen late redeliveries chosen from the earlier history. After every fence the grader reads both subscriber databases directly. An old delivery must preserve the latest order and quantity. The final ledger must still contain only the three reassignment reviews. The mapped rows must also retain the expected revision.

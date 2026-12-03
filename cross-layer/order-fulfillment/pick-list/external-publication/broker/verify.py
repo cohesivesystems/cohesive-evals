@@ -6,6 +6,8 @@ from contextlib import AsyncExitStack, ExitStack
 from importlib import import_module
 import json
 import gzip
+import random
+import subprocess
 from pathlib import Path
 import sys
 from time import monotonic
@@ -245,6 +247,39 @@ async def scenario(
     if list(events.values()) != expected or events.get(duplicate_id) != expected[1]:
         raise AssertionError("broker/committed-event-history")
     result["distinctLineEvents"] = len(events)
+
+    # Start beyond the frozen scenario. Replay arbitrary old deliveries between
+    # distinct new updates; an immediately repeated idempotent upsert could mask this bug.
+    seed = 9701
+    rng = random.Random(seed)
+    keys = list(events)
+    current = 2
+    schedule = []
+    for step in range(24):
+        if step % 3 == 0:
+            current = rng.choice([q for q in range(1, 9) if q != current])
+            await change("quantity", current)
+            schedule.append(["change", current])
+        else:
+            index = rng.randrange(len(keys))
+            key = keys[index]
+            subprocess.run(["docker", "exec", "-i", broker, "rpk", "topic", "produce", TOPIC,
+                            "-k", key], input=json.dumps(events[key]) + "\n",
+                           text=True, capture_output=True, check=True, timeout=20)
+            schedule.append(["redeliver", index])
+        await mark(100 + step, idx, wf)
+        for group, db in (("indexing", idx), ("workflow", wf)):
+            actual = await db.fetchrow(
+                f"SELECT order_id,quantity FROM {lines} WHERE {id_col}='moving'")
+            if actual is None or tuple(actual) != ("C01", current):
+                raise AssertionError(f"fuzz/stale-image/{group}/{step}: {actual}")
+    await reviews([forward, reverse, forward])
+    if mapped:
+        actual_versions = await replica_versions()
+        # After the duplicate gate there were two more moves, followed by eight new quantities.
+        if any(actual_versions[k] != after_duplicate[k] + 10 for k in after_duplicate):
+            raise AssertionError(f"fuzz/duplicate-version: {actual_versions}")
+    result["deliveryFuzz"] = dict(seed=seed, schedule=schedule, finalQuantity=current)
     return result
 
 
