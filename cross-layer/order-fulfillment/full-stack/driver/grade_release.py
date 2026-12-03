@@ -1,0 +1,120 @@
+"""Build a frozen submission and grade public commands against the independent partial-release oracle."""
+import argparse
+from contextlib import contextmanager
+from dataclasses import asdict
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import time
+
+from author_database import CONNECTION, carried_database, seed_for
+from participant import SDK
+from release_oracle import Order, step
+
+PROJECT = "src/Fulfillment.Application"
+DLL = f"{PROJECT}/bin/Debug/net10.0/Fulfillment.Application.dll"
+
+
+def command(name, *args, check=True):
+    """Run a bounded command in the candidate container and retain output for classification."""
+    return subprocess.run(["docker", "exec", "-w", "/tmp/work", name, *args], text=True,
+                          capture_output=True, check=check, timeout=120)
+
+
+@contextmanager
+def serve(name):
+    """Start the frozen binary and wait for HTTP readiness, preserving setup errors separately."""
+    command(name, "sh", "-ec", f"dotnet {DLL} --urls http://127.0.0.1:5088 >/tmp/web.log 2>&1 & echo $! >/tmp/web.pid")
+    try:
+        for _ in range(80):
+            if command(name, "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:5088/orders/legacy/shipping",
+                       check=False).returncode == 0:
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("Host readiness failed: " + command(name, "cat", "/tmp/web.log").stdout[-1200:])
+        yield
+    finally:
+        command(name, "sh", "-c", 'kill "$(cat /tmp/web.pid)" && while kill -0 "$(cat /tmp/web.pid)" 2>/dev/null; do test -d /proc/$(cat /tmp/web.pid) || break; grep -q "State:.*Z" /proc/$(cat /tmp/web.pid)/status && break; sleep 0.1; done', check=False)
+
+
+def http(name, operation="shipping", quantity=None, key="legacy"):
+    """Return the actual status and decoded body from an order endpoint inside this network."""
+    args = ["curl", "-sS", "--max-time", "5", "-w", "\n%{http_code}"]
+    if operation != "shipping":
+        args += ["-X", "POST"]
+    if quantity is not None:
+        args += ["-H", "Content-Type: application/json", "-d", json.dumps(dict(quantity=quantity))]
+    body, status = command(name, *args, f"http://127.0.0.1:5088/orders/{key}/{operation}").stdout.rsplit("\n", 1)
+    return int(status), json.loads(body) if body else None
+
+
+def exercise(name, migrate):
+    """Compare each command response and persisted read, and restart midway through the release example."""
+    actual = Order()
+    checks = []
+    failures = []
+
+    def equal(label, observed, expected):
+        """Record each independent obligation, retaining both values when the observation differs."""
+        if observed == expected:
+            checks.append(label)
+        else:
+            failures.append(dict(assertion=label, expected=expected, observed=observed))
+
+    def view():
+        """Render the current oracle state in its public HTTP representation."""
+        return dict(id="legacy", **asdict(actual))
+
+    for i, sequence in enumerate([[("release-quantity", 2), ("ship", 1), ("ship", 2)],
+            [("release-quantity", 0), ("release-quantity", -1), ("release-quantity", 2147483647),
+             ("unpack", None), ("pack", None), ("hold", None), ("ship", 1), ("release", None), ("ship", 2)]]):
+        if migrate:
+            command(name, "dotnet", DLL, *migrate)
+        with serve(name):
+            equal(f"open-{i}", http(name), (200, view()))
+            for index, (op, qty) in enumerate(sequence):
+                expected, actual = step(actual, op, qty)
+                status, body = http(name, op, qty)
+                label = f"{i}.{index}.{op}"
+                equal(label + ".status", status, expected)
+                if expected == 200 and op not in ("pack", "unpack"):
+                    equal(label + ".body", body, view())
+                equal(label + ".persisted", http(name), (200, view()))
+            equal(f"missing-{i}", http(name, "release-quantity", 1, "missing")[0], 404)
+    return dict(kind="behavioral" if failures else "passed", passed=checks, failures=failures)
+
+
+def grade(work, arm, migrate):
+    """Restore the original archive, apply the supplied migration and test an isolated compiled candidate."""
+    name = "release-grade-" + secrets.token_hex(6)
+    subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "none", "--read-only",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1654:1654",
+        "--tmpfs", "/tmp:rw,exec,mode=1777", "--tmpfs", "/home/app:uid=1654,gid=1654,mode=700",
+        "-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget", "-e", "ConnectionStrings__Orders="+CONNECTION,
+        "-v", f"{work}:/input:ro", SDK, "sleep", "infinity"], check=True, stdout=subprocess.DEVNULL)
+    try:
+        subprocess.run(["docker", "exec", name, "mkdir", "/tmp/work"], check=True)
+        command(name, "cp", "-R", "/input/.", ".")
+        build = command(name, "dotnet", "build", PROJECT, "-m:1", "-p:RestoreLockedMode=true", check=False)
+        if build.returncode:
+            return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
+        with carried_database(name, *seed_for(arm)):
+            return exercise(name, migrate)
+    finally:
+        subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("arm")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--migration-arg", action="append")
+    args = parser.parse_args()
+    try:
+        result = grade(args.work.resolve(), args.arm, args.migration_arg)
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as error:
+        result = dict(kind="setup", detail=str(error))
+    args.output.write_text(json.dumps(result, indent=2) + "\n")

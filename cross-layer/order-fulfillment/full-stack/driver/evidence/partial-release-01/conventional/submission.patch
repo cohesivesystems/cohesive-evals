@@ -1,0 +1,163 @@
+--- a/src/Fulfillment.Application/Domain.cs
++++ b/src/Fulfillment.Application/Domain.cs
+@@ -1,7 +1,7 @@
+ namespace Fulfillment.Application;
+ 
+ public enum OrderStatus { Draft, Submitted, Cancelled, Packed, Shipped }
+-public sealed record Order(string Id, OrderStatus Status, bool ShippingHold = false, int Remaining = 1)
++public sealed record Order(string Id, OrderStatus Status, bool ShippingHold = false, int Remaining = 1, int Released = 0)
+ {
+     public Order? Apply(OrderCommand command, int quantity = 1)
+     {
+@@ -12,22 +12,36 @@
+         machine.Configure(OrderStatus.Submitted)
+             .Permit(OrderCommand.Pack, OrderStatus.Packed)
+             .Ignore(OrderCommand.Unpack);
++        var canShip = quantity > 0 && quantity <= (ShippingHold ? Released : Remaining);
+         machine.Configure(OrderStatus.Packed)
+-            .PermitIf(OrderCommand.Ship, OrderStatus.Shipped, () => !ShippingHold && quantity > 0 && quantity == Remaining)
+-            .PermitReentryIf(OrderCommand.Ship, () => !ShippingHold && quantity > 0 && quantity < Remaining)
++            .PermitIf(OrderCommand.Ship, OrderStatus.Shipped, () => canShip && quantity == Remaining)
++            .PermitReentryIf(OrderCommand.Ship, () => canShip && quantity < Remaining)
+             .PermitReentry(OrderCommand.Hold)
+             .PermitReentry(OrderCommand.Release)
++            .PermitReentryIf(OrderCommand.ReleaseQuantity, () => ShippingHold && quantity > 0 && quantity <= Remaining - Released)
+             .Permit(OrderCommand.Unpack, OrderStatus.Submitted)
+             .Ignore(OrderCommand.Pack);
+         machine.Configure(OrderStatus.Cancelled).Ignore(OrderCommand.Cancel);
+         if (!machine.CanFire(command)) return null;
+         machine.Fire(command);
+-        return this with { Status = machine.State, ShippingHold = command switch { OrderCommand.Hold => true, OrderCommand.Release => false, _ => ShippingHold }, Remaining = command == OrderCommand.Ship ? Remaining - quantity : Remaining };
++        return command switch
++        {
++            OrderCommand.Hold => this with { ShippingHold = true, Released = 0 },
++            OrderCommand.Release => this with { ShippingHold = false, Released = 0 },
++            OrderCommand.ReleaseQuantity => this with { Released = Released + quantity },
++            OrderCommand.Ship => this with
++            {
++                Status = machine.State,
++                Remaining = Remaining - quantity,
++                Released = ShippingHold ? Released - quantity : Released
++            },
++            _ => this with { Status = machine.State }
++        };
+     }
+ }
+ public sealed record InventoryItem(string Sku, int Available, int MaxPerOrder = int.MaxValue);
+ public sealed record Reservation(string Id, string OrderId, string Sku, int Quantity);
+-public enum OrderCommand { Submit, Cancel, Pack, Unpack, Ship, Hold, Release }
++public enum OrderCommand { Submit, Cancel, Pack, Unpack, Ship, Hold, Release, ReleaseQuantity }
+ public enum StockOutcome { Reserved, Released, InvalidQuantity, QuantityLimitExceeded, InsufficientStock }
+ 
+ public static class InventoryRules
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -1,4 +1,5 @@
+ using Npgsql;
++using System.Text.Json.Serialization;
+ namespace Fulfillment.Application;
+ 
+ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
+@@ -19,6 +20,8 @@
+             await store.Order(id) is { } order ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+         app.MapPost("/orders/{id}/hold", (string id) => Shipping(id, OrderCommand.Hold));
+         app.MapPost("/orders/{id}/release", (string id) => Shipping(id, OrderCommand.Release));
++        app.MapPost("/orders/{id}/release-quantity", (string id, ReleaseQuantityRequest body) =>
++            Shipping(id, OrderCommand.ReleaseQuantity, body.Quantity));
+         app.MapPost("/orders/{id}/ship", (string id, ShippingQuantity body) => Shipping(id, OrderCommand.Ship, body.Quantity));
+         MapOrderCommand(app, "/orders/{id}/submit", OrderCommand.Submit);
+         MapOrderCommand(app, "/orders/{id}/cancel", OrderCommand.Cancel);
+@@ -27,11 +30,16 @@
+     }
+ 
+     async Task<IResult> Shipping(string id, OrderCommand command, int quantity = 1) =>
+-        await store.Apply(id, command, quantity: quantity) switch
++        quantity <= 0 ? Results.BadRequest() : await store.Apply(id, command, quantity: quantity) switch
+         {
+             null => Results.NotFound(),
+             { Accepted: true, State: var order } => Results.Ok(ShippingState.From(order)),
+-            _ => Results.Conflict(new ErrorResponse(command == OrderCommand.Ship ? "NotShippable" : "NotPacked"))
++            _ => Results.Conflict(new ErrorResponse(command switch
++            {
++                OrderCommand.Ship => "NotShippable",
++                OrderCommand.ReleaseQuantity => "NotReleasable",
++                _ => "NotPacked"
++            }))
+         };
+ 
+     void MapOrderCommand(WebApplication app, string path, OrderCommand command) =>
+@@ -81,7 +89,8 @@
+ 
+ 
+ public sealed record ShippingQuantity(int Quantity);
+-public sealed record ShippingState(string Id, string Status, bool Held, int Remaining)
++public sealed record ReleaseQuantityRequest([property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity);
++public sealed record ShippingState(string Id, string Status, bool Held, int Remaining, int Released)
+ {
+-    public static ShippingState From(Order order) => new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining);
++    public static ShippingState From(Order order) => new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining, order.Released);
+ }
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -11,6 +11,8 @@
+             CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CONSTRAINT orders_shipping_status CHECK(status IN ('Draft','Submitted','Cancelled','Packed','Shipped')));
+             ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_hold boolean NOT NULL DEFAULT false,
+                 ADD COLUMN IF NOT EXISTS remaining integer NOT NULL DEFAULT 1 CHECK(remaining >= 0);
++            ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
++                CONSTRAINT orders_released_allowance CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0));
+             DO $migration$ BEGIN
+                 IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_shipping_status') THEN
+                     ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check,
+@@ -34,9 +36,9 @@
+     }
+     public async Task<Order?> Order(string id)
+     {
+-        await using var command = database.CreateCommand("SELECT id,status,shipping_hold,remaining FROM orders WHERE id=$1");
++        await using var command = database.CreateCommand("SELECT id,status,shipping_hold,remaining,released FROM orders WHERE id=$1");
+         command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();
+-        return await reader.ReadAsync() ? new(reader.GetString(0), Enum.Parse<OrderStatus>(reader.GetString(1)), reader.GetBoolean(2), reader.GetInt32(3)) : null;
++        return await reader.ReadAsync() ? new(reader.GetString(0), Enum.Parse<OrderStatus>(reader.GetString(1)), reader.GetBoolean(2), reader.GetInt32(3), reader.GetInt32(4)) : null;
+     }
+     public async Task<InventoryItem?> Inventory(string sku)
+     {
+@@ -100,22 +102,23 @@
+     public Task<OrderDecision?> Apply(string id, OrderCommand trigger, string? key = null, int quantity = 1) =>
+         Step<OrderDecision?>(key, id, async (connection, transaction) =>
+     {
+-        await using var read = new NpgsqlCommand("SELECT status,shipping_hold,remaining FROM orders WHERE id=$1 FOR UPDATE", connection, transaction);
++        await using var read = new NpgsqlCommand("SELECT status,shipping_hold,remaining,released FROM orders WHERE id=$1 FOR UPDATE", connection, transaction);
+         read.Parameters.AddWithValue(id);
+         Order order;
+         await using (var row = await read.ExecuteReaderAsync())
+         {
+             if (!await row.ReadAsync()) return null;
+-            order = new(id, Enum.Parse<OrderStatus>(row.GetString(0)), row.GetBoolean(1), row.GetInt32(2));
++            order = new(id, Enum.Parse<OrderStatus>(row.GetString(0)), row.GetBoolean(1), row.GetInt32(2), row.GetInt32(3));
+         }
+         var next = order.Apply(trigger, quantity);
+         if (next is not null && next != order)
+         {
+-            await using var write = new NpgsqlCommand("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4 WHERE id=$1", connection, transaction);
++            await using var write = new NpgsqlCommand("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4,released=$5 WHERE id=$1", connection, transaction);
+             write.Parameters.AddWithValue(id);
+             write.Parameters.AddWithValue(next.Status.ToString());
+             write.Parameters.AddWithValue(next.ShippingHold);
+             write.Parameters.AddWithValue(next.Remaining);
++            write.Parameters.AddWithValue(next.Released);
+             await write.ExecuteNonQueryAsync();
+         }
+         return new OrderDecision(next ?? order, next is not null);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,11 @@
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++if (builder.Configuration.GetValue<bool>("migrate-only"))
++{
++    await app.DisposeAsync();
++    return;
++}
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+     if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")

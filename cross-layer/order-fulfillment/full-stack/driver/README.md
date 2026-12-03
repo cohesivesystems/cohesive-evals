@@ -33,3 +33,17 @@ The two shell arms must return the exact working directory, Linux kernel name an
 `python3 -m unittest discover -s cross-layer/order-fulfillment/full-stack/driver` checks the worked release example and all 468 outgoing command edges of the 26 reachable states for this three-unit fixture. Quantities include −1 through 4 and the maximum signed 32-bit integer. This finite check covers the specified sequential model. Test candidate binaries separately against the same expected outcomes, including concurrent writes, migration and restart.
 
 For the participant-side database check, run `check_author_database.py WORKSPACES REPORT`. Each application cold-builds inside its isolated shell and reads the carried order through its own HTTP endpoint. PostgreSQL shares that shell's loopback interface. No database port is published on the host. [Observed state in all three shells](evidence/carried-database.json)
+
+### Partial release, development run 01
+
+| Arm | HTTP checks passed | Source changed | Reported total tokens | Cached input | Seconds |
+|---|---:|---:|---:|---:|---:|
+| Conventional | 33/33 | 4 files | 119,197 | 101,120 | 48.8 |
+| Cohesive | 9/33 | 0 files | 103,218 | 88,192 | 34.7 |
+| Cohesive + MCP | 9/33 | 0 files | 122,310 | 88,064 | 25.3 |
+
+All three fresh turns stopped at the first usage notification of at least 100,000 total model tokens. The controller observes usage after inference, which accounts for the overrun. Repeated cached input counted each time. The time limit never bound. Each arm received the same application task and its own restored database. The MCP arm also received refresh instructions and the semantic tool schemas.
+
+The conventional submission added a release command and idempotent startup migration. The evaluator used its `--migrate-only=true` switch twice around a host restart. Both Cohesive submissions retained the starting app and returned 404 for the requested release endpoint. No arm submitted new tests or the requested submission instructions. These public HTTP grades cover the worked example, rejection, readback, migration and restart. They do not establish complete deliverables or comparative efficacy. The small sample and input-heavy accounting matter when interpreting the outcome.
+
+The [frozen evidence](evidence/partial-release-01/) contains the exact packets, starting manifests, source deltas, final database archives, controller events and independent observations. The oracle and fixture predate dispatch. The executable HTTP grader was written during the development run.
