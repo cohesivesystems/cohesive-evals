@@ -1,0 +1,178 @@
+{
+  "order": "control",
+  "requested": 7,
+  "engine": "ollama/ollama@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4",
+  "model": "qwen2.5:3b",
+  "modelManifestSha256": "cd232a7a8d590449a99eb8fe29b614ef9bf3624d2d17faa496e1135ba4188be0",
+  "status": 503,
+  "result": null,
+  "preserved": true,
+  "transcript": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"control\",\"quantity\":7}"
+          }
+        ],
+        "model": "qwen2.5:3b",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "description": "Inspect feasible dispatch actions for this order.",
+              "name": "order_actions",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "orderId"
+                ],
+                "additionalProperties": false
+              },
+              "strict": true
+            }
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-853",
+        "object": "chat.completion",
+        "created": 1796293959,
+        "model": "qwen2.5:3b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "id": "call_oc8wnh9z",
+                  "index": 0,
+                  "type": "function",
+                  "function": {
+                    "name": "order_actions",
+                    "arguments": "{\"orderId\":\"control\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 205,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens": 20,
+          "total_tokens": 225
+        }
+      }
+    },
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"control\",\"quantity\":7}"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "call_oc8wnh9z",
+                "type": "function",
+                "function": {
+                  "name": "order_actions",
+                  "arguments": "{\"orderId\":\"control\"}"
+                },
+                "index": 0
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_oc8wnh9z",
+            "content": "{\"orderId\":\"control\",\"actions\":[{\"name\":\"hold\"},{\"name\":\"pack\"},{\"name\":\"release\"},{\"name\":\"ship\",\"minQuantity\":1,\"maxQuantity\":4},{\"name\":\"unpack\"}]}"
+          }
+        ],
+        "model": "qwen2.5:3b"
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-556",
+        "object": "chat.completion",
+        "created": 1796293961,
+        "model": "qwen2.5:3b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Given the provided plan for the order with orderId \"control\", the available quantities are as follows:\n- available for shipping: 4\n- available for unpacking: 1\n\nSince the requested quantity is 7 and the available quantity for shipping is 4, the maximum quantity that can be shipped is 4. The remaining requested quantity is 3, which will be reviewed by the supervisor. Here is the calculated JSON object:\n\n```json\n{\n  \"orderId\": \"control\",\n  \"requested\": 7,\n  \"shipNow\": 4,\n  \"supervisorReview\": 3\n}\n```"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 161,
+          "prompt_tokens_details": {
+            "cached_tokens": 67
+          },
+          "completion_tokens": 125,
+          "total_tokens": 286
+        }
+      }
+    }
+  ],
+  "toolTraffic": [
+    {
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {
+          "name": "Fulfillment.Application",
+          "version": "1.0.0.0"
+        }
+      },
+      "id": 1,
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "notifications/initialized",
+      "params": {},
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "tools/call",
+      "params": {
+        "name": "order_actions",
+        "arguments": {
+          "orderId": "control"
+        }
+      },
+      "id": 2,
+      "jsonrpc": "2.0"
+    }
+  ]
+}
