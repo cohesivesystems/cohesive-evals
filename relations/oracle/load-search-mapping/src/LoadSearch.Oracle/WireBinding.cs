@@ -23,11 +23,13 @@ static class WireBinding
             throw new ArgumentException("Invalid load-search wire request.");
 
         var outcome = new LoadSearchService().Execute(request.Input);
+        // Keep the first task's wire shape stable when a later checkpoint adds DTO fields.
+        var results = outcome.Results.Select(row => new { row.LoadId, row.CustomerName, row.EquipmentNumber });
         object observation = request.Operation == "map"
-            ? new { outcome.Succeeded, outcome.Results, outcome.Failure }
+            ? new { outcome.Succeeded, Results = results, outcome.Failure }
             : new
             {
-                outcome.Succeeded, outcome.Results, outcome.Failure,
+                outcome.Succeeded, Results = results, outcome.Failure,
                 Summaries = outcome.Succeeded
                     ? new CustomerLoadSummaryService().Summarize(outcome.Results)
                     : null

@@ -1,0 +1,39 @@
+# Load Search change sequence
+
+Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. Each position has an identical agent task, matched starting behavior, one reference per condition, and a private scorer. The scorer runs the earlier obligations alongside the new ones. Keep the v0.1 `Make Equipment Optional` pilot and its reports reproducible under their original contract.
+
+| Step | Task | Candidate boundary | Qualification defect |
+| --- | --- | --- | --- |
+| 1 | [Make Equipment optional](../cases/load-search-mapping/README.md) | In-process search and summary | Drop a load without equipment. |
+| 2 | [Project optional EquipmentType](tasks/equipment-type.md) | In-process search and summary | Return null for every equipment type. |
+| 3 | [Materialize ordered stops](tasks/stops.md) | In-process search and summary | Duplicate a parent for each stop or emit stops in source order. |
+| 4 | [Filter by customer region across two databases](tasks/customer-region.md) | Search backed by two database files | Keep only the first load per customer. |
+| 5 | [Expose the region filter and pagination over HTTP](tasks/http-search.md) | Real HTTP requests | Page the unfiltered rows before applying the region filter. |
+| 6 | [Persist dispatch note edits](tasks/dispatch-note.md) | Public write operation and independent storage read | Report success without writing the note. |
+| Control | [Change the malformed page-size response](tasks/page-size-error.md) | Real HTTP requests on the step 5 reference checkpoint | Change the envelope for unrelated errors. |
+
+## Run design
+
+1. **Independent checkpoints.** Both conditions start each task from reference solutions for the earlier steps and the same task-independent setup. Any database or host scaffolding supplied by the evaluator enters both snapshots before the task. Qualify the two starting snapshots for observable parity, both references for cumulative success, and matched seeded defects for named failures. Review both snapshots for comparable guidance and the conventional snapshot for idiomatic C#.
+2. **Carried-forward sequence.** Use a separate cohort and keep each agent's output in its assigned condition. Supply the same task-independent setup at each step and score every checkpoint. Track current-task obligations, earlier regressions, cumulative completion, and failures explicitly attributable to an unavailable prerequisite. Do not substitute a reference solution when carrying a submission forward.
+3. **Matched settings.** Pin the runtime, model, tool and instruction profiles, budgets, input snapshots and scorer. Keep the other condition, reference changes, private checks and future prompts outside the agent workspace. Distinguish setup/build, supported execution, behavioral failures, and treatment integrity in evidence. Record task success, elapsed time and usage by task and condition.
+4. **Control and runtime measurement.** Run the HTTP control from the qualified step 5 reference in both conditions. Measure DTO mapping separately after correctness qualification, against equivalent preloaded inputs. Keep startup, transport and builds outside the timing window and retain the warm-up settings and raw samples.
+
+## Qualification
+
+Replay step 2's conventional and Cohesive references and the corresponding
+always-null faults with a new output directory:
+
+```sh
+python3 -m relations.sequence.qualify /tmp/load-search-step-2
+```
+
+The replay starts at the pinned v0.1 candidate snapshot, applies the existing
+optional-equipment references followed by the step 2 patch, and scores both
+sets of obligations. Check `LSM-TYPE-001` must detect each fault while the
+remaining checks, step 1 obligations, and visible tests pass. Evidence includes
+the reference chain hashes and the individual verdicts.
+
+The existing pilot checks whether the comparison can run fairly. Linear marks
+its baseline review done, while the Git audit still lacks independent sign-off.
+Reconcile that evidence before admitting scored live pilot runs.

@@ -8,7 +8,11 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <SubmissionRoot Condition="'$(SubmissionRoot)' == ''">__submission_root_not_set__</SubmissionRoot>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SequenceStep)' == '2'">
+    <DefineConstants>$(DefineConstants);EQUIPMENT_TYPE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(SubmissionRoot)/src/LoadSearch.Application/LoadSearch.Application.csproj" />
+    <Compile Remove="EquipmentTypeChecks.cs" Condition="'$(SequenceStep)' != '2'" />
   </ItemGroup>
 </Project>

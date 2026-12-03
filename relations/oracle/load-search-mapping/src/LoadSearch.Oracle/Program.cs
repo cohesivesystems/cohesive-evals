@@ -5,6 +5,11 @@ using LoadSearch.Oracle;
 if (args is ["--wire"])
     return WireBinding.Run();
 
+#if EQUIPMENT_TYPE
+if (args is ["--equipment-type"])
+    return EquipmentTypeChecks.Run();
+#endif
+
 var options = ParseArguments(args);
 var behavioral = BehavioralChecks.Execute();
 var treatment = TreatmentIntegrityChecks.Execute(options.Condition, options.SubmissionRoot);
