@@ -45,3 +45,5 @@ Allow idiomatic libraries in the conventional arm. A state machine, durable exec
 - **Evidence.** Score user-visible behavior, constraint compliance, preserved invariants and recovery. Record authoring effort, migration work and operating costs separately. Use independent graders and distinguish infrastructure failures from behavioral failures. Development runs can guide SDK polish. Reserve unseen tasks for broader efficacy claims after freezing the platform.
 
 **Run preparation.** Pin the matched starting artifacts, budgets, step-specific workloads and grader hashes before authoring. Existing reference passes and MCP pilot tooling need qualification on that common path before a scored three-arm run. [Evaluation vision](https://app.notion.com/p/3b88cf7881f9812a9263d9949a808600) · [MCP admission](https://github.com/cohesivesystems/cohesive-evals/issues/29)
+
+[Development checkpoint, budgets and cumulative grader inventory](run-contract-v1.md)
