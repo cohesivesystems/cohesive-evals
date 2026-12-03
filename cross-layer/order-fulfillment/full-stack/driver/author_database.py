@@ -13,7 +13,7 @@ CONNECTION = "Host=127.0.0.1;Port=5432;Database=orders;Username=postgres;Passwor
 
 
 @contextmanager
-def carried_database(participant, snapshot, digest, final_dump=None):
+def carried_database(participant, snapshot, digest, final_dump=None, *, logical=False):
     """Restore a checked archive, optionally capture the completed session's database and always clean up."""
     if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
         raise ValueError("Inherited database hash does not match the admitted seed")
@@ -24,7 +24,7 @@ def carried_database(participant, snapshot, digest, final_dump=None):
     name = "carried-pg-" + secrets.token_hex(6)
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", f"container:{participant}",
                     "-e", "POSTGRES_PASSWORD=fixture-only", "-e", "POSTGRES_DB=orders",
-                    IMAGE, "-c", "listen_addresses=127.0.0.1"], check=True, stdout=subprocess.DEVNULL)
+                    IMAGE, "-c", "listen_addresses=127.0.0.1", *(["-c", "wal_level=logical"] if logical else [])], check=True, stdout=subprocess.DEVNULL)
     try:
         for _ in range(150):
             ready = subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-d", "orders"],
