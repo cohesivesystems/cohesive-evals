@@ -1,0 +1,126 @@
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -4,6 +4,7 @@
+ public sealed record OrderCreated(string Id);
+ public sealed record ReservationView(string Id, string Sku, int Quantity, int AvailableStock);
+ public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations);
++public sealed record ReservationBalanceView(string Id, string Status, int Shipped, int Cancelled, int Outstanding);
+ public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
+ public sealed record InventoryView(string Sku, int Available, int MaxPerOrder);
+ public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -16,6 +16,8 @@
+     public Task<OrderDetailsView?> GetDetails(string id) => store.Details(id);
+     public void MapLifecycle(WebApplication app)
+     {
++        app.MapGet("/orders/{id}/reservation-balance", (string id) => BalanceResponse(store.ReservationBalance(id), "ReservationBalanceUnavailable"));
++        app.MapPost("/orders/{id}/cancel-remainder", (string id) => BalanceResponse(store.CancelRemainder(id), "OrderRemainderNotCancellable"));
+         app.MapGet("/orders/{id}/shipping", async (string id) =>
+             await store.Order(id) is { } order ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+         app.MapPost("/orders/{id}/hold", (string id) => Shipping(id, OrderCommand.Hold));
+@@ -27,6 +29,13 @@
+         MapOrderCommand(app, "/orders/{id}/cancel", OrderCommand.Cancel);
+         MapOrderCommand(app, "/orders/{id}/pack", OrderCommand.Pack);
+         MapOrderCommand(app, "/orders/{id}/unpack", OrderCommand.Unpack);
++    }
++
++    static async Task<IResult> BalanceResponse(Task<(bool Exists, ReservationBalanceView? Balance)> operation, string conflictCode)
++    {
++        var (exists, balance) = await operation;
++        if (!exists) return Results.NotFound();
++        return balance is null ? Results.Conflict(new ErrorResponse(conflictCode)) : Results.Ok(balance);
+     }
+ 
+     async Task<IResult> Shipping(string id, OrderCommand command, int quantity = 1) =>
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -13,6 +13,9 @@
+                 ADD COLUMN IF NOT EXISTS remaining integer NOT NULL DEFAULT 1 CHECK(remaining >= 0);
+             ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
+                 CONSTRAINT orders_released_allowance CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0));
++            ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_remainder integer
++                CONSTRAINT orders_cancelled_remainder CHECK (
++                    cancelled_remainder > 0 AND status = 'Cancelled' AND remaining = 0 AND NOT shipping_hold AND released = 0);
+             DO $migration$ BEGIN
+                 IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_shipping_status') THEN
+                     ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check,
+@@ -23,6 +26,7 @@
+             CREATE TABLE IF NOT EXISTS inventory(sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK(available >= 0), max_per_order integer NOT NULL DEFAULT 2147483647 CHECK(max_per_order > 0));
+             CREATE TABLE IF NOT EXISTS reservations(id text COLLATE "C" PRIMARY KEY, order_id text COLLATE "C" NOT NULL REFERENCES orders(id),
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
++            CREATE INDEX IF NOT EXISTS reservations_order_id_idx ON reservations(order_id);
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+             """);
+         await command.ExecuteNonQueryAsync();
+@@ -74,6 +78,70 @@
+         while (await reader.ReadAsync());
+         return new(id, status, rows.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray());
+     }
++
++    public async Task<(bool Exists, ReservationBalanceView? Balance)> ReservationBalance(string id)
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        var (exists, balance, _) = await ReadBalance(connection, null, id);
++        return (exists, balance);
++    }
++
++    public Task<(bool Exists, ReservationBalanceView? Balance)> CancelRemainder(string id) =>
++        Step<(bool, ReservationBalanceView?)>(null, id, async (connection, transaction) =>
++        {
++            // Shipping and the other lifecycle commands lock this same order row.
++            await using var orderLock = new NpgsqlCommand("SELECT 1 FROM orders WHERE id=$1 FOR UPDATE", connection, transaction);
++            orderLock.Parameters.AddWithValue(id);
++            if (await orderLock.ExecuteScalarAsync() is null) return (false, null);
++
++            var (_, balance, sku) = await ReadBalance(connection, transaction, id);
++            if (balance is null) return (true, null);
++            if (balance.Cancelled > 0) return (true, balance);
++            if (balance.Status != nameof(OrderStatus.Packed) || balance.Outstanding == 0) return (true, null);
++
++            await using var credit = new NpgsqlCommand(
++                "UPDATE inventory SET available=available+$2 WHERE sku=$1", connection, transaction);
++            credit.Parameters.AddWithValue(sku!);
++            credit.Parameters.AddWithValue(balance.Outstanding);
++            await credit.ExecuteNonQueryAsync();
++
++            await using var cancel = new NpgsqlCommand("""
++                UPDATE orders
++                SET status='Cancelled', shipping_hold=false, released=0, remaining=0, cancelled_remainder=$2
++                WHERE id=$1
++                """, connection, transaction);
++            cancel.Parameters.AddWithValue(id);
++            cancel.Parameters.AddWithValue(balance.Outstanding);
++            await cancel.ExecuteNonQueryAsync();
++
++            return (true, balance with { Status = nameof(OrderStatus.Cancelled), Cancelled = balance.Outstanding, Outstanding = 0 });
++        });
++
++    static async Task<(bool Exists, ReservationBalanceView? Balance, string? Sku)> ReadBalance(
++        NpgsqlConnection connection, NpgsqlTransaction? transaction, string id)
++    {
++        await using var command = new NpgsqlCommand("""
++            SELECT o.status,o.remaining,o.cancelled_remainder,r.sku,r.quantity
++            FROM orders o LEFT JOIN LATERAL (
++                SELECT sku,quantity FROM reservations WHERE order_id=o.id LIMIT 2
++            ) r ON true
++            WHERE o.id=$1
++            """, connection, transaction);
++        command.Parameters.AddWithValue(id);
++        await using var reader = await command.ExecuteReaderAsync();
++        if (!await reader.ReadAsync()) return (false, null, null);
++        if (reader.IsDBNull(3)) return (true, null, null);
++
++        var status = reader.GetString(0);
++        var outstanding = reader.GetInt32(1);
++        var cancelled = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
++        var sku = reader.GetString(3);
++        var quantity = reader.GetInt32(4);
++        if (await reader.ReadAsync() || outstanding > quantity || cancelled > quantity - outstanding)
++            return (true, null, null);
++
++        return (true, new(id, status, quantity - outstanding - cancelled, cancelled, outstanding), sku);
++    }
+     // Each domain mutation and its optional process-step receipt share one local
+     // transaction. The whole fulfillment sequence is deliberately not a transaction.
+     async Task<T> Step<T>(string? key, string input, Func<NpgsqlConnection, NpgsqlTransaction, Task<T>> action)

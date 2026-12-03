@@ -76,10 +76,20 @@ async def observe(app, thread, turn, output, start):
     return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def author(arm, roots, binary, output, template, base):
+async def author(arm, roots, binary, output, template, base, stage=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
-    source = roots / arm
-    manifest = json.loads((roots / "inputs.json").read_text())[arm]
+    if stage:
+        source = roots / arm / "work"
+        previous = stage / "evidence" / arm
+        checkpoint = json.loads((previous / "checkpoint.json").read_text())
+        manifest = checkpoint["source"]
+        archive, digest = previous / "database.dump", checkpoint["databaseSha256"]
+        task = stage / "task.md"
+    else:
+        source = roots / arm
+        manifest = json.loads((roots / "inputs.json").read_text())[arm]
+        archive, digest = seed_for(arm)
+        task = HERE / "partial-release.md"
     if files(source) != manifest:
         raise ValueError("Participant source differs from the qualified checkpoint")
     output.mkdir(parents=True, exist_ok=False)
@@ -89,7 +99,7 @@ async def author(arm, roots, binary, output, template, base):
         path.chmod(0o777 if path.is_dir() else 0o666)
     extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
              "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
-    packet = (HERE / "partial-release.md").read_text() + """
+    packet = task.read_text() + """
 Your writable application is in /work. The old database is running on loopback and its connection string
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
@@ -112,7 +122,6 @@ rm -f /semantic-refresh/result && touch /semantic-refresh/request , then wait fo
 and check its contents before inspecting the new snapshot.
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
-    archive, digest = seed_for(arm)
     record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=LIMIT,
            packet=packet, databaseSha256=digest, source=manifest,
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
@@ -140,5 +149,6 @@ if __name__ == "__main__":
     parser.add_argument("arm", choices=("conventional", "cohesive", "cohesive-mcp"))
     for name in ("roots", "binary", "output", "template", "base"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--stage", type=Path)
     args = parser.parse_args()
-    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base"))))
+    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None))

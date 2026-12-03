@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -15,7 +15,7 @@
+                 CONSTRAINT orders_released_allowance CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0));
+             ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_remainder integer
+                 CONSTRAINT orders_cancelled_remainder CHECK (
+-                    cancelled_remainder > 0 AND status = 'Cancelled' AND remaining = 0 AND NOT shipping_hold AND released = 0);
++                    cancelled_remainder IS NULL OR (cancelled_remainder > 0 AND status = 'Cancelled' AND remaining = 0 AND NOT shipping_hold AND released = 0));
+             DO $migration$ BEGIN
+                 IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_shipping_status') THEN
+                     ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check,
