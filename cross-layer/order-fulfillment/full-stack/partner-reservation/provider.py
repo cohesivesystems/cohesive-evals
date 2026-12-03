@@ -42,9 +42,9 @@ class Provider(BaseHTTPRequestHandler):
             return self.reply(200)
         if not self.path.startswith(prefix):
             return self.reply(404)
-        if BLOCKED.exists():
-            return self.reply(503)
         with sqlite3.connect(DATABASE) as db:
+            if BLOCKED.exists() and db.execute("SELECT 1 FROM reservations LIMIT 1").fetchone():
+                return self.reply(503)
             row = db.execute("SELECT reference FROM reservations WHERE key=?", (unquote(self.path[len(prefix):]),)).fetchone()
         self.reply(200, row[0]) if row else self.reply(404)
 
