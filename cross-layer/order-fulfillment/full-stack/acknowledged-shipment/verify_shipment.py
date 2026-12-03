@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import random
 import selectors
 import subprocess
 import sys
@@ -33,7 +34,20 @@ def submit(host, identity, order, quantity):
         raise WrongObservation("acknowledgement-deadline", "reply within three seconds", "timed out")
     raw.check_returncode()
     body, status = raw.stdout.rsplit("\n", 1)
+    if int(status) >= 500:
+        raise WrongObservation("submit-" + identity, "accepted or client error",
+                               {"status": int(status), "body": body[:500], "host": command(host, "tail", "-c", "4200", "/tmp/web.log").stdout})
     return int(status), json.loads(body) if body else None
+
+
+def discard_receipt(host):
+    """Close the socket after the 202 status line, before the client obtains the operation ID or result URL."""
+    payload = json.dumps(dict(requestId="lost-response", orderId="control", quantity=1)).encode("ascii")
+    request = (b"POST /shipments HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+               + f"Content-Length: {len(payload)}\r\nConnection: close\r\n\r\n".encode("ascii") + payload)
+    script = 'exec 3<>/dev/tcp/127.0.0.1/5088 && printf "%s" "$1" >&3 && IFS= read -r -t 3 status <&3 && printf "%s" "$status"'
+    response = command(host, "bash", "-c", script, "lost-response", request.decode("ascii"))
+    equal("lost-response-ack", "202", response.stdout.split()[1])
 
 
 def receipt(reply):
@@ -86,6 +100,32 @@ def lock_order(db, table, key, order):
         finally:
             proc.stdin.close()
             proc.wait(timeout=10)
+
+
+def fuzz_retained(host):
+    """Exercise shuffled first deliveries, conflicts and equivalent repeats against the independent order oracle."""
+    from effects import Order
+
+    current = Order(2, False, 0)
+    retained = {}
+    randomizer = random.Random(136)
+    commands = [(str(i), quantity) for i in range(4) for quantity in (1, 1, 2, 3)]
+    randomizer.shuffle(commands)
+    for key, quantity in commands:
+        response = submit(host, "fuzz-" + key, "control", quantity)
+        if key in retained:
+            original_quantity, accepted = retained[key]
+            if quantity == original_quantity:
+                equal("fuzz-receipt", accepted, receipt(response))
+            else:
+                equal("fuzz-conflict", 409, response[0])
+        else:
+            accepted = receipt(response)
+            current, outcome = current.ship(quantity)
+            terminal(host, accepted, "control", quantity, outcome)
+            retained[key] = quantity, accepted
+        equal("fuzz-remaining", current.remaining, http(host, key="control")[1]["remaining"])
+    return len(commands)
 
 
 def exercise(host, db, arm):
@@ -144,7 +184,15 @@ def exercise(host, db, arm):
         equal("no-repeat-effect",after,stamp("control"))
         terminal(host,accepted,"legacy",1,"Shipped")
         equal("native-race-increment",True,arm=="conventional" or int(after)==int(control)+1)
-    return dict(kind="passed",hardKills=2,concurrentSubmissions=8,oldResultPolledBeforeResubmit=True,
+        discard_receipt(host)
+        recovered = receipt(submit(host, "lost-response", "control", 1))
+        terminal(host, recovered, "control", 1, "Shipped")
+        equal("separate-intent-on-same-order", True, recovered != replies[0])
+        equal("lost-response-single-effect", 2, http(host, key="control")[1]["remaining"])
+        equal("lost-response-stable-receipt", recovered, receipt(submit(host, "lost-response", "control", 1)))
+        equal("lost-response-native-version", True, arm == "conventional" or int(stamp("control")) == int(after) + 1)
+        fuzz_cases = fuzz_retained(host)
+    return dict(kind="passed",fuzzCases=fuzz_cases,fuzzSeed=136,lostReceiptRecovered=True,hardKills=2,concurrentSubmissions=8,oldResultPolledBeforeResubmit=True,
                 legacyVersionBefore=original,legacyVersionAfter=changed,controlVersionBefore=control,controlVersionAfter=after)
 
 
@@ -153,17 +201,23 @@ if __name__=="__main__":
     for name in ("work","checkpoint","output"):
         parser.add_argument(name,type=Path)
     parser.add_argument("arm")
+    parser.add_argument("--retained-planner", action="store_true")
     args=parser.parse_args()
     facts=json.loads((args.checkpoint/"checkpoint.json").read_text())
     env={"Shippable__PositionKey":facts["fixturePositionKey"],
          "ConnectionStrings__Scheduler":"Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"}
+    if args.retained_planner:
+        sys.path.insert(0, str(HERE.parent / "shipment-planner"))
+        from verify_planner import exercise as exercise_planner
+        env.update(Planner__Endpoint="http://127.0.0.1:8484", Planner__Model="dispatch-planner",
+                   Planner__ToolCommand="/tmp/planner-tool")
     try:
         with compiled_host(args.work.resolve(),environment=env) as (host,build):
             if build.returncode:
                 result=dict(kind="build",detail=(build.stdout+build.stderr)[-1600:])
             else:
                 with carried_database(host,args.checkpoint/"database.dump",facts["databaseSha256"],logical=True) as db, durable_task_scheduler(facts["schedulerImage"],participant=host):
-                    result=exercise(host,db,args.arm)
+                    result = (exercise_planner if args.retained_planner else exercise)(host, db, args.arm)
     except WrongObservation as error:
         result=error.result
         if isinstance(result.get("expected"),set):
