@@ -27,3 +27,9 @@ Retain only obligations already revealed. Freeze each new step's seed, packets, 
 ## MCP admission
 
 PR #23 targets the older G0 fixture. Its scripted tool smoke test alone cannot qualify MCP access for this persisted lifecycle checkpoint. Issue #29 requires a clean preparation, byte-identical participant trees, stdio smoke, independent HTTP/invariant checks and isolation review; #30 tracks the isolated driver. Until those checks pass against the chosen participant export, report the MCP arm as pending and the two reference implementations as development evidence.
+
+### Paired checkpoint evidence
+
+Run `PYTHONPATH=. python3 cross-layer/order-fulfillment/full-stack/checkpoint_pair.py /tmp/fresh-v1-checkpoint` from the repository root with Docker and the pinned .NET SDK. The [paired report](checkpoint/evidence-v1/report.json) covers both HTTP hosts, 130 independent offline paths per arm, and the three seeded 60-command inventory traces per arm. The two settled-state invariant traces agree for every seed. The verifier's output references the individual reports and the [grader hashes](checkpoint/evidence-v1/oracle-sha256.json). The G0 report's package metadata describes the original fixture; the effective checkpoint dependencies are the lifecycle replay locks installed by the builder.
+
+For MCP admission, PR #23's participant exporter pins G0 fixture b334d3dc and framework 8be91cec. Its nine-tool scripted smoke evidence is outside this checkpoint. Admission requires a new export of this lifecycle application with identical model and dependency bytes on/off, discovery and freshness checks on that export, and an enforced driver-level tool difference. Until that evidence exists the two SDK conditions share qualified application behavior, with semantic-tool admission pending. [Integration foundation](https://github.com/cohesivesystems/cohesive-evals/pull/23) · [Driver](https://github.com/cohesivesystems/cohesive-evals/issues/30)
