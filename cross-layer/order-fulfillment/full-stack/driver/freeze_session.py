@@ -16,6 +16,8 @@ def freeze(source, session, destination):
     destination.mkdir(parents=True, exist_ok=False)
     for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json", "database.dump"):
         shutil.copyfile(session / name, destination / name)
+    if (session / "payment-ledger.json").exists():
+        shutil.copyfile(session / "payment-ledger.json", destination / "payment-ledger.json")
     if (session / "provider-ledger.json").exists():
         shutil.copyfile(session / "provider-ledger.json", destination / "provider-ledger.json")
     if (session / "search.tar.gz").exists():

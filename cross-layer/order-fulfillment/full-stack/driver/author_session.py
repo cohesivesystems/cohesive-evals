@@ -79,7 +79,7 @@ async def observe(app, thread, turn, output, start):
     return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def author(arm, roots, binary, output, template, base, stage=None, search=False, partner=False):
+async def author(arm, roots, binary, output, template, base, stage=None, search=False, partner=False, payment=False):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if stage:
         source = roots / arm / "work"
@@ -112,6 +112,8 @@ is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a repr
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
 projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
+    if payment:
+        packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":
@@ -136,8 +138,12 @@ and check its contents before inspecting the new snapshot.
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
             elastic = warehouse_search(container, archive=previous/"search.tar.gz" if search_digest else None,
                                       digest=search_digest, final_dump=output/"search.tar.gz") if search else nullcontext()
-            provider = vendor(container, output / "provider-ledger.json") if partner else nullcontext()
-            with carried_database(container, archive, digest, output / "database.dump"), elastic, provider:
+            previous_ledger = previous / "provider-ledger.json" if stage and checkpoint.get("providerSha256") else None
+            if previous_ledger and hashlib.sha256(previous_ledger.read_bytes()).hexdigest() != checkpoint["providerSha256"]:
+                raise ValueError("Inherited provider ledger digest mismatch")
+            provider = vendor(container, output / "provider-ledger.json", initial=previous_ledger) if partner else nullcontext()
+            processor = vendor(container, output / "payment-ledger.json", payment=True) if payment else nullcontext()
+            with carried_database(container, archive, digest, output / "database.dump"), elastic, provider, processor:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
@@ -165,5 +171,6 @@ if __name__ == "__main__":
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--warehouse-search", action="store_true")
     parser.add_argument("--reservation-partner", action="store_true")
+    parser.add_argument("--payment-processor", action="store_true")
     args = parser.parse_args()
-    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search, partner=args.reservation_partner))
+    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search, partner=args.reservation_partner, payment=args.payment_processor))
