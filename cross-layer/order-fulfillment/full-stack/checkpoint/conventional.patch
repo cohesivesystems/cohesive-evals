@@ -1,0 +1,145 @@
+diff --git a/src/Fulfillment.Application/Contracts.cs b/src/Fulfillment.Application/Contracts.cs
+index 9aaeb3d..a886fda 100644
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -24,7 +24,7 @@ public interface IFulfillmentBackend
+     void MapInventoryLimits(WebApplication app);
+ }
+ 
+-public sealed record SeedOrder(string Id, string Status);
++public sealed record SeedOrder(string Id, string Status, int Remaining = 1);
+ public sealed record SeedInventory(string Sku, int Available, int MaxPerOrder = int.MaxValue);
+ public sealed record SeedReservation(string Id, string OrderId, string Sku, int Quantity);
+ public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, SeedReservation[] Reservations)
+@@ -32,7 +32,7 @@ public sealed record SeedData(SeedOrder[] Orders, SeedInventory[] Inventory, See
+     public void Validate()
+     {
+         if (Orders is null || Inventory is null || Reservations is null
+-            || Orders.Any(x => string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("Draft" or "Submitted" or "Cancelled" or "Packed"))
++            || Orders.Any(x => x.Remaining <= 0 || string.IsNullOrWhiteSpace(x.Id) || x.Status is not ("Draft" or "Submitted" or "Cancelled" or "Packed"))
+             || Inventory.Any(x => string.IsNullOrWhiteSpace(x.Sku) || x.Available < 0 || x.MaxPerOrder <= 0)
+             || Reservations.Any(x => string.IsNullOrWhiteSpace(x.Id) || string.IsNullOrWhiteSpace(x.OrderId) || string.IsNullOrWhiteSpace(x.Sku) || x.Quantity <= 0))
+             throw new ArgumentException("Invalid seed data.");
+diff --git a/src/Fulfillment.Application/FulfillmentBackend.cs b/src/Fulfillment.Application/FulfillmentBackend.cs
+index f19c4ae..f425891 100644
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -15,12 +15,25 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+     public Task<OrderDetailsView?> GetDetails(string id) => store.Details(id);
+     public void MapLifecycle(WebApplication app)
+     {
++        app.MapGet("/orders/{id}/shipping", async (string id) =>
++            await store.Order(id) is { } order ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
++        app.MapPost("/orders/{id}/hold", (string id) => Shipping(id, OrderCommand.Hold));
++        app.MapPost("/orders/{id}/release", (string id) => Shipping(id, OrderCommand.Release));
++        app.MapPost("/orders/{id}/ship", (string id, ShippingQuantity body) => Shipping(id, OrderCommand.Ship, body.Quantity));
+         MapOrderCommand(app, "/orders/{id}/submit", OrderCommand.Submit);
+         MapOrderCommand(app, "/orders/{id}/cancel", OrderCommand.Cancel);
+         MapOrderCommand(app, "/orders/{id}/pack", OrderCommand.Pack);
+         MapOrderCommand(app, "/orders/{id}/unpack", OrderCommand.Unpack);
+     }
+ 
++    async Task<IResult> Shipping(string id, OrderCommand command, int quantity = 1) =>
++        await store.Apply(id, command, quantity: quantity) switch
++        {
++            null => Results.NotFound(),
++            { Accepted: true, State: var order } => Results.Ok(ShippingState.From(order)),
++            _ => Results.Conflict(new ErrorResponse(command == OrderCommand.Ship ? "NotShippable" : "NotPacked"))
++        };
++
+     void MapOrderCommand(WebApplication app, string path, OrderCommand command) =>
+         app.MapPost(path, async (string id) => await store.Apply(id, command) switch
+         {
+@@ -65,3 +78,10 @@ public static class HostSetup
+     public static void Configure(IServiceCollection services) { }
+     public static void Configure(WebApplication app) { }
+ }
++
++
++public sealed record ShippingQuantity(int Quantity);
++public sealed record ShippingState(string Id, string Status, bool Held, int Remaining)
++{
++    public static ShippingState From(Order order) => new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining);
++}
+diff --git a/src/Fulfillment.Application/OrderStore.cs b/src/Fulfillment.Application/OrderStore.cs
+index 9fe7db1..b071ef7 100644
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -8,11 +8,14 @@ public sealed class OrderStore(NpgsqlDataSource database)
+     public async Task Initialize()
+     {
+         await using var command = database.CreateCommand("""
+-            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CONSTRAINT orders_lifecycle_status CHECK(status IN ('Draft','Submitted','Cancelled','Packed')));
++            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CONSTRAINT orders_shipping_status CHECK(status IN ('Draft','Submitted','Cancelled','Packed','Shipped')));
++            ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_hold boolean NOT NULL DEFAULT false,
++                ADD COLUMN IF NOT EXISTS remaining integer NOT NULL DEFAULT 1 CHECK(remaining >= 0);
+             DO $migration$ BEGIN
+-                IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_status_check') THEN
+-                    ALTER TABLE orders DROP CONSTRAINT orders_status_check,
+-                        ADD CONSTRAINT orders_lifecycle_status CHECK (status IN ('Draft','Submitted','Cancelled','Packed'));
++                IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_shipping_status') THEN
++                    ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check,
++                        DROP CONSTRAINT IF EXISTS orders_lifecycle_status,
++                        ADD CONSTRAINT orders_shipping_status CHECK (status IN ('Draft','Submitted','Cancelled','Packed','Shipped'));
+                 END IF;
+             END $migration$;
+             CREATE TABLE IF NOT EXISTS inventory(sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK(available >= 0), max_per_order integer NOT NULL DEFAULT 2147483647 CHECK(max_per_order > 0));
+@@ -31,9 +34,9 @@ public sealed class OrderStore(NpgsqlDataSource database)
+     }
+     public async Task<Order?> Order(string id)
+     {
+-        await using var command = database.CreateCommand("SELECT id,status FROM orders WHERE id=$1");
++        await using var command = database.CreateCommand("SELECT id,status,shipping_hold,remaining FROM orders WHERE id=$1");
+         command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();
+-        return await reader.ReadAsync() ? new(reader.GetString(0), Enum.Parse<OrderStatus>(reader.GetString(1))) : null;
++        return await reader.ReadAsync() ? new(reader.GetString(0), Enum.Parse<OrderStatus>(reader.GetString(1)), reader.GetBoolean(2), reader.GetInt32(3)) : null;
+     }
+     public async Task<InventoryItem?> Inventory(string sku)
+     {
+@@ -94,19 +97,25 @@ public sealed class OrderStore(NpgsqlDataSource database)
+         }
+         await transaction.CommitAsync(); return result;
+     }
+-    public Task<OrderDecision?> Apply(string id, OrderCommand trigger, string? key = null) =>
++    public Task<OrderDecision?> Apply(string id, OrderCommand trigger, string? key = null, int quantity = 1) =>
+         Step<OrderDecision?>(key, id, async (connection, transaction) =>
+     {
+-        await using var read = new NpgsqlCommand("SELECT status FROM orders WHERE id=$1 FOR UPDATE", connection, transaction);
++        await using var read = new NpgsqlCommand("SELECT status,shipping_hold,remaining FROM orders WHERE id=$1 FOR UPDATE", connection, transaction);
+         read.Parameters.AddWithValue(id);
+-        if (await read.ExecuteScalarAsync() is not string status) return null;
+-        var order = new Order(id, Enum.Parse<OrderStatus>(status));
+-        var next = order.Apply(trigger);
++        Order order;
++        await using (var row = await read.ExecuteReaderAsync())
++        {
++            if (!await row.ReadAsync()) return null;
++            order = new(id, Enum.Parse<OrderStatus>(row.GetString(0)), row.GetBoolean(1), row.GetInt32(2));
++        }
++        var next = order.Apply(trigger, quantity);
+         if (next is not null && next != order)
+         {
+-            await using var write = new NpgsqlCommand("UPDATE orders SET status=$2 WHERE id=$1", connection, transaction);
++            await using var write = new NpgsqlCommand("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4 WHERE id=$1", connection, transaction);
+             write.Parameters.AddWithValue(id);
+             write.Parameters.AddWithValue(next.Status.ToString());
++            write.Parameters.AddWithValue(next.ShippingHold);
++            write.Parameters.AddWithValue(next.Remaining);
+             await write.ExecuteNonQueryAsync();
+         }
+         return new OrderDecision(next ?? order, next is not null);
+diff --git a/src/Fulfillment.Application/Seeding.cs b/src/Fulfillment.Application/Seeding.cs
+index a70052b..9034a38 100644
+--- a/src/Fulfillment.Application/Seeding.cs
++++ b/src/Fulfillment.Application/Seeding.cs
+@@ -9,8 +9,8 @@ public static class Seeding
+         await using var transaction = await connection.BeginTransactionAsync();
+         foreach (var order in data.Orders)
+         {
+-            await using var command = new NpgsqlCommand("INSERT INTO orders(id,status) VALUES($1,$2)", connection, transaction);
+-            command.Parameters.AddWithValue(order.Id); command.Parameters.AddWithValue(order.Status); await command.ExecuteNonQueryAsync();
++            await using var command = new NpgsqlCommand("INSERT INTO orders(id,status,remaining) VALUES($1,$2,$3)", connection, transaction);
++            command.Parameters.AddWithValue(order.Id); command.Parameters.AddWithValue(order.Status); command.Parameters.AddWithValue(order.Remaining); await command.ExecuteNonQueryAsync();
+         }
+         foreach (var item in data.Inventory)
+         {
