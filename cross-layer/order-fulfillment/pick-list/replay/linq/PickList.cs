@@ -21,9 +21,11 @@ public static class PickList
     // The contract has no ID length limit. Allow a PostgreSQL text value and an int32 per row.
     const long PageScalarBytes = PageSize * ((1L << 30) + sizeof(int));
 
-    internal static PostgresQueryReader<string, Pick[]> Prepare(NpgsqlDataSource database) =>
+    public static RelationQuery<string, Pick[]> ByLocation { get; } = BuildQuery();
+
+    public static PostgresQueryReader<string, Pick[]> Prepare(NpgsqlDataSource database) =>
         Warehouse.Bind(database, authority: "orders")
-            .Query(BuildQuery(), maximumRows: PageSize, maximumBytes: PageScalarBytes);
+            .Query(ByLocation, maximumRows: PageSize, maximumBytes: PageScalarBytes);
 
     static RelationQuery<string, Pick[]> BuildQuery()
     {
@@ -77,9 +79,9 @@ public static class PickList
     });
 }
 
-record WarehouseOrder(string Id, string Location, int Priority, string Status, bool Held);
-record ReservationLine(string Id, string OrderId, string Sku, decimal Quantity);
-record LocationStock(string Id, string Location, string Sku, decimal Units);
+public record WarehouseOrder(string Id, string Location, int Priority, string Status, bool Held);
+public record ReservationLine(string Id, string OrderId, string Sku, decimal Quantity);
+public record LocationStock(string Id, string Location, string Sku, decimal Units);
 record Line(string OrderId, int Priority, string Location, string Sku, decimal Quantity);
 record Demand(string OrderId, int Priority, string Location, string Sku, decimal Required);
 record Checked(string OrderId, int Priority, bool Covered);

@@ -42,3 +42,5 @@ Use fresh output directories. A short plumbing check can use `--smoke --scales 4
 [EF Core comparison with the typed Cohesive relation](replay/ef/README.md)
 
 [Location-specific quarantine evolution and comparison](quarantine/README.md)
+
+[External-store publication protocol and capability audit](external-publication/README.md)
