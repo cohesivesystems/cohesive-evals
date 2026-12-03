@@ -8,7 +8,7 @@ import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.1.0-eval.e1201f16"
+VERSION = "0.1.0-eval.b38e6b49"
 
 
 def digest(path):
@@ -24,8 +24,8 @@ def tree(root):
 def prepare(host, feed, output):
     """Build a fresh common tree, verify published hashes, and copy only participant-visible files."""
     expected_manifests = {
-        "dependency-manifest.json": "a7dcd6c568c7d9d7f0026ae4c0e82e6d01f494603df9cce308fda6b6aabd425f",
-        "development-tools.sha256": "1f9b35d35a40f058293e33e523387a14eb4f17a18bd24e07b273b38d365eb1f3",
+        "dependency-manifest.json": "8e4886ee8b358adb7119982f29d6fc736de05e45b43bad5f9896fe3597c58cde",
+        "development-tools.sha256": "63d8362b83ebad0206201d011b311dbff75339bbd86a3eaa11dbde21c0a6bc66",
     }
     for name, checksum in expected_manifests.items():
         if digest(feed / name) != checksum:

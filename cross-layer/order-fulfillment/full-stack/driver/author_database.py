@@ -1,0 +1,54 @@
+"""Bind the inherited PostgreSQL fixture to one disconnected author's loopback interface."""
+from contextlib import contextmanager
+import hashlib
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import time
+
+FIXTURES = Path(__file__).resolve().parent / "evidence/inherited"
+IMAGE = "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"
+CONNECTION = "Host=127.0.0.1;Port=5432;Database=orders;Username=postgres;Password=fixture-only"
+
+
+@contextmanager
+def carried_database(participant, snapshot, digest, final_dump=None):
+    """Restore a checked archive, optionally capture the completed session's database and always clean up."""
+    if hashlib.sha256(snapshot.read_bytes()).hexdigest() != digest:
+        raise ValueError("Inherited database hash does not match the admitted seed")
+    network = subprocess.check_output(["docker", "inspect", "-f", "{{.HostConfig.NetworkMode}}", participant],
+                                      text=True).strip()
+    if network != "none":
+        raise ValueError("A participant database requires a disconnected participant")
+    name = "carried-pg-" + secrets.token_hex(6)
+    subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", f"container:{participant}",
+                    "-e", "POSTGRES_PASSWORD=fixture-only", "-e", "POSTGRES_DB=orders",
+                    IMAGE, "-c", "listen_addresses=127.0.0.1"], check=True, stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(150):
+            ready = subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-d", "orders"],
+                                   stdout=subprocess.DEVNULL)
+            if ready.returncode == 0:
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("Carried database did not become ready")
+        with snapshot.open("rb") as data:
+            subprocess.run(["docker", "exec", "-i", name, "pg_restore", "-U", "postgres", "-d", "orders",
+                            "--exit-on-error", "--single-transaction"], stdin=data, check=True)
+        yield name
+        if final_dump:
+            tmp = final_dump.with_suffix(".partial")
+            with tmp.open("xb") as data:
+                subprocess.run(["docker", "exec", name, "pg_dump", "-U", "postgres", "-Fc", "orders"],
+                               check=True, stdout=data)
+            tmp.replace(final_dump)
+    finally:
+        subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
+
+
+def seed_for(arm):
+    """Resolve the arm's initial archive and digest from the independent restore evidence."""
+    record = json.loads((FIXTURES / "report.json").read_text())["conditions"][arm]
+    return FIXTURES / record["snapshot"], record["sha256"]
