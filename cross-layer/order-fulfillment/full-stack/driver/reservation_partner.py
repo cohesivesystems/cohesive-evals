@@ -18,7 +18,7 @@ def ledger(node, *, payment=False):
 
 
 @contextmanager
-def vendor(host, output=None, *, initial=None, payment=False):
+def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
     """Offer only the vendor HTTP contract to the participant and optionally retain its final ledger."""
     inherited = json.loads(initial.read_text()) if initial else []
     name = "partner-" + secrets.token_hex(5)
