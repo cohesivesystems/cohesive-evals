@@ -8,10 +8,7 @@ import time
 from verify import COUNT, carried_database, compiled_host, job, ledger, require, serve, sql
 
 
-def scalar(db, statement):
-    """Read a single trusted diagnostic cell independently of the worker's HTTP process."""
-    return subprocess.check_output(["docker","exec",db,"psql","-U","postgres","-d","orders","-At","-c",statement],
-                                   text=True).strip()
+from rollback import scalar
 
 
 def verify(work,archive):

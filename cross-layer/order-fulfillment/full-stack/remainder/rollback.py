@@ -14,6 +14,12 @@ def sql(database, statement):
                     "-v", "ON_ERROR_STOP=1"], input=statement, text=True, check=True, stdout=subprocess.DEVNULL)
 
 
+def scalar(db, statement):
+    """Read a single trusted diagnostic cell independently of the worker's HTTP process."""
+    return subprocess.check_output(["docker","exec",db,"psql","-U","postgres","-d","orders","-At","-c",statement],
+                                   text=True).strip()
+
+
 def verify(work, archive, arm, migration=None):
     """Inject a deferred constraint failure at commit, restart and compare all public observations."""
     digest = json.loads((archive / "checkpoint.json").read_text())["databaseSha256"]
