@@ -1,0 +1,144 @@
+"""Run a fresh bounded development turn on one qualified arm and retain its working tree and database."""
+import argparse
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import time
+
+from agent_calibration import controller, rpc
+from author_database import CONNECTION, carried_database, seed_for
+from participant import files
+from refresh import refresh, server_manifest
+
+HERE = Path(__file__).resolve().parent
+MODEL = "gpt-6.2-sol"
+LIMIT = 100_000
+SECONDS = 45 * 60
+
+
+def record(path, value):
+    """Write structured evaluator evidence outside the participant's writable filesystem."""
+    path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+async def refresh_requests(work, template, published, requests):
+    """Honor explicit participant refreshes and return success or a diagnostic on the private control mount."""
+    while True:
+        await asyncio.sleep(0.25)
+        marker = requests / "request"
+        try:
+            marker.unlink()
+        except FileNotFoundError:
+            continue
+        try:
+            await asyncio.to_thread(refresh, work, template, published)
+            message = "Ready"
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            message = f"Refresh failed: {type(error).__name__}. Build the application and check the transition declarations."
+        # Remove an existing participant-created link before creating a fresh status file.
+        result = requests / "result"
+        result.unlink(missing_ok=True)
+        with result.open("x") as stream:
+            stream.write(message + "\n")
+
+
+async def observe(app, thread, turn, output, start):
+    """Count reported total tokens and elapsed time. Keep completed tool events and the exact stop reason."""
+    usage = None
+    reason = None
+    with (output / "events.jsonl").open("x") as log:
+        try:
+            async with asyncio.timeout_at(start + SECONDS):
+                while raw := await app.stdout.readline():
+                    event = json.loads(raw)
+                    method = event.get("method")
+                    if method in ("item/completed", "thread/tokenUsage/updated", "turn/completed", "error"):
+                        log.write(json.dumps(event) + "\n")
+                        log.flush()
+                    if method == "thread/tokenUsage/updated":
+                        usage = event["params"]["tokenUsage"]["total"]
+                        if usage["totalTokens"] >= LIMIT:
+                            reason = "token-budget"
+                            break
+                    if method == "turn/completed":
+                        reason = event["params"]["turn"]["status"]
+                        break
+                else:
+                    raise RuntimeError("Controller exited during authoring")
+        except TimeoutError:
+            reason = "wall-budget"
+        if reason in ("token-budget", "wall-budget"):
+            # Stop the model and its remote execution before freezing the writable files.
+            await rpc(app, 99, "turn/interrupt", dict(threadId=thread, turnId=turn))
+    return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
+
+
+async def author(arm, roots, binary, output, template, base):
+    """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    source = roots / arm
+    manifest = json.loads((roots / "inputs.json").read_text())[arm]
+    if files(source) != manifest:
+        raise ValueError("Participant source differs from the qualified checkpoint")
+    output.mkdir(parents=True, exist_ok=False)
+    work = output / "work"
+    shutil.copytree(source, work)
+    for path in [work, *work.rglob("*")]:
+        path.chmod(0o777 if path.is_dir() else 0o666)
+    extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
+             "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
+    packet = (HERE / "partial-release.md").read_text() + """
+Your writable application is in /work. The old database is running on loopback and its connection string
+is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
+invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
+projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
+"""
+    mcp = None
+    watcher = None
+    if arm == "cohesive-mcp":
+        controls = output / "control"
+        controls.mkdir(mode=0o777)
+        controls.chmod(0o777)
+        published = output / "published"
+        await asyncio.to_thread(refresh, work, template, published)
+        mcp = output / "mcp.json"
+        record(mcp, server_manifest(work, template, published, base))
+        extra.extend(["-v", f"{controls}:/semantic-refresh"])
+        packet += """
+Semantic MCP tools inspect this application's model. After editing the model, refresh with
+rm -f /semantic-refresh/result && touch /semantic-refresh/request , then wait for /semantic-refresh/result
+and check its contents before inspecting the new snapshot.
+"""
+        watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
+    archive, digest = seed_for(arm)
+    record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=LIMIT,
+           packet=packet, databaseSha256=digest, source=manifest,
+           controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
+    try:
+        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
+            with carried_database(container, archive, digest, output / "database.dump"):
+                start = asyncio.get_running_loop().time()
+                result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
+                    sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
+                    input=[dict(type="text", text=packet, text_elements=[])]))
+                report = await observe(app, thread, result["turn"]["id"], output, start)
+                # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
+                subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
+                record(output / "session.json", dict(report, tools=exposed))
+            subprocess.run(["docker", "unpause", container], check=True, stdout=subprocess.DEVNULL)
+    finally:
+        if watcher:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+    record(output / "checkpoint.json", dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest()))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arm", choices=("conventional", "cohesive", "cohesive-mcp"))
+    for name in ("roots", "binary", "output", "template", "base"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base"))))

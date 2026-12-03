@@ -1,7 +1,7 @@
 """Admit a real model's shell or semantic calls on a disposable read-only participant workspace."""
 import argparse
 import asyncio
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -76,8 +76,9 @@ async def socket_bridge(container, reader, writer):
         await terminate(proc)
 
 
-async def calibrate(work, binary, model, mcp):
-    """Return observed tool identities and command results, failing on unexpected capability exposure."""
+@asynccontextmanager
+async def controller(work, binary, model, mcp, *, writable=False, extra_args=()):
+    """Yield a capability-checked controller bound exclusively to the participant container."""
     container = "order-author-" + secrets.token_hex(6)
     token = secrets.token_urlsafe(32)
     async with AsyncExitStack() as stack:
@@ -85,7 +86,7 @@ async def calibrate(work, binary, model, mcp):
                         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1654:1654",
                         "--pids-limit", "256", "--memory", "3g", "--cpus", "2",
                         "--tmpfs", "/tmp:rw,exec,mode=1777", "--tmpfs", "/home/app:uid=1654,gid=1654,mode=700",
-                        "-v", f"{binary}:/tools/exec-server:ro", "-v", f"{work}:/work:ro", "-w", "/work", SDK,
+                        *extra_args, "-v", f"{binary}:/tools/exec-server:ro", "-v", f"{work}:/work:{'rw' if writable else 'ro'}", "-w", "/work", SDK,
                         "/tools/exec-server", "--listen", "ws://127.0.0.1:8765", "--ws-auth", "capability-token",
                         "--ws-token-sha256", hashlib.sha256(token.encode()).hexdigest()], check=True, stdout=subprocess.DEVNULL)
         stack.callback(subprocess.run, ["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
@@ -112,6 +113,12 @@ async def calibrate(work, binary, model, mcp):
                                  "references", "resolve", "workspace"]} if mcp else {}
         if exposed != expected or status.get("nextCursor"):
             raise RuntimeError("Controller capability inventory did not match the arm")
+        yield app, container, thread, env, exposed
+
+
+async def calibrate(work, binary, model, mcp):
+    """Require a successful shell or semantic call from a fresh read-only participant."""
+    async with controller(work, binary, model, mcp) as (app, _, thread, env, exposed):
         await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
             sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
             input=[dict(type="text", text=SEMANTICS if mcp else SHELL, text_elements=[])]))
