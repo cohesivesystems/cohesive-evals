@@ -40,7 +40,12 @@ def verify(work, arm):
         command(host, "mkdir", "Suite")
         source = HERE / "offline" / ("conventional.cs" if arm == "conventional" else "cohesive.cs")
         command(host, "sh", "-ec", 'printf "%s" "$1" >Suite/Program.cs', "sh", source.read_text())
-        package = "" if arm == "conventional" else '<PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.b38e6b49]"/>'
+        package = ""
+        if arm != "conventional":
+            lock = work / "src/Fulfillment.Application/packages.lock.json"
+            packages = json.loads(lock.read_text())["dependencies"]["net10.0"]
+            version = packages["Cohesive.Transitions"]["resolved"]
+            package = f'<PackageReference Include="Cohesive.Transitions.Assurance" Version="[{version}]"/>'
         project = ('<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>'
                    '<ItemGroup><ProjectReference Include="../src/Fulfillment.Application/Fulfillment.Application.csproj"/>'
                    + package + '</ItemGroup></Project>')
