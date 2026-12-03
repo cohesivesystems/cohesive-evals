@@ -87,11 +87,15 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
         manifest = checkpoint["source"]
         archive, digest = previous / "database.dump", checkpoint["databaseSha256"]
         task = stage / "task.md"
+        search_digest = checkpoint.get("searchSha256")
+        if search_digest and not search:
+            raise ValueError("This checkpoint requires its inherited search cluster")
     else:
         source = roots / arm
         manifest = json.loads((roots / "inputs.json").read_text())[arm]
         archive, digest = seed_for(arm)
         task = HERE / "partial-release.md"
+        search_digest = None
     if files(source) != manifest:
         raise ValueError("Participant source differs from the qualified checkpoint")
     output.mkdir(parents=True, exist_ok=False)
@@ -129,7 +133,9 @@ and check its contents before inspecting the new snapshot.
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
     try:
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
-            with carried_database(container, archive, digest, output / "database.dump"), (warehouse_search(container) if search else nullcontext()):
+            elastic = warehouse_search(container, archive=previous/"search.tar.gz" if search_digest else None,
+                                      digest=search_digest, final_dump=output/"search.tar.gz") if search else nullcontext()
+            with carried_database(container, archive, digest, output / "database.dump"), elastic:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
@@ -143,7 +149,10 @@ and check its contents before inspecting the new snapshot.
         if watcher:
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
-    record(output / "checkpoint.json", dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest()))
+    final = dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest())
+    if search:
+        final["searchSha256"] = hashlib.sha256((output/"search.tar.gz").read_bytes()).hexdigest()
+    record(output / "checkpoint.json", final)
 
 
 if __name__ == "__main__":
