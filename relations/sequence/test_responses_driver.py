@@ -1,14 +1,16 @@
 """Check the model protocol, tool boundary and termination rules without contacting OpenAI."""
 
 from io import BytesIO
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from cohesive_evals.errors import AdapterError
-from .responses_driver import MAX_TOOL_OUTPUT_BYTES, OpenAITransport, Profile, run_turns
+from .responses_driver import MAX_TOOL_OUTPUT_BYTES, OpenAITransport, Profile, execute, run_turns
 
 
 PROFILE = Profile("scripted-exact-model", "low", 60, 10, 3, 64)
@@ -96,3 +98,19 @@ class DriverTests(unittest.TestCase):
         self.assertEqual("Bearer test-key", request.get_header("Authorization"))
         self.assertEqual({"model": PROFILE.model}, json.loads(request.data))
         self.assertEqual(12, transport._opener.open.call_args.kwargs["timeout"])
+
+    def test_workspace_start_after_batch_deadline_makes_no_request(self):
+        """Expire a trial whose workspace became ready after the scheduled start cutoff."""
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            (output / "workspace").mkdir()
+            (output / "task.md").write_text("Fixture task.")
+            session = Mock(output=output, settings={"condition": "conventional"})
+            transport = Mock()
+            before = datetime.now(timezone.utc) - timedelta(seconds=1)
+            with patch("relations.sequence.responses_driver.open_workspace", return_value=nullcontext(session)):
+                code = execute(output / "prepared", output, PROFILE, transport, replay=True, start_before=before)
+            self.assertEqual(2, code)
+            record = json.loads((output / "agent.json").read_text())
+            self.assertEqual(("invalid", "batchWindow"), (record["status"], record["termination"]))
+            transport.assert_not_called()

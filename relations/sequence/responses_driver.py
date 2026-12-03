@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -195,16 +196,21 @@ def run_turns(session, profile, transport, task, events):
     return "turnLimit"
 
 
-def execute(prepared, output, profile, transport, *, replay):
+def execute(prepared, output, profile, transport, *, replay, start_before=None):
     """Preserve tool and timing evidence outside the workspace, then audit the submitted source."""
     with open_workspace(prepared, output) as session:
         record = {"profile": asdict(profile), "workspace": session.settings, "mode": "replay" if replay else "live",
                   "instructions": INSTRUCTIONS, "events": [], "status": "valid"}
         copy_candidate(session.output / "workspace", session.output / "source-before")
         started = monotonic()
+        launch_time = datetime.now(timezone.utc)
+        record["startedAt"] = launch_time.isoformat()
         try:
-            task = (session.output / "task.md").read_text()
-            record["termination"] = run_turns(session, profile, transport, task, record["events"])
+            if start_before is not None and launch_time >= start_before:
+                record.update(status="invalid", termination="batchWindow")
+            else:
+                task = (session.output / "task.md").read_text()
+                record["termination"] = run_turns(session, profile, transport, task, record["events"])
         except AdapterError as error:
             record.update(status="invalid", termination=error.category, detail=str(error))
         record["elapsedSeconds"] = monotonic() - started

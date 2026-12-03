@@ -128,6 +128,38 @@ Linear marks the original pilot's baseline review done, while the Git audit and
 attached PR record only the provisional maintainer review. The independent
 sign-off is needed for scored live runs.
 
+## Plan a live campaign
+
+Select the exact served model ID and reasoning effort before reviewing the
+plan. The profile JSON also sets the positive integer limits `wallSeconds`,
+`commandSeconds`, `turns`, and `outputTokens`. Keep the profile and API key
+on the evaluator host. Neither is mounted in a candidate container.
+
+```sh
+calibration_plan_sha=$(python3 -m relations.sequence.live plan /tmp/relations-calibration.json \
+  --phase calibration --pairs 2 --seed 351 --profile /tmp/relations-profile.json --image "$score_image_id")
+python3 -m relations.sequence.live run /tmp/relations-calibration.json /tmp/relations-calibration \
+  --approved-sha256 "$calibration_plan_sha"
+```
+
+The plan records the Git revision, model profile, image IDs, seeded pair order,
+and allowed invalid replacements. Review the committed artifacts and plan
+digest before launch. The runner verifies the independent review section and
+the approved plan before reading credentials. Calibration and pilot use the
+original optional-equipment task. A `pilot` plan takes five pairs, uses
+`--calibration PATH_TO_BATCH_JSON`, and requires mixed results from four
+valid live calibrations on the same artifacts. It verifies the calibration
+receipts against the saved agent records and grades. The ten valid pilot
+starts must fall in one 24-hour window.
+
+The `independent` phase pairs all six tasks and the HTTP control. The
+`carried-forward` phase pairs the six steps as separate condition histories.
+Choose replication counts in those plans before execution. A valid incomplete
+submission is still carried forward. A missing audited predecessor is
+recorded separately as an unavailable prerequisite. The runner retains
+invalid attempts and records their reasons independently of named
+behavioral failures.
+
 ## Runtime measurement
 
 ```sh
