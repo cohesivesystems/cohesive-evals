@@ -35,6 +35,13 @@ await Call("learn");
 var baseline = await Call("workspace");
 var snapshot = baseline.GetProperty("snapshotId").GetString();
 if (baseline.GetProperty("changedInputs").GetArrayLength() != 0) throw new Exception("Stale checkpoint");
+if (args.Length == 3)
+{
+    var id = args[2];
+    await Call("inspect", new() { ["id"] = id, ["expectedSnapshot"] = snapshot });
+    Console.WriteLine(JsonSerializer.Serialize(new { snapshot, inspected = id, changedInputs = 0 }));
+    return;
+}
 const string ship = "example/order/ship";
 var ids = new Dictionary<string,object?> { ["id"] = ship, ["expectedSnapshot"] = snapshot };
 var resolved = await Call("resolve", new() { ["query"] = ship, ["expectedSnapshot"] = snapshot });
@@ -61,13 +68,22 @@ var originalBytes = await File.ReadAllBytesAsync(source, token);
 var original = await File.ReadAllTextAsync(source, token);
 const string guard = ".Requires((order, input) => input.Quantity > 0";
 if (original.Split(guard).Length != 2) throw new Exception("Shipping edit anchor drifted");
+const string inspection = "example/order/check-hold";
+const string declaration = "public Transition<Order, Unit, bool> Pack { get; }";
+const string assignment = "Pack = orders.Transition<bool>(";
+if (original.Split(declaration).Length != 2 || original.Split(assignment).Length != 2)
+    throw new Exception("New declaration fixture drifted");
 string? edited;
 try
 {
-    await File.WriteAllTextAsync(source, original.Replace(guard, guard.Replace("> 0", "> 1")), token);
+    var changed = original.Replace(guard, guard.Replace("> 0", "> 1"))
+        .Replace(declaration, declaration + "\n    public Transition<Order, Unit, bool> CheckHold { get; }")
+        .Replace(assignment, "CheckHold = orders.Transition<bool>(new(\"" + inspection + "\"), new(\"1\"), t => t.Return(true));\n        " + assignment);
+    await File.WriteAllTextAsync(source, changed, token);
     if ((await Call("workspace")).GetProperty("changedInputs").GetArrayLength() == 0) throw new Exception("Missed source change");
     await Export();
     edited = (await Call("workspace")).GetProperty("snapshotId").GetString();
+    await Call("inspect", new() { ["id"] = inspection, ["expectedSnapshot"] = edited });
     var compared = await Call("compare", new() { ["baselineSnapshot"] = snapshot, ["expectedSnapshot"] = edited, ["limit"] = 100 });
     if (!compared.GetProperty("result").GetProperty("changes").GetProperty("items").EnumerateArray()
         .Any(i => i.GetProperty("id").GetString() == ship)) throw new Exception("Missed shipping semantic change");
@@ -87,7 +103,7 @@ while (true)
     if (until.Elapsed > TimeSpan.FromSeconds(5)) throw new Exception($"Baseline {snapshot} was not restored: {restored.GetRawText()}");
     await Task.Delay(100, token);
 }
-Console.WriteLine(JsonSerializer.Serialize(new { tools = names, calls, documents = count, snapshot, edited }));
+Console.WriteLine(JsonSerializer.Serialize(new { tools = names, calls, documents = count, snapshot, edited, addedTransitionInspected = inspection }));
 
 async Task Export()
 {

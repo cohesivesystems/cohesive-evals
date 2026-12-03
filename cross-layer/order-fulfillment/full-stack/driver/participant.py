@@ -18,6 +18,23 @@ def files(root):
             for f in sorted(root.rglob("*")) if f.is_file()}
 
 
+def stage_packages(lock, pinned, cache, feed):
+    """Copy only packages named in a trusted lockfile to the container's offline restore feed."""
+    dependencies = json.loads(lock.read_text())["dependencies"]
+    for framework in dependencies.values():
+        for name, package in framework.items():
+            if package["type"] == "Project":
+                continue
+            version = package["resolved"]
+            filename = f"{name}.{version}.nupkg"
+            if Path(filename).name != filename:
+                raise ValueError(f"Invalid package identity: {name}")
+            source = pinned / filename
+            if not source.is_file():
+                source = cache / name.lower() / version.lower() / filename.lower()
+            shutil.copyfile(source, feed / filename)
+
+
 def stage(host, output, *, cache, cohesive):
     """Export public source and an allowlisted feed. NuGet validates content against the original lockfile."""
     output.mkdir(parents=True, exist_ok=False)
@@ -29,19 +46,7 @@ def stage(host, output, *, cache, cohesive):
     feed = output / "packages"
     feed.mkdir()
     for lock in (output / "src").rglob("packages.lock.json"):
-        dependencies = json.loads(lock.read_text())["dependencies"]
-        for framework in dependencies.values():
-            for name, package in framework.items():
-                if package["type"] == "Project":
-                    continue
-                version = package["resolved"]
-                filename = f"{name}.{version}.nupkg"
-                if Path(filename).name != filename:
-                    raise ValueError(f"Invalid package identity: {name}")
-                source = host / "packages" / filename
-                if not source.is_file():
-                    source = cache / name.lower() / version.lower() / filename.lower()
-                shutil.copyfile(source, feed / filename)
+        stage_packages(lock, host / "packages", cache, feed)
     if cohesive:
         manifest = json.loads((host / "dependency-manifest.json").read_text())
         for item in manifest["packages"]:
