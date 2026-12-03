@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"ranked"))
-from qualify import WrongObservation, carried_database, compiled_host, get, serve, sql
+from qualify import DLL, command, WrongObservation, carried_database, compiled_host, get, serve, sql
 from forecast_service import calls,control,predictor
 
 ORDER="P016"
@@ -142,6 +142,7 @@ if __name__=="__main__":
     for name in ("work","archive","output"):
         parser.add_argument(name,type=Path)
     parser.add_argument("--sql",type=Path)
+    parser.add_argument("--migration-arg",action="append")
     args=parser.parse_args()
     snap=json.loads((args.archive/"checkpoint.json").read_text())
     try:
@@ -152,6 +153,8 @@ if __name__=="__main__":
                 with carried_database(host,args.archive/"database.dump",snap["databaseSha256"]) as db,predictor(host) as node:
                     if args.sql:
                         sql(db,args.sql.read_text())
+                    if args.migration_arg:
+                        command(host,"dotnet",DLL,*args.migration_arg)
                     result=exercise(host,db,node)
     except WrongObservation as err:
         result=err.result
