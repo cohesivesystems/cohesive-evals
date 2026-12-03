@@ -1,0 +1,20 @@
+diff --git a/src/LoadSearch.Application/DatabaseLoadSearch.cs b/src/LoadSearch.Application/DatabaseLoadSearch.cs
+index fefaea2..d21f56b 100644
+--- a/src/LoadSearch.Application/DatabaseLoadSearch.cs
++++ b/src/LoadSearch.Application/DatabaseLoadSearch.cs
+@@ -6,8 +6,13 @@ namespace LoadSearch.Application;
+ public sealed class DatabaseLoadSearch(string operationsPath, string customersPath)
+ {
+     /// <summary>Reads the current snapshots and delegates to the existing search.</summary>
+-    public LoadSearchOutcome Search(string? region = null) =>
+-        new LoadSearchService().Execute(ReadInput() with { Region = region });
++    public LoadSearchOutcome Search(string? region = null)
++    {
++        var input = ReadInput() with { Region = region };
++        if (region is not null)
++            input = input with { Loads = input.Loads.DistinctBy(load => load.CustomerId).ToArray() };
++        return new LoadSearchService().Execute(input);
++    }
+ 
+     LoadSearchInput ReadInput()
+     {

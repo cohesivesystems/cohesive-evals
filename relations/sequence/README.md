@@ -27,6 +27,7 @@ new output directories:
 ```sh
 python3 -m relations.sequence.qualify --step 2 /tmp/load-search-step-2
 python3 -m relations.sequence.qualify --step 3 /tmp/load-search-step-3
+python3 -m relations.sequence.qualify --step 4 /tmp/load-search-step-4
 ```
 
 The replay starts at the pinned v0.1 candidate snapshot, applies the existing
@@ -41,6 +42,14 @@ for the pick-list eval. The reference assembles one collection per load with
 the relation and applies the requested ordering to the assembled collection.
 The ID-only fault must fail the two stop ordering checks and preserve the
 rest, including the earlier obligations.
+
+Step 4 adds the same SQLite reader to both starting snapshots and pins the
+driver with locked restores. The private scorer seeds two database files and
+uses the same search instance before and after an independent change to the
+customer database. The Cohesive reference uses structural equality for the
+nullable region fields because the pinned expression lowerer rejects direct
+C# equality between those fields. Both first-load-per-customer defects fail
+the multiplicity and refresh checks while retaining the earlier obligations.
 
 The existing pilot checks whether the comparison can run fairly. Linear marks
 its baseline review done, while the Git audit still lacks independent sign-off.

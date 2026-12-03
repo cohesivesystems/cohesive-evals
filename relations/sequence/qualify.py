@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CASE = Path("relations/cases/load-search-mapping/conditions")
 ORACLE = ROOT / "relations/oracle/load-search-mapping"
 REFERENCES = ROOT / "relations/sequence/references"
+DATABASE_HOST = ROOT / "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs"
 BASELINE = "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2"
 DOTNET = os.environ.get("DOTNET_CLI", "dotnet")
 NESTED_SDK_DIR = ROOT / "cross-layer/order-fulfillment/pick-list/replay/linq/sdk"
@@ -27,11 +28,13 @@ NESTED_SDK_HASHES = {
 }
 
 
-def snapshot(condition, workspace, patches):
+def snapshot(condition, workspace, patches, with_database=False):
     """Export the candidate condition source and apply the exact reference chain."""
     archive = run("git", "archive", f"{BASELINE}:{CASE / condition}", cwd=ROOT, stdout=subprocess.PIPE)
     workspace.mkdir()
     run("tar", "-xf", "-", "-C", workspace, input=archive.stdout)
+    if with_database:
+        shutil.copy2(DATABASE_HOST, workspace / "src/LoadSearch.Application" / DATABASE_HOST.name)
     for patch in patches:
         run("git", "apply", "--whitespace=error-all", patch, cwd=workspace)
 
@@ -91,21 +94,28 @@ def patch_chain(condition, step, mode):
     patches.append(equipment_type / f"{condition}.patch")
     if mode == "always-null":
         patches.append(equipment_type / f"{condition}-always-null.patch")
-    if step == 3:
+    if step >= 3:
         stops = REFERENCES / "03-stops"
         if condition == "cohesive":
             patches.append(stops / "cohesive-sdk.patch")
-        if mode != "baseline":
+        if step > 3 or mode != "baseline":
             patches.append(stops / f"{condition}.patch")
         if mode == "id-order":
             patches.append(stops / f"{condition}-id-order.patch")
+    if step == 4:
+        database = REFERENCES / "04-customer-region"
+        patches.append(database / f"{condition}-setup.patch")
+        if mode != "baseline":
+            patches.append(database / f"{condition}.patch")
+        if mode == "first-per-customer":
+            patches.append(database / "first-per-customer.patch")
     return patches
 
 
-def named_checks(workspace, dll, report_dir, name, prefix, failures=()):
+def named_checks(workspace, dll, report_dir, name, prefix, failures=(), count=5, arguments=()):
     """Require the full verdict set and the exit code for exactly the expected failures."""
-    code, observed = observe(workspace, dll, report_dir, name, f"--{name}")
-    expected = {f"{prefix}-{index:03}": index not in failures for index in range(1, 6)}
+    code, observed = observe(workspace, dll, report_dir, name, f"--{name}", *arguments)
+    expected = {f"{prefix}-{index:03}": index not in failures for index in range(1, count + 1)}
     if code != int(bool(failures)) or observed != expected:
         raise RuntimeError(f"{report_dir}: unexpected {name} verdicts {observed}")
     return observed
@@ -114,19 +124,19 @@ def named_checks(workspace, dll, report_dir, name, prefix, failures=()):
 def qualify(output, conditions, step):
     """Verify both starting checkpoints, references and seeded defects cumulatively."""
     results = []
-    defect = {2: "always-null", 3: "id-order"}[step]
+    defect = {2: "always-null", 3: "id-order", 4: "first-per-customer"}[step]
     for condition in conditions:
         for mode in ("baseline", "reference", defect):
             patches = patch_chain(condition, step, mode)
             report_dir = output / f"{condition}-{mode}"
             report_dir.mkdir()
             workspace = report_dir / "workspace"
-            snapshot(condition, workspace, patches)
-            packages = install_nested_sdk(workspace) if step == 3 and condition == "cohesive" else {}
+            snapshot(condition, workspace, patches, with_database=step >= 4)
+            packages = install_nested_sdk(workspace) if step >= 3 and condition == "cohesive" else {}
             oracle = report_dir / "oracle"
             shutil.copytree(ORACLE / "src/LoadSearch.Oracle", oracle, ignore=shutil.ignore_patterns("bin", "obj"))
             check_step = step - 1 if mode == "baseline" else step
-            build(workspace, oracle, report_dir, check_step)
+            build(workspace, oracle, report_dir, step if step == 4 else check_step)
             dll = oracle / "bin/Debug/net10.0/LoadSearch.Oracle.dll"
             earlier_exit, earlier = observe(workspace, dll, report_dir, "equipment-optional",
                                             "--condition", condition, "--submission-root", workspace)
@@ -148,6 +158,14 @@ def qualify(output, conditions, step):
                 record["stopsChecks"] = named_checks(
                     workspace, dll, report_dir, "stops", "LSM-STOPS",
                     (2, 3) if mode == "id-order" else ())
+            if step == 4:
+                record["setup"] = {str(DATABASE_HOST.relative_to(ROOT)): sha(DATABASE_HOST)}
+                baseline = mode == "baseline"
+                record["regionChecks"] = named_checks(
+                    workspace, dll, report_dir, "database-region", "LSM-REGION",
+                    (2, 4) if mode == "first-per-customer" else (),
+                    count=1 if baseline else 5,
+                    arguments=(report_dir, "baseline" if baseline else "reference"))
             results.append(record)
             print(f"{condition} {mode}: matched expected verdicts through step {check_step}", flush=True)
     dump(output / "qualification.json", {"baseline": BASELINE, "step": step, "runs": results})
@@ -157,10 +175,12 @@ def main():
     """Run the qualification in a new evidence directory. Existing runs are immutable."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--step", type=int, choices=(2, 3), default=2)
+    parser.add_argument("--step", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--condition", choices=("conventional", "cohesive"))
     args = parser.parse_args()
     output = args.output.resolve()
+    if output.is_relative_to(ROOT):
+        parser.error("use an evidence directory outside the source checkout")
     output.mkdir()
     qualify(output, (args.condition,) if args.condition else ("conventional", "cohesive"), args.step)
 

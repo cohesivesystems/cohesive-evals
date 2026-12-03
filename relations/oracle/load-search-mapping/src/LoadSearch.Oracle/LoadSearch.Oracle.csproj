@@ -7,16 +7,21 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <SubmissionRoot Condition="'$(SubmissionRoot)' == ''">__submission_root_not_set__</SubmissionRoot>
+    <SequenceStep Condition="'$(SequenceStep)' == ''">0</SequenceStep>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(SequenceStep)' == '2' Or '$(SequenceStep)' == '3'">
+  <PropertyGroup Condition="$(SequenceStep) >= 2">
     <DefineConstants>$(DefineConstants);EQUIPMENT_TYPE</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(SequenceStep)' == '3'">
+  <PropertyGroup Condition="$(SequenceStep) >= 3">
     <DefineConstants>$(DefineConstants);STOPS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(SequenceStep) >= 4">
+    <DefineConstants>$(DefineConstants);DATABASE_REGION</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(SubmissionRoot)/src/LoadSearch.Application/LoadSearch.Application.csproj" />
-    <Compile Remove="EquipmentTypeChecks.cs" Condition="'$(SequenceStep)' != '2' And '$(SequenceStep)' != '3'" />
-    <Compile Remove="StopsChecks.cs" Condition="'$(SequenceStep)' != '3'" />
+    <Compile Remove="EquipmentTypeChecks.cs" Condition="$(SequenceStep) &lt; 2" />
+    <Compile Remove="StopsChecks.cs" Condition="$(SequenceStep) &lt; 3" />
+    <Compile Remove="DatabaseRegionChecks.cs" Condition="$(SequenceStep) &lt; 4" />
   </ItemGroup>
 </Project>

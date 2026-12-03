@@ -13,6 +13,10 @@ if (args is ["--equipment-type"])
 if (args is ["--stops"])
     return StopsChecks.Run();
 #endif
+#if DATABASE_REGION
+if (args is ["--database-region", var directory, var mode] && mode is "baseline" or "reference")
+    return DatabaseRegionChecks.Run(directory, mode == "baseline");
+#endif
 
 var options = ParseArguments(args);
 var behavioral = BehavioralChecks.Execute();
