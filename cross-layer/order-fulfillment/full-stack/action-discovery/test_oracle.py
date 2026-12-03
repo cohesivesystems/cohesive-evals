@@ -1,7 +1,7 @@
 """Pin independent discovery examples and exhaust the bounded allowance arithmetic."""
 import unittest
 
-from oracle import offer
+from dispatch_oracle import offer
 
 
 class DispatchOffers(unittest.TestCase):
