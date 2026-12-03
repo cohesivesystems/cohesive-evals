@@ -1,0 +1,216 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index 4828f46..774a3a6 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -35,6 +35,15 @@ public sealed record Equipment
+     public string? EquipmentType { get; init; }
+ }
+ 
++public sealed record Stop(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("loadId")] string LoadId,
++    [property: JsonPropertyName("sequence")] int Sequence);
++
++public sealed record LoadSearchStop(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("sequence")] int Sequence);
++
+ public sealed record LoadSearchResult
+ {
+     [JsonPropertyName("loadId")]
+@@ -48,12 +57,18 @@ public sealed record LoadSearchResult
+ 
+     [JsonPropertyName("equipmentType")]
+     public string? EquipmentType { get; init; }
++
++    [JsonPropertyName("stops")]
++    public IReadOnlyList<LoadSearchStop> Stops { get; init; } = [];
+ }
+ 
+ public sealed record LoadSearchInput(
+     IReadOnlyList<Load> Loads,
+     IReadOnlyList<Customer> Customers,
+-    IReadOnlyList<Equipment> Equipment);
++    IReadOnlyList<Equipment> Equipment)
++{
++    public IReadOnlyList<Stop> Stops { get; init; } = [];
++}
+ 
+ public sealed record LoadSearchFailure(
+     string Code,
+diff --git a/src/LoadSearch.Application/LoadSearchRelation.cs b/src/LoadSearch.Application/LoadSearchRelation.cs
+index 7b32d17..48c3de0 100644
+--- a/src/LoadSearch.Application/LoadSearchRelation.cs
++++ b/src/LoadSearch.Application/LoadSearchRelation.cs
+@@ -1,7 +1,7 @@
++using Cohesive.Model;
+ using Cohesive.Relations.Authoring;
+ using Cohesive.Relations.Compilation;
+ using Cohesive.Relations.IR;
+-using Cohesive.Relations.Mapping;
+ using Cohesive.Relations.Model;
+ 
+ namespace LoadSearch.Application;
+@@ -10,6 +10,9 @@ static class LoadSearchRelation
+ {
+     public static readonly RelationshipId CustomerRelationshipId = new("Load.Customer");
+     public static readonly RelationshipId EquipmentRelationshipId = new("Load.Equipment");
++    public static readonly RelationshipId StopRelationshipId = new("Stop.Load");
++    public static readonly Func<ObservationValue, LoadSearchResult?> Materialize =
++        ObservationMaterializer.PrepareJsonValue<LoadSearchResult>();
+ 
+     static LoadSearchRelation()
+     {
+@@ -29,22 +32,18 @@ static class LoadSearchRelation
+             loadEquipment,
+             joinKind: JoinKind.Left,
+             requirement: QueryInputRequirement.Optional);
+-        var projection = author.Project(
+-            equipment,
+-            (Load load, Customer customer, Equipment unit) => new LoadSearchResult
+-            {
+-                LoadId = load.Id,
+-                CustomerName = customer.Name,
+-                EquipmentNumber = unit.Number,
+-                EquipmentType = unit.EquipmentType
+-            },
+-            loads.Binding,
+-            customers.Binding);
+-        var relation = projection.BuildRelation(static result => result.LoadId);
+-        var compilation = RelationQueryStaticCompiler.Compile(new(
+-            relation.CreateDocument(),
+-            author.ShapeDocuments,
+-            author.CreateRelationshipCatalogDocument()));
++        var stopLoad = author.Relationship<Stop, Load>(stop => stop.LoadId, id: StopRelationshipId);
++        var stops = author.TraverseInverse(equipment.Node, loads.Binding, stopLoad,
++            joinKind: JoinKind.Left, requirement: QueryInputRequirement.Optional);
++        var relation = author.SingleOrDefault<LoadSearchResult>().From(stops, loads, load => load.Id)
++            .Identity(result => result.LoadId)
++            .Field(result => result.CustomerName, customers, customer => customer.Name)
++            .Field(result => result.EquipmentNumber, equipment, unit => unit.Number)
++            .Field(result => result.EquipmentType, equipment, unit => unit.EquipmentType)
++            .Collection(result => result.Stops, stops, stop => stop.Id, item => item.Id,
++                child => child.Field(item => item.Sequence, stops, stop => stop.Sequence))
++            .BuildRelation(new("LoadSearch"));
++        var compilation = RelationQueryStaticCompiler.Compile(relation.Definition);
+         if (!compilation.IsSuccessful || compilation.Plan is null)
+         {
+             throw new InvalidOperationException(string.Join(
+@@ -54,15 +53,10 @@ static class LoadSearchRelation
+         }
+ 
+         Plan = compilation.Plan;
+-        var mapperCompilation = RelationDtoMapperCompiler.Default.Compile<LoadSearchResult>(Plan);
+-        Mapper = mapperCompilation.Mapper
+-            ?? throw new InvalidOperationException(string.Join(
+-                Environment.NewLine,
+-                mapperCompilation.Diagnostics.Select(static diagnostic =>
+-                    $"{diagnostic.Code}: {diagnostic.Message}")));
++        Assembly = ((RelationDefinition)relation.Definition.DefinitionDocument.Definition).Assembly!;
+     }
+ 
+     public static CompiledRelationQueryPlan Plan { get; }
+ 
+-    public static CompiledRelationDtoMapper<LoadSearchResult> Mapper { get; }
++    public static NestedQueryResultAssembly Assembly { get; }
+ }
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 1683aaf..30fe64a 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -3,7 +3,6 @@ using Cohesive.Relations.Compilation;
+ using Cohesive.Relations.Diagnostics;
+ using Cohesive.Relations.Execution;
+ using Cohesive.Relations.IR;
+-using Cohesive.Relations.Mapping;
+ 
+ namespace LoadSearch.Application;
+ 
+@@ -52,16 +51,14 @@ public sealed class LoadSearchService : ILoadSearchService
+                     $"{diagnostic.Code}: {diagnostic.Message}")));
+         }
+ 
+-        var mapped = LoadSearchRelation.Mapper.Map(execution);
+-        if (mapped.Status != RelationDtoMappingStatus.Succeeded)
+-        {
+-            throw new InvalidOperationException(string.Join(
+-                Environment.NewLine,
+-                mapped.Diagnostics.Select(static diagnostic =>
+-                    $"{diagnostic.Code}: {diagnostic.Message}")));
+-        }
+-
+-        var results = mapped.Rows.ToDictionary(static row => row.Value.LoadId, static row => row.Value, StringComparer.Ordinal);
++        var rows = NestedQueryResultAssembler.AssembleRoots(LoadSearchRelation.Assembly, execution.Relation!.Rows);
++        var results = rows.Select(row => LoadSearchRelation.Materialize(row.Value)
++                ?? throw new InvalidOperationException("A load search row cannot be null."))
++            .ToDictionary(static row => row.LoadId, static row => row with
++            {
++                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
++                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
++            }, StringComparer.Ordinal);
+         return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
+     }
+ 
+diff --git a/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs b/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
+index d2ab127..cd86fcb 100644
+--- a/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
++++ b/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
+@@ -16,14 +16,19 @@ static class RelationRuntimeEvidenceFactory
+             traversal.Definition.Id == LoadSearchRelation.CustomerRelationshipId);
+         var equipmentTraversal = plan.InputContract.Traversals.Single(traversal =>
+             traversal.Definition.Id == LoadSearchRelation.EquipmentRelationshipId);
++        var stopTraversal = plan.InputContract.Traversals.Single(traversal =>
++            traversal.Definition.Id == LoadSearchRelation.StopRelationshipId);
+         var customers = input.Customers.ToDictionary(static customer => customer.Id, StringComparer.Ordinal);
+         var equipment = input.Equipment.ToDictionary(static unit => unit.Id, StringComparer.Ordinal);
++        var stopsByLoad = input.Stops.ToLookup(static stop => stop.LoadId, StringComparer.Ordinal);
+ 
+         List<(Load Value, RelationQueryObservationOccurrence Occurrence)> loads = [];
+         Dictionary<string, (Customer Value, RelationQueryObservationOccurrence Occurrence)> customerOccurrences =
+             new(StringComparer.Ordinal);
+         Dictionary<string, (Equipment Value, RelationQueryObservationOccurrence Occurrence)> equipmentOccurrences =
+             new(StringComparer.Ordinal);
++        Dictionary<string, (Stop Value, RelationQueryObservationOccurrence Occurrence)> stopOccurrences =
++            new(StringComparer.Ordinal);
+         ImmutableArray<RelationQueryTraversalEvidence>.Builder traversals = ImmutableArray.CreateBuilder<RelationQueryTraversalEvidence>();
+ 
+         for (var index = 0; index < input.Loads.Count; index++)
+@@ -77,6 +82,17 @@ static class RelationRuntimeEvidenceFactory
+                 equipmentOccurrence is null ? [] : [equipmentOccurrence],
+                 RelationQueryEvidenceCompleteness.Complete,
+                 $"load-search/equipment/{index:D8}"));
++
++            var stops = stopsByLoad[load.Id].Select(stop => GetOrAdd(
++                stopOccurrences, $"{index:D8}/{stop.Id}", stop.Id,
++                stop, stopTraversal.Result, stopTraversal.ResultShape, "stop"));
++            traversals.Add(new(
++                stopTraversal.Input.Id,
++                loadOccurrence.Id,
++                RelationQueryTraversalEvidenceState.Completed,
++                [.. stops],
++                RelationQueryEvidenceCompleteness.Complete,
++                $"load-search/stops/{index:D8}"));
+         }
+ 
+         ImmutableArray<RelationQueryFieldEvidence>.Builder fields = ImmutableArray.CreateBuilder<RelationQueryFieldEvidence>();
+@@ -97,6 +113,20 @@ static class RelationRuntimeEvidenceFactory
+                 foreach (var unit in equipmentOccurrences.Values)
+                     fields.Add(Value(field, unit.Occurrence, EquipmentValue(unit.Value, field.Field.Path)));
+             }
++            else if (field.Binding == stopTraversal.Result)
++            {
++                foreach (var stop in stopOccurrences.Values)
++                {
++                    var value = field.Field.Path.ToString() switch
++                    {
++                        "id" => ObservationValue.FromString(stop.Value.Id),
++                        "loadId" => ObservationValue.FromString(stop.Value.LoadId),
++                        "sequence" => ObservationValue.FromObject(stop.Value.Sequence),
++                        _ => throw new InvalidOperationException($"Unexpected Stop field '{field.Field.Path}'.")
++                    };
++                    fields.Add(new(field.Id, stop.Occurrence.Id, RelationQueryFieldEvidenceState.Value, value));
++                }
++            }
+             else
+             {
+                 throw new InvalidOperationException($"Unexpected relation binding '{field.Binding.Value}'.");

@@ -1,0 +1,14 @@
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 30fe64a..e44643a 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -56,8 +56,7 @@ public sealed class LoadSearchService : ILoadSearchService
+                 ?? throw new InvalidOperationException("A load search row cannot be null."))
+             .ToDictionary(static row => row.LoadId, static row => row with
+             {
+-                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
+-                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
++                Stops = row.Stops.OrderBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
+             }, StringComparer.Ordinal);
+         return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
+     }

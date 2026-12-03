@@ -1,0 +1,39 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index 53f9dd4..9b51ad5 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -71,6 +71,7 @@ public sealed record LoadSearchInput(
+     IReadOnlyList<Equipment> Equipment)
+ {
+     public IReadOnlyList<Stop> Stops { get; init; } = [];
++    public string? Region { get; init; }
+ }
+ 
+ public sealed record LoadSearchFailure(
+diff --git a/src/LoadSearch.Application/DatabaseLoadSearch.cs b/src/LoadSearch.Application/DatabaseLoadSearch.cs
+index eb0140a..fefaea2 100644
+--- a/src/LoadSearch.Application/DatabaseLoadSearch.cs
++++ b/src/LoadSearch.Application/DatabaseLoadSearch.cs
+@@ -7,7 +7,7 @@ public sealed class DatabaseLoadSearch(string operationsPath, string customersPa
+ {
+     /// <summary>Reads the current snapshots and delegates to the existing search.</summary>
+     public LoadSearchOutcome Search(string? region = null) =>
+-        new LoadSearchService().Execute(ReadInput());
++        new LoadSearchService().Execute(ReadInput() with { Region = region });
+ 
+     LoadSearchInput ReadInput()
+     {
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 09172ab..c462d26 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -26,6 +26,9 @@ public sealed class LoadSearchService : ILoadSearchService
+                 return LoadSearchOutcome.Failed("Equipment", load.EquipmentId);
+             }
+ 
++            if (input.Region is { } region && customer.Region != region)
++                continue;
++
+             results.Add(new()
+             {
+                 LoadId = load.Id,

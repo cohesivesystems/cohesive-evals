@@ -1,0 +1,13 @@
+diff --git a/tools/LoadSearch.Api/Program.cs b/tools/LoadSearch.Api/Program.cs
+index d3ff296..14f1fdd 100644
+--- a/tools/LoadSearch.Api/Program.cs
++++ b/tools/LoadSearch.Api/Program.cs
+@@ -29,7 +29,7 @@ static IResult Search(HttpRequest request, DatabaseLoadSearch search)
+         : Results.UnprocessableEntity(outcome.Failure);
+ }
+ 
+-static IResult InvalidQuery(string code = "invalid-query") => Results.BadRequest(new { code });
++static IResult InvalidQuery(string code = "invalid-page-size") => Results.BadRequest(new { code });
+ 
+ static bool TryReadNumber(StringValues values, int fallback, int min, int max, out int number)
+ {

@@ -1,0 +1,125 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index 53f9dd4..9b51ad5 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -71,6 +71,7 @@ public sealed record LoadSearchInput(
+     IReadOnlyList<Equipment> Equipment)
+ {
+     public IReadOnlyList<Stop> Stops { get; init; } = [];
++    public string? Region { get; init; }
+ }
+ 
+ public sealed record LoadSearchFailure(
+diff --git a/src/LoadSearch.Application/DatabaseLoadSearch.cs b/src/LoadSearch.Application/DatabaseLoadSearch.cs
+index eb0140a..fefaea2 100644
+--- a/src/LoadSearch.Application/DatabaseLoadSearch.cs
++++ b/src/LoadSearch.Application/DatabaseLoadSearch.cs
+@@ -7,7 +7,7 @@ public sealed class DatabaseLoadSearch(string operationsPath, string customersPa
+ {
+     /// <summary>Reads the current snapshots and delegates to the existing search.</summary>
+     public LoadSearchOutcome Search(string? region = null) =>
+-        new LoadSearchService().Execute(ReadInput());
++        new LoadSearchService().Execute(ReadInput() with { Region = region });
+ 
+     LoadSearchInput ReadInput()
+     {
+diff --git a/src/LoadSearch.Application/LoadSearchRelation.cs b/src/LoadSearch.Application/LoadSearchRelation.cs
+index 48c3de0..121828e 100644
+--- a/src/LoadSearch.Application/LoadSearchRelation.cs
++++ b/src/LoadSearch.Application/LoadSearchRelation.cs
+@@ -1,3 +1,4 @@
++using System.Text.Json.Serialization;
+ using Cohesive.Model;
+ using Cohesive.Relations.Authoring;
+ using Cohesive.Relations.Compilation;
+@@ -17,13 +18,13 @@ static class LoadSearchRelation
+     static LoadSearchRelation()
+     {
+         var author = RelationQuery.Expression();
+-        var loads = author.Source<Load>();
+-        var customers = author.Traverse<Load, Customer>(
++        var loads = author.Source<SearchLoad>();
++        var customers = author.Traverse<SearchLoad, Customer>(
+             loads,
+             load => load.CustomerId,
+             requirement: QueryInputRequirement.Required,
+             relationshipId: CustomerRelationshipId);
+-        var loadEquipment = author.Relationship<Load, Equipment>(
++        var loadEquipment = author.Relationship<SearchLoad, Equipment>(
+             load => load.EquipmentId,
+             id: EquipmentRelationshipId);
+         var equipment = author.Traverse(
+@@ -32,8 +33,12 @@ static class LoadSearchRelation
+             loadEquipment,
+             joinKind: JoinKind.Left,
+             requirement: QueryInputRequirement.Optional);
+-        var stopLoad = author.Relationship<Stop, Load>(stop => stop.LoadId, id: StopRelationshipId);
+-        var stops = author.TraverseInverse(equipment.Node, loads.Binding, stopLoad,
++        var requestedRegion = loads.Binding.Structural.Field("requestedRegion");
++        var customerRegion = customers.Binding.Structural.Field("region");
++        var matching = author.Structural.Filter(equipment.Node,
++            Expr.Or(Expr.Eq(requestedRegion, Expr.Null()), Expr.Eq(customerRegion, requestedRegion)));
++        var stopLoad = author.Relationship<Stop, SearchLoad>(stop => stop.LoadId, id: StopRelationshipId);
++        var stops = author.TraverseInverse(matching, loads.Binding, stopLoad,
+             joinKind: JoinKind.Left, requirement: QueryInputRequirement.Optional);
+         var relation = author.SingleOrDefault<LoadSearchResult>().From(stops, loads, load => load.Id)
+             .Identity(result => result.LoadId)
+@@ -60,3 +65,9 @@ static class LoadSearchRelation
+ 
+     public static NestedQueryResultAssembly Assembly { get; }
+ }
++
++sealed record SearchLoad(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("customerId")] string CustomerId,
++    [property: JsonPropertyName("equipmentId")] string? EquipmentId,
++    [property: JsonPropertyName("requestedRegion")] string? RequestedRegion);
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 30fe64a..c19db05 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -59,7 +59,8 @@ public sealed class LoadSearchService : ILoadSearchService
+                 Stops = row.Stops.OrderBy(static stop => stop.Sequence)
+                     .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
+             }, StringComparer.Ordinal);
+-        return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
++        var selected = input.Region is null ? input.Loads : input.Loads.Where(load => results.ContainsKey(load.Id));
++        return LoadSearchOutcome.Success([.. selected.Select(load => results[load.Id])]);
+     }
+ 
+     static LoadSearchOutcome? MissingRequiredRelation(
+diff --git a/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs b/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
+index cd86fcb..2dea421 100644
+--- a/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
++++ b/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
+@@ -101,7 +101,7 @@ static class RelationRuntimeEvidenceFactory
+             if (field.Binding == source.Binding)
+             {
+                 foreach (var load in loads)
+-                    fields.Add(Value(field, load.Occurrence, LoadValue(load.Value, field.Field.Path)));
++                    fields.Add(Value(field, load.Occurrence, LoadValue(load.Value, input.Region, field.Field.Path)));
+             }
+             else if (field.Binding == customerTraversal.Result)
+             {
+@@ -185,17 +185,19 @@ static class RelationRuntimeEvidenceFactory
+         ? new(input.Id, owner.Id, RelationQueryFieldEvidenceState.Null)
+         : new(input.Id, owner.Id, RelationQueryFieldEvidenceState.Value, ObservationValue.FromString(value));
+ 
+-    static string LoadValue(Load load, FieldPath path) => path.ToString() switch
++    static string? LoadValue(Load load, string? requestedRegion, FieldPath path) => path.ToString() switch
+     {
+         "id" => load.Id,
+         "customerId" => load.CustomerId,
+         "equipmentId" => load.EquipmentId ?? $"absent-equipment/{Uri.EscapeDataString(load.Id)}",
++        "requestedRegion" => requestedRegion,
+         _ => throw new InvalidOperationException($"Unexpected Load field '{path}'.")
+     };
+ 
+-    static string CustomerValue(Customer customer, FieldPath path) => path.ToString() switch
++    static string? CustomerValue(Customer customer, FieldPath path) => path.ToString() switch
+     {
+         "name" => customer.Name,
++        "region" => customer.Region,
+         _ => throw new InvalidOperationException($"Unexpected Customer field '{path}'.")
+     };
+ 

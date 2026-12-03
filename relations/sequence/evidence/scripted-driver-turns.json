@@ -1,0 +1,57 @@
+[
+  {
+    "id": "replay-1",
+    "model": "scripted-exact-model",
+    "status": "completed",
+    "usage": {
+      "input_tokens": 32,
+      "output_tokens": 32
+    },
+    "output": [
+      {
+        "type": "function_call",
+        "name": "shell",
+        "call_id": "replay-tool-1",
+        "arguments": "{\"command\":\"sed -i '/out var pageSize))/ {n;s/return InvalidQuery();/return Results.BadRequest(new { code = \\\"invalid-page-size\\\" });/;}' tools/LoadSearch.Api/Program.cs && git diff --check\"}"
+      }
+    ]
+  },
+  {
+    "id": "replay-2",
+    "model": "scripted-exact-model",
+    "status": "completed",
+    "usage": {
+      "input_tokens": 80,
+      "output_tokens": 24
+    },
+    "output": [
+      {
+        "type": "function_call",
+        "name": "shell",
+        "call_id": "replay-tool-2",
+        "arguments": "{\"command\":\"dotnet test LoadSearch.slnx -m:1\"}"
+      }
+    ]
+  },
+  {
+    "id": "replay-3",
+    "model": "scripted-exact-model",
+    "status": "completed",
+    "usage": {
+      "input_tokens": 304,
+      "output_tokens": 19
+    },
+    "output": [
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Updated the malformed page-size response. Visible tests passed."
+          }
+        ]
+      }
+    ]
+  }
+]

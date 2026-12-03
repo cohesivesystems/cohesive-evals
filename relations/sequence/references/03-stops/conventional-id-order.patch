@@ -1,0 +1,14 @@
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 09172ab..ecb127f 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -32,8 +32,7 @@ public sealed class LoadSearchService : ILoadSearchService
+                 CustomerName = customer.Name,
+                 EquipmentNumber = unit?.Number,
+                 EquipmentType = unit?.EquipmentType,
+-                Stops = stops[load.Id].OrderBy(static stop => stop.Sequence)
+-                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal)
++                Stops = stops[load.Id].OrderBy(static stop => stop.Id, StringComparer.Ordinal)
+                     .Select(static stop => new LoadSearchStop(stop.Id, stop.Sequence))
+                     .ToArray()
+             });

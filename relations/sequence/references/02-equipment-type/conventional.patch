@@ -1,0 +1,38 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index d416d96..4828f46 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -30,6 +30,9 @@ public sealed record Equipment
+ 
+     [JsonPropertyName("number")]
+     public required string Number { get; init; }
++
++    [JsonPropertyName("equipmentType")]
++    public string? EquipmentType { get; init; }
+ }
+ 
+ public sealed record LoadSearchResult
+@@ -42,6 +45,9 @@ public sealed record LoadSearchResult
+ 
+     [JsonPropertyName("equipmentNumber")]
+     public string? EquipmentNumber { get; init; }
++
++    [JsonPropertyName("equipmentType")]
++    public string? EquipmentType { get; init; }
+ }
+ 
+ public sealed record LoadSearchInput(
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 54b192f..2d5abec 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -29,7 +29,8 @@ public sealed class LoadSearchService : ILoadSearchService
+             {
+                 LoadId = load.Id,
+                 CustomerName = customer.Name,
+-                EquipmentNumber = unit?.Number
++                EquipmentNumber = unit?.Number,
++                EquipmentType = unit?.EquipmentType
+             });
+         }
+ 
