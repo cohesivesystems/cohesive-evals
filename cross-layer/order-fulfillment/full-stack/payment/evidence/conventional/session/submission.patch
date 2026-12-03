@@ -1,0 +1,225 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -33,6 +33,15 @@
+                 provider_key text NOT NULL UNIQUE, provider_reference text);
+             CREATE INDEX IF NOT EXISTS partner_reservations_pending_idx ON partner_reservations(order_id)
+                 WHERE provider_reference IS NULL;
++            CREATE TABLE IF NOT EXISTS payment_authorizations(
++                order_id text COLLATE "C" PRIMARY KEY REFERENCES partner_reservations(order_id),
++                amount_minor bigint NOT NULL CHECK(amount_minor > 0),
++                processor_key text NOT NULL UNIQUE, processor_reference text,
++                state text NOT NULL DEFAULT 'Pending',
++                CHECK (state IN ('Pending', 'Authorized', 'Declined')
++                    AND (state = 'Authorized') = (processor_reference IS NOT NULL)));
++            CREATE INDEX IF NOT EXISTS payment_authorizations_pending_idx ON payment_authorizations(order_id)
++                WHERE state = 'Pending';
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+             """);
+         await command.ExecuteNonQueryAsync();
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentAuthorizationStore.cs
+@@ -0,0 +1,79 @@
++using Npgsql;
++using NpgsqlTypes;
++
++namespace Fulfillment.Application;
++
++internal sealed record PaymentIntent(string OrderId, long AmountMinor, string Currency);
++internal sealed record PendingPayment(string Key, PaymentIntent Intent);
++internal sealed record PaymentAuthorizationView(string State, string? Reference, int Revision);
++
++internal sealed class PaymentAuthorizationStore(NpgsqlDataSource database)
++{
++    public async Task<int> Admit(string orderId, long amountMinor)
++    {
++        await using var insert = database.CreateCommand("""
++            INSERT INTO payment_authorizations (order_id, amount_minor, processor_key)
++            SELECT order_id, $2, $3 FROM partner_reservations
++            WHERE order_id = $1 AND provider_reference IS NOT NULL
++            ON CONFLICT (order_id) DO NOTHING
++            """);
++        insert.Parameters.AddWithValue(orderId);
++        insert.Parameters.AddWithValue(amountMinor);
++        insert.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
++        if (await insert.ExecuteNonQueryAsync() == 1)
++            return StatusCodes.Status202Accepted;
++
++        // A fresh snapshot sees the winner if the insert waited on a concurrent request.
++        await using var read = database.CreateCommand("""
++            SELECT COALESCE(p.amount_minor = $2, false)
++            FROM orders o LEFT JOIN payment_authorizations p ON p.order_id = o.id
++            WHERE o.id = $1
++            """);
++        read.Parameters.AddWithValue(orderId);
++        read.Parameters.AddWithValue(amountMinor);
++        return (await read.ExecuteScalarAsync()) switch
++        {
++            true => StatusCodes.Status202Accepted,
++            false => StatusCodes.Status409Conflict,
++            _ => StatusCodes.Status404NotFound
++        };
++    }
++
++    public async Task<PaymentAuthorizationView?> Read(string orderId)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT state, processor_reference FROM payment_authorizations WHERE order_id = $1
++            """);
++        command.Parameters.AddWithValue(orderId);
++        await using var reader = await command.ExecuteReaderAsync();
++        if (!await reader.ReadAsync()) return null;
++
++        var state = reader.GetString(0);
++        return new(state, reader.IsDBNull(1) ? null : reader.GetString(1), state == "Pending" ? 0 : 1);
++    }
++
++    public async Task<List<PendingPayment>> ReadPending(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT processor_key, order_id, amount_minor FROM payment_authorizations
++            WHERE state = 'Pending'
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var pending = new List<PendingPayment>();
++        while (await reader.ReadAsync(cancellationToken))
++            pending.Add(new(reader.GetString(0), new(reader.GetString(1), reader.GetInt64(2), "USD")));
++        return pending;
++    }
++
++    public async Task Complete(string key, string? reference, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE payment_authorizations SET state = $2, processor_reference = $3
++            WHERE processor_key = $1 AND state = 'Pending'
++            """);
++        command.Parameters.AddWithValue(key);
++        command.Parameters.AddWithValue(reference is null ? "Declined" : "Authorized");
++        command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)reference ?? DBNull.Value);
++        await command.ExecuteNonQueryAsync(cancellationToken);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentAuthorizations.cs
+@@ -0,0 +1,98 @@
++using System.Net;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PaymentAuthorizations(
++    PaymentAuthorizationStore store,
++    IHttpClientFactory clients,
++    ILogger<PaymentAuthorizations> logger) : BackgroundService
++{
++    public const string ClientName = "PaymentProcessor";
++
++    private sealed record Request(
++        [property: JsonNumberHandling(JsonNumberHandling.Strict)] long AmountMinor);
++    private sealed record ProcessorReply(string? Reference, string? Code);
++
++    public static void Map(WebApplication app)
++    {
++        const string route = "/orders/{id}/payment-authorization";
++        app.MapPost(route, async (string id, Request request, PaymentAuthorizationStore store) =>
++            request.AmountMinor <= 0
++                ? Results.BadRequest()
++                : Results.StatusCode(await store.Admit(id, request.AmountMinor)));
++        app.MapGet(route, async (string id, PaymentAuthorizationStore store) =>
++            await store.Read(id) is { } payment ? Results.Ok(payment) : Results.NotFound());
++    }
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                var pending = await store.ReadPending(stoppingToken);
++                await Parallel.ForEachAsync(pending, new ParallelOptions
++                {
++                    MaxDegreeOfParallelism = 8,
++                    CancellationToken = stoppingToken
++                }, Reconcile);
++            }
++            catch (NpgsqlException ex)
++            {
++                logger.LogWarning(ex, "Could not read pending payment authorizations.");
++            }
++
++            await Task.Delay(TimeSpan.FromMilliseconds(200), stoppingToken);
++        }
++    }
++
++    private async ValueTask Reconcile(PendingPayment pending, CancellationToken cancellationToken)
++    {
++        try
++        {
++            using var client = clients.CreateClient(ClientName);
++            using var lookup = await client.GetAsync(
++                $"authorizations/by-key/{Uri.EscapeDataString(pending.Key)}", cancellationToken);
++            if (lookup.StatusCode != HttpStatusCode.NotFound)
++            {
++                await ApplyReply(pending.Key, lookup, cancellationToken);
++                return;
++            }
++
++            using var request = new HttpRequestMessage(HttpMethod.Post, "authorizations")
++            {
++                Content = JsonContent.Create(pending.Intent)
++            };
++            request.Headers.Add("Idempotency-Key", pending.Key);
++            using var reply = await client.SendAsync(request, cancellationToken);
++            if (reply.StatusCode == HttpStatusCode.Conflict)
++                logger.LogError("Processor rejected the stored idempotency key {Key}.", pending.Key);
++            await ApplyReply(pending.Key, reply, cancellationToken);
++        }
++        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
++            ex is HttpRequestException or OperationCanceledException or JsonException or NpgsqlException)
++        {
++            logger.LogDebug(ex, "Payment authorization {Key} remains pending.", pending.Key);
++        }
++    }
++
++    private async Task ApplyReply(string key, HttpResponseMessage response, CancellationToken cancellationToken)
++    {
++        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created or HttpStatusCode.UnprocessableEntity))
++            return;
++
++        var reply = await response.Content.ReadFromJsonAsync<ProcessorReply>(cancellationToken);
++        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
++        {
++            if (reply?.Code == "declined")
++                await store.Complete(key, null, cancellationToken);
++        }
++        else if (reply?.Reference is { Length: > 0 } reference)
++        {
++            await store.Complete(key, reference, cancellationToken);
++        }
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -31,6 +31,13 @@
+     client.Timeout = TimeSpan.FromSeconds(1);
+ }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+ builder.Services.AddHostedService<PartnerReservations>();
++builder.Services.AddSingleton<PaymentAuthorizationStore>();
++builder.Services.AddHttpClient(PaymentAuthorizations.ClientName, client =>
++{
++    client.BaseAddress = new Uri("http://127.0.0.1:8282/");
++    client.Timeout = TimeSpan.FromSeconds(1);
++}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++builder.Services.AddHostedService<PaymentAuthorizations>();
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration.GetValue<bool>("migrate-only"))
+@@ -52,6 +59,7 @@
+ }
+ HistoryImport.Map(app);
+ PartnerReservations.Map(app);
++PaymentAuthorizations.Map(app);
+ WarehousePublication.Map(app);
+ ReviewService.Map(app);
+ HostSetup.Configure(app);
