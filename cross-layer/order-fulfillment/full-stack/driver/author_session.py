@@ -14,6 +14,7 @@ from author_database import CONNECTION, carried_database, seed_for
 from participant import files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
+from warehouse_broker import warehouse_broker
 
 HERE = Path(__file__).resolve().parent
 MODEL = "gpt-6.2-sol"
@@ -96,6 +97,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
         archive, digest = seed_for(arm)
         task = HERE / "partial-release.md"
         search_digest = None
+        checkpoint = {}
     if files(source) != manifest:
         raise ValueError("Participant source differs from the qualified checkpoint")
     output.mkdir(parents=True, exist_ok=False)
@@ -135,7 +137,8 @@ and check its contents before inspecting the new snapshot.
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
             elastic = warehouse_search(container, archive=previous/"search.tar.gz" if search_digest else None,
                                       digest=search_digest, final_dump=output/"search.tar.gz") if search else nullcontext()
-            with carried_database(container, archive, digest, output / "database.dump"), elastic:
+            broker = warehouse_broker(container) if checkpoint.get("brokerTopic") else nullcontext()
+            with carried_database(container, archive, digest, output / "database.dump"), elastic, broker:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
