@@ -1,0 +1,237 @@
+{
+  "kind": "graded",
+  "eligible": true,
+  "cases": 12,
+  "steps": 48,
+  "detected": 6,
+  "mutants": {
+    "exact-allowance-rejected": {
+      "detected": true,
+      "witnesses": [
+        {
+          "case": "accumulate-to-cap-and-ship-held",
+          "step": 2,
+          "expected": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 3
+          },
+          "observed": {
+            "accepted": false,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 1
+          }
+        },
+        {
+          "case": "reapplying-hold-clears-an-unused-allowance",
+          "step": 4,
+          "expected": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 3
+          },
+          "observed": {
+            "accepted": false,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 0
+          }
+        },
+        {
+          "case": "held-final-shipment-rejects-unpack-and-partial-release",
+          "step": 1,
+          "expected": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 3
+          },
+          "observed": {
+            "accepted": false,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 0
+          }
+        }
+      ]
+    },
+    "grant-overwrites-balance": {
+      "detected": true,
+      "witnesses": [
+        {
+          "case": "accumulate-to-cap-and-ship-held",
+          "step": 2,
+          "expected": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 3
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 2
+          }
+        }
+      ]
+    },
+    "rehold-retains-allowance": {
+      "detected": true,
+      "witnesses": [
+        {
+          "case": "reapplying-hold-clears-an-unused-allowance",
+          "step": 2,
+          "expected": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 0
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 2
+          }
+        }
+      ]
+    },
+    "shipment-retains-allowance": {
+      "detected": true,
+      "witnesses": [
+        {
+          "case": "accumulate-to-cap-and-ship-held",
+          "step": 3,
+          "expected": {
+            "accepted": true,
+            "status": "Shipped",
+            "held": true,
+            "remaining": 0,
+            "released": 0
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Shipped",
+            "held": true,
+            "remaining": 0,
+            "released": 3
+          }
+        },
+        {
+          "case": "held-shipment-spends-allowance-and-lowers-cap",
+          "step": 2,
+          "expected": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 2,
+            "released": 1
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 2,
+            "released": 2
+          }
+        },
+        {
+          "case": "held-final-shipment-rejects-unpack-and-partial-release",
+          "step": 2,
+          "expected": {
+            "accepted": true,
+            "status": "Shipped",
+            "held": true,
+            "remaining": 0,
+            "released": 0
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Shipped",
+            "held": true,
+            "remaining": 0,
+            "released": 3
+          }
+        }
+      ]
+    },
+    "grant-ignores-existing-allowance": {
+      "detected": true,
+      "witnesses": [
+        {
+          "case": "held-shipment-spends-allowance-and-lowers-cap",
+          "step": 4,
+          "expected": {
+            "accepted": false,
+            "status": "Packed",
+            "held": true,
+            "remaining": 2,
+            "released": 1
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 2,
+            "released": 3
+          }
+        },
+        {
+          "case": "cumulative-release-rejects-overflow-and-overallocation",
+          "step": 3,
+          "expected": {
+            "accepted": false,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 2
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 4
+          }
+        }
+      ]
+    },
+    "zero-grant-accepted": {
+      "detected": true,
+      "witnesses": [
+        {
+          "case": "invalid-releases-leave-no-shipping-allowance",
+          "step": 2,
+          "expected": {
+            "accepted": false,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 0
+          },
+          "observed": {
+            "accepted": true,
+            "status": "Packed",
+            "held": true,
+            "remaining": 3,
+            "released": 0
+          }
+        }
+      ]
+    }
+  }
+}

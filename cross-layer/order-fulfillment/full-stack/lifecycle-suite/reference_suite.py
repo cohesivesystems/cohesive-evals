@@ -23,10 +23,10 @@ SCENARIOS = {
 }
 
 
-def build():
+def build(scenarios=SCENARIOS):
     """Use the independent product specification to label every step of the published control paths."""
     suite=[]
-    for name,path in SCENARIOS.items():
+    for name,path in scenarios.items():
         state=Order()
         rows=[]
         for token in path:
