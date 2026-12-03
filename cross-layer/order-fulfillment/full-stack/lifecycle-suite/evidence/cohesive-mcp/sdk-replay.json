@@ -1,0 +1,160 @@
+{
+  "selection": {
+    "CandidateCount": 1494,
+    "SearchTruncated": true,
+    "paths": [
+      [
+        "hold",
+        "pack",
+        "release",
+        "hold"
+      ],
+      [
+        "hold",
+        "release",
+        "release",
+        "release-quantity:-1"
+      ],
+      [
+        "hold",
+        "release-quantity:0",
+        "release-quantity:1"
+      ],
+      [
+        "hold",
+        "release-quantity:2",
+        "release-quantity:2"
+      ],
+      [
+        "hold",
+        "release-quantity:2147483647",
+        "release-quantity:3"
+      ],
+      [
+        "hold",
+        "release-quantity:4",
+        "ship:-1"
+      ],
+      [
+        "hold",
+        "ship:0",
+        "ship:1"
+      ],
+      [
+        "hold",
+        "ship:2",
+        "ship:2147483647"
+      ],
+      [
+        "hold",
+        "ship:3",
+        "ship:4"
+      ],
+      [
+        "hold",
+        "unpack",
+        "hold"
+      ],
+      [
+        "release",
+        "release-quantity:1",
+        "release-quantity:3"
+      ],
+      [
+        "release",
+        "ship:1",
+        "ship:2"
+      ]
+    ]
+  },
+  "grade": {
+    "kind": "graded",
+    "eligible": true,
+    "cases": 12,
+    "steps": 38,
+    "detected": 3,
+    "mutants": {
+      "exact-allowance-rejected": {
+        "detected": true,
+        "witnesses": [
+          {
+            "case": "sdk-5",
+            "step": 3,
+            "expected": {
+              "accepted": true,
+              "status": "Packed",
+              "held": true,
+              "remaining": 3,
+              "released": 3
+            },
+            "observed": {
+              "accepted": false,
+              "status": "Packed",
+              "held": true,
+              "remaining": 3,
+              "released": 0
+            }
+          }
+        ]
+      },
+      "grant-overwrites-balance": {
+        "detected": false,
+        "witnesses": []
+      },
+      "rehold-retains-allowance": {
+        "detected": false,
+        "witnesses": []
+      },
+      "shipment-retains-allowance": {
+        "detected": false,
+        "witnesses": []
+      },
+      "grant-ignores-existing-allowance": {
+        "detected": true,
+        "witnesses": [
+          {
+            "case": "sdk-4",
+            "step": 3,
+            "expected": {
+              "accepted": false,
+              "status": "Packed",
+              "held": true,
+              "remaining": 3,
+              "released": 2
+            },
+            "observed": {
+              "accepted": true,
+              "status": "Packed",
+              "held": true,
+              "remaining": 3,
+              "released": 4
+            }
+          }
+        ]
+      },
+      "zero-grant-accepted": {
+        "detected": true,
+        "witnesses": [
+          {
+            "case": "sdk-3",
+            "step": 2,
+            "expected": {
+              "accepted": false,
+              "status": "Packed",
+              "held": true,
+              "remaining": 3,
+              "released": 0
+            },
+            "observed": {
+              "accepted": true,
+              "status": "Packed",
+              "held": true,
+              "remaining": 3,
+              "released": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}
