@@ -1,12 +1,18 @@
+using Cohesive.Adapters.Elastic;
+using Cohesive.Adapters.Postgres;
 using Fulfillment.Application;
 using Npgsql;
 
 internal static class Publisher
 {
-    public static Func<string, PageStore, CancellationToken, Task> ForLocation(NpgsqlDataSource source)
+    public static PostgresPerInputIndex<Pick[]> Host(NpgsqlDataSource db, ElasticPerInputPages<Pick> target)
     {
-        var reader = PickList.Prepare(source);
-        return async (key, store, ct) => await store.Replace(key, await reader.ReadAsync(key, ct), ct);
+        var pages = PickListPublication.Define(db).PrepareIndex(
+            PickList.Prepare(db), ct => PickListPublication.Locations(db, ct), target);
+        return new PostgresPerInputIndex<Pick[]>(db, pages)
+            .Watch<LocationStock>(new("public", "pick_stock"))
+            .Fixed<WarehouseOrder>()
+            .Fixed<ReservationLine>();
     }
 
     public static Task Build(NpgsqlDataSource source, PageStore target) =>

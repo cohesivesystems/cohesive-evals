@@ -6,7 +6,7 @@ Both publishers store one document per location. The document ID is the location
 |---|---|---|
 | Compute the page | Execute the existing quarantine-aware LINQ query | Execute the existing typed PostgreSQL reader |
 | Publish the initial snapshot | Select distinct locations and replace each document | Reuse the [per-input declaration](../PickListPublication.cs) and call its rebuild method with the Elasticsearch replacement callback |
-| Serve reads | Shared [ASP.NET endpoint and Elastic client](Host.cs) | Same |
+| Serve reads | Shared [Elasticsearch page store and read handler](PageStore.cs) | Same |
 
 The fixture is quiescent during initial publication. These observations cover the initial build and the external-read gates of the [protocol](../README.md). Live change capture, crash recovery, rebuilding during writes, generation promotion and timed freshness have separate gates. The public endpoint starts after initial publication.
 
