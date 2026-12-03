@@ -1,0 +1,14 @@
+diff --git a/src/LoadSearch.Application/LoadEditMapping.cs b/src/LoadSearch.Application/LoadEditMapping.cs
+index 40e6326..90e3e80 100644
+--- a/src/LoadSearch.Application/LoadEditMapping.cs
++++ b/src/LoadSearch.Application/LoadEditMapping.cs
+@@ -5,7 +5,8 @@ namespace LoadSearch.Application;
+ static class LoadEditMapping
+ {
+     static readonly RelationDtoMapping<LoadEdit, StoredLoadEdit> Mapping =
+-        RelationDtoMapping.Create((LoadEdit edit) => new StoredLoadEdit(edit.Id, edit.DispatchLane), maximumRows: 1);
++        RelationDtoMapping.Create(
++            (LoadEdit edit) => new StoredLoadEdit(edit.Id, edit.DispatchLane, edit.DispatchNote), maximumRows: 1);
+ 
+     public static Task<StoredLoadEdit> MapAsync(LoadEdit edit, CancellationToken cancellation) =>
+         Mapping.MapAsync(edit, cancellation);

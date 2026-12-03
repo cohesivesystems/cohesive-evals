@@ -1,0 +1,12 @@
+diff --git a/src/LoadSearch.Application/LoadEditMapping.cs b/src/LoadSearch.Application/LoadEditMapping.cs
+index 0fed2f1..0dca6cf 100644
+--- a/src/LoadSearch.Application/LoadEditMapping.cs
++++ b/src/LoadSearch.Application/LoadEditMapping.cs
+@@ -5,6 +5,6 @@ static class LoadEditMapping
+     public static Task<StoredLoadEdit> MapAsync(LoadEdit edit, CancellationToken cancellation)
+     {
+         cancellation.ThrowIfCancellationRequested();
+-        return Task.FromResult(new StoredLoadEdit(edit.Id, edit.DispatchLane));
++        return Task.FromResult(new StoredLoadEdit(edit.Id, edit.DispatchLane, edit.DispatchNote));
+     }
+ }

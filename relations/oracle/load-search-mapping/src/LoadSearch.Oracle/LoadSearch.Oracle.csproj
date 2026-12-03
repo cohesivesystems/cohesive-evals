@@ -18,10 +18,15 @@
   <PropertyGroup Condition="$(SequenceStep) >= 4">
     <DefineConstants>$(DefineConstants);DATABASE_REGION</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="$(SequenceStep) >= 6">
+    <DefineConstants>$(DefineConstants);DISPATCH_NOTE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(SubmissionRoot)/src/LoadSearch.Application/LoadSearch.Application.csproj" />
     <Compile Remove="EquipmentTypeChecks.cs" Condition="$(SequenceStep) &lt; 2" />
     <Compile Remove="StopsChecks.cs" Condition="$(SequenceStep) &lt; 3" />
     <Compile Remove="DatabaseRegionChecks.cs" Condition="$(SequenceStep) &lt; 4" />
+    <Compile Remove="DispatchNoteChecks.cs" Condition="$(SequenceStep) &lt; 6" />
+    <Compile Remove="MappingBenchmark.cs" Condition="$(SequenceStep) &lt; 6" />
   </ItemGroup>
 </Project>

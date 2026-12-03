@@ -1,0 +1,25 @@
+diff --git a/src/LoadSearch.Application/DatabaseLoadEditor.cs b/src/LoadSearch.Application/DatabaseLoadEditor.cs
+index 657fede..704629d 100644
+--- a/src/LoadSearch.Application/DatabaseLoadEditor.cs
++++ b/src/LoadSearch.Application/DatabaseLoadEditor.cs
+@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
+ namespace LoadSearch.Application;
+ 
+ public sealed record LoadEdit(string Id, string DispatchLane, string? DispatchNote);
+-internal sealed record StoredLoadEdit(string Id, string DispatchLane);
++internal sealed record StoredLoadEdit(string Id, string DispatchLane, string? DispatchNote);
+ 
+ /// <summary>Applies the mapped edit to an existing load in the operations database.</summary>
+ public sealed class DatabaseLoadEditor(string operationsPath)
+@@ -20,9 +20,10 @@ public sealed class DatabaseLoadEditor(string operationsPath)
+         }.ToString());
+         await connection.OpenAsync(cancellation);
+         await using var command = connection.CreateCommand();
+-        command.CommandText = "UPDATE loads SET lane = $lane WHERE id = $id";
++        command.CommandText = "UPDATE loads SET lane = $lane, dispatch_note = $note WHERE id = $id";
+         command.Parameters.AddWithValue("$id", stored.Id);
+         command.Parameters.AddWithValue("$lane", stored.DispatchLane);
++        command.Parameters.AddWithValue("$note", (object?)stored.DispatchNote ?? DBNull.Value);
+         return await command.ExecuteNonQueryAsync(cancellation) == 1;
+     }
+ }

@@ -16,6 +16,17 @@ if (args is ["--stops"])
 #if DATABASE_REGION
 if (args is ["--database-region", var directory, var mode] && mode is "baseline" or "reference")
     return DatabaseRegionChecks.Run(directory, mode == "baseline");
+if (args is ["--seed-database", var seedDirectory])
+{
+    DatabaseRegionChecks.Seed(seedDirectory);
+    return 0;
+}
+#endif
+#if DISPATCH_NOTE
+if (args is ["--dispatch-note", var editDirectory, var editMode] && editMode is "baseline" or "reference")
+    return await DispatchNoteChecks.RunAsync(editDirectory, editMode == "baseline");
+if (args is ["--mapping-benchmark"])
+    return MappingBenchmark.Run();
 #endif
 
 var options = ParseArguments(args);

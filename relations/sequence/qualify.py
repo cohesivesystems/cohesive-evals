@@ -10,6 +10,7 @@ import subprocess
 from cohesive_evals.errors import AdapterError
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import run
+from .http_checks import check_http
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,6 +18,8 @@ CASE = Path("relations/cases/load-search-mapping/conditions")
 ORACLE = ROOT / "relations/oracle/load-search-mapping"
 REFERENCES = ROOT / "relations/sequence/references"
 DATABASE_HOST = ROOT / "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs"
+HTTP_SETUP = ROOT / "relations/sequence/setup/05-http-search"
+EDIT_SETUP = ROOT / "relations/sequence/setup/06-dispatch-note"
 BASELINE = "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2"
 DOTNET = os.environ.get("DOTNET_CLI", "dotnet")
 NESTED_SDK_DIR = ROOT / "cross-layer/order-fulfillment/pick-list/replay/linq/sdk"
@@ -28,13 +31,30 @@ NESTED_SDK_HASHES = {
 }
 
 
-def snapshot(condition, workspace, patches, with_database=False):
+def setup_files(condition, step):
+    """Select shared scaffolding and the condition-specific host lockfile."""
+    if step >= 4:
+        yield DATABASE_HOST, Path("src/LoadSearch.Application") / DATABASE_HOST.name
+    if step >= 5:
+        project = Path("tools/LoadSearch.Api")
+        for name in ("LoadSearch.Api.csproj", "Program.cs"):
+            yield HTTP_SETUP / name, project / name
+        yield HTTP_SETUP / "locks" / f"{condition}.json", project / "packages.lock.json"
+    if step >= 6:
+        application = Path("src/LoadSearch.Application")
+        yield EDIT_SETUP / "DatabaseLoadEditor.cs", application / "DatabaseLoadEditor.cs"
+        yield EDIT_SETUP / condition / "LoadEditMapping.cs", application / "LoadEditMapping.cs"
+
+
+def snapshot(condition, workspace, patches, step=0):
     """Export the candidate condition source and apply the exact reference chain."""
     archive = run("git", "archive", f"{BASELINE}:{CASE / condition}", cwd=ROOT, stdout=subprocess.PIPE)
     workspace.mkdir()
     run("tar", "-xf", "-", "-C", workspace, input=archive.stdout)
-    if with_database:
-        shutil.copy2(DATABASE_HOST, workspace / "src/LoadSearch.Application" / DATABASE_HOST.name)
+    for source, destination in setup_files(condition, step):
+        target = workspace / destination
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
     for patch in patches:
         run("git", "apply", "--whitespace=error-all", patch, cwd=workspace)
 
@@ -102,13 +122,29 @@ def patch_chain(condition, step, mode):
             patches.append(stops / f"{condition}.patch")
         if mode == "id-order":
             patches.append(stops / f"{condition}-id-order.patch")
-    if step == 4:
+    if step >= 4:
         database = REFERENCES / "04-customer-region"
         patches.append(database / f"{condition}-setup.patch")
-        if mode != "baseline":
+        if step > 4 or mode != "baseline":
             patches.append(database / f"{condition}.patch")
         if mode == "first-per-customer":
             patches.append(database / "first-per-customer.patch")
+    if step >= 5:
+        http = REFERENCES / "05-http-search"
+        patches.append(http / "host.patch")
+        if step > 5 or mode != "baseline":
+            patches.append(http / "endpoint.patch")
+        if mode == "page-first":
+            patches.append(http / "page-first.patch")
+        if mode.startswith("control"):
+            patches.append(http / "control.patch")
+        if mode == "control-overbroad":
+            patches.append(http / "control-overbroad.patch")
+    if step >= 6 and mode != "baseline":
+        edit = REFERENCES / "06-dispatch-note"
+        patches.extend((edit / "store-note.patch", edit / f"{condition}.patch"))
+        if mode == "omit-write":
+            patches.append(edit / "omit-write.patch")
     return patches
 
 
@@ -124,19 +160,24 @@ def named_checks(workspace, dll, report_dir, name, prefix, failures=(), count=5,
 def qualify(output, conditions, step):
     """Verify both starting checkpoints, references and seeded defects cumulatively."""
     results = []
-    defect = {2: "always-null", 3: "id-order", 4: "first-per-customer"}[step]
+    defect = {
+        2: "always-null", 3: "id-order", 4: "first-per-customer", 5: "page-first", 6: "omit-write",
+    }[step]
+    modes = ("baseline", "reference", defect)
+    if step == 5:
+        modes += ("control", "control-overbroad")
     for condition in conditions:
-        for mode in ("baseline", "reference", defect):
+        for mode in modes:
             patches = patch_chain(condition, step, mode)
             report_dir = output / f"{condition}-{mode}"
             report_dir.mkdir()
             workspace = report_dir / "workspace"
-            snapshot(condition, workspace, patches, with_database=step >= 4)
+            snapshot(condition, workspace, patches, step)
             packages = install_nested_sdk(workspace) if step >= 3 and condition == "cohesive" else {}
             oracle = report_dir / "oracle"
             shutil.copytree(ORACLE / "src/LoadSearch.Oracle", oracle, ignore=shutil.ignore_patterns("bin", "obj"))
             check_step = step - 1 if mode == "baseline" else step
-            build(workspace, oracle, report_dir, step if step == 4 else check_step)
+            build(workspace, oracle, report_dir, step if step in (4, 6) else check_step)
             dll = oracle / "bin/Debug/net10.0/LoadSearch.Oracle.dll"
             earlier_exit, earlier = observe(workspace, dll, report_dir, "equipment-optional",
                                             "--condition", condition, "--submission-root", workspace)
@@ -150,6 +191,9 @@ def qualify(output, conditions, step):
                 "patches": [{"path": str(p.relative_to(ROOT)), "sha256": sha(p)} for p in patches],
                 "earlierObligations": earlier_checks,
             }
+            if step >= 4:
+                record["setup"] = {str(source.relative_to(ROOT)): sha(source)
+                                   for source, _ in setup_files(condition, step)}
             if check_step >= 2:
                 record["equipmentTypeChecks"] = named_checks(
                     workspace, dll, report_dir, "equipment-type", "LSM-TYPE",
@@ -158,14 +202,37 @@ def qualify(output, conditions, step):
                 record["stopsChecks"] = named_checks(
                     workspace, dll, report_dir, "stops", "LSM-STOPS",
                     (2, 3) if mode == "id-order" else ())
-            if step == 4:
-                record["setup"] = {str(DATABASE_HOST.relative_to(ROOT)): sha(DATABASE_HOST)}
-                baseline = mode == "baseline"
+            if step >= 4:
+                baseline = step == 4 and mode == "baseline"
                 record["regionChecks"] = named_checks(
                     workspace, dll, report_dir, "database-region", "LSM-REGION",
                     (2, 4) if mode == "first-per-customer" else (),
                     count=1 if baseline else 5,
                     arguments=(report_dir, "baseline" if baseline else "reference"))
+            if step >= 5:
+                observation_mode = mode if step == 5 else "reference"
+                observed = check_http(DOTNET, workspace, dll, report_dir, observation_mode)
+                failures = {"page-first": {2}, "control-overbroad": {5}}.get(mode, set())
+                expected = {"LSM-HTTP-000": True} if observation_mode == "baseline" else {
+                    f"LSM-HTTP-{index:03}": index not in failures for index in range(1, 8)
+                }
+                if observed != expected:
+                    raise RuntimeError(f"{report_dir}: unexpected HTTP verdicts {observed}")
+                record["httpChecks"] = observed
+            if step >= 6:
+                edit_data = report_dir / "edit-data"
+                edit_data.mkdir()
+                arguments = (edit_data, "baseline" if mode == "baseline" else "reference")
+                if mode == "baseline":
+                    code, observed = observe(workspace, dll, report_dir, "dispatch-note",
+                                             "--dispatch-note", *arguments)
+                    if code or observed != {"LSM-WRITE-000": True}:
+                        raise RuntimeError(f"{report_dir}: existing edit did not preserve the note")
+                    record["dispatchNoteChecks"] = observed
+                else:
+                    record["dispatchNoteChecks"] = named_checks(
+                        workspace, dll, report_dir, "dispatch-note", "LSM-WRITE",
+                        (1, 2, 3) if mode == "omit-write" else (), arguments=arguments)
             results.append(record)
             print(f"{condition} {mode}: matched expected verdicts through step {check_step}", flush=True)
     dump(output / "qualification.json", {"baseline": BASELINE, "step": step, "runs": results})
@@ -175,7 +242,7 @@ def main():
     """Run the qualification in a new evidence directory. Existing runs are immutable."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--step", type=int, choices=(2, 3, 4), default=2)
+    parser.add_argument("--step", type=int, choices=(2, 3, 4, 5, 6), default=2)
     parser.add_argument("--condition", choices=("conventional", "cohesive"))
     args = parser.parse_args()
     output = args.output.resolve()

@@ -10,7 +10,7 @@ static class DatabaseRegionChecks
     {
         var operationsPath = Path.Combine(directory, "operations.db");
         var customersPath = Path.Combine(directory, "customers.db");
-        Seed(operationsPath, customersPath);
+        Seed(directory);
         var database = new DatabaseLoadSearch(operationsPath, customersPath);
 
         var unfiltered = database.Search();
@@ -47,9 +47,9 @@ static class DatabaseRegionChecks
     static bool Ids(LoadSearchOutcome value, params string[] ids) =>
         value.Succeeded && value.Failure is null && value.Results.Select(load => load.LoadId).SequenceEqual(ids);
 
-    static void Seed(string operationsPath, string customersPath)
+    public static void Seed(string directory)
     {
-        Execute(operationsPath,
+        Execute(Path.Combine(directory, "operations.db"),
             """
             CREATE TABLE loads (id TEXT PRIMARY KEY, customer_id TEXT, equipment_id TEXT, ordinal INTEGER NOT NULL UNIQUE);
             CREATE TABLE equipment (id TEXT PRIMARY KEY, number TEXT NOT NULL, type TEXT);
@@ -60,7 +60,7 @@ static class DatabaseRegionChecks
             INSERT INTO equipment VALUES ('R', '777', 'Van');
             INSERT INTO stops VALUES ('S8', 'Z', 8, 1), ('S1', 'Z', 1, 2);
             """);
-        Execute(customersPath,
+        Execute(Path.Combine(directory, "customers.db"),
             """
             CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT);
             INSERT INTO customers VALUES ('A', 'Acadia', 'West'), ('B', 'Barlow', 'West'),

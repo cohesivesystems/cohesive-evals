@@ -28,6 +28,8 @@ new output directories:
 python3 -m relations.sequence.qualify --step 2 /tmp/load-search-step-2
 python3 -m relations.sequence.qualify --step 3 /tmp/load-search-step-3
 python3 -m relations.sequence.qualify --step 4 /tmp/load-search-step-4
+python3 -m relations.sequence.qualify --step 5 /tmp/load-search-step-5
+python3 -m relations.sequence.qualify --step 6 /tmp/load-search-step-6
 ```
 
 The replay starts at the pinned v0.1 candidate snapshot, applies the existing
@@ -51,6 +53,50 @@ nullable region fields because the pinned expression lowerer rejects direct
 C# equality between those fields. Both first-load-per-customer defects fail
 the multiplicity and refresh checks while retaining the earlier obligations.
 
-The existing pilot checks whether the comparison can run fairly. Linear marks
-its baseline review done, while the Git audit still lacks independent sign-off.
-Reconcile that evidence before admitting scored live pilot runs.
+Step 5 launches a real loopback ASP.NET Core host. A page-before-filter defect
+fails the filtered page check. The page-size control and the shared error-code
+defect run from the step 5 reference in each condition. The defect fails the
+invalid-offset and repeated-region check. HTTP exchanges and host logs are
+retained in the output directory.
+
+Step 6 maps the nullable note to the existing SQLite write. The scorer
+independently reads stored rows after setting, clearing, and setting an empty
+string. It also checks the unchanged fields, other loads, and unknown-load
+behavior. A disabled note assignment preserves a successful edit response but
+fails all three note checks.
+
+## Prepare and replay
+
+The `campaign` command prepares a candidate workspace and writes its current
+prompt and provenance beside the workspace. To carry an earlier submission
+into the next checkpoint, pass the preceding prepared directory as
+`--previous`. The command adds only the new evaluator scaffolding and fails
+if a setup path or patch conflicts with the candidate.
+
+```sh
+python3 -m relations.sequence.campaign prepare /tmp/load-search-candidate --condition conventional --step 3
+python3 -m relations.sequence.campaign replay /tmp/load-search-reference-replay
+```
+
+The [reference replay](evidence/reference-replay.json) verified that the
+independent and carried-forward paths produce identical starting files and
+reference submissions at all six steps in both conditions. Agent sessions
+still require a runner that confines tools to the candidate workspace. Linear
+marks the original pilot's baseline review done, while the Git audit and the
+attached PR record only the provisional maintainer review. The independent
+sign-off is needed for scored live pilot runs.
+
+## Runtime measurement
+
+```sh
+python3 -m relations.sequence.benchmark /tmp/load-search-step-6/qualification.json /tmp/load-search-mapping
+```
+
+The [Release benchmark](evidence/mapping-benchmark.json) retains raw elapsed
+ticks from two fresh processes per condition, with the launch order reversed
+on the second repetition. It measures the in-memory search mapper including
+relationship resolution and DTO assembly. The run validates identical outputs
+before and after timing each input size. For 64 loads per call, the two
+process medians were 2.42–2.56 million rows/s for conventional C# and
+4.93–5.27 thousand rows/s for the current Cohesive reference. These are
+measurements of the pinned implementations on one host.
