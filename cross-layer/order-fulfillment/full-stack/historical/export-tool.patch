@@ -1,0 +1,11 @@
+--- a/Development/Program.cs
++++ b/Development/Program.cs
+@@ -17,7 +17,7 @@
+     var domain = new FulfillmentDomain();
+     var process = new FulfillmentProcess(domain);
+     var queries = new FulfillmentQueries(domain);
+-    var requests = new[] { queries.OrderDetails.CompilationRequest, queries.ReservationAvailability.CompilationRequest };
++    var requests = new[] { queries.OrderDetails.CompilationRequest, queries.ReservationAvailability.CompilationRequest, PickList.Eligible.CompilationRequest };
+     ExecutionDefinitionDocument[] executions = [.. SemanticWorkspaceExport.ExecutionMembers(domain.OrderTransitions),
+         .. SemanticWorkspaceExport.ExecutionMembers(domain.InventoryTransitions),
+         .. SemanticWorkspaceExport.ExecutionMembers(domain.ReservationTransitions), process.Definition.Document];
