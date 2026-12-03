@@ -1,0 +1,143 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,6 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.4709a416]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.4709a416]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.4709a416]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+-</ItemGroup><ItemGroup><PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.4709a416]"/></ItemGroup><ItemGroup><PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.4709a416]"/></ItemGroup></Project>
++</ItemGroup><ItemGroup><PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.4709a416]"/></ItemGroup><ItemGroup><PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.4709a416]"/></ItemGroup>
++<ItemGroup><EmbeddedResource Include="partner-recovery.sql" /></ItemGroup>
++</Project>
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -6,9 +6,24 @@
+ internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
+ internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent);
+ internal sealed record PartnerReservationView(string State, string? Reference, int Revision);
++internal sealed record PendingReplacement(string OrderId, string Key, string Reference);
++internal sealed record PartnerRecoveryReview(string OrderId, string Reference, string Reason);
+ 
+ internal sealed class PartnerReservationStore(NpgsqlDataSource database, IFulfillmentBackend backend)
+ {
++    public static async Task Migrate(NpgsqlDataSource database)
++    {
++        using var stream = typeof(PartnerReservationStore).Assembly
++            .GetManifestResourceStream("Fulfillment.Application.partner-recovery.sql")
++            ?? throw new InvalidOperationException("Missing partner recovery migration.");
++        using var reader = new StreamReader(stream);
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection, transaction);
++        await command.ExecuteNonQueryAsync();
++        await transaction.CommitAsync();
++    }
++
+     public async Task<int> Admit(PartnerIntent intent)
+     {
+         // Store UTF-8 bytes so all JSON strings (including embedded NULs) round-trip.
+@@ -43,15 +58,76 @@
+     public async Task<PartnerReservationView?> Read(string orderId)
+     {
+         await using var command = database.CreateCommand("""
+-            SELECT provider_reference FROM partner_reservations WHERE order_id = $1
++            SELECT CASE
++                       WHEN provider_reference IS NULL THEN 'Pending'
++                       WHEN replacement_no_stock THEN 'NeedsReview'
++                       WHEN replacement_key IS NOT NULL THEN 'Replacing'
++                       ELSE 'Reserved'
++                   END,
++                   provider_reference, revision
++            FROM partner_reservations WHERE order_id = $1
+             """);
+         command.Parameters.AddWithValue(orderId);
+-        return (await command.ExecuteScalarAsync()) switch
+-        {
+-            string reference => new("Reserved", reference, 1),
+-            DBNull => new("Pending", null, 0),
+-            _ => null
+-        };
++        await using var reader = await command.ExecuteReaderAsync();
++        return await reader.ReadAsync()
++            ? new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2))
++            : null;
++    }
++
++    public async Task<int> Expire(string orderId, string reference)
++    {
++        if (await backend.GetOrder(orderId) is null) return StatusCodes.Status404NotFound;
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations SET replacement_key = $3
++            WHERE order_id = $1 AND convert_to(provider_reference, 'UTF8') = $2
++              AND replacement_key IS NULL
++            """);
++        command.Parameters.AddWithValue(orderId);
++        command.Parameters.AddWithValue(Encoding.UTF8.GetBytes(reference));
++        command.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
++        await command.ExecuteNonQueryAsync();
++        return StatusCodes.Status202Accepted;
++    }
++
++    public async Task<List<PendingReplacement>> ReadReplacing(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, replacement_key, provider_reference FROM partner_reservations
++            WHERE replacement_key IS NOT NULL AND NOT replacement_no_stock
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var pending = new List<PendingReplacement>();
++        while (await reader.ReadAsync(cancellationToken))
++            pending.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
++        return pending;
++    }
++
++    public async Task CompleteReplacement(PendingReplacement pending, string? reference, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations
++            SET provider_reference = COALESCE($3, provider_reference),
++                replacement_key = CASE WHEN $3 IS NULL THEN replacement_key END,
++                replacement_no_stock = $3 IS NULL,
++                revision = revision + 1
++            WHERE order_id = $1 AND replacement_key = $2 AND NOT replacement_no_stock
++            """);
++        command.Parameters.AddWithValue(pending.OrderId);
++        command.Parameters.AddWithValue(pending.Key);
++        command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)reference ?? DBNull.Value);
++        await command.ExecuteNonQueryAsync(cancellationToken);
++    }
++
++    public async Task<List<PartnerRecoveryReview>> ReadRecoveryReviews(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, provider_reference FROM partner_reservations WHERE replacement_no_stock
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var reviews = new List<PartnerRecoveryReview>();
++        while (await reader.ReadAsync(cancellationToken))
++            reviews.Add(new(reader.GetString(0), reader.GetString(1), "NoStock"));
++        return reviews;
+     }
+ 
+     public async Task<List<PendingPartnerReservation>> ReadPending(CancellationToken cancellationToken)
+@@ -73,7 +149,7 @@
+     public async Task Complete(string key, string reference, CancellationToken cancellationToken)
+     {
+         await using var command = database.CreateCommand("""
+-            UPDATE partner_reservations SET provider_reference = $2
++            UPDATE partner_reservations SET provider_reference = $2, revision = 1
+             WHERE provider_key = $1 AND provider_reference IS NULL
+             """);
+         command.Parameters.AddWithValue(key);
+--- /dev/null
++++ b/src/Fulfillment.Application/partner-recovery.sql
+@@ -0,0 +1,10 @@
++ALTER TABLE partner_reservations
++    ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0,
++    ADD COLUMN IF NOT EXISTS replacement_key text,
++    ADD COLUMN IF NOT EXISTS replacement_no_stock boolean NOT NULL DEFAULT false;
++
++UPDATE partner_reservations SET revision = 1
++WHERE provider_reference IS NOT NULL AND revision = 0;
++
++CREATE INDEX IF NOT EXISTS partner_reservations_replacing_idx ON partner_reservations(order_id)
++    WHERE replacement_key IS NOT NULL AND NOT replacement_no_stock;
