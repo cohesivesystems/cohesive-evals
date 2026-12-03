@@ -3,6 +3,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
+import time
 
 ROOT = Path("/tmp")
 LOCK = Lock()
@@ -46,6 +47,14 @@ class Gateway(BaseHTTPRequestHandler):
             else:
                 if tool["tool_call_id"] != "inspect-1":
                     raise ValueError("Tool response has wrong call ID")
+                if mode == "stale" and not (ROOT / "stale-seen").exists():
+                    (ROOT / "stale-seen").touch()
+                    deadline = time.monotonic() + 8
+                    while not (ROOT / "writer-done").exists():
+                        if time.monotonic() > deadline:
+                            self.send_error(504, "Timed out waiting for evaluator write")
+                            return
+                        time.sleep(.025)
                 observation = json.loads(tool["content"])
                 limit = next((a["maxQuantity"] for a in observation["actions"] if a["name"] == "ship"), 0)
                 requested = user["quantity"]
