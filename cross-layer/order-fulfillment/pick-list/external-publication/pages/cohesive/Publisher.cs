@@ -7,12 +7,12 @@ internal static class Publisher
 {
     public static PostgresPerInputIndex<Pick[]> Host(NpgsqlDataSource db, ElasticPerInputPages<Pick> target)
     {
-        var pages = PickListPublication.Define(db).PrepareIndex(
+        var pages = PickListPublication.Define().PrepareIndex(
             PickList.Prepare(db), ct => PickListPublication.Locations(db, ct), target);
         return new PostgresPerInputIndex<Pick[]>(db, pages)
             .Watch<LocationStock>(new("public", "pick_stock"))
             .Fixed<WarehouseOrder>()
-            .Fixed<ReservationLine>();
+            .WatchThrough<ReservationLine, WarehouseOrder>(new("public", "cohesive_reservations"), new("public", "pick_orders"));
     }
 
     public static Task Build(NpgsqlDataSource source, PageStore target) =>
