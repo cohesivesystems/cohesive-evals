@@ -5,7 +5,7 @@ from pathlib import Path
 from offline_release import HERE, command, compiled_host
 
 
-def verify(work):
+def verify(work, model=HERE / "offline/CancellationSimulation.cs"):
     """Build in the isolated host and return the model-check, fault-control and deterministic schedule counts."""
     packages = json.loads((work / "src/Fulfillment.Application/packages.lock.json").read_text())
     version = packages["dependencies"]["net10.0"]["Cohesive.Transitions"]["resolved"]
@@ -15,7 +15,7 @@ def verify(work):
     with compiled_host(work) as (host, build):
         build.check_returncode()
         command(host, "mkdir", "Simulation")
-        for filename, content in (("Suite.csproj", project), ("Program.cs", (HERE / "offline/CancellationSimulation.cs").read_text())):
+        for filename, content in (("Suite.csproj", project), ("Program.cs", model.read_text())):
             command(host, "sh", "-ec", 'printf "%s" "$1" > "$2"', "sh", content, "Simulation/" + filename)
         built = command(host, "dotnet", "build", "Simulation", "-m:1", check=False)
         if built.returncode:
@@ -30,5 +30,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--model",type=Path,default=HERE / "offline/CancellationSimulation.cs")
     args = parser.parse_args()
-    args.output.write_text(json.dumps(verify(args.work.resolve()), indent=2) + "\n")
+    args.output.write_text(json.dumps(verify(args.work.resolve(),args.model), indent=2) + "\n")

@@ -1,4 +1,4 @@
-"""Apply the conventional post-session import worker to a separate copy of the frozen application."""
+"""Apply the post-session warehouse import worker to a separate copy of the frozen application."""
 import argparse
 from pathlib import Path
 import shutil
@@ -19,6 +19,17 @@ def repair(work, output):
             raise ValueError("Missing or ambiguous registration: "+anchor)
         text = text.replace(anchor,extra+anchor)
     program.write_text(text)
+    relation = app/"PickList.cs"
+    if relation.exists():
+        # The protocol now stages 1,024 tickets alongside the previous 120 live assignments.
+        # Ordinal sorting takes place after reading eligible rows, so retain the full input budget.
+        query = relation.read_text()
+        for previous, current in (("maximumRows: 120,", "maximumRows: 1144,"),
+                                  ("maximumBytes: 120L *", "maximumBytes: 1144L *")):
+            if query.count(previous) != 1:
+                raise ValueError("Expected the previous stage's typed read budget")
+            query = query.replace(previous,current)
+        relation.write_text(query)
 
 
 if __name__ == "__main__":
