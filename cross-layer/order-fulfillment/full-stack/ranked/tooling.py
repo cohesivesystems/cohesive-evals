@@ -14,10 +14,11 @@ from participant import SDK, stage_packages
 from sdk_release import checked
 
 
-def prepare(source, previous, feed, output):
+def prepare(source, previous, feed, output, *, manifest_hash="b25b2c5ac8b6f73a89b3e4512f8456d20375fe4332f21af000af6f5c034ad6a3",
+            tools_hash="2437830b2d8b5af1df2f1b6ddc7085d2fe4ffc6e3d9fa6f6890b09c6c6649f07"):
     """Restore the exporter offline from verified published assets and write a host-only server manifest."""
-    manifest = checked(feed/"dependency-manifest.json","b25b2c5ac8b6f73a89b3e4512f8456d20375fe4332f21af000af6f5c034ad6a3")
-    companions = checked(feed/"development-tools.sha256","2437830b2d8b5af1df2f1b6ddc7085d2fe4ffc6e3d9fa6f6890b09c6c6649f07")
+    manifest = checked(feed/"dependency-manifest.json",manifest_hash)
+    companions = checked(feed/"development-tools.sha256",tools_hash)
     version = json.loads(manifest.read_text())["packageVersion"]
     template = output/"cohesive-mcp"
     shutil.copytree(source,template)
@@ -35,7 +36,8 @@ def prepare(source, previous, feed, output):
         if not package.name.startswith("Cohesive."):
             shutil.copyfile(package,template/"packages"/package.name)
     project = next((template/"Development").glob("*.csproj"))
-    project.write_text(project.read_text().replace("0.1.0-eval.b38e6b49",version))
+    old = json.loads((previous/"dependency-manifest.json").read_text())["packageVersion"]
+    project.write_text(project.read_text().replace(old,version))
     lock = project.with_name("packages.lock.json")
     lock.chmod(0o666)
     subprocess.run(["docker","run","--rm","--network","none","--read-only","--user","1654:1654",
