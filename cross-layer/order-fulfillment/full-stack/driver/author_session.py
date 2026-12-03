@@ -3,6 +3,7 @@ import argparse
 from contextlib import nullcontext
 import asyncio
 import hashlib
+import gzip
 import json
 from pathlib import Path
 import shutil
@@ -14,7 +15,8 @@ from author_database import CONNECTION, carried_database, seed_for
 from participant import files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
-from warehouse_broker import warehouse_broker
+from warehouse_broker import warehouse_broker, records
+from warehouse_cosmos import warehouse_cosmos, write
 
 HERE = Path(__file__).resolve().parent
 MODEL = "gpt-6.2-sol"
@@ -79,7 +81,7 @@ async def observe(app, thread, turn, output, start):
     return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def author(arm, roots, binary, output, template, base, stage=None, search=False):
+async def author(arm, roots, binary, output, template, base, stage=None, search=False, cosmos_tool=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if stage:
         source = roots / arm / "work"
@@ -137,8 +139,19 @@ and check its contents before inspecting the new snapshot.
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
             elastic = warehouse_search(container, archive=previous/"search.tar.gz" if search_digest else None,
                                       digest=search_digest, final_dump=output/"search.tar.gz") if search else nullcontext()
-            broker = warehouse_broker(container) if checkpoint.get("brokerTopic") else nullcontext()
-            with carried_database(container, archive, digest, output / "database.dump"), elastic, broker:
+            history = None
+            if checkpoint.get("brokerSha256"):
+                topic = (previous / "broker.json").read_bytes()
+                if hashlib.sha256(topic).hexdigest() != checkpoint["brokerSha256"]:
+                    raise ValueError("Inherited topic archive digest mismatch")
+                history = json.loads(topic)
+            broker = warehouse_broker(container, history=history) if checkpoint.get("brokerTopic") else nullcontext()
+            cosmos = nullcontext()
+            if checkpoint.get("cosmosSha256"):
+                if cosmos_tool is None:
+                    raise ValueError("A Cosmos source checkpoint requires its admitted fixture tool")
+                cosmos = warehouse_cosmos(container, cosmos_tool, previous / "cosmos.json.gz", checkpoint["cosmosSha256"])
+            with carried_database(container, archive, digest, output / "database.dump"), elastic, broker as kafka, cosmos as writer:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
@@ -147,6 +160,11 @@ and check its contents before inspecting the new snapshot.
                 # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                 subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                 record(output / "session.json", dict(report, tools=exposed))
+                if writer:
+                    snapshot = write(writer, "snapshot")
+                    (output / "cosmos.json.gz").write_bytes(gzip.compress(json.dumps(snapshot).encode(),mtime=0))
+                if kafka:
+                    record(output / "broker-records.json", records(kafka))
             subprocess.run(["docker", "unpause", container], check=True, stdout=subprocess.DEVNULL)
     finally:
         if watcher:
@@ -155,6 +173,9 @@ and check its contents before inspecting the new snapshot.
     final = dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest())
     if search:
         final["searchSha256"] = hashlib.sha256((output/"search.tar.gz").read_bytes()).hexdigest()
+    for filename in ("cosmos.json.gz", "broker-records.json"):
+        if (output / filename).exists():
+            final[filename] = hashlib.sha256((output/filename).read_bytes()).hexdigest()
     record(output / "checkpoint.json", final)
 
 
@@ -165,5 +186,6 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--warehouse-search", action="store_true")
+    parser.add_argument("--cosmos-tool", type=Path)
     args = parser.parse_args()
-    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search))
+    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search, cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None))

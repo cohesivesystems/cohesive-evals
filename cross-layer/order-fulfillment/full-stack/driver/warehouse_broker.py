@@ -17,7 +17,7 @@ def rpk(node, *args, check=True, timeout=10):
 
 
 @contextmanager
-def warehouse_broker(host):
+def warehouse_broker(host, *, history=None):
     """Start a single isolated broker, create an empty topic and release its anonymous storage on exit."""
     network = subprocess.check_output(["docker", "inspect", "-f", "{{.HostConfig.NetworkMode}}", host], text=True).strip()
     if network != "none":
@@ -35,6 +35,8 @@ def warehouse_broker(host):
         else:
             raise RuntimeError("Private broker readiness deadline")
         rpk(node, "topic", "create", TOPIC, "-p", "1", "-r", "1")
+        if history is not None:
+            restore_records(node, history)
         yield node
     finally:
         subprocess.run(["docker", "rm", "-fv", node], check=True, stdout=subprocess.DEVNULL)
@@ -57,3 +59,17 @@ def records(node):
         items.append(item)
         stream = stream[end:].lstrip()
     return items
+
+
+def restore_records(node, history):
+    """Restore the single retained partition and its group positions without advancing an application reader."""
+    for record in history["records"]:
+        subprocess.run(["docker", "exec", "-i", node, "rpk", "topic", "produce", TOPIC, "-k", record["key"],
+                        "-X", "brokers=" + ADDRESS], input=record["value"] + "\n", text=True, check=True, capture_output=True)
+    actual = [{k: r[k] for k in ("key", "value", "offset", "partition")} for r in records(node)]
+    if actual != history["records"]:
+        raise RuntimeError("Restored Kafka records differ in identity, partition, value or offset")
+    for group, offset in history["groups"].items():
+        # rpk reads the desired absolute cursor from stdin in the broker namespace.
+        subprocess.run(["docker", "exec", "-i", node, "rpk", "group", "seek", group, "--to-file", "/dev/stdin",
+                        "-X", "brokers=" + ADDRESS], input=f"{TOPIC} 0 {offset}\n", text=True, check=True, capture_output=True)
