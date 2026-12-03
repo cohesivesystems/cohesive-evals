@@ -27,12 +27,20 @@ public sealed class ProviderClient : IShipmentModel
     static readonly ChatTool Inspect = ChatTool.CreateFunctionTool("order_actions",
         "Inspect feasible dispatch actions for this order.",
         BinaryData.FromString("""{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"],"additionalProperties":false}"""), functionSchemaIsStrict: true);
-    static readonly ChatResponseFormat PlanFormat = ChatResponseFormat.CreateJsonSchemaFormat("shipment_plan",
-        BinaryData.FromString("""
-            {"type":"object","properties":{"orderId":{"type":"string"},"requested":{"type":"integer"},
-             "shipNow":{"type":"integer"},"supervisorReview":{"type":"integer"}},
-             "required":["orderId","requested","shipNow","supervisorReview"],"additionalProperties":false}
-            """), jsonSchemaIsStrict: true);
+    static ChatResponseFormat PlanFormat(PlanRequest request) => ChatResponseFormat.CreateJsonSchemaFormat("shipment_plan",
+        BinaryData.FromObjectAsJson(new
+        {
+            type = "object",
+            properties = new
+            {
+                orderId = new { type = "string", @enum = new[] { request.OrderId } },
+                requested = new { type = "integer", @enum = new[] { request.Quantity } },
+                shipNow = new { type = "integer" },
+                supervisorReview = new { type = "integer" }
+            },
+            required = new[] { "orderId", "requested", "shipNow", "supervisorReview" },
+            additionalProperties = false
+        }), jsonSchemaIsStrict: true);
     const string Instructions =
         "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. " +
         "Use its ship maxQuantity (zero when absent). " +
@@ -64,7 +72,11 @@ public sealed class ProviderClient : IShipmentModel
         messages.Add(new AssistantChatMessage([ChatToolCall.CreateFunctionToolCall(tool.CallId, tool.Name,
             BinaryData.FromString(tool.Arguments))]));
         messages.Add(new ToolChatMessage(tool.CallId, JsonSerializer.Serialize(turn.Observed, Json)));
-        ChatCompletion reply = await client.CompleteChatAsync(messages, new ChatCompletionOptions { ResponseFormat = PlanFormat }, token);
+        messages.Add(new UserChatMessage($"The requested quantity is {turn.Request.Quantity}. " +
+            "The ship action's maxQuantity is the current limit; if ship is absent, the limit is zero. " +
+            "Choose the largest feasible shipNow, then assign the rest of the request to supervisorReview."));
+        ChatCompletion reply = await client.CompleteChatAsync(messages,
+            new ChatCompletionOptions { ResponseFormat = PlanFormat(turn.Request) }, token);
         if (reply.ToolCalls.Count != 0 || reply.Content.Count != 1) throw new JsonException("Expected one proposed plan.");
         return JsonSerializer.Deserialize<ShipmentPlan>(reply.Content[0].Text, Json) ?? throw new JsonException("Missing plan.");
     }
