@@ -62,26 +62,29 @@ index f19c4ae..f425891 100644
 +    public static ShippingState From(Order order) => new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining);
 +}
 diff --git a/src/Fulfillment.Application/OrderStore.cs b/src/Fulfillment.Application/OrderStore.cs
-index 9fe7db1..ebaf398 100644
+index 9fe7db1..b071ef7 100644
 --- a/src/Fulfillment.Application/OrderStore.cs
 +++ b/src/Fulfillment.Application/OrderStore.cs
-@@ -8,11 +8,13 @@ public sealed class OrderStore(NpgsqlDataSource database)
+@@ -8,11 +8,14 @@ public sealed class OrderStore(NpgsqlDataSource database)
      public async Task Initialize()
      {
          await using var command = database.CreateCommand("""
 -            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CONSTRAINT orders_lifecycle_status CHECK(status IN ('Draft','Submitted','Cancelled','Packed')));
-+            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CONSTRAINT orders_lifecycle_status CHECK(status IN ('Draft','Submitted','Cancelled','Packed','Shipped')));
++            CREATE TABLE IF NOT EXISTS orders(id text COLLATE "C" PRIMARY KEY, status text NOT NULL CONSTRAINT orders_shipping_status CHECK(status IN ('Draft','Submitted','Cancelled','Packed','Shipped')));
 +            ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_hold boolean NOT NULL DEFAULT false,
 +                ADD COLUMN IF NOT EXISTS remaining integer NOT NULL DEFAULT 1 CHECK(remaining >= 0);
              DO $migration$ BEGIN
-                 IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_status_check') THEN
-                     ALTER TABLE orders DROP CONSTRAINT orders_status_check,
+-                IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_status_check') THEN
+-                    ALTER TABLE orders DROP CONSTRAINT orders_status_check,
 -                        ADD CONSTRAINT orders_lifecycle_status CHECK (status IN ('Draft','Submitted','Cancelled','Packed'));
-+                        ADD CONSTRAINT orders_lifecycle_status CHECK (status IN ('Draft','Submitted','Cancelled','Packed','Shipped'));
++                IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orders'::regclass AND conname='orders_shipping_status') THEN
++                    ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check,
++                        DROP CONSTRAINT IF EXISTS orders_lifecycle_status,
++                        ADD CONSTRAINT orders_shipping_status CHECK (status IN ('Draft','Submitted','Cancelled','Packed','Shipped'));
                  END IF;
              END $migration$;
              CREATE TABLE IF NOT EXISTS inventory(sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK(available >= 0), max_per_order integer NOT NULL DEFAULT 2147483647 CHECK(max_per_order > 0));
-@@ -31,9 +33,9 @@ public sealed class OrderStore(NpgsqlDataSource database)
+@@ -31,9 +34,9 @@ public sealed class OrderStore(NpgsqlDataSource database)
      }
      public async Task<Order?> Order(string id)
      {
@@ -93,7 +96,7 @@ index 9fe7db1..ebaf398 100644
      }
      public async Task<InventoryItem?> Inventory(string sku)
      {
-@@ -94,19 +96,25 @@ public sealed class OrderStore(NpgsqlDataSource database)
+@@ -94,19 +97,25 @@ public sealed class OrderStore(NpgsqlDataSource database)
          }
          await transaction.CommitAsync(); return result;
      }
