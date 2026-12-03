@@ -30,6 +30,14 @@ def exercise(host, db, broker, writer, checkpoint, history, progress):
     prior_ids = checkpoint["inherited"]["originalReviewIds"] + checkpoint["inherited"]["newReviewIds"]
     initial_h = request(host,"/warehouse-pick-pages/_doc/H")[1]["_version"]
 
+    def version(key):
+        """Read the replica version directly for the native mapped reference, independent of receipts."""
+        return int(subprocess.check_output(["docker","exec",db,"psql","-U","postgres","-d","orders","-At","-v","ON_ERROR_STOP=1","-c",
+                    "SELECT observation_version FROM picking_line WHERE id='" + key.replace("'", "''") + "'"],text=True).strip())
+
+    mapped = progress and checkpoint["arm"] != "conventional"
+    version_before = version(LINE) if mapped else None
+
     def seen(event, count=1, deadline=None):
         """Require exact source body, record key and distinct offsets on the retained organization topic."""
         def match():
@@ -71,6 +79,8 @@ def exercise(host, db, broker, writer, checkpoint, history, progress):
             initial_offsets=seen(first,2)
         for site in ("A","B"):
             check_page(site,wanted(site,True))
+        if mapped:
+            equal("one-replica-write-after-crash",version_before+1,version(LINE))
         first_items=within("first-review",lambda:reviews(host),lambda r:len(r)==len(prior_ids)+1)
         equal("first-ids",prior_ids,[r["id"] for r in first_items[:-1]])
         equal("first-parent-pair",[LINE,OLD,NEW],[first_items[-1][k] for k in ("lineId","previousOrderId","orderId")])
@@ -119,7 +129,10 @@ def exercise(host, db, broker, writer, checkpoint, history, progress):
         equal("no-duplicate-reviews",final,reviews(host))
         for site,v in versions.items():
             equal("no-replay-write-"+site,v,request(host,"/warehouse-pick-pages/_doc/"+site)[1]["_version"])
-        return dict(kind="passed",before=prior_ids,after=[r["id"] for r in final],firstOffsets=initial_offsets,
+        if mapped:
+            equal("three-distinct-replica-writes",version_before+3,version(LINE))
+            equal("one-independent-replica-write",1,version(h))
+        return dict(kind="passed",initialLineVersion=version_before,finalLineVersion=version(LINE) if mapped else None,before=prior_ids,after=[r["id"] for r in final],firstOffsets=initial_offsets,
                     committedEventIds=[101,105,107,103],endOffset=end,retainedOffset=start,duplicateFuzz=12,seed=142,
                     batchConflict=409,staleWrite=412,unchangedHBeforeIndependentWrite=initial_h)
 
