@@ -20,3 +20,5 @@ Record raw observations, target request evidence, generation/checkpoint history,
 [Initial Elasticsearch publication and cold-read qualification](pages/README.md) exercises the initial-build and external-store read gates in both conditions.
 
 [Freshness during controlled backfill](controlled/README.md) adds a live foreground workload during rebuild, with independently adjustable backfill pacing, restart and promotion checks.
+
+The [independent-consumer pilot](independent-consumers/README.md) retains the PostgreSQL writer and Elasticsearch reader and adds a separately recoverable fulfillment-review subscriber.
