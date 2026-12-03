@@ -33,3 +33,16 @@ dotnet publish "$p/cohesive-worker/Delivery.csproj" -c Release -p:RestoreLockedM
     --configfile "$hosts/cohesive/NuGet.config" -o /tmp/warehouse-delivery/cohesive
 PYTHONPATH=. "$py" "$p/verify.py" "$hosts" "$binaries" /tmp/warehouse-delivery /tmp/fresh-broker-observations
 ```
+
+## Delivery protocol verification
+
+The [finite model and deterministic scenarios](verification/Program.cs) cover one ordered consumer, two distinct events and a three-record log containing one duplicate. The initial version is relative to an existing replica row. Database claim and image commit are atomic. A crash can clear the acknowledgment at any point, and an acknowledgment requires a committed delivery. Exhaustive exploration closes all nine reachable states and 27 edges under those assumptions. This is a safety result for the model. The live broker trial above checks the database and transport realization separately.
+
+Cohesive Simulation executes 64 seeded schedules of 32 actions. Cohesive Assurance checks version equality with the number of distinct claimed events after every step. Removing duplicate suppression produces a three-action counterexample, also caught by Assurance. [Recorded result](evidence/protocol-model.json)
+
+To reproduce, download the package assets from the linked SDK release to one directory, then run from this directory:
+
+```sh
+dotnet restore verification/Protocol.csproj --source "$feed" --source https://api.nuget.org/v3/index.json
+dotnet run --no-restore --project verification/Protocol.csproj
+```
