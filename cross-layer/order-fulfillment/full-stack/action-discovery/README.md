@@ -13,3 +13,11 @@ For each arm the verifier checked the product MCP handshake, tool listing and to
 The portable development checkpoint retains business and publication rows. A logical PostgreSQL dump cannot carry the live replication slot. On a disposable restore, both native workers correctly rejected the obsolete cursor. The admitted archive omits the projection's operational ledger data and reboots publication progress against the restored source. Both published quantities were verified after a second cold restore.
 
 Build the independent client in client/Client.csproj. Run reference/build_reference.py against the corresponding admitted source, then verify.py with the resulting source, arm checkpoint folder, output JSON path and arm name. The two oracle unit tests run with python -m unittest test_oracle from this directory.
+
+## SDK upgrade
+
+Both native references use CanApply on the prepared transition. It returns the interpreter's acceptance decision and propagates invalid or ambiguous evaluations. Parameterless commands require only the order. The fresh authoring submissions remain pinned to their original SDK. [SDK #629](https://github.com/cohesivesystems/cohesive/pull/629) · [Published packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-6eff41fc)
+
+The first upgrade exposed a persisted identity regression. For the same relation, generated SQL and result fields stayed identical. The machine source map included the SDK checkout directory in the entity shape fingerprint. The existing PostgreSQL target correctly rejected the resulting different owner. The corrected SDK keeps those diagnostic spans on standalone machine documents and omits them from the embedded shape. A test varies checkout directories and line numbers and separately varies machine behavior.
+
+Targets created with the older path-sensitive identity need one explicit migration. migrate.py checks the admitted previous owner, retains its target under an archive name, requests a full resync and compares every row in both directions. Repeating the operation and cold restoring the migrated warehouse are qualified. An intentionally unrelated owner must fail before the rename. Both source orders survive the migration.

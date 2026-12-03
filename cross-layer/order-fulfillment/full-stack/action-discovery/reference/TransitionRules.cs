@@ -1,4 +1,3 @@
-using Cohesive.Prelude;
 using Cohesive.Transitions.Execution;
 
 namespace Fulfillment.Application;
@@ -19,14 +18,14 @@ public sealed class DispatchRules
         var cancel = OfflineTransition.Prepare(t.Cancel);
         Commands = new Dictionary<string, Func<Order, int, bool>>
         {
-            ["ship"] = (o, n) => ship.Execute(o, new(n), new("inspect")).Decision.IsAccepted,
-            ["release-quantity"] = (o, n) => grant.Execute(o, new(n), new("inspect")).Decision.IsAccepted,
-            ["hold"] = (o, _) => hold.Execute(o, new(true), new("inspect")).Decision.IsAccepted,
-            ["release"] = (o, _) => hold.Execute(o, new(false), new("inspect")).Decision.IsAccepted,
-            ["pack"] = (o, _) => pack.Execute(o, default, new("inspect")).Decision.IsAccepted,
-            ["unpack"] = (o, _) => unpack.Execute(o, default, new("inspect")).Decision.IsAccepted,
-            ["submit"] = (o, _) => submit.Execute(o, default, new("inspect")).Decision.IsAccepted,
-            ["cancel"] = (o, _) => cancel.Execute(o, default, new("inspect")).Decision.IsAccepted
+            ["ship"] = (o, n) => ship.CanApply(o, new(n)),
+            ["release-quantity"] = (o, n) => grant.CanApply(o, new(n)),
+            ["hold"] = (o, _) => hold.CanApply(o, new(true)),
+            ["release"] = (o, _) => hold.CanApply(o, new(false)),
+            ["pack"] = (o, _) => pack.CanApply(o),
+            ["unpack"] = (o, _) => unpack.CanApply(o),
+            ["submit"] = (o, _) => submit.CanApply(o),
+            ["cancel"] = (o, _) => cancel.CanApply(o)
         };
     }
 }
