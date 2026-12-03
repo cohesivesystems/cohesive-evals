@@ -86,8 +86,9 @@ def exercise(name, migrate):
     return dict(kind="behavioral" if failures else "passed", passed=checks, failures=failures)
 
 
-def grade(work, arm, migrate):
-    """Restore the original archive, apply the supplied migration and test an isolated compiled candidate."""
+@contextmanager
+def compiled_host(work):
+    """Build a participant in an isolated SDK container and yield the host and its build result."""
     name = "release-grade-" + secrets.token_hex(6)
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "none", "--read-only",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1654:1654",
@@ -98,12 +99,18 @@ def grade(work, arm, migrate):
         subprocess.run(["docker", "exec", name, "mkdir", "/tmp/work"], check=True)
         command(name, "cp", "-R", "/input/.", ".")
         build = command(name, "dotnet", "build", PROJECT, "-m:1", "-p:RestoreLockedMode=true", check=False)
+        yield name, build
+    finally:
+        subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
+
+
+def grade(work, arm, migrate):
+    """Restore the original archive, apply the supplied migration and grade a compiled candidate."""
+    with compiled_host(work) as (name, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
         with carried_database(name, *seed_for(arm)):
             return exercise(name, migrate)
-    finally:
-        subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
