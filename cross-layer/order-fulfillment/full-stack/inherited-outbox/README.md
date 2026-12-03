@@ -7,3 +7,21 @@ Before the sessions, each warehouse was restored twice. A rolled-back move publi
 Use the existing reassignment verifier for behavioral comparisons. Freeze each session before revealing its result. Use the same model, 100,000 reported tokens including cached inputs, and a 45-minute ceiling. The code-only and MCP arms have the same SDK, source and offline development libraries. Only the third author can call semantic MCP tools. The evaluator keeps its assertions and fault controls outside the workspace.
 
 [Issue #138](https://github.com/cohesivesystems/cohesive-evals/issues/138) · [Author request](task.md) · [Deployed feed](starting-contract.md) · [Independent checks](../reassignment/verify_moves.py)
+
+## Results
+
+| Arm | Tokens at first over-budget report | Frozen authored result | Development reference |
+|---|---:|---|---|
+| Conventional | 118,586 | Empty patch, review route returned 404 | Passed |
+| Cohesive | 120,588 | Empty patch, review route returned 404 | Passed |
+| Cohesive + MCP | 112,780 | Empty patch, review route returned 404 | Passed |
+
+All three sessions exhausted the budget during exploration. Cached input counts toward this budget. The code-only arm's first grading attempt hit an Elasticsearch startup deadline. Regrading the same frozen bytes on a fresh cluster yielded the reported HTTP assertion. The benchmark has no evidence of a relative authoring advantage on this task.
+
+The development references share the deployed event producer. Both implementations project changed parent pairs from the retained outbox and acknowledge a batch of up to 64 together with its review effects. Replay clears only the review subscriber's receipts. Conventional reads the ordered review items with Npgsql, and Cohesive reuses the typed relation for that read. The application adds zero source-table triggers.
+
+All three references passed independent pauses, recovery and repeated delivery. A forced PostgreSQL failure at commit left one item pending while search converged. Restart and replay produced one stable review. A seeded sequence of 16 real-store actions produced five reviews for five committed moves, preserved H at version 1, and matched the complete A and B pages. Both native arms also ran the retained Cohesive Assurance and Simulation model over 120 reachable states and 1,200 edges, plus 64 deterministic schedules of 32 steps. It detected the control that incorrectly collapsed two distinct moves with the same parents.
+
+The two-store grader and the abstract finite model exercise different boundaries. The SQL writer is serial for the ordering check. The deployment retains events for the full pilot.
+
+[Consumer SQL](reviews.sql) · [Shuffled delivery checks](fuzz_delivery.py) · [Commit fault](../reassignment/commit_fault.py) · [Next broker evolution](https://github.com/cohesivesystems/cohesive-evals/issues/140)
