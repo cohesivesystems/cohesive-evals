@@ -11,7 +11,7 @@ for sibling in ("driver","remainder","mcp"):
     sys.path.insert(0,str(HERE.parent/sibling))
 from mounts import configure
 from participant import SDK, stage_packages
-from repair_native import checked
+from sdk_release import checked
 
 
 def prepare(source, previous, feed, output):
