@@ -36,3 +36,5 @@ p=cross-layer/order-fulfillment/pick-list/external-publication
 PYTHONPATH=. "$py" "$p/independent-consumers/verify.py" "$hosts" "$binaries" /tmp/consumer-results
 PYTHONPATH=. "$py" "$p/line-routing/verify.py" "$hosts" "$binaries" /tmp/retained-results
 ```
+
+The final run uses [SDK cb45a558](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-cb45a558). Its PostgreSQL update trigger enqueues both sides of a move in one sorted operation. Replica-trigger enrollment remains tracked in [Cohesive #614](https://github.com/cohesivesystems/cohesive/issues/614).
