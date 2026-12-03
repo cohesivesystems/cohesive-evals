@@ -1,0 +1,104 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/DailyFulfillment.cs
+@@ -0,0 +1,83 @@
++using System.Globalization;
++using Npgsql;
++using NpgsqlTypes;
++
++namespace Fulfillment.Application;
++
++public sealed record DailyFulfillment(
++    string Warehouse, DateOnly Date, long DueOrders, long OnTimeOrders,
++    int? OnTimeBasisPoints, long HeldUnits)
++{
++    public static void Map(WebApplication app)
++    {
++        app.MapGet("/warehouses/{site}/daily-fulfillment/{date}", Get);
++    }
++
++    static async Task<IResult> Get(string site, string date, NpgsqlDataSource db, CancellationToken ct)
++    {
++        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
++            return Results.BadRequest();
++
++        // One statement reads the warehouse, manifests, and receipts at the same MVCC snapshot.
++        await using var command = db.CreateCommand("""
++            WITH warehouse AS (
++                SELECT site, time_zone, @day + 1 AS next_day
++                FROM report_warehouse
++                WHERE site = @site
++            ), boundaries AS (
++                SELECT site, time_zone,
++                    -- Use the first occurrence if the clock repeats midnight.
++                    CASE WHEN alternate AT TIME ZONE time_zone = next_day::timestamp
++                         THEN least(alternate, midnight)
++                         ELSE midnight END AS cutoff
++                FROM warehouse
++                CROSS JOIN LATERAL (
++                    SELECT next_day::timestamp AT TIME ZONE time_zone AS midnight,
++                           (@day::timestamp AT TIME ZONE time_zone) + interval '24 hours' AS alternate
++                ) AS candidates
++            )
++            SELECT w.site, totals.due_orders, totals.on_time_orders,
++                   floor(10000::numeric * totals.on_time_orders / nullif(totals.due_orders, 0))::integer,
++                   totals.held_units
++            FROM boundaries w
++            CROSS JOIN LATERAL (
++                SELECT count(*) FILTER (WHERE m.due) AS due_orders,
++                       count(*) FILTER (WHERE m.due AND e.shipped_by_deadline >= m.quantity) AS on_time_orders,
++                       coalesce(sum(least(greatest(0, m.quantity - e.shipped),
++                                          greatest(0, e.held - e.released)))
++                                FILTER (WHERE m.created_at < w.cutoff), 0)::bigint AS held_units
++                FROM (
++                    SELECT order_id, quantity, created_at, promised_at,
++                           (promised_at AT TIME ZONE w.time_zone)::date = @day AS due
++                    FROM report_manifest
++                    WHERE site = w.site
++                ) m
++                CROSS JOIN LATERAL (
++                    SELECT coalesce(sum(units) FILTER (WHERE kind = 'ship' AND effective_at <= m.promised_at), 0)
++                               AS shipped_by_deadline,
++                           coalesce(sum(units) FILTER (WHERE kind = 'ship' AND effective_at < w.cutoff), 0) AS shipped,
++                           coalesce(sum(units) FILTER (WHERE kind = 'hold' AND effective_at < w.cutoff), 0) AS held,
++                           coalesce(sum(units) FILTER (WHERE kind = 'release' AND effective_at < w.cutoff), 0) AS released
++                    FROM (
++                        -- All copies of an event have the same order and facts.
++                        SELECT DISTINCT ON (event_id) kind, units, effective_at
++                        FROM report_delivery
++                        WHERE order_id = m.order_id
++                          AND (effective_at < w.cutoff OR
++                               (m.due AND kind = 'ship' AND effective_at <= m.promised_at))
++                        ORDER BY event_id
++                    ) events
++                ) e
++                WHERE m.created_at < w.cutoff OR m.due
++            ) totals
++            """);
++        command.Parameters.AddWithValue("site", NpgsqlDbType.Text, site);
++        command.Parameters.AddWithValue("day", NpgsqlDbType.Date, day);
++        await using var row = await command.ExecuteReaderAsync(ct);
++        if (!await row.ReadAsync(ct))
++            return Results.NotFound();
++
++        return Results.Ok(new DailyFulfillment(row.GetString(0), day, row.GetInt64(1), row.GetInt64(2),
++            row.IsDBNull(3) ? null : row.GetInt32(3), row.GetInt64(4)));
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -41,6 +41,7 @@
+ HistoryImport.Map(app);
+ WarehousePublication.Map(app);
+ ReviewService.Map(app);
++DailyFulfillment.Map(app);
+ HostSetup.Configure(app);
+ 
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+--- /dev/null
++++ b/warehouse-report-indexes.sql
+@@ -0,0 +1,5 @@
++CREATE INDEX CONCURRENTLY IF NOT EXISTS report_manifest_site_created_idx
++    ON report_manifest (site, created_at);
++
++CREATE INDEX CONCURRENTLY IF NOT EXISTS report_delivery_order_event_idx
++    ON report_delivery (order_id, event_id) INCLUDE (kind, units, effective_at);
