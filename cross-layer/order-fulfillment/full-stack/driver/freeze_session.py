@@ -16,8 +16,9 @@ def freeze(source, session, destination):
     destination.mkdir(parents=True, exist_ok=False)
     for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json", "database.dump"):
         shutil.copyfile(session / name, destination / name)
-    if (session / "search.tar.gz").exists():
-        shutil.copyfile(session / "search.tar.gz", destination / "search.tar.gz")
+    for name in ("search.tar.gz", "cosmos.json.gz", "broker-records.json"):
+        if (session / name).exists():
+            shutil.copyfile(session / name, destination / name)
     (destination / "events.jsonl.gz").write_bytes(gzip.compress((session / "events.jsonl").read_bytes(), mtime=0))
     work = session / "work"
     paths = set(files(source))
