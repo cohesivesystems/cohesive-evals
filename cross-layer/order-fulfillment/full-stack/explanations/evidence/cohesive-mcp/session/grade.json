@@ -1,0 +1,34 @@
+{
+  "kind": "behavioral",
+  "assertion": "captured-missing-stock",
+  "expected": [
+    201,
+    {
+      "assessmentId": "missing-stock",
+      "orderId": "P017",
+      "warehouse": "A",
+      "reason": "StockShortage",
+      "priority": 10,
+      "status": "Packed",
+      "remaining": 2,
+      "held": false,
+      "released": 0,
+      "items": [
+        {
+          "sku": "missing",
+          "required": 1,
+          "available": 0
+        },
+        {
+          "sku": "x",
+          "required": 1,
+          "available": 2
+        }
+      ]
+    }
+  ],
+  "observed": [
+    404,
+    null
+  ]
+}

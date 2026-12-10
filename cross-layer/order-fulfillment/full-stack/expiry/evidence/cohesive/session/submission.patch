@@ -1,0 +1,144 @@
+--- /dev/null
++++ b/partner-recovery.sql
+@@ -0,0 +1,10 @@
++ALTER TABLE partner_reservations
++    ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1,
++    ADD COLUMN IF NOT EXISTS replacement_key text,
++    ADD COLUMN IF NOT EXISTS replacement_no_stock boolean NOT NULL DEFAULT false;
++
++CREATE UNIQUE INDEX IF NOT EXISTS partner_reservations_replacement_key_idx
++    ON partner_reservations(replacement_key) WHERE replacement_key IS NOT NULL;
++
++CREATE INDEX IF NOT EXISTS partner_reservations_recovery_review_idx
++    ON partner_reservations(order_id) WHERE replacement_no_stock;
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,6 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.4709a416]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.4709a416]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.4709a416]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+-</ItemGroup><ItemGroup><PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.4709a416]"/></ItemGroup><ItemGroup><PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.4709a416]"/></ItemGroup></Project>
++</ItemGroup><ItemGroup><PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.4709a416]"/></ItemGroup><ItemGroup><PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.4709a416]"/></ItemGroup>
++<ItemGroup><EmbeddedResource Include="../../partner-recovery.sql" LogicalName="partner-recovery.sql" /></ItemGroup>
++</Project>
+--- a/src/Fulfillment.Application/PartnerReservationStore.cs
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -6,6 +6,8 @@
+ internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
+ internal sealed record PendingPartnerReservation(string Key, PartnerIntent Intent);
+ internal sealed record PartnerReservationView(string State, string? Reference, int Revision);
++internal sealed record PendingReplacement(string Key, string Reference);
++internal sealed record PartnerRecoveryReview(string OrderId, string Reference, string Reason);
+ 
+ internal sealed class PartnerReservationStore(NpgsqlDataSource database, IFulfillmentBackend backend)
+ {
+@@ -43,15 +45,68 @@
+     public async Task<PartnerReservationView?> Read(string orderId)
+     {
+         await using var command = database.CreateCommand("""
+-            SELECT provider_reference FROM partner_reservations WHERE order_id = $1
++            SELECT provider_reference, revision, replacement_key IS NOT NULL, replacement_no_stock
++            FROM partner_reservations WHERE order_id = $1
+             """);
+         command.Parameters.AddWithValue(orderId);
+-        return (await command.ExecuteScalarAsync()) switch
+-        {
+-            string reference => new("Reserved", reference, 1),
+-            DBNull => new("Pending", null, 0),
+-            _ => null
+-        };
++        await using var reader = await command.ExecuteReaderAsync();
++        if (!await reader.ReadAsync()) return null;
++        if (reader.IsDBNull(0)) return new("Pending", null, 0);
++        var state = reader.GetBoolean(2) ? "Replacing" : reader.GetBoolean(3) ? "NeedsReview" : "Reserved";
++        return new(state, reader.GetString(0), reader.GetInt32(1));
++    }
++
++    public async Task<int> Expire(string orderId, string reference, CancellationToken cancellationToken)
++    {
++        if (await backend.GetOrder(orderId) is null) return StatusCodes.Status404NotFound;
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations SET replacement_key = $3
++            WHERE order_id = $1 AND convert_to(provider_reference, 'UTF8') = $2
++                AND replacement_key IS NULL AND NOT replacement_no_stock
++            """);
++        command.Parameters.AddWithValue(orderId);
++        command.Parameters.AddWithValue(Encoding.UTF8.GetBytes(reference));
++        command.Parameters.AddWithValue(Guid.NewGuid().ToString("D"));
++        await command.ExecuteNonQueryAsync(cancellationToken);
++        return StatusCodes.Status202Accepted;
++    }
++
++    public async Task<List<PendingReplacement>> ReadReplacements(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT replacement_key, provider_reference FROM partner_reservations
++            WHERE replacement_key IS NOT NULL
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var pending = new List<PendingReplacement>();
++        while (await reader.ReadAsync(cancellationToken))
++            pending.Add(new(reader.GetString(0), reader.GetString(1)));
++        return pending;
++    }
++
++    public async Task CompleteReplacement(string key, string? newReference, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE partner_reservations
++            SET provider_reference = COALESCE($2, provider_reference), revision = revision + 1,
++                replacement_key = NULL, replacement_no_stock = $2 IS NULL
++            WHERE replacement_key = $1
++            """);
++        command.Parameters.AddWithValue(key);
++        command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)newReference ?? DBNull.Value);
++        await command.ExecuteNonQueryAsync(cancellationToken);
++    }
++
++    public async Task<List<PartnerRecoveryReview>> ReadRecoveryReviews(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, provider_reference FROM partner_reservations WHERE replacement_no_stock
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var reviews = new List<PartnerRecoveryReview>();
++        while (await reader.ReadAsync(cancellationToken))
++            reviews.Add(new(reader.GetString(0), reader.GetString(1), "NoStock"));
++        return reviews;
+     }
+ 
+     public async Task<List<PendingPartnerReservation>> ReadPending(CancellationToken cancellationToken)
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -5,6 +5,15 @@
+ var builder = WebApplication.CreateBuilder(args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
++if (builder.Configuration.GetValue<bool>("migrate-partner-recovery"))
++{
++    await using var database = NpgsqlDataSource.Create(connection);
++    using var sql = new StreamReader(typeof(PartnerReservationStore).Assembly
++        .GetManifestResourceStream("partner-recovery.sql")!);
++    await using var command = database.CreateCommand(await sql.ReadToEndAsync());
++    await command.ExecuteNonQueryAsync();
++    return;
++}
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+@@ -33,6 +42,7 @@
+ builder.Services.AddSingleton(p => new PartnerInventory().Reserve.BindIdempotentJson(
+     p.GetRequiredService<IHttpClientFactory>().CreateClient("PartnerInventory"), "reservations", "reservations/by-key"));
+ builder.Services.AddHostedService<PartnerReservations>();
++builder.Services.AddHostedService<PartnerRecovery>();
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)
+@@ -51,6 +61,7 @@
+ WarehousePublication.Map(app);
+ ReviewService.Map(app);
+ PartnerReservations.Map(app);
++PartnerRecovery.Map(app);
+ HostSetup.Configure(app);
+ 
+ // The local fixture has one host-provided identity/scope. It exposes no seed,

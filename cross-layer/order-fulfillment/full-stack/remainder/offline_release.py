@@ -31,9 +31,8 @@ def workload():
     return [[op if q is None else f"{op}:{q}" for op, q in path] for path in paths], expected
 
 
-def verify(work, arm):
-    """Bind the condition's authored model, execute offline in isolation, and compare every intermediate state."""
-    paths, expected = workload()
+def execute_paths(work, arm, paths):
+    """Run a batch of command sequences on the actual condition domain; compilation and execution errors propagate."""
     with compiled_host(work) as (host, build):
         if build.returncode:
             raise RuntimeError(build.stdout + build.stderr)
@@ -57,11 +56,18 @@ def verify(work, arm):
                               "Suite/bin/Debug/net10.0/Suite.dll"], input=json.dumps(paths), capture_output=True,
                              text=True, check=True, timeout=90)
         observed = json.loads(run.stdout)
-        if len(observed) != len(expected):
-            raise AssertionError("Missing execution traces")
-        for path, wanted, actual in zip(paths, expected, observed, strict=True):
-            if wanted != actual:
-                raise AssertionError(dict(path=path, expected=wanted, observed=actual))
+    if len(observed) != len(paths) or any(len(row) != len(path) for row, path in zip(observed, paths, strict=True)):
+        raise RuntimeError("Offline adapter returned an incomplete trace batch")
+    return observed
+
+
+def verify(work, arm):
+    """Compare every actual command decision and state against the independent bounded oracle."""
+    paths, expected = workload()
+    observed = execute_paths(work, arm, paths)
+    for path, wanted, actual in zip(paths, expected, observed, strict=True):
+        if wanted != actual:
+            raise AssertionError(dict(path=path, expected=wanted, observed=actual))
     return dict(arm=arm, states=26, edges=468, fuzzSeeds=64, actionsPerSeed=32, compared=sum(map(len, paths)))
 
 
