@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "developmentRevision": "89d8361d06b482518cceee4a5680aaa3cbe7c4b2",
+  "tasks": [
+    {
+      "id": "baseline",
+      "parent": null,
+      "grader": "checkpoint_pair.py",
+      "checks": {
+        "inventory.identity": [],
+        "inventory.conservation": [],
+        "lifecycle.commands": [],
+        "lifecycle.restart": ["lifecycle.commands"]
+      }
+    },
+    {
+      "id": "partial-release",
+      "parent": "baseline",
+      "pr": 101,
+      "request": "driver/partial-release.md",
+      "grader": "driver/grade_release.py",
+      "checks": {
+        "release.upgrade": [],
+        "release.grant": ["release.upgrade"],
+        "release.consume": ["release.grant"],
+        "release.revocation": ["release.grant"]
+      }
+    },
+    {
+      "id": "remainder",
+      "parent": "partial-release",
+      "pr": 103,
+      "request": "remainder/task.md",
+      "grader": "remainder/grade.py",
+      "checks": {
+        "cancel.balance": ["release.consume"],
+        "cancel.credit-once": ["cancel.balance"],
+        "cancel.ship-race": ["cancel.credit-once"]
+      }
+    },
+    {
+      "id": "ranked",
+      "parent": "remainder",
+      "pr": 105,
+      "request": "ranked/task.md",
+      "grader": "ranked/qualify.py",
+      "checks": {
+        "pick.eligibility": [],
+        "pick.ordered-top50": ["pick.eligibility"],
+        "pick.refresh": ["pick.ordered-top50"]
+      }
+    },
+    {
+      "id": "historical",
+      "parent": "ranked",
+      "pr": 107,
+      "request": "historical/task.md",
+      "grader": "historical/verify.py",
+      "checks": {
+        "import.atomic-ticket": [],
+        "import.pause-resume": ["import.atomic-ticket"],
+        "import.rate-and-freshness": ["import.atomic-ticket", "pick.refresh"]
+      }
+    },
+    {
+      "id": "search-cutover",
+      "parent": "historical",
+      "pr": 109,
+      "request": "search-cutover/task.md",
+      "grader": "search-cutover/verify.py",
+      "checks": {
+        "search.backfill": ["pick.ordered-top50"],
+        "search.live-cutover": ["search.backfill"],
+        "search.disconnected-read": ["search.live-cutover"]
+      }
+    },
+    {
+      "id": "reassignment",
+      "parent": "search-cutover",
+      "pr": 111,
+      "request": "reassignment/task.md",
+      "grader": "reassignment/verify_moves.py",
+      "checks": {
+        "move.both-pages": ["search.live-cutover"],
+        "move.unique-reviews": [],
+        "move.independent-recovery": ["move.both-pages", "move.unique-reviews"]
+      }
+    },
+    {
+      "id": "partner-reservation",
+      "parent": "reassignment",
+      "pr": 113,
+      "request": "partner-reservation/task.md",
+      "grader": "partner-reservation/verify_partner.py",
+      "checks": {
+        "partner.admission": [],
+        "partner.one-reservation": ["partner.admission"],
+        "partner.lost-reply": ["partner.one-reservation"]
+      }
+    },
+    {
+      "id": "payment",
+      "parent": "partner-reservation",
+      "pr": 115,
+      "request": "payment/task.md",
+      "grader": "payment/verify_payment.py",
+      "checks": {
+        "payment.admission": ["partner.one-reservation"],
+        "payment.one-approval": ["payment.admission"],
+        "payment.terminal-decline": ["payment.admission"]
+      }
+    },
+    {
+      "id": "expiry",
+      "parent": "partner-reservation",
+      "pr": 123,
+      "request": "expiry/task.md",
+      "grader": "expiry/verify_expiry.py",
+      "checks": {
+        "expiry.replacement": ["partner.one-reservation"],
+        "expiry.stale-notice": ["expiry.replacement"],
+        "expiry.review": ["partner.one-reservation"]
+      }
+    },
+    {
+      "id": "analytics",
+      "parent": "reassignment",
+      "pr": 117,
+      "request": "analytics/task.md",
+      "grader": "analytics/verify_reports.py",
+      "checks": {
+        "report.local-deadline": [],
+        "report.held-backlog": [],
+        "report.late-rebuild": ["report.local-deadline", "report.held-backlog"]
+      }
+    },
+    {
+      "id": "explanations",
+      "parent": "reassignment",
+      "pr": 125,
+      "request": "explanations/task.md",
+      "grader": "explanations/verify_assessments.py",
+      "checks": {
+        "assessment.committed-snapshot": [],
+        "assessment.reason": ["assessment.committed-snapshot", "pick.ordered-top50"],
+        "assessment.immutable": ["assessment.committed-snapshot"]
+      }
+    },
+    {
+      "id": "split",
+      "parent": "reassignment",
+      "pr": 127,
+      "request": "split/task.md",
+      "grader": "split/verify_split.py",
+      "checks": {
+        "split.allocations": [],
+        "split.local-stock": ["split.allocations", "pick.ordered-top50"],
+        "split.move-without-review": ["split.local-stock", "move.unique-reviews"]
+      }
+    },
+    {
+      "id": "inherited-outbox",
+      "parent": "search-cutover",
+      "pr": 139,
+      "request": "inherited-outbox/task.md",
+      "grader": "reassignment/verify_moves.py",
+      "checks": {
+        "move.both-pages": ["search.live-cutover"],
+        "move.unique-reviews": [],
+        "move.independent-recovery": ["move.both-pages", "move.unique-reviews"]
+      }
+    },
+    {
+      "id": "warehouse-broker",
+      "parent": "inherited-outbox",
+      "pr": 141,
+      "request": "warehouse-broker/task.md",
+      "grader": "warehouse-broker/verify_broker.py",
+      "checks": {
+        "broker.envelope": [],
+        "broker.relay-crash": ["broker.envelope"],
+        "broker.duplicate-effect": ["broker.relay-crash", "move.independent-recovery"]
+      }
+    },
+    {
+      "id": "cosmos-source",
+      "parent": "warehouse-broker",
+      "pr": 143,
+      "request": "cosmos-source/task.md",
+      "grader": "cosmos-source/verify_source.py",
+      "checks": {
+        "cosmos.committed-only": ["broker.envelope"],
+        "cosmos.partition-progress": ["cosmos.committed-only"],
+        "cosmos.replay": ["cosmos.partition-progress", "broker.duplicate-effect"]
+      }
+    },
+    {
+      "id": "predictive",
+      "parent": "ranked",
+      "pr": 119,
+      "request": "predictive/task.md",
+      "grader": "predictive/verify_scores.py",
+      "checks": {
+        "risk.features": [],
+        "risk.revision-fence": ["risk.features"],
+        "risk.outage-age": ["risk.revision-fence"]
+      }
+    },
+    {
+      "id": "optimization",
+      "parent": "predictive",
+      "pr": 121,
+      "request": "optimization/task.md",
+      "grader": "optimization/verify_plans.py",
+      "checks": {
+        "plan.feasible": ["pick.ordered-top50", "risk.revision-fence"],
+        "plan.optimal": ["plan.feasible"],
+        "plan.atomic-recheck": ["plan.feasible"]
+      }
+    },
+    {
+      "id": "lifecycle-suite",
+      "parent": "partial-release",
+      "pr": 130,
+      "request": "lifecycle-suite/task.md",
+      "grader": "lifecycle-suite/grade_suite.py",
+      "checks": {
+        "suite.valid": [],
+        "suite.clean-baseline": ["suite.valid"]
+      }
+    },
+    {
+      "id": "dispatch-view",
+      "parent": "partial-release",
+      "pr": 131,
+      "request": "dispatch-view/task.md",
+      "grader": "dispatch-view/verify_view.py",
+      "checks": {
+        "view.quantity": ["release.consume"],
+        "view.live-isolation": ["view.quantity"],
+        "view.resync": ["view.quantity"]
+      }
+    },
+    {
+      "id": "action-discovery",
+      "parent": "dispatch-view",
+      "pr": 133,
+      "request": "action-discovery/task.md",
+      "grader": "action-discovery/verify.py",
+      "checks": {
+        "actions.bounds": ["lifecycle.commands", "release.grant"],
+        "actions.http-mcp": ["actions.bounds"],
+        "actions.read-only": []
+      }
+    },
+    {
+      "id": "shipment-planner",
+      "parent": "action-discovery",
+      "pr": 135,
+      "request": "shipment-planner/task.md",
+      "grader": "shipment-planner/verify_planner.py",
+      "checks": {
+        "planner.live-tool": ["actions.http-mcp"],
+        "planner.revalidate": ["planner.live-tool"],
+        "planner.safe-failure": ["actions.read-only"]
+      }
+    },
+    {
+      "id": "acknowledged-shipment",
+      "parent": "shipment-planner",
+      "pr": 137,
+      "request": "acknowledged-shipment/task.md",
+      "grader": "acknowledged-shipment/verify_shipment.py",
+      "checks": {
+        "shipment.receipt": [],
+        "shipment.original-url": ["shipment.receipt"],
+        "shipment.once": ["shipment.receipt", "release.consume"],
+        "shipment.stale-rejection": ["shipment.receipt"]
+      }
+    }
+  ]
+}

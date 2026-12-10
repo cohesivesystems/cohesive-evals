@@ -1,6 +1,9 @@
 # Full-stack order fulfillment development pilot
 
-The [proposed benchmark sequence v1](sequence-v1.md) defines the cumulative path, branches, and rules for SDK rewinds.
+Start with the [task graph and scoring guide](scoring/README.md) for the merged development paths.
+The [sequence](sequence-v1.md) describes the product requests and SDK rewind rules.
+
+## Original Cohesive development path
 
 Carry one Cohesive application and its database forward. Start from cohesive-evals `fa7d21af204308f0e4594d5fbf5bda6c78596a35` (#70), its Cohesive lifecycle reference and published SDK `0.1.0-eval.439aa6a9` (locks and package digests under `../lifecycle-sequences/replay`). The checkpoint overlay exposes and persists the existing offline shipping and hold rules. PostgreSQL image: `postgres:17.10-alpine3.24`. This is a development pass; record SDK changes and rerun the whole path on one released stack before freezing.
 
