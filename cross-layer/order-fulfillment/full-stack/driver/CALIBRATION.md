@@ -1,5 +1,7 @@
 # How much room does one authoring turn need?
 
+The [cache sensitivity replay](evidence/budget-replay/README.md) compares the original and trial budgets with an opt-in rule for the next rehearsal.
+
 This rehearsal tests whether each arm gets far enough to edit, build and test an upgrade of an existing held order. It uses [partial release](partial-release.md), a known development task. We do not use these runs to rank frameworks or set a final campaign budget.
 
 ## Choose a candidate before dispatch

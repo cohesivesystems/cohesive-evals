@@ -1,11 +1,9 @@
 """Reconcile the eight guide trials with their paired dispatches and reviewed shell actions."""
 
 import argparse
-import gzip
-import json
 from pathlib import Path
 
-from cohesive_evals.evidence import dump, sha
+from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import ARMS, GUIDE, ROOT, STAGES
 from environment_report import expected_dispatch, read_observation
 
@@ -39,25 +37,23 @@ def observations(intervals, review, reads):
 def guide_reads(path):
     """Require guide text in completed command output. A filename in a listing is insufficient."""
     title = GUIDE.read_text().splitlines()[0]
-    with gzip.open(path) as stream:
-        for line, raw in enumerate(stream, 1):
-            event = json.loads(raw)
-            if event["method"] != "item/completed":
-                continue
-            item = event["params"]["item"]
-            if item["type"] == "commandExecution" and title in (item.get("aggregatedOutput") or ""):
-                yield line
+    for line, event in enumerate(trace_events(path), 1):
+        if event["method"] != "item/completed":
+            continue
+        item = event["params"]["item"]
+        if item["type"] == "commandExecution" and title in (item.get("aggregatedOutput") or ""):
+            yield line
 
 
 def report():
     """Check the prepared workspace, frozen guide and eight reviews before emitting paired rows."""
     parent = ROOT / "environment.json"
-    environment = json.loads(parent.read_bytes())
-    example = json.loads((PILOT / "example.json").read_bytes())
+    environment = read_json(parent)
+    example = read_json(PILOT / "example.json")
     if example != dict(guide=sha(GUIDE), parent=sha(parent),
                        checks={stage: "Offline checks passed." for stage in STAGES}):
         raise ValueError("Unverified guide or environment")
-    reviews = json.loads((PILOT / "review.json").read_bytes())
+    reviews = read_json(PILOT / "review.json")
     rows = []
     for stage in STAGES:
         for arm in ARMS:

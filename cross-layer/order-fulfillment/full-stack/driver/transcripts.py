@@ -3,14 +3,13 @@
 import argparse
 from collections import Counter, defaultdict
 import csv
-import gzip
 import json
 from pathlib import Path
 import re
 
-from budget import CALIBRATION, ORIGINAL, Meter
+from budget import CALIBRATION, ORIGINAL, Meter, token_update, uncached
 from calibration import GRAPH, HERE, followup, report, replay
-from cohesive_evals.evidence import dump, sha
+from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from cohesive_evals.fulfillment_history import inventory
 
 ROOT = HERE / "evidence"
@@ -19,7 +18,6 @@ TOOLS = {"commandExecution", "fileChange", "mcpToolCall"}
 MILESTONES = ("firstEdit", "firstBuild", "firstTest")
 PHASES = ("orientation", "domain", "api", "semantic", "implementation", "build",
           "verification", "repair", "delivery")
-COUNTERS = ("inputTokens", "cachedInputTokens", "outputTokens", "totalTokens")
 
 
 def sources():
@@ -33,7 +31,7 @@ def sources():
     for name, audit in (("budget-01", report), ("budget-02", followup)):
         root = ROOT / name
         checked = audit(root)
-        if checked != json.loads((root / "report.json").read_bytes()):
+        if checked != read_json(root / "report.json"):
             raise ValueError(f"Evidence differs from {name} report")
         for row in checked["sessions"]:
             task = row.get("task", "partial-release")
@@ -107,8 +105,7 @@ def action(item, seen, snapshots):
 
 def intervals(events, phases):
     """Group actions by the next usage boundary. Never attribute a trailing action to a prior update."""
-    meter = Meter(CALIBRATION)
-    previous = Counter()
+    meter = Meter(CALIBRATION, require_last=True)
     context = 0
     if not events:
         raise ValueError("Missing trace")
@@ -121,18 +118,16 @@ def intervals(events, phases):
         params = event["params"]
         if event["method"] == "item/completed" and params["item"]["type"] in TOOLS:
             pending.append(dict(line=line, phase=phases.get(line), **action(params["item"], seen, snapshots)))
-        if event["method"] != "thread/tokenUsage/updated":
+        update = token_update(event)
+        if update is None:
             continue
-        usage = params["tokenUsage"]
-        total = usage["total"]
-        meter.update(total)
-        delta = {k: total[k] - previous[k] for k in COUNTERS}
-        if any(delta[k] != usage["last"][k] for k in COUNTERS):
-            raise ValueError(f"Last usage disagrees with cumulative change at line {line}")
+        previous_updates = meter.updates
+        meter.update(*update)
+        if meter.updates == previous_updates:
+            continue
+        delta = meter.delta
         cached = delta["cachedInputTokens"]
         incoming = delta["inputTokens"]
-        if cached > incoming:
-            raise ValueError(f"Impossible cache count at line {line}")
         # An arithmetic decomposition, not a claim about which prefix was evicted.
         # A compacted or extended cached prefix can make either difference negative.
         group = {a["phase"] for a in pending}
@@ -145,7 +140,6 @@ def intervals(events, phases):
                          inputGrowth=incoming - context if rows else 0,
                          prefixGap=context - cached if rows else 0))
         pending = []
-        previous = total
         context = delta["totalTokens"]
     if not rows or pending:
         raise ValueError("Incomplete usage boundaries")
@@ -157,8 +151,7 @@ def analyze(cohort, folder, record, review):
     path = folder / "events.jsonl.gz"
     if sha(path) != record["traceSha256"]:
         raise ValueError(f"Changed transcript at {folder}")
-    with gzip.open(path) as stream:
-        events = [json.loads(line) for line in stream]
+    events = list(trace_events(path))
     items = {n: e["params"]["item"] for n, e in enumerate(events, 1)
              if e["method"] == "item/completed" and e["params"]["item"]["type"] in TOOLS}
     phases = labels(review, items) if review is not None else {}
@@ -169,7 +162,7 @@ def analyze(cohort, folder, record, review):
     for row in rows:
         totals.update({k: row[k] for k in ("uncached", "cached", "output", "inputGrowth", "prefixGap")})
     if (totals["uncached"] != rows[0]["uncached"] + totals["inputGrowth"] + totals["prefixGap"]
-            or rows[-1]["counted"] != CALIBRATION.charge(record["usage"])):
+            or rows[-1]["counted"] != uncached(record["usage"])):
         raise ValueError(f"Usage reconciliation failed for {folder}")
     grade = record["kind"] if cohort == "historical" else record["grade"]
     summary = dict(cohort=cohort, task=record["task"], arm=record["arm"], stop=record["stop"],
@@ -224,7 +217,7 @@ def write_csv(path, rows):
 
 def generate(destination, details=False):
     """Reconcile the two cohorts and optionally export the measured intervals for inspection."""
-    reviews = json.loads(REVIEW.read_bytes())
+    reviews = read_json(REVIEW)
     sessions, phases, timelines, semantic = [], [], {}, []
     for cohort, folder, record in sources():
         key = f"{cohort}/{record['task']}/{record['arm']}"
