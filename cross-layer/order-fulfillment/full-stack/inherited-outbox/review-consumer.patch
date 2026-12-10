@@ -1,0 +1,20 @@
+--- a/src/Fulfillment.Application/ReviewService.cs
++++ b/src/Fulfillment.Application/ReviewService.cs
+@@ -13,7 +13,7 @@
+         app.MapPost("/warehouse-consumers/reviews/replay", async (NpgsqlDataSource db, CancellationToken ct) =>
+         {
+             await using var cmd = db.CreateCommand("""
+-                INSERT INTO review_pending SELECT id FROM warehouse_moves ORDER BY id ON CONFLICT DO NOTHING
++                DELETE FROM review_receipts
+                 """);
+             await cmd.ExecuteNonQueryAsync(ct);
+             return Results.StatusCode(202);
+@@ -38,7 +38,7 @@
+                 await using var cmd = db.CreateCommand("""
+                     WITH running AS MATERIALIZED (SELECT singleton FROM review_control WHERE NOT paused FOR UPDATE),
+                     batch AS (SELECT id FROM review_pending,running ORDER BY id LIMIT 64),
+-                    claimed AS (DELETE FROM review_pending USING batch WHERE review_pending.id=batch.id RETURNING review_pending.id)
++                    claimed AS (INSERT INTO review_receipts SELECT id FROM batch ON CONFLICT DO NOTHING RETURNING id)
+                     INSERT INTO warehouse_reviews SELECT id FROM claimed ON CONFLICT DO NOTHING
+                     """);
+                 if (await cmd.ExecuteNonQueryAsync(ct) > 0) continue;
