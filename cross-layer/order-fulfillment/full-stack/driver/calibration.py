@@ -26,7 +26,7 @@ def replay(trace, session, policy):
             event = json.loads(line)
             params = event.get("params", {})
             if event["method"] == "thread/tokenUsage/updated":
-                meter.update(params["tokenUsage"]["total"])
+                meter.update(params["tokenUsage"]["total"], params["tokenUsage"].get("last"))
                 alternate.update(meter.usage)
             elif event["method"] == "item/completed":
                 tools[params["item"]["type"]] += 1

@@ -9,7 +9,9 @@ import unittest
 from unittest.mock import patch
 
 from author_session import observe
-from budget import CALIBRATION, ORIGINAL, Meter
+from budget import CALIBRATION, GROWTH, ORIGINAL, Meter
+from budget_replay import replay
+from transcripts import write_csv
 
 
 def usage(inputs, cached, output):
@@ -31,6 +33,51 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(meter.update(usage(145000, 90000, 5000)))
         self.assertEqual(meter.summary(), dict(charged=60000, overrun=0, updates=3, firstCrossing=3))
 
+    def test_growth_after_shrink_and_duplicate(self):
+        """Count opening output, ignore duplicate counters and never refund context shrinkage."""
+        meter = Meter(GROWTH)
+        first = usage(20_000, 0, 100)
+        meter.update(first, first)
+        meter.update(first, first)
+        self.assertEqual(100, meter.charged)
+        meter.update(usage(22_000, 0, 300), usage(2_000, 0, 200))
+        self.assertEqual(300, meter.charged)
+        meter.update(usage(24_500, 2_500, 400), usage(2_500, 2_500, 100))
+        self.assertEqual(700, meter.charged)
+
+    def test_growth_requires_consecutive_observations(self):
+        """A missing or inconsistent last request cannot silently inflate the budget."""
+        for last in (None, usage(100, 0, 1), usage(300, 0, 1)):
+            with self.assertRaisesRegex(ValueError, "consecutive"):
+                Meter(GROWTH).update(usage(300, 0, 2), last)
+
+    def test_replay(self):
+        """Every archived prefix must reproduce the report with cold and warm cache labels."""
+        rows = replay()
+        self.assertEqual(95, len(rows))
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "sessions.csv"
+            write_csv(target, rows)
+            frozen = Path(__file__).parent / "evidence/budget-replay/sessions.csv"
+            self.assertEqual(frozen.read_bytes(), target.read_bytes())
+
+    async def test_growth_interrupt(self):
+        """Enforce the same cutoff on both cache extremes through the actual turn controller."""
+        for warm in (True, False):
+            app = SimpleNamespace(stdout=asyncio.StreamReader())
+            for incoming, outgoing, cumulative in ((20_000, 100, 20_000), (79_900, 100, 99_900)):
+                last = usage(incoming, incoming if warm else 0, outgoing)
+                total = usage(cumulative, cumulative if warm else 0, 100 if cumulative == incoming else 200)
+                event = dict(method="thread/tokenUsage/updated",
+                             params=dict(tokenUsage=dict(total=total, last=last)))
+                app.stdout.feed_data(json.dumps(event).encode() + b"\n")
+            app.stdout.feed_eof()
+            with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+                result = await observe(app, "t", "a", Path(tmp), asyncio.get_running_loop().time(), GROWTH)
+                interrupt.assert_awaited_once()
+            self.assertEqual("token-budget", result["stop"])
+            self.assertEqual(dict(charged=60_000, overrun=0, updates=2, firstCrossing=2), result["budget"])
+
     def test_bad_accounting(self):
         """Never assume a missing cache counter is zero or ignore a reset."""
         meter = Meter(CALIBRATION)
@@ -51,6 +98,9 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ORIGINAL.prompt(packet), packet)
             self.assertNotIn("100,000", CALIBRATION.prompt(packet))
             self.assertEqual(CALIBRATION.prompt(packet).count("60,000"), 1)
+            self.assertEqual(GROWTH.prompt(packet).count("60,000"), 1)
+            self.assertNotIn("100,000", GROWTH.prompt(packet))
+            self.assertIn("positive input growth", GROWTH.prompt(packet))
 
     async def test_interrupt(self):
         """A cached crossing of the old cap continues until the first overshooting update."""

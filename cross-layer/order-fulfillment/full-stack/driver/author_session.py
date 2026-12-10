@@ -14,7 +14,7 @@ import time
 
 from agent_calibration import controller, rpc
 from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
-from budget import CALIBRATION, ORIGINAL, Meter
+from budget import CALIBRATION, GROWTH, ORIGINAL, Meter
 from participant import SDK, files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
@@ -68,7 +68,8 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL):
                         log.write(json.dumps(event) + "\n")
                         log.flush()
                     if method == "thread/tokenUsage/updated":
-                        if meter.update(event["params"]["tokenUsage"]["total"]):
+                        usage = event["params"]["tokenUsage"]
+                        if meter.update(usage["total"], usage.get("last")):
                             reason = "token-budget"
                             break
                     if method == "turn/completed":
@@ -275,13 +276,17 @@ if __name__ == "__main__":
     parser.add_argument("--payment-processor", action="store_true")
     parser.add_argument("--forecast-service", action="store_true")
     parser.add_argument("--partner-expiry", action="store_true")
-    parser.add_argument("--calibration-budget", action="store_true",
-                        help="Use the fixed uncached input plus output rehearsal budget")
+    budgets = parser.add_mutually_exclusive_group()
+    budgets.add_argument("--calibration-budget", dest="policy", action="store_const", const=CALIBRATION,
+                         help="Use the fixed uncached input plus output rehearsal budget")
+    budgets.add_argument("--growth-budget", dest="policy", action="store_const", const=GROWTH,
+                         help="Count positive context growth and all output regardless of cache reuse")
+    parser.set_defaults(policy=ORIGINAL)
     args = parser.parse_args()
     asyncio.run(author(
         args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
         args.template.resolve(), args.base.resolve(),
-        policy=CALIBRATION if args.calibration_budget else ORIGINAL, author_image=args.author_image,
+        policy=args.policy, author_image=args.author_image,
         cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None,
         stage=args.stage.resolve() if args.stage else None,
         search=args.warehouse_search, partner=args.reservation_partner,
