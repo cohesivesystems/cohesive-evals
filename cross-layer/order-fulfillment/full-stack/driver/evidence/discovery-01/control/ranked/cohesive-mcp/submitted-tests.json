@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "psql -X --set=ON_ERROR_STOP=1 --single-transaction --file=migrations/001-stocked-picking-tickets.sql && dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0,
+    "stdout": "CREATE VIEW\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 83 ms).\n  1 of 2 projects are up-to-date for restore.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:0'.\ninfo: Microsoft.Hosting.Lifetime[14]\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:0'.\ninfo: Microsoft.Hosting.Lifetime[14]\nPassed lifecycle probes, complete pick-list pages, committed changes, restart and inherited cancellation checks.\n",
+    "stderr": ""
+  }
+]

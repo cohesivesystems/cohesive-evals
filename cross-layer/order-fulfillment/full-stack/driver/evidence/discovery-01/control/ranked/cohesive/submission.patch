@@ -1,0 +1,379 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,42 @@
++# Pick list upgrade
++
++Run from the repository root with `ConnectionStrings__Orders` pointing to the
++existing fulfillment database and all three warehouse tables provisioned in
++`public`. The migration creates a PostgreSQL view. It can be rerun and preserves
++the existing order, reservation, inventory, and warehouse rows.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++dotnet run --project src/Fulfillment.Application --no-build -- --migrate-pick-list
++dotnet run --project src/Fulfillment.Application --no-build
++```
++
++If you run migrations separately, the same SQL is in
++[migrations/001_pick_list.sql](migrations/001_pick_list.sql). Run it with a role
++that can create the view in `public` and read its source tables. If the app
++uses a different role, grant it `SELECT` on `public.fulfillment_pick_ready`.
++
++`GET /locations/{id}/pick-list` reads the view in one statement, then sorts
++eligible orders by descending priority and ordinal order ID before taking 50.
++A request started after a commit can see the change immediately.
++
++## Verification
++
++With the local PostgreSQL client environment (`PGHOST`, `PGPORT`, `PGDATABASE`
++and credentials) pointing to the supplied database, run the following. The
++database role needs permission to clone the fixture as a temporary database.
++The verifier applies the migration twice to the clone and drops the clone at
++the end.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++python3 tests/verify_pick_list.py
++```
++
++The verifier compares full pages for 120 assignments across two locations
++after individual commits. It checks the ordinal tie at position 50, physical
++stock, ticket edits after partial shipment, holds and allowances, lifecycle
++commands, restart persistence, and the inherited cancellation balance and
++credited inventory.
+--- /dev/null
++++ b/migrations/001_pick_list.sql
+@@ -0,0 +1,28 @@
++BEGIN;
++
++CREATE OR REPLACE VIEW public.fulfillment_pick_ready AS
++SELECT a.location, a.order_id, a.priority
++FROM public.picking_assignment AS a
++JOIN public.cohesive_orders AS o
++  ON o.order_id = a.order_id COLLATE "C"
++ AND o.partition_key = 'local'
++JOIN LATERAL (
++    SELECT sum(demand.units) AS ticket_units,
++           bool_and(demand.units <= coalesce(stock.units, 0)) AS has_stock
++    FROM (
++        SELECT line.sku COLLATE "C" AS sku, sum(line.quantity) AS units
++        FROM public.picking_line AS line
++        WHERE line.order_id COLLATE "C" = a.order_id COLLATE "C"
++        GROUP BY line.sku COLLATE "C"
++    ) AS demand
++    LEFT JOIN public.picking_stock AS stock
++      ON stock.location COLLATE "C" = a.location COLLATE "C"
++     AND stock.sku COLLATE "C" = demand.sku
++) AS ticket
++  ON ticket.ticket_units = o.remaining
++ AND ticket.has_stock
++WHERE o.status = 'Packed'
++  AND o.remaining > 0
++  AND (NOT o.shipping_hold OR o.released >= o.remaining);
++
++COMMIT;
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,6 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.75fecb77]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.75fecb77]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.75fecb77]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
++</ItemGroup><ItemGroup>
++<EmbeddedResource Include="../../migrations/001_pick_list.sql" LogicalName="Fulfillment.PickListMigration.sql" />
+ </ItemGroup></Project>
+--- /dev/null
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -0,0 +1,38 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record PickListEntry(string OrderId, int Priority);
++
++internal static class PickList
++{
++    public static async Task Migrate(string connectionString)
++    {
++        await using var database = NpgsqlDataSource.Create(connectionString);
++        using var stream = typeof(PickList).Assembly.GetManifestResourceStream("Fulfillment.PickListMigration.sql")
++            ?? throw new InvalidOperationException("Missing pick list migration.");
++        using var script = new StreamReader(stream);
++        await using var command = database.CreateCommand(await script.ReadToEndAsync());
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public static async Task<PickListEntry[]> Read(NpgsqlDataSource database, string location, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, priority
++            FROM public.fulfillment_pick_ready
++            WHERE location COLLATE "C" = $1
++            """);
++        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = location });
++
++        var entries = new List<PickListEntry>();
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        while (await reader.ReadAsync(ct))
++            entries.Add(new(reader.GetString(0), reader.GetInt32(1)));
++
++        return entries.OrderByDescending(entry => entry.Priority)
++            .ThenBy(entry => entry.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,6 +1,15 @@
+ using Fulfillment.Application;
+ using Npgsql;
+ using System.Text.Json.Serialization;
++
++if (args is ["--migrate-pick-list"])
++{
++    var migrationConfiguration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
++    var migrationConnection = migrationConfiguration.GetConnectionString("Orders")
++        ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to the PostgreSQL database being upgraded.");
++    await PickList.Migrate(migrationConnection);
++    return;
++}
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+@@ -47,6 +56,8 @@
+     await backend.GetDetails(id) is { } details
+         ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+         : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", async (string id, NpgsqlDataSource database, CancellationToken ct) =>
++    Results.Ok(await PickList.Read(database, id, ct)));
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapInventoryLimits(app);
+--- /dev/null
++++ b/tests/verify_pick_list.py
+@@ -0,0 +1,223 @@
++"""Exercise committed writes and the HTTP pick list against a disposable database clone."""
++import json
++import os
++from pathlib import Path
++import socket
++import subprocess
++import tempfile
++import time
++from urllib.parse import quote
++from urllib.request import Request, urlopen
++from uuid import uuid4
++
++ROOT = Path(__file__).resolve().parents[1]
++APP = ROOT / "src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
++
++
++def run(*args, env=None):
++    return subprocess.check_output(args, cwd=ROOT, env=env, text=True).strip()
++
++
++def sql(statement, env=None):
++    return run("psql", "-X", "-v", "ON_ERROR_STOP=1", "-Atqc", statement, env=env)
++
++
++def literal(value):
++    return "'" + value.replace("'", "''") + "'"
++
++
++class Host:
++    def __init__(self, env):
++        self.env = env
++
++    def __enter__(self):
++        with socket.socket() as port:
++            port.bind(("127.0.0.1", 0))
++            self.url = f"http://127.0.0.1:{port.getsockname()[1]}"
++        self.log = tempfile.TemporaryFile(mode="w+")
++        self.process = subprocess.Popen(
++            ["dotnet", str(APP), "--urls", self.url], cwd=ROOT, env=self.env,
++            stdout=self.log, stderr=subprocess.STDOUT,
++        )
++        deadline = time.monotonic() + 15
++        while self.process.poll() is None and time.monotonic() < deadline:
++            try:
++                self.request("/orders/legacy")
++                return self
++            except OSError:
++                time.sleep(0.05)
++        self.__exit__(None, None, None)
++        raise RuntimeError("Fulfillment host did not start")
++
++    def __exit__(self, exc_type, _exc, _tb):
++        try:
++            if self.process.poll() is None:
++                self.process.terminate()
++                try:
++                    self.process.wait(timeout=10)
++                except subprocess.TimeoutExpired:
++                    self.process.kill()
++                    self.process.wait()
++            if exc_type is not None or self.process.returncode != 0:
++                self.log.seek(0)
++                print(self.log.read())
++        finally:
++            self.log.close()
++
++    def request(self, path, body=None, method="GET"):
++        data = json.dumps(body).encode() if body is not None else None
++        request = Request(self.url + path, data, {"Content-Type": "application/json"}, method=method)
++        with urlopen(request, timeout=2) as response:
++            return json.load(response)
++
++
++def verify(env):
++    # Exactly 120 newly assigned orders. At north, a supplementary-plane ID
++    # sorts before a BMP private-use ID in UTF-16, and the two straddle slot 50.
++    north = [f"pick-{i:03d}" for i in range(49)] + ["pick-\U00010000", "pick-\uE000"]
++    north += [f"spare-{i:02d}" for i in range(19)]
++    south = [f"other-{i:02d}" for i in range(50)]
++    expected = {
++        "north": {order: (10 if i < 49 else 5 if i < 51 else 0) for i, order in enumerate(north)},
++        "south": dict.fromkeys(south, -1),
++    }
++    assignments = [(order, location, priority)
++                   for location, page in expected.items() for order, priority in page.items()]
++    target = north[0]
++    sql(f"""
++        BEGIN;
++        INSERT INTO cohesive_orders
++            (order_id, partition_key, status, remaining, shipping_hold, observation_version)
++        VALUES {','.join(f"({literal(order)}, 'local', 'Packed', 3, false, 1)" for order, _, _ in assignments)};
++        INSERT INTO picking_assignment (order_id, location, priority)
++        VALUES {','.join(f"({literal(order)}, {literal(location)}, {priority})" for order, location, priority in assignments)};
++        INSERT INTO picking_line (id, order_id, sku, quantity)
++        SELECT order_id || '-' || ticket.suffix, order_id, ticket.sku, 1
++        FROM picking_assignment
++        CROSS JOIN (VALUES ('a1', 'a'), ('a2', 'a'), ('b', 'b')) AS ticket(suffix, sku)
++        WHERE location IN ('north', 'south');
++        INSERT INTO picking_stock (location, sku, units)
++        VALUES ('north', 'a', 2), ('north', 'b', 1), ('south', 'a', 2), ('south', 'b', 1);
++        INSERT INTO picking_assignment VALUES ('legacy', 'north', 100);
++        INSERT INTO picking_line VALUES ('legacy-pick', 'legacy', 'a', 1);
++        INSERT INTO cohesive_reservations (reservation_id, partition_key, order_id, sku, quantity, observation_version)
++        VALUES ('pick-ledger', 'local', {literal(target)}, 'widget', 3, 1);
++        COMMIT;
++    """, env)
++
++    def check(host):
++        for location, orders in expected.items():
++            ordered = sorted(orders, key=lambda order: (-orders[order], order.encode("utf-16-be")))
++            page = [{"orderId": order, "priority": orders[order]} for order in ordered[:50]]
++            actual = host.request(f"/locations/{location}/pick-list")
++            assert actual == page, (location, page, actual)
++
++    with Host(env) as host:
++        assert host.request("/locations/unknown/pick-list") == []
++        check(host)
++
++        def change(statement):
++            sql(statement, env)
++
++        def command(action, body=None):
++            return host.request(f"/orders/{quote(target)}/{action}", body, "POST")
++
++        change(f"UPDATE picking_assignment SET priority = -5 WHERE order_id = {literal(target)}")
++        expected["north"][target] = -5
++        check(host)
++        change(f"UPDATE picking_assignment SET location = 'south', priority = 20 WHERE order_id = {literal(target)}")
++        del expected["north"][target]
++        expected["south"][target] = 20
++        check(host)
++
++        change("UPDATE picking_stock SET units = 1 WHERE location = 'south' AND sku = 'a'")
++        south_ready = expected["south"]
++        expected["south"] = {}
++        check(host)
++        change("UPDATE picking_stock SET units = 2 WHERE location = 'south' AND sku = 'a'")
++        expected["south"] = south_ready
++        check(host)
++
++        change("DELETE FROM picking_stock WHERE location = 'north' AND sku = 'b'")
++        north_ready = expected["north"]
++        expected["north"] = {}
++        check(host)
++        change("INSERT INTO picking_stock VALUES ('north', 'b', 1)")
++        expected["north"] = north_ready
++        check(host)
++
++        change(f"DELETE FROM picking_assignment WHERE order_id = {literal(target)}")
++        del south_ready[target]
++        check(host)
++        change(f"INSERT INTO picking_assignment VALUES ({literal(target)}, 'south', 20)")
++        south_ready[target] = 20
++        check(host)
++
++        command("hold")
++        del south_ready[target]
++        check(host)
++        command("release-quantity", {"quantity": 2})
++        check(host)
++        command("release-quantity", {"quantity": 1})
++        south_ready[target] = 20
++        check(host)
++
++        command("ship", {"quantity": 1})
++        del south_ready[target]
++        check(host)
++        change(f"DELETE FROM picking_line WHERE id = {literal(target + '-a2')}")
++        south_ready[target] = 20
++        check(host)
++        assert command("release")["remaining"] == 2
++        check(host)
++        command("unpack")
++        del south_ready[target]
++        check(host)
++        command("pack")
++        south_ready[target] = 20
++        check(host)
++
++        change(f"DELETE FROM picking_line WHERE order_id = {literal(target)}")
++        del south_ready[target]
++        check(host)
++        change(f"INSERT INTO picking_line VALUES ({literal(target+'-a1')}, {literal(target)}, 'a', 2)")
++        south_ready[target] = 20
++        check(host)
++        change(f"UPDATE picking_line SET quantity = 2147483647 WHERE order_id = {literal(target)}")
++        del south_ready[target]
++        check(host)
++        change(f"UPDATE picking_line SET quantity = 2 WHERE order_id = {literal(target)}")
++        south_ready[target] = 20
++        check(host)
++
++    with Host(env) as host:
++        check(host)
++        host.request(f"/orders/{quote(target)}/ship", {"quantity": 2}, "POST")
++        del expected["south"][target]
++        check(host)
++        assert host.request("/orders/legacy/reservation-balance") == {
++            "id": "legacy", "status": "Cancelled", "shipped": 1, "cancelled": 2, "outstanding": 0,
++        }
++        assert host.request("/inventory/widget")["available"] == 9
++    assert sql("SELECT sum(units) FROM picking_stock", env) == "6"
++
++
++def main():
++    source = sql("SELECT current_database()")
++    clone = "pick_list_test_" + uuid4().hex
++    run("createdb", "--maintenance-db", "postgres", "--template", source, clone)
++    try:
++        env = os.environ | {
++            "PGDATABASE": clone,
++            "ConnectionStrings__Orders": os.environ["ConnectionStrings__Orders"].rstrip(";") + f";Database={clone}",
++        }
++        for _ in range(2):
++            run("dotnet", str(APP), "--migrate-pick-list", env=env)
++        verify(env)
++    finally:
++        run("dropdb", "--maintenance-db", "postgres", clone)
++    print("Pick-list visibility, complete pages, restart, and inherited fulfillment checks passed.")
++
++
++if __name__ == "__main__":
++    main()

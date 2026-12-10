@@ -1,0 +1,26 @@
+[
+  {
+    "command": [
+      "dotnet",
+      "restore",
+      "tests/Fulfillment.Tests",
+      "--configfile",
+      "NuGet.config",
+      "--locked-mode"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 64 ms).\n  Restored /tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj (in 64 ms).\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "build",
+      "tests/Fulfillment.Tests",
+      "--no-restore"
+    ],
+    "exitCode": 1,
+    "stdout": "  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n/tmp/work/tests/Fulfillment.Tests/Program.cs(21,30): error CS7036: There is no argument given that corresponds to the required parameter 'invocation' of 'TransitionProbe<Order, Unit, CancellationOutcome>.Execute(Order, Unit, ActivationId)' [/tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj]\n/tmp/work/tests/Fulfillment.Tests/Program.cs(23,34): error CS7036: There is no argument given that corresponds to the required parameter 'invocation' of 'TransitionProbe<Order, Unit, CancellationOutcome>.Execute(Order, Unit, ActivationId)' [/tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj]\n\nBuild FAILED.\n\n/tmp/work/tests/Fulfillment.Tests/Program.cs(21,30): error CS7036: There is no argument given that corresponds to the required parameter 'invocation' of 'TransitionProbe<Order, Unit, CancellationOutcome>.Execute(Order, Unit, ActivationId)' [/tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj]\n/tmp/work/tests/Fulfillment.Tests/Program.cs(23,34): error CS7036: There is no argument given that corresponds to the required parameter 'invocation' of 'TransitionProbe<Order, Unit, CancellationOutcome>.Execute(Order, Unit, ActivationId)' [/tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj]\n    0 Warning(s)\n    2 Error(s)\n\nTime Elapsed 00:00:00.50\n",
+    "stderr": ""
+  }
+]
