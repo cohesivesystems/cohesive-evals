@@ -2,7 +2,7 @@
 
 **Development sequence.** This evaluator document fixes the order in which a team learns its requirements. The primary question is whether each stack helps an agent preserve business behavior as the system changes. The repository reference revision is `1c2da197962bca09a81b47554f363f5a1f4f5b90`. It contains solutions from several pilots. Each authoring session receives a stage-specific export.
 
-See the [task graph and scoring guide](scoring/README.md) for the actual merged paths, obligation dependencies and development evidence.
+See the [task graph](../TASK-GRAPH.md) for the merged paths, the [obligation graph](../OBLIGATION-GRAPH.md) for prerequisites and the [scoring guide](../scoring/README.md) for development evidence.
 
 ## Common path and reveal order
 
