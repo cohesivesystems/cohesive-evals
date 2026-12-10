@@ -1,5 +1,7 @@
 # Cohesive evaluations
 
+New to order fulfillment? [Follow one held order from reservation through cancellation](cross-layer/order-fulfillment/full-stack/DOMAIN.md).
+
 This repository contains controlled evaluations of whether Cohesive's semantic
 representations help a coding agent make correct software changes. It keeps the
 experimental protocol, matched application fixtures, private scoring oracles,

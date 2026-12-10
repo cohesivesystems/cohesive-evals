@@ -1,6 +1,8 @@
 # Fulfillment task graph and scoring v1
 
-**Development protocol for review.** Compare how much of a product contract a team can deliver and preserve as requirements arrive. The [graph](graph-v1.json) maps 22 requests and 68 obligation IDs at [the development checkpoint](https://github.com/cohesivesystems/cohesive-evals/commit/89d8361d06b482518cceee4a5680aaa3cbe7c4b2). The [original sequence](../sequence-v1.md) describes the requests. The graph, future requests and graders stay outside the participant workspace.
+[New to the warehouse? Follow a held order through shipping and cancellation.](../DOMAIN.md)
+
+**Development protocol.** Compare how much of a product contract a team can deliver and preserve as requirements arrive. The [graph](graph-v1.json) maps 22 requests and 68 obligation IDs at [the development checkpoint](https://github.com/cohesivesystems/cohesive-evals/commit/89d8361d06b482518cceee4a5680aaa3cbe7c4b2). The [original sequence](../sequence-v1.md) describes the requests. The graph, future requests and graders stay outside the participant workspace.
 
 ## What the author inherits
 
@@ -30,6 +32,19 @@ The outbox branch changes the inherited delivery infrastructure while keeping th
 ## What earns credit
 
 A task's `checks` adds named obligations to those of its ancestors. Each list contains the **direct prerequisites for credit**, independent of task order. For example, an allowance must be granted before a shipment can demonstrate consumption. A failure to grant cannot erase an independently observed inventory pass. The grader must exercise the contract in the applicable context, including a changed writer, site allocation or visibility deadline. Previously revealed rules continue wherever applicable. Freeze the check-to-assertion mapping and version any changed semantics before a scored run.
+
+**How to decide on an edge.** If the first behavior breaks, can the second still be demonstrated on a permitted starting state? If yes, grade them independently. The order in which a script happens to call endpoints is insufficient evidence for a dependency.
+
+| What the test must demonstrate | Consequence |
+|---|---|
+| Consume or revoke permission just granted | Require a successful grant. Check migration separately. Cancellation and the dispatch view can use a restored allowance. |
+| Return stock exactly once under a shipping race | Require the one-time credit rule. The balance endpoint can fail independently. |
+| Refresh the correct ranked page | Require the top 50 over eligible orders. A separate diagnostic page can prove disconnected serving even during a failed backfill. |
+| Recover both consumers, or replay a committed source event | Check both page repair and reviews for joint recovery. Inject duplicates separately from relay crashes. |
+| Recover an accepted request or replace an expired reference | A result URL requires a receipt. A stale notice after replacement requires a replacement. Payment and expiry may start from existing reservations. |
+| Optimize an assignment or validate a plan | An optimum must be feasible. Use the supplied facts to judge feasibility independently of previous forecast and page tests. |
+
+A cross-task requirement still contributes to strict success when it is inherited. A seeded test that consumes existing permission can diagnose the shipping code, but cannot by itself prove the fresh-grant sequence. An invalid suite cannot earn clean-baseline credit. Report its ability to detect defects separately.
 
 One input represents one run, condition and contiguous path starting with a passing baseline. Each observed step supplies exactly one `pass`, `fail` or `masked` per active ID. A mask means the check could not run because a prerequisite lacked credit. Omitted results, unknown keys and unjustified masks are invalid. A downstream result that was actually observed stays in the raw record.
 
@@ -63,10 +78,10 @@ python3 -m unittest tests.test_evolution
 |---|---:|---:|---|
 | Baseline | 4/4 | 4/4 | All inherited checks pass |
 | Partial release | 6/8 | 5/8 | Grant fails, consumption reports a pass, revocation is masked |
-| Cancellation | 8/11 | 4/11 | Grant stays broken and stock conservation regresses |
+| Cancellation | 9/11 | 7/11 | Grant stays broken and stock conservation regresses |
 | Ranking | 14/14 | 14/14 | Both failures heal |
 
-At cancellation, two of the three new obligations report passes. Neither earns credit through the broken grant. The difference shows how the rule works. Whether it better predicts later failures needs independent validation.
+At cancellation, all three new obligations earn credit. Only the two raw passes for consuming and revoking a fresh grant are blocked. The difference shows how the rule works. Whether it better predicts later failures needs independent validation.
 
 ## What the development run tells us
 

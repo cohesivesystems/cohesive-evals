@@ -21,7 +21,7 @@
       "grader": "driver/grade_release.py",
       "checks": {
         "release.upgrade": [],
-        "release.grant": ["release.upgrade"],
+        "release.grant": [],
         "release.consume": ["release.grant"],
         "release.revocation": ["release.grant"]
       }
@@ -33,8 +33,8 @@
       "request": "remainder/task.md",
       "grader": "remainder/grade.py",
       "checks": {
-        "cancel.balance": ["release.consume"],
-        "cancel.credit-once": ["cancel.balance"],
+        "cancel.balance": [],
+        "cancel.credit-once": [],
         "cancel.ship-race": ["cancel.credit-once"]
       }
     },
@@ -59,7 +59,7 @@
       "checks": {
         "import.atomic-ticket": [],
         "import.pause-resume": ["import.atomic-ticket"],
-        "import.rate-and-freshness": ["import.atomic-ticket", "pick.refresh"]
+        "import.rate-and-freshness": ["import.atomic-ticket"]
       }
     },
     {
@@ -69,9 +69,9 @@
       "request": "search-cutover/task.md",
       "grader": "search-cutover/verify.py",
       "checks": {
-        "search.backfill": ["pick.ordered-top50"],
+        "search.backfill": [],
         "search.live-cutover": ["search.backfill"],
-        "search.disconnected-read": ["search.live-cutover"]
+        "search.disconnected-read": []
       }
     },
     {
@@ -81,7 +81,7 @@
       "request": "reassignment/task.md",
       "grader": "reassignment/verify_moves.py",
       "checks": {
-        "move.both-pages": ["search.live-cutover"],
+        "move.both-pages": [],
         "move.unique-reviews": [],
         "move.independent-recovery": ["move.both-pages", "move.unique-reviews"]
       }
@@ -105,7 +105,7 @@
       "request": "payment/task.md",
       "grader": "payment/verify_payment.py",
       "checks": {
-        "payment.admission": ["partner.one-reservation"],
+        "payment.admission": [],
         "payment.one-approval": ["payment.admission"],
         "payment.terminal-decline": ["payment.admission"]
       }
@@ -117,9 +117,9 @@
       "request": "expiry/task.md",
       "grader": "expiry/verify_expiry.py",
       "checks": {
-        "expiry.replacement": ["partner.one-reservation"],
+        "expiry.replacement": [],
         "expiry.stale-notice": ["expiry.replacement"],
-        "expiry.review": ["partner.one-reservation"]
+        "expiry.review": []
       }
     },
     {
@@ -142,7 +142,7 @@
       "grader": "explanations/verify_assessments.py",
       "checks": {
         "assessment.committed-snapshot": [],
-        "assessment.reason": ["assessment.committed-snapshot", "pick.ordered-top50"],
+        "assessment.reason": ["assessment.committed-snapshot"],
         "assessment.immutable": ["assessment.committed-snapshot"]
       }
     },
@@ -154,8 +154,8 @@
       "grader": "split/verify_split.py",
       "checks": {
         "split.allocations": [],
-        "split.local-stock": ["split.allocations", "pick.ordered-top50"],
-        "split.move-without-review": ["split.local-stock", "move.unique-reviews"]
+        "split.local-stock": [],
+        "split.move-without-review": []
       }
     },
     {
@@ -165,7 +165,7 @@
       "request": "inherited-outbox/task.md",
       "grader": "reassignment/verify_moves.py",
       "checks": {
-        "move.both-pages": ["search.live-cutover"],
+        "move.both-pages": [],
         "move.unique-reviews": [],
         "move.independent-recovery": ["move.both-pages", "move.unique-reviews"]
       }
@@ -179,7 +179,7 @@
       "checks": {
         "broker.envelope": [],
         "broker.relay-crash": ["broker.envelope"],
-        "broker.duplicate-effect": ["broker.relay-crash", "move.independent-recovery"]
+        "broker.duplicate-effect": []
       }
     },
     {
@@ -189,9 +189,9 @@
       "request": "cosmos-source/task.md",
       "grader": "cosmos-source/verify_source.py",
       "checks": {
-        "cosmos.committed-only": ["broker.envelope"],
+        "cosmos.committed-only": [],
         "cosmos.partition-progress": ["cosmos.committed-only"],
-        "cosmos.replay": ["cosmos.partition-progress", "broker.duplicate-effect"]
+        "cosmos.replay": ["cosmos.committed-only"]
       }
     },
     {
@@ -202,7 +202,7 @@
       "grader": "predictive/verify_scores.py",
       "checks": {
         "risk.features": [],
-        "risk.revision-fence": ["risk.features"],
+        "risk.revision-fence": [],
         "risk.outage-age": ["risk.revision-fence"]
       }
     },
@@ -213,7 +213,7 @@
       "request": "optimization/task.md",
       "grader": "optimization/verify_plans.py",
       "checks": {
-        "plan.feasible": ["pick.ordered-top50", "risk.revision-fence"],
+        "plan.feasible": [],
         "plan.optimal": ["plan.feasible"],
         "plan.atomic-recheck": ["plan.feasible"]
       }
@@ -236,7 +236,7 @@
       "request": "dispatch-view/task.md",
       "grader": "dispatch-view/verify_view.py",
       "checks": {
-        "view.quantity": ["release.consume"],
+        "view.quantity": [],
         "view.live-isolation": ["view.quantity"],
         "view.resync": ["view.quantity"]
       }
@@ -248,7 +248,7 @@
       "request": "action-discovery/task.md",
       "grader": "action-discovery/verify.py",
       "checks": {
-        "actions.bounds": ["lifecycle.commands", "release.grant"],
+        "actions.bounds": [],
         "actions.http-mcp": ["actions.bounds"],
         "actions.read-only": []
       }
@@ -260,9 +260,9 @@
       "request": "shipment-planner/task.md",
       "grader": "shipment-planner/verify_planner.py",
       "checks": {
-        "planner.live-tool": ["actions.http-mcp"],
+        "planner.live-tool": [],
         "planner.revalidate": ["planner.live-tool"],
-        "planner.safe-failure": ["actions.read-only"]
+        "planner.safe-failure": []
       }
     },
     {
@@ -274,7 +274,7 @@
       "checks": {
         "shipment.receipt": [],
         "shipment.original-url": ["shipment.receipt"],
-        "shipment.once": ["shipment.receipt", "release.consume"],
+        "shipment.once": ["shipment.receipt"],
         "shipment.stale-rejection": ["shipment.receipt"]
       }
     }

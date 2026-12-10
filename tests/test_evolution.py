@@ -24,8 +24,8 @@ class EvolutionTests(unittest.TestCase):
         self.graph = read(GRAPH)
         self.run = read(EXAMPLE)
 
-    def test_transitive_credit_and_recovery(self):
-        """A passing dependent cannot earn credit through another blocked pass."""
+    def test_independent_cancellation_and_recovery(self):
+        """Grant failure blocks consuming fresh permission, not cancellation on a restored order."""
         result = report(GRAPH, EXAMPLE)
         self.assertEqual(result, report(GRAPH, EXAMPLE))
         _, release, cancel, ranked = result["steps"]
@@ -38,14 +38,33 @@ class EvolutionTests(unittest.TestCase):
         self.assertEqual(cancel["changes"]["release.grant"], "inherited")
         self.assertEqual(cancel["regressions"], ["inventory.conservation"])
         self.assertEqual(cancel["preserved"]["passed"], 5)
-        self.assertEqual(cancel["flat"]["passed"], 8)
-        self.assertEqual(cancel["prerequisiteAware"]["passed"], 4)
-        self.assertEqual(cancel["new"]["passed"], 2)
-        self.assertEqual(cancel["newCredited"]["passed"], 0)
-        self.assertEqual(cancel["blockedBy"]["cancel.credit-once"], ["cancel.balance"])
-        self.assertEqual(cancel["progressPrecision"]["rate"], 2 / 3)
+        self.assertEqual(cancel["flat"]["passed"], 9)
+        self.assertEqual(cancel["prerequisiteAware"]["passed"], 7)
+        self.assertEqual(cancel["new"]["passed"], 3)
+        self.assertEqual(cancel["newCredited"]["passed"], 3)
+        self.assertEqual(set(cancel["blockedBy"]), {"release.consume", "release.revocation"})
+        self.assertEqual(cancel["progressPrecision"]["rate"], 3 / 4)
         self.assertTrue(ranked["strict"])
         self.assertEqual(ranked["changes"], {"release.grant": "healed", "inventory.conservation": "healed"})
+
+    def test_transitive_page_credit(self):
+        """Refreshing an ineligible top 50 cannot demonstrate correct live ranking."""
+        self.run["steps"][-1]["outcomes"]["pick.eligibility"] = "fail"
+        row = score(self.graph, self.run)[-1]
+        self.assertEqual(row["new"]["passed"], 2)
+        self.assertEqual(row["newCredited"]["passed"], 0)
+        self.assertEqual(row["blockedBy"], {"pick.ordered-top50": ["pick.eligibility"],
+                                            "pick.refresh": ["pick.ordered-top50"]})
+
+    def test_independent_fixtures(self):
+        """Unrelated faults must not suppress behavior observable on an inherited fixture."""
+        paths = index_graph(self.graph)
+        for task, check in (("payment", "payment.admission"), ("expiry", "expiry.review"),
+                            ("dispatch-view", "view.quantity"), ("action-discovery", "actions.bounds"),
+                            ("warehouse-broker", "broker.duplicate-effect"), ("optimization", "plan.feasible"),
+                            ("search-cutover", "search.disconnected-read"), ("split", "split.local-stock")):
+            with self.subTest(task=task):
+                self.assertEqual(paths[task][check], [])
 
     def test_forks_are_not_siblings_in_sequence(self):
         """The two review alternatives share behavior, but their children inherit different stores."""
