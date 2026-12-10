@@ -29,9 +29,9 @@ def snippet(text, language):
     return block + "\n"
 
 
-def check(work, image):
+def check(work, image, guide=GUIDE):
     """Compile and run both snippets in a disposable offline copy. Never warm an author's cache."""
-    text = GUIDE.read_text()
+    text = guide.read_text()
     with TemporaryDirectory() as tmp:
         copy = Path(tmp).resolve() / "work"
         shutil.copytree(work, copy)
