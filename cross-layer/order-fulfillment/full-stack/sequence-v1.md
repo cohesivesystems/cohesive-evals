@@ -47,3 +47,17 @@ Allow idiomatic libraries in the conventional arm. A state machine, durable exec
 **Run preparation.** Pin the matched starting artifacts, budgets, step-specific workloads and grader hashes before authoring. Existing reference passes and MCP pilot tooling need qualification on that common path before a scored three-arm run. [Evaluation vision](https://app.notion.com/p/3b88cf7881f9812a9263d9949a808600) · [MCP admission](https://github.com/cohesivesystems/cohesive-evals/issues/29)
 
 [Development checkpoint, budgets and cumulative grader inventory](run-contract-v1.md)
+
+## Development runs
+
+The links follow the checkpoints from which each task was disclosed. Each PR distinguishes the frozen agent submission from later reference repairs. A reference pass establishes feasibility and qualifies the grader. Agent performance comes from the frozen submission evidence.
+
+| Task path | Development runs |
+|---|---|
+| Inherited lifecycle → partial release → cancel remainder | [MCP admission](https://github.com/cohesivesystems/cohesive-evals/pull/100), [isolated three-arm sessions](https://github.com/cohesivesystems/cohesive-evals/pull/101), [cancellation](https://github.com/cohesivesystems/cohesive-evals/pull/103) |
+| Ranked picking → historical import → external publication → independent review → partner reservation | [Ranking](https://github.com/cohesivesystems/cohesive-evals/pull/105), [historical load](https://github.com/cohesivesystems/cohesive-evals/pull/107), [search cutover](https://github.com/cohesivesystems/cohesive-evals/pull/109), [review](https://github.com/cohesivesystems/cohesive-evals/pull/111), [partner](https://github.com/cohesivesystems/cohesive-evals/pull/113) |
+| Partner branches | [Payment](https://github.com/cohesivesystems/cohesive-evals/pull/115), [reservation expiry](https://github.com/cohesivesystems/cohesive-evals/pull/123) |
+| Warehouse branches | [Historical analytics](https://github.com/cohesivesystems/cohesive-evals/pull/117), [historical explanations](https://github.com/cohesivesystems/cohesive-evals/pull/125), [split fulfillment](https://github.com/cohesivesystems/cohesive-evals/pull/127) |
+| Prediction → constrained optimization | [Carrier risk](https://github.com/cohesivesystems/cohesive-evals/pull/119), [approved picking plan](https://github.com/cohesivesystems/cohesive-evals/pull/121) |
+| Lifecycle branches | [Offline test authoring](https://github.com/cohesivesystems/cohesive-evals/pull/130), [shippable quantity](https://github.com/cohesivesystems/cohesive-evals/pull/131), [action discovery](https://github.com/cohesivesystems/cohesive-evals/pull/133), [planning](https://github.com/cohesivesystems/cohesive-evals/pull/135), [durable shipment](https://github.com/cohesivesystems/cohesive-evals/pull/137) |
+| Established outbox → Kafka → Cosmos source | [Independent consumers](https://github.com/cohesivesystems/cohesive-evals/pull/139), [broker cutover](https://github.com/cohesivesystems/cohesive-evals/pull/141), [source cutover](https://github.com/cohesivesystems/cohesive-evals/pull/143) |

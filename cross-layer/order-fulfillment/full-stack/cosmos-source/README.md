@@ -1,0 +1,28 @@
+# Move the warehouse source to Cosmos
+
+Each arm inherits the results of its own broker run. The four-store admission restores the PostgreSQL warehouse, Elasticsearch snapshot, topic records and committed offsets, and all 3,554 Cosmos documents in two logical partitions. It checks the original six review IDs and the complete A/B pages before authoring. The local Cosmos NoSQL emulator uses gateway mode with a fixture-only certificate.
+
+The external writer conditions its same-partition transaction on a real line ETag. Both old and new associations travel in an immutable outbox document. The topic, envelope and key are unchanged. Independent checks cover rollback, stale writes, exact records at separate offsets, old review identity, independent consumer pauses, an interleaved lower event ID in the other partition, complete pages and shuffled redelivery of old records. The matched author budgets and independent-store isolation carry forward.
+
+The published Cohesive Cosmos adapter uses SDK 38df5706. Its 12 storage-commit conformance cases ran on the pinned emulator with zero skips, including receipt reconciliation after restart. The source contract and checker are frozen before development sessions. [Issue #142](https://github.com/cohesivesystems/cohesive-evals/issues/142) · [Source contract](cosmos-contract.md) · [Task](task.md) · [Independent grader](verify_source.py)
+
+### Results
+
+All three fresh author sessions stopped at the first usage report above the 100,000-token budget, which counts cached inputs. All three submitted empty patches. Conventional used 103,057 tokens, Cohesive used 108,137 and Cohesive + MCP used 107,788. The MCP arm had nine semantic tools available. After an external Cosmos commit, each frozen app produced zero new Kafka records during the five-second deadline.
+
+The development references use the same Cosmos change-feed reader and Kafka producer. Each subscriber claims the event in the same PostgreSQL transaction as its business effect. Conventional applies the current line with parameterized SQL. The two native references use the existing globally unique line ID and the SDK's mapped replica writer. The mapping builds a writer for the deserialized SourceLine directly. The subscriber declares its columns and identity once and passes the image to the writer inside the inbox transaction. The frozen author SDK remains 38df5706. [SDK change](https://github.com/cohesivesystems/cohesive/pull/632) · [Reference SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-f4783d41)
+
+The first reference implementation failed the relay crash check in all three arms. Its auto-commit progress insert could complete after process death when the PostgreSQL barrier was released. With an explicit transaction, redelivery occurred at offsets 16 and 17 for the same source event. The three moves produced exactly three new reviews. An independent partition's lower event ID 103 still updated H after event 107. An aborted batch and stale ETag produced zero broker effects. Each consumer committed offset 33 after 12 seeded redeliveries. The native replica version advanced exactly once after the crash and three times across all three moves.
+
+Two unit tests check the independent historical page oracle. The two native arms also check the partition model with Assurance and Simulation. Its reachable graph has 16 states and 144 edges. The model assumes atomic source commits and durable per-event application. A global watermark that acknowledges a lower ID before applying it produces a four-action counterexample. Both arms run 64 deterministic schedules of 32 actions. Real-store recovery is tested separately with a single broker partition and a local Cosmos emulator.
+
+To reproduce the reference, run `reference/build.py SOURCE OUTPUT ARM`. Native arms also take `--sdk-feed DIRECTORY` containing the published SDK assets. Run `verify_source.py OUTPUT evidence/ARM FIXTURE_BIN RESULT --migration OUTPUT/cosmos.sql --progress-table broker_published` with the built external writer. [Fixture and checkpoint builder](checkpoint.py) · [Simulation model](SourceSimulation.cs) · [Evidence by arm](evidence)
+
+The [conventional finite-state checker](conventional_model.py) uses Python's standard library. It independently enumerates the partition states and runs deterministic schedules at the same 64 × 32 budget. It also reaches 16 states, checks 144 edges and finds a four-action watermark counterexample. Seeded schedules are reproducible within each implementation. The PR compares bounded coverage, without assuming the two random-number generators emit identical streams.
+
+
+### Transactional invalidation
+
+In the [Cosmos subscriber](reference/LineReplica.cs), the event already contains both affected locations. A materialization API accepting the caller’s PostgreSQL transaction and key collection could replace the explicit dirty-table upsert. It must preserve deduplication, deterministic key order and rollback with the inbox claim and replica write.
+
+The [inherited PostgreSQL outbox](../inherited-outbox/deployed.sql) already does the same work inside the database. A single statement claims up to 64 events, expands only newly claimed location arrays and queues each distinct key once. The [worker](../inherited-outbox/index-reader.patch) invokes the deployed function once per batch. A client-side invalidation method would pull keys into .NET and send them back to PostgreSQL. For reuse there, the corresponding seam would be a set-based SQL operation composable with the claim. The deployed index subscription is part of that checkpoint’s contract.
