@@ -154,16 +154,16 @@ def grade_summary(path):
     return result
 
 
-def verify_dependencies(pins):
+def verify_dependencies(pins, stages=("remainder", "ranked")):
     """Reject a changed feed, project or lockfile between tasks even if a dispatch matches it."""
     for arm in ARMS:
         manifests = []
-        for stage in ("remainder", "ranked"):
+        for stage in stages:
             source = pins["stages"][stage]["arms"][arm]["source"]
             installed = {k: v for k, v in source.items()
                          if k.startswith("packages/") or k.endswith((".csproj", "packages.lock.json"))}
             manifests.append(installed)
-        if not manifests[0] or manifests[0] != manifests[1]:
+        if not manifests[0] or any(other != manifests[0] for other in manifests[1:]):
             raise ValueError(f"Dependency drift between tasks for {arm}")
         sdk = [k for k in manifests[0] if k.startswith("packages/Cohesive.")]
         if (arm != "conventional") != bool(sdk) or any(
@@ -198,14 +198,16 @@ def checked_session(root, stage, arm, plan, packet, policy, guidance):
     return session
 
 
-def followup(root, *, policy=CALIBRATION, guidance=None):
+def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "ranked")):
     """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
     pins = read_json(root / "inputs.json")
     if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (policy.name, policy.limit, 2700):
         raise ValueError("Unexpected budget policy")
-    verify_dependencies(pins)
+    if set(pins["stages"]) != set(stages):
+        raise ValueError("Unexpected task set")
+    verify_dependencies(pins, stages)
     rows = []
-    for stage in ("remainder", "ranked"):
+    for stage in stages:
         plan = pins["stages"][stage]
         packet = HERE.parent / stage / "task.md"
         if sha(packet) != plan["packetSha256"]:

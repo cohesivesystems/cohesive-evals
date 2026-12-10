@@ -35,6 +35,30 @@ await Call("learn");
 var baseline = await Call("workspace");
 var snapshot = baseline.GetProperty("snapshotId").GetString();
 if (baseline.GetProperty("changedInputs").GetArrayLength() != 0) throw new Exception("Stale checkpoint");
+if (args.Length == 4 && args[2] == "--query")
+{
+    var query = args[3];
+    var examples = new Dictionary<string, int>();
+    foreach (var topic in new[] { "postgres-transactions", "machine-replay", "query-export" })
+    {
+        var lesson = await Call("learn", new() { ["topic"] = topic });
+        var content = lesson.GetProperty("content").GetString()!;
+        if (content.Length is 0 or > 2400) throw new Exception($"Unexpected guidance for {topic}");
+        examples.Add(topic, content.Length);
+    }
+    var candidates = await Call("resolve", new() { ["query"] = query, ["expectedSnapshot"] = snapshot });
+    var subject = candidates.GetProperty("result").GetProperty("items").EnumerateArray()
+        .Single(item => item.GetProperty("id").GetString() == query);
+    var target = new Dictionary<string, object?> { ["id"] = query, ["expectedSnapshot"] = snapshot };
+    await Call("inspect", target);
+    var page = (await Call("check", target)).GetProperty("result");
+    var check = page.GetProperty("items").EnumerateArray().Single();
+    if (page.GetProperty("total").GetInt32() != 1 || check.GetProperty("id").GetString() != query
+        || !check.GetProperty("isValid").GetBoolean() || !check.GetProperty("domainValidationAvailable").GetBoolean())
+        throw new Exception($"Query validation failed for {query}");
+    Console.WriteLine(JsonSerializer.Serialize(new { snapshot, subject, check, examples, calls }));
+    return;
+}
 if (args.Length == 3)
 {
     var id = args[2];
