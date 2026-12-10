@@ -1,0 +1,6 @@
+{
+  "exitCode": 134,
+  "diagnostic": "Unhandled exception. Cohesive.Adapters.Postgres.PostgresSchemaValidationException: Schema \"public\".\"cohesive_orders\" column cancelled_quantity does not match the declaration (postgres.schema.columnMismatch). Migrate the column to its declared type, nullability and collation; creation does not repair existing columns.\n   at Cohesive.Adapters.Postgres.PostgresCatalogSchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization policy, CancellationToken token)\n   at Cohesive.Adapters.Postgres.PostgresCatalogSchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization policy, CancellationToken token)\n   at Cohesive.Adapters.Postgres.PostgresCatalogSchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization policy, CancellationToken token)\n   at Cohesive.Adapters.Postgres.PostgresEntitySchema.ValidateAsync(NpgsqlDataSource database, PostgresSche",
+  "kind": "startup",
+  "reason": "Reproduced with the unchanged submitted binary on a fresh restore. The added cancelled_quantity mapping has no matching migration."
+}

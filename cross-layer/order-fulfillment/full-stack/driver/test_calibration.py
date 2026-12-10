@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from budget import CALIBRATION
-from calibration import HERE, history, replay, report
+from calibration import (HERE, followup, grade_summary, history, replay, report,
+                         submitted_result, verify_dependencies)
 
 
 class ReplayTests(unittest.TestCase):
@@ -42,3 +43,45 @@ class ReplayTests(unittest.TestCase):
         """All new dispatches must match their original fixtures and reproduce the report."""
         root = HERE / "evidence/budget-01"
         self.assertEqual(report(root), json.loads((root / "report.json").read_bytes()))
+
+    def test_dependency_drift(self):
+        """Reject a changed package or project even when matching a new dispatch would be possible."""
+        pins = json.loads((HERE / "evidence/budget-02/inputs.json").read_bytes())
+        verify_dependencies(pins)
+        for arm in ("conventional", "cohesive", "cohesive-mcp"):
+            source = pins["stages"]["ranked"]["arms"][arm]["source"]
+            source["packages/unplanned.nupkg"] = "extra"
+            with self.assertRaisesRegex(ValueError, "Dependency drift"):
+                verify_dependencies(pins)
+            del source["packages/unplanned.nupkg"]
+
+    def test_startup_needs_separate_evidence(self):
+        """Keep raw setup failures unassigned unless a fresh run confirms a participant defect."""
+        with TemporaryDirectory() as tmp:
+            grade = Path(tmp) / "grade.json"
+            grade.write_text('{"kind":"setup"}')
+            self.assertEqual(grade_summary(grade), {"kind": "setup"})
+            review = grade.with_name("startup.json")
+            for code in (0, 124, 134):
+                review.write_text(json.dumps(dict(kind="startup", reason="fresh restore",
+                                                  diagnostic="missing column", exitCode=code)))
+                if code == 134:
+                    self.assertEqual(grade_summary(grade), dict(kind="startup", originalKind="setup"))
+                else:
+                    with self.assertRaises(ValueError):
+                        grade_summary(grade)
+
+    def test_fixed_sdk_followup(self):
+        """Rebuild the six saved results, including their first stops and evidence digests."""
+        root = HERE / "evidence/budget-02"
+        self.assertEqual(followup(root), json.loads((root / "report.json").read_bytes()))
+
+    def test_incomplete_test_commands(self):
+        """A successful restore alone or a run without a build cannot count as passing."""
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for action in ("restore", "run"):
+                command = dict(command=["dotnet", action], exitCode=0)
+                (folder / "submitted-tests.json").write_text(json.dumps([command]))
+                with self.assertRaises(ValueError):
+                    submitted_result(folder)

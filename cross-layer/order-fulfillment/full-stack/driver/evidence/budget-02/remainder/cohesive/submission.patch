@@ -1,0 +1,1222 @@
+--- /dev/null
++++ b/probe/Program.cs
+@@ -0,0 +1,3 @@
++using Cohesive.Transitions.Authoring;
++foreach (var t in new[] { typeof(TransitionBuilder<,,>), typeof(TransitionSequenceBuilder<,,>) })
++    foreach (var m in t.GetMethods().Where(m => m.Name is "Requires" or "Move" or "Set" or "Return")) Console.WriteLine(m);
+--- /dev/null
++++ b/probe/packages.lock.json
+@@ -0,0 +1,248 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Cohesive": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "FWhfLncVmSvjdDTbSboWzinVuw/d7gcMVPkqFqJXqli3KvY6t82L9vMT9QnvPDlSEGanasxgIMnIZP02Niqv+g==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.AspNet": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "GW3xpdDnX6z8rFztVVAUxciG0pvjC81vVbL1qKVwxUyX3spW7PF53pZyY+HWMD6ktCjHayu7Dk2l8X2p3CItfQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Application": "0.1.0-eval.75fecb77",
++          "Cohesive.Host": "0.1.0-eval.75fecb77",
++          "Cohesive.Identity": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Postgres": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "RRHL59xJqPVdMjQX58ZCJfVvpvNXLiJ5YPv1+Z/YPorZZ7F16Ij4tbhLeQpLOV2NtBnznTidgUhJaC5E220Fpw==",
++        "dependencies": {
++          "Cohesive.Adapters.Sql": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Npgsql": "10.0.3"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "cpVjhB1HZQzW79b8EwdDzj2O1YQqDSLiKh/Ab1ZNKhUrotg+LpnwwGmkMN1EUX4/nq45OzljfwQXDyiZfWC6NQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations.Infra": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Services": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "/6fjKWezOLdtso5qmGmnWZl0AQX+uKRx/GHAqMh5f9tYaRdRKGgh3RrNG26M/VjtQk9VU0WvFBPWBcNaByN+Sw==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Sql": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "DxVQj2Xt/y9Dp8RbcUsxu1QrVIH9gYWFwc4LBwGlKt1gDcNRYOH4HSkFmGDoXDG39bvbBOpB1Sx/iQHUGhShqw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Analyzers": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "ZZUm3DyZ0GtCO8I0t8RGPaNy3yrLuGKIZw/giCpHHySkYxzmoHi9OqzOj/mTLoPzd5lWilur8eDIKb9yJy8inA=="
++      },
++      "Cohesive.Api": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "en8gcQWH2IjNxBlIXdRcf4Oc9iHRi+WkEfd0bvbAXSuBn5x4U9IJne4beVsma6Zul0Bdfd8yW1nFoESFBgDEaw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Api.Execution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "+iasSXUEkDmtiPlY+Q/Whrtwb4bgMFcWPLduWCAIbYhURP68FxFCnH1tc0xX+B4RdTeQvh3F1MPFgT0KcolCdg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api": "0.1.0-eval.75fecb77",
++          "Cohesive.Identity": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Application": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "aDzRc0n5M0/Y03qy7mjHVsND+W008amM0kIwSUFhAobPhioRBdfsdFcr+op0Dec9b3IrO0F8uIVBviNYryWqUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Cli": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "fTpyE92khn5OXAfpN/ZkduJpYxvpbq5RmBf/LH29R9GuiZj1JBFl/+SfvrioAkMiv4hGIy2DM0ZvZ1pwLI8szA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Configuration": "0.1.0-eval.75fecb77",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Configuration": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "bFC4Zn3IiiEjX7NjsHLyPISKZ2S+ufPavw9qHtL/Y4FkelewM7auMeTuX9vcJO8NuFhHTgnMB2dXQWTxiTza7Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Host": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "zLpSiv+zx0bMfkmMbYsDgE46ZdTphu70DcLZXbYSGzU2rbeQwayDHQfdS2YBWurtrnBbLe4ltJhE+QuCyKZ5DA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Cli": "0.1.0-eval.75fecb77",
++          "Cohesive.Configuration": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Identity": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "l8QT42USuYvrafMry0QqOgoT/+AKLmv2WX77BtQC+U5DEj1QlHYcYO1cWlOPCaAp8FVUhL6k/rDGPjWfaRklbQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "3WpN7H/lLwu/9dBCIPJP1MnQ3yMxVEkRjPLKkQqqWQQSTTUm941uo+HmrfT5YMm8vDWld1MyGN7oqCAKeEZl4w==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Processes": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "ZfnIV3JGnImVFknlhmrEaQ1q95vyeEa64Qo6DhiWjjATCvCeuj2lnUXCfygMjXphZ2xI5Z6QGaHB1IRVo5Ni8Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Processes.Distribution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "d0+/X52eo5mho4sVTNpog8AMxjmKvXloa8kNuAFhz+d9TxvkFZBUUNrODwm4Q1H4xs9Fik0gWtKNCmHJwnIsjg==",
++        "dependencies": {
++          "Cohesive.Processes": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Relations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "lyBYGCpyj+0r1FUGmr9G4TXJc/shfXSLF3kTUTQ8XcCbabqljC5TIFYyyA4swpvINpqlNUSLoqCM3zbaTyJWbg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Relations.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "mIYcR12ArJ15LQwluqxLge86YVfUNJ1nM3g/wf+Zx8/7VFFgoETD93VPpzC2MhxfebCIdJZcdw0br1mCMgCLPQ==",
++        "dependencies": {
++          "Cohesive.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Storage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "zz1DtQ/sWJmXgr/MhMh+NQ+B4+kN7u1hJYIP4iRIBSu/HJ/+o/o4Rp4Ty9jNY5cbvQjSFXFoGqLSpXtFhb4mwg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Transitions": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "H0FJXY2QhxUU0asX1BARCtN0OcVNCRCaVvn/IonEGJ5lpHsfYy3d8YjECmLtxDQfJ1D4PJaRBro5PnE9aJ3riQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Microsoft.Extensions.AsyncState": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "jzC9xdHiJF3vtxbP4ySqiOXDDwk45FEU6xrYXwBOqJY8xVkO7w6vfVT1Zgjt/T/lHf3TDZzcZdCu57PP8s8bww==",
++        "dependencies": {
++          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.0.0"
++        }
++      },
++      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "5t17Z77ysTmEla9/xUiOJLYLc8/9OyzlZJRxjTaSyiCi0mEroR0PwldKZsfwFLUOMSaNP6vngptYFbw7stO0rw=="
++      },
++      "Npgsql": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w=="
++      },
++      "System.CommandLine": {
++        "type": "Transitive",
++        "resolved": "2.0.5",
++        "contentHash": "2XtWAPk1G6arpe3OCFNrYYuf6iIboznxs2elJSGgd8e0euou7LfGYFon6hBEfDWNtOLr0M3+oUVgy1a5EGa41A=="
++      },
++      "fulfillment.application": {
++        "type": "Project",
++        "dependencies": {
++          "Cohesive.Adapters.AspNet": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Cohesive.Analyzers": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Npgsql": "[10.0.3, 10.0.3]"
++        }
++      }
++    }
++  }
++}
+\ No newline at end of file
+--- /dev/null
++++ b/probe/probe.csproj
+@@ -0,0 +1 @@
++<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../src/Fulfillment.Application/Fulfillment.Application.csproj" /></ItemGroup></Project>
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -97,6 +97,10 @@
+     }
+     public void MapLifecycle(WebApplication app)
+     {
++        var remainders = new ReservationRemainders(database);
++        app.MapGet("/orders/{id}/reservation-balance", remainders.GetBalance);
++        app.MapPost("/orders/{id}/cancel-remainder", remainders.Cancel);
++
+         app.MapGet("/orders/{id}/shipping", async (string id) =>
+             await orders.TryGetEntity(Context(), id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)) is { } order
+                 ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "7")
++    public FulfillmentDomain() : base(revision: "8")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+@@ -90,7 +90,8 @@
+     [property: JsonPropertyName("status")] OrderStatus Status = OrderStatus.Draft,
+     [property: JsonPropertyName("shippingHold")] bool ShippingHold = false,
+     [property: JsonPropertyName("remaining")] int Remaining = 1,
+-    [property: JsonPropertyName("released")] int Released = 0);
++    [property: JsonPropertyName("released")] int Released = 0,
++    [property: JsonPropertyName("cancelledRemainder")] int CancelledRemainder = 0);
+ 
+ public sealed record HoldSetting(bool Held);
+ [JsonConverter(typeof(JsonStringEnumConverter<ReleaseOutcome>))]
+@@ -180,6 +181,7 @@
+ {
+     /// <summary>Only draft orders may be submitted; a rejected decision produces no commit.</summary>
+     public Transition<Order, Cohesive.Prelude.Unit, SubmitOrderResult> Submit { get; }
++    public Transition<Order, OrderQuantity, SubmitOrderResult> SubmitWithReservation { get; }
+     public Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> Cancel { get; }
+ 
+     public Transition<Order, OrderQuantity, ReleaseOutcome> ReleaseQuantity { get; }
+@@ -216,11 +218,17 @@
+             .Move(lifecycle.Pack, (_, _) => false).Return(true));
+         Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
+             .Move(lifecycle.Unpack, (_, _) => false).Return(true));
+-        Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("7"), t => t
+-            .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
+-            .Move(lifecycle.Submit, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected))
+-            .Return(new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted)));
+-
++        var submitted = new SubmitOrderResult(OrderStatus.Submitted, SubmissionOutcome.Submitted, FulfillmentOutcome.ReservedAndSubmitted);
++        Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("8"), t =>
++            MoveToSubmitted(t).Return(submitted));
++        SubmitWithReservation = orders.Transition<OrderQuantity, SubmitOrderResult>(new("example/order/submit-with-reservation"), new("1"), t =>
++            MoveToSubmitted(t).Set(new("reserve/remaining"), order => order.Remaining, (_, input) => input.Quantity)
++                .Return(submitted));
++
++        TransitionSequenceBuilder<Order, TInput, SubmitOrderResult> MoveToSubmitted<TInput>(
++            TransitionBuilder<Order, TInput, SubmitOrderResult> t) => t
++            .Requires((order, _) => order.Status != OrderStatus.Cancelled, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
++            .Move(lifecycle.Submit, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected));
+     }
+ }
+ 
+@@ -351,7 +359,7 @@
+ 
+ /// <summary>Canonical multi-entity sequence. This syntax is compiled into Process IR, never executed as C#.</summary>
+ /// <param name="domain">Entity and transition authority used by the process.</param>
+-[Process(id: "fulfillment/submit", revision: "10")]
++[Process(id: "fulfillment/submit", revision: "11")]
+ public sealed partial class FulfillmentProcess(FulfillmentDomain domain) : ProcessModel<FulfillOrder, FulfillmentResult>
+ {
+     /// <inheritdoc />
+@@ -380,7 +388,7 @@
+             return process.Unreachable<FulfillmentResult>();
+         if (reserved.Outcome != StockOutcome.Reserved)
+             return new FulfillmentResult(FulfillmentStatus.Rejected, reserved.FulfillmentOutcome);
+-        var submitted = await process.Transition(domain.OrderTransitions.Submit, input.OrderId);
++        var submitted = await process.Transition(domain.OrderTransitions.SubmitWithReservation, input.OrderId, new OrderQuantity(input.Quantity));
+         if (submitted.Outcome == SubmissionOutcome.Submitted)
+         {
+             // This one-item workflow owns one reservation per order. Creation is a receipted transition,
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -15,7 +15,7 @@
+             .Table("public", "cohesive_orders").Identity(x => x.Id, "order_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.Status, "status")
+             .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining")
+-            .Column(x => x.Released, "released").Build();
++            .Column(x => x.Released, "released").Column(x => x.CancelledRemainder, "cancelled_remainder").Build();
+         Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)
+             .Table("public", "cohesive_reservations").Identity(x => x.Id, "reservation_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.OrderId, "order_id")
+@@ -29,6 +29,7 @@
+     public void ConfigureOrderSchema(PostgresEntitySchemaBuilder schema) => schema
+         .ForeignKey(domain.ReservationOrder)
+         .Collation(domain.Orders, item => item.Id, "C")
++        .Check(domain.Orders, item => item.CancelledRemainder, SqlBinaryOperator.GreaterThanOrEqual, 0)
+         .Collation(domain.Reservations, item => item.Id, "C")
+         .Collation(domain.Reservations, item => item.OrderId, "C")
+         .Collation(domain.Reservations, item => item.Sku, "C")
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -16,6 +16,12 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
++if (builder.Configuration.GetValue<bool>("migrate"))
++{
++    await ReservationRemainders.Migrate(app.Services.GetRequiredService<NpgsqlDataSource>());
++    await app.DisposeAsync();
++    return;
++}
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+--- /dev/null
++++ b/src/Fulfillment.Application/ReservationRemainders.cs
+@@ -0,0 +1,126 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++public sealed record ReservationBalance(string Id, string Status, int Shipped, int Cancelled, int Outstanding);
++
++sealed class ReservationRemainders(NpgsqlDataSource database)
++{
++    public static async Task Migrate(NpgsqlDataSource database)
++    {
++        await using var command = database.CreateCommand("""
++            ALTER TABLE public.cohesive_orders ADD COLUMN IF NOT EXISTS cancelled_remainder integer
++                NOT NULL DEFAULT 0 CHECK (cancelled_remainder >= 0);
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public async Task<IResult> GetBalance(string id, CancellationToken cancellationToken)
++    {
++        await using var connection = await database.OpenConnectionAsync(cancellationToken);
++        var (found, snapshot) = await Read(connection, null, id, cancellationToken);
++        if (!found)
++            return Results.NotFound();
++        return snapshot is not null
++            ? Results.Ok(snapshot.Balance)
++            : Results.Conflict(new ErrorResponse("ReservationBalanceUnavailable"));
++    }
++
++    public async Task<IResult> Cancel(string id, CancellationToken cancellationToken)
++    {
++        await using var connection = await database.OpenConnectionAsync(cancellationToken);
++        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
++
++        // Lock before reading the balance, so a concurrent shipment that commits first is
++        // reflected in the refund. Both updates advance the versions used by Cohesive CAS.
++        await using var orderLock = Command(connection, transaction, id, """
++            SELECT 1 FROM public.cohesive_orders
++            WHERE partition_key = @partition AND order_id = @id
++            FOR UPDATE
++            """);
++        if (await orderLock.ExecuteScalarAsync(cancellationToken) is null)
++            return Results.NotFound();
++
++        var (_, snapshot) = await Read(connection, transaction, id, cancellationToken);
++        if (snapshot is null)
++            return NotCancellable();
++        var balance = snapshot.Balance;
++        if (balance.Cancelled > 0)
++            return Results.Ok(balance);
++        if (balance.Status != nameof(OrderStatus.Packed) || balance.Outstanding == 0)
++            return NotCancellable();
++
++        await using var credit = new NpgsqlCommand("""
++            UPDATE public.cohesive_inventory
++            SET available = available + @quantity, observation_version = observation_version + 1
++            WHERE partition_key = @partition AND sku = @sku AND available <= @maxAvailable
++            """, connection, transaction);
++        credit.Parameters.AddWithValue("partition", FulfillmentStoragePolicy.LocalPartition);
++        credit.Parameters.AddWithValue("sku", snapshot.Sku);
++        credit.Parameters.AddWithValue("quantity", balance.Outstanding);
++        credit.Parameters.AddWithValue("maxAvailable", int.MaxValue - balance.Outstanding);
++        if (await credit.ExecuteNonQueryAsync(cancellationToken) != 1)
++            return NotCancellable();
++
++        await using var finish = Command(connection, transaction, id, """
++            UPDATE public.cohesive_orders
++            SET status = 'Cancelled', cancelled_remainder = remaining, remaining = 0,
++                shipping_hold = false, released = 0, observation_version = observation_version + 1
++            WHERE partition_key = @partition AND order_id = @id
++            """);
++        if (await finish.ExecuteNonQueryAsync(cancellationToken) != 1)
++            throw new InvalidOperationException("The locked order could not be cancelled.");
++
++        await transaction.CommitAsync(cancellationToken);
++        return Results.Ok(balance with
++        {
++            Status = nameof(OrderStatus.Cancelled),
++            Cancelled = balance.Outstanding,
++            Outstanding = 0
++        });
++    }
++
++    static IResult NotCancellable() => Results.Conflict(new ErrorResponse("OrderRemainderNotCancellable"));
++
++    static async Task<(bool Found, Snapshot? Snapshot)> Read(NpgsqlConnection connection, NpgsqlTransaction? transaction,
++        string id, CancellationToken cancellationToken)
++    {
++        await using var query = Command(connection, transaction, id, """
++            SELECT o.status, o.remaining, o.cancelled_remainder, r.sku, r.quantity
++            FROM public.cohesive_orders o
++            LEFT JOIN LATERAL (
++                SELECT sku, quantity FROM public.cohesive_reservations
++                WHERE partition_key = o.partition_key AND order_id = o.order_id
++                LIMIT 2
++            ) r ON true
++            WHERE o.partition_key = @partition AND o.order_id = @id
++            """);
++        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
++        if (!await reader.ReadAsync(cancellationToken))
++            return (false, null);
++        if (reader.IsDBNull(3))
++            return (true, null);
++
++        var status = reader.GetString(0);
++        var remaining = reader.GetInt32(1);
++        var cancelled = reader.GetInt32(2);
++        var sku = reader.GetString(3);
++        var reserved = reader.GetInt32(4);
++        var shipped = (long)reserved - remaining - cancelled;
++        if (await reader.ReadAsync(cancellationToken) || remaining < 0 || cancelled < 0 || shipped < 0 ||
++            (cancelled > 0 && (status != nameof(OrderStatus.Cancelled) || remaining != 0)))
++            return (true, null);
++
++        return (true, new(sku, new(id, status, (int)shipped, cancelled, remaining)));
++    }
++
++    static NpgsqlCommand Command(NpgsqlConnection connection, NpgsqlTransaction? transaction, string id, string sql)
++    {
++        var command = new NpgsqlCommand(sql, connection, transaction);
++        command.Parameters.AddWithValue("partition", FulfillmentStoragePolicy.LocalPartition);
++        command.Parameters.AddWithValue("id", id);
++        return command;
++    }
++
++    sealed record Snapshot(string Sku, ReservationBalance Balance);
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+@@ -0,0 +1,11 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++  <ItemGroup>
++    <FrameworkReference Include="Microsoft.AspNetCore.App" />
++    <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.75fecb77]" />
++    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.75fecb77]" />
++  </ItemGroup>
++</Project>
+--- /dev/null
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -0,0 +1,262 @@
++using Fulfillment.Application;
++using Npgsql;
++using System.Diagnostics;
++using System.Net.Http.Json;
++using System.Text.Json;
++using static System.Net.HttpStatusCode;
++using static TestHost;
++
++TransitionChecks.Run();
++if (args is ["--model-only"])
++    return;
++if (args is not [var application])
++    throw new ArgumentException("Pass the path to the built Fulfillment.Application.dll, or --model-only.");
++
++application = Path.GetFullPath(application);
++var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++    ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a PostgreSQL connection with CREATEDB.");
++var databaseName = $"fulfillment_remainder_{Guid.NewGuid():N}";
++var testConnection = new NpgsqlConnectionStringBuilder(connectionString)
++{
++    Database = databaseName, Pooling = false
++};
++await using var admin = NpgsqlDataSource.Create(connectionString);
++await using (var create = admin.CreateCommand($"CREATE DATABASE {databaseName}"))
++    await create.ExecuteNonQueryAsync();
++var emptySeed = Path.GetTempFileName();
++try
++{
++    await File.WriteAllTextAsync(emptySeed, """{"orders":[],"inventory":[],"reservations":[]}""");
++    await TestHost.Run(application, testConnection.ConnectionString, "--seed", emptySeed);
++
++    await using var data = NpgsqlDataSource.Create(testConnection.ConnectionString);
++    // Reconstruct the original schema and row versions before invoking the upgrade.
++    await Sql(data, """
++        ALTER TABLE public.cohesive_orders DROP COLUMN cancelled_remainder;
++        INSERT INTO public.cohesive_orders (order_id, partition_key, status, shipping_hold, remaining, released, observation_version)
++        VALUES ('legacy', 'local', 'Packed', true, 2, 1, 4),
++               ('ship-first', 'local', 'Packed', true, 2, 1, 4),
++               ('cancel-first', 'local', 'Packed', true, 2, 1, 4),
++               ('fully-ships', 'local', 'Packed', true, 1, 1, 4),
++               ('multiple', 'local', 'Packed', false, 1, 0, 0),
++               ('empty', 'local', 'Packed', false, 1, 0, 0),
++               ('unpacked', 'local', 'Submitted', false, 2, 0, 0),
++               ('overflow', 'local', 'Packed', false, 2, 0, 0);
++        INSERT INTO public.cohesive_inventory (sku, partition_key, available, max_per_order, observation_version)
++        VALUES ('widget', 'local', 7, 2147483647, 0),
++               ('second', 'local', 7, 2147483647, 0),
++               ('third', 'local', 7, 2147483647, 0),
++               ('last-unit', 'local', 7, 2147483647, 0),
++               ('new-stock', 'local', 10, 4, 0),
++               ('overflow-stock', 'local', 2147483647, 2147483647, 0);
++        INSERT INTO public.cohesive_reservations (reservation_id, order_id, partition_key, sku, quantity, observation_version)
++        VALUES ('res-legacy', 'legacy', 'local', 'widget', 3, 0),
++               ('res-second', 'ship-first', 'local', 'second', 3, 0),
++               ('res-third', 'cancel-first', 'local', 'third', 3, 0),
++               ('res-last', 'fully-ships', 'local', 'last-unit', 3, 0),
++               ('res-multi-A', 'multiple', 'local', 'widget', 1, 0),
++               ('res-multi-B', 'multiple', 'local', 'widget', 1, 0),
++               ('res-unpacked', 'unpacked', 'local', 'widget', 2, 0),
++               ('res-overflow', 'overflow', 'local', 'overflow-stock', 2, 0);
++        """);
++    await Migrate();
++    await Migrate();
++
++    var shippingConnection = HostConnection("fulfillment_shipping");
++    var cancellationConnection = HostConnection("fulfillment_cancellation");
++    await using (var shipping = await TestHost.Start(application, shippingConnection))
++    await using (var cancellation = await TestHost.Start(application, cancellationConnection))
++    {
++        await shipping.Get("/orders/missing/reservation-balance", NotFound);
++        await shipping.Post("/orders/missing/cancel-remainder", NotFound);
++
++        foreach (var id in new[] { "multiple", "empty" })
++        {
++            await shipping.Get($"/orders/{id}/reservation-balance", Conflict);
++            await shipping.Post($"/orders/{id}/cancel-remainder", Conflict);
++        }
++        await shipping.Post("/orders/unpacked/cancel-remainder", Conflict);
++        await Balance(shipping, "unpacked", "Submitted", 0, 0, 2);
++        await shipping.Post("/orders/overflow/cancel-remainder", Conflict);
++        await Stock(shipping, "overflow-stock", int.MaxValue);
++        await Balance(shipping, "overflow", "Packed", 0, 0, 2);
++
++        await Balance(shipping, "legacy", "Packed", 1, 0, 2);
++        await Shipping(shipping, "legacy", "Packed", held: true, remaining: 2, released: 1);
++        await Stock(shipping, "widget", 7);
++        CheckBalance(await shipping.Post("/orders/legacy/cancel-remainder"), "legacy", "Cancelled", 1, 2, 0);
++        CheckBalance(await cancellation.Post("/orders/legacy/cancel-remainder"), "legacy", "Cancelled", 1, 2, 0);
++        await Stock(shipping, "widget", 9);
++        await Shipping(shipping, "legacy", "Cancelled", held: false, remaining: 0, released: 0);
++        await shipping.Post("/orders/legacy/ship", Conflict, new OrderQuantity(1));
++        await shipping.Post("/orders/legacy/submit", Conflict);
++        await shipping.Post("/orders/legacy/pack", Conflict);
++        await shipping.Post("/orders/legacy/cancel"); // Existing endpoint remains replayable.
++        await Details(shipping);
++
++        await shipping.Post("/orders/fully-ships/ship", input: new OrderQuantity(1));
++        await Balance(shipping, "fully-ships", "Shipped", 3, 0, 0);
++        await shipping.Post("/orders/fully-ships/cancel-remainder", Conflict);
++        await Stock(shipping, "last-unit", 7);
++
++        // Force shipping to wait on the order first, and then queue cancellation behind it.
++        await using (var blocker = await data.OpenConnectionAsync())
++        await using (var fence = await blocker.BeginTransactionAsync())
++        {
++            await Lock(blocker, fence, "SELECT 1 FROM cohesive_orders WHERE order_id = 'ship-first' FOR UPDATE");
++            var ship = shipping.Post("/orders/ship-first/ship", input: new OrderQuantity(1));
++            var shipPid = await WaitForBlocked(data, "fulfillment_shipping", blocker.ProcessID);
++            var cancel = cancellation.Post("/orders/ship-first/cancel-remainder");
++            await WaitForBlocked(data, "fulfillment_cancellation", shipPid);
++            await fence.CommitAsync();
++            await ship;
++            CheckBalance(await cancel, "ship-first", "Cancelled", 2, 1, 0);
++        }
++        await Stock(shipping, "second", 8);
++
++        // Block the credit after cancellation locks the order. Shipment reads the old row
++        // and then waits on its conditional write. Its stale write must fail after commit.
++        await using (var blocker = await data.OpenConnectionAsync())
++        await using (var fence = await blocker.BeginTransactionAsync())
++        {
++            await Lock(blocker, fence, "SELECT 1 FROM cohesive_inventory WHERE sku = 'third' FOR UPDATE");
++            var cancel = cancellation.Post("/orders/cancel-first/cancel-remainder");
++            var cancelPid = await WaitForBlocked(data, "fulfillment_cancellation", blocker.ProcessID);
++            var ship = shipping.Post("/orders/cancel-first/ship", Conflict, new OrderQuantity(1));
++            await WaitForBlocked(data, "fulfillment_shipping", cancelPid);
++            await fence.CommitAsync();
++            await ship;
++            CheckBalance(await cancel, "cancel-first", "Cancelled", 1, 2, 0);
++        }
++        await Stock(shipping, "third", 9);
++
++        await NewFulfillment(shipping);
++    }
++
++    await Migrate(); // Reapplying after a cancellation must preserve its replay and stock.
++    await using (var restarted = await TestHost.Start(application, shippingConnection))
++    {
++        await Balance(restarted, "legacy", "Cancelled", 1, 2, 0);
++        CheckBalance(await restarted.Post("/orders/legacy/cancel-remainder"), "legacy", "Cancelled", 1, 2, 0);
++        await Stock(restarted, "widget", 9);
++        await Details(restarted);
++        await restarted.Post("/orders/legacy/ship", Conflict, new OrderQuantity(1));
++    }
++
++    Console.WriteLine("PostgreSQL migration, HTTP lifecycle, restart and concurrent shipping checks passed.");
++}
++finally
++{
++    File.Delete(emptySeed);
++    await using var drop = admin.CreateCommand($"DROP DATABASE {databaseName} WITH (FORCE)");
++    await drop.ExecuteNonQueryAsync();
++}
++
++Task Migrate() => TestHost.Run(application, testConnection.ConnectionString, "--migrate=true");
++
++string HostConnection(string name) => new NpgsqlConnectionStringBuilder(testConnection.ConnectionString)
++{
++    ApplicationName = name
++}.ConnectionString;
++
++static async Task Sql(NpgsqlDataSource data, string sql)
++{
++    await using var command = data.CreateCommand(sql);
++    await command.ExecuteNonQueryAsync();
++}
++
++static async Task Lock(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql)
++{
++    await using var command = new NpgsqlCommand(sql, connection, transaction);
++    await command.ExecuteScalarAsync();
++}
++
++static async Task<int> WaitForBlocked(NpgsqlDataSource data, string applicationName, int blockingPid)
++{
++    await using var command = data.CreateCommand("""
++        SELECT pid FROM pg_stat_activity
++        WHERE application_name = @app AND @blocker = ANY(pg_blocking_pids(pid))
++        """);
++    command.Parameters.AddWithValue("app", applicationName);
++    command.Parameters.AddWithValue("blocker", blockingPid);
++    var wait = Stopwatch.StartNew();
++    while (wait.Elapsed < TimeSpan.FromSeconds(8))
++    {
++        if (await command.ExecuteScalarAsync() is int pid)
++            return pid;
++        await Task.Delay(20);
++    }
++
++    throw new InvalidOperationException($"Session {applicationName} did not wait for PID {blockingPid}.");
++}
++
++static void CheckBalance(JsonElement json, string id, string status, int shipped, int cancelled, int outstanding)
++{
++    var balance = json.Deserialize<ReservationBalance>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
++    Equal(new ReservationBalance(id, status, shipped, cancelled, outstanding), balance, "Reservation balance");
++    Equal(5, json.EnumerateObject().Count(), "Reservation balance field count");
++}
++
++static async Task Balance(TestHost host, string id, string status, int shipped, int cancelled, int outstanding) =>
++    CheckBalance(await host.Get($"/orders/{id}/reservation-balance"), id, status, shipped, cancelled, outstanding);
++
++static async Task Shipping(TestHost host, string id, string status, bool held, int remaining, int released)
++{
++    var json = await host.Get($"/orders/{id}/shipping");
++    var state = json.Deserialize<ShippingState>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
++    Equal(new ShippingState(id, status, held, remaining, released), state, "Shipping state");
++}
++
++static async Task Stock(TestHost host, string sku, int available) =>
++    Equal(available, (await host.Get($"/inventory/{sku}")).GetProperty("available").GetInt32(), "Available stock");
++
++static async Task Details(TestHost host)
++{
++    var details = await host.Get("/orders/legacy/details");
++    Equal(3, details.EnumerateObject().Count(), "Order details field count");
++    var row = details.GetProperty("reservations").EnumerateArray().Single();
++    var reservation = row.Deserialize<ReservationView>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
++    Equal(new ReservationView("res-legacy", "widget", 3, 9), reservation, "Original reservation details");
++}
++
++static async Task NewFulfillment(TestHost host)
++{
++    var direct = (await host.Post("/orders", Created)).GetProperty("id").GetString();
++    await host.Post($"/orders/{direct}/submit");
++    await Shipping(host, direct!, "Submitted", held: false, remaining: 1, released: 0);
++    var draft = (await host.Post("/orders", Created)).GetProperty("id").GetString();
++    await host.Post($"/orders/{draft}/cancel");
++    await host.Post($"/orders/{draft}/submit", Conflict);
++
++    var id = (await host.Post("/orders", Created)).GetProperty("id").GetString()!;
++    var admission = await host.Post("/fulfillment", Accepted, new FulfillmentRequest("new-request", id, "new-stock", 3));
++    var path = admission.GetProperty("resultUrl").GetString();
++    var wait = Stopwatch.StartNew();
++    while (true)
++    {
++        using var response = await host.Client.GetAsync(path);
++        if (response.StatusCode == OK)
++        {
++            var result = await response.Content.ReadFromJsonAsync<Completion>();
++            Equal(new Completion("Submitted", "ReservedAndSubmitted"), result, "Fulfillment result");
++            break;
++        }
++        Equal(Accepted, response.StatusCode, host.Output);
++        if (wait.Elapsed > TimeSpan.FromSeconds(10))
++            throw new TimeoutException("Fulfillment did not complete.");
++        await Task.Delay(20);
++    }
++
++    await Stock(host, "new-stock", 7);
++    await host.Post($"/orders/{id}/pack");
++    await host.Post($"/orders/{id}/hold");
++    await host.Post($"/orders/{id}/ship", Conflict, new OrderQuantity(1));
++    await host.Post($"/orders/{id}/release-quantity", input: new OrderQuantity(1));
++    await host.Post($"/orders/{id}/ship", input: new OrderQuantity(1));
++    await Balance(host, id, "Packed", 1, 0, 2);
++    await Stock(host, "new-stock", 7);
++    await host.Post($"/orders/{id}/release");
++    await Shipping(host, id, "Packed", held: false, remaining: 2, released: 0);
++    CheckBalance(await host.Post($"/orders/{id}/cancel-remainder"), id, "Cancelled", 1, 2, 0);
++    await Stock(host, "new-stock", 9);
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/TestHost.cs
+@@ -0,0 +1,102 @@
++using System.Collections.Concurrent;
++using System.Diagnostics;
++using static System.Net.HttpStatusCode;
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++
++sealed class TestHost : IAsyncDisposable
++{
++    readonly Process process;
++    readonly ConcurrentQueue<string> logs = new();
++    readonly TaskCompletionSource<Uri> address = new(TaskCreationOptions.RunContinuationsAsynchronously);
++    public HttpClient Client { get; private set; } = null!;
++
++    TestHost(string app, string connection, string[] args)
++    {
++        var start = new ProcessStartInfo("dotnet")
++        {
++            UseShellExecute = false,
++            RedirectStandardError = true,
++            RedirectStandardOutput = true
++        };
++        foreach (var argument in new[] { app }.Concat(args))
++            start.ArgumentList.Add(argument);
++        start.Environment["ConnectionStrings__Orders"] = connection;
++        start.Environment["FULFILLMENT_SETUP"] = "1";
++        start.Environment["Logging__LogLevel__Default"] = "Warning";
++        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++        process = new Process { StartInfo = start, EnableRaisingEvents = true };
++        process.OutputDataReceived += (_, e) => OnLine(e.Data);
++        process.ErrorDataReceived += (_, e) => OnLine(e.Data);
++        process.Exited += (_, _) => address.TrySetException(new InvalidOperationException("Host exited during startup."));
++        process.Start();
++        process.BeginErrorReadLine();
++        process.BeginOutputReadLine();
++    }
++
++    void OnLine(string? line)
++    {
++        if (line is null)
++            return;
++        logs.Enqueue(line);
++        const string listening = "Now listening on: ";
++        var offset = line.IndexOf(listening, StringComparison.Ordinal);
++        if (offset >= 0)
++            address.TrySetResult(new Uri(line[(offset + listening.Length)..]));
++    }
++
++    public static async Task<TestHost> Start(string app, string connection)
++    {
++        var host = new TestHost(app, connection, ["--urls", "http://127.0.0.1:0"]);
++        try
++        {
++            host.Client = new HttpClient { BaseAddress = await host.address.Task.WaitAsync(TimeSpan.FromSeconds(20)),
++                Timeout = TimeSpan.FromSeconds(20) };
++            return host;
++        }
++        catch (Exception error)
++        {
++            await host.DisposeAsync();
++            throw new InvalidOperationException(host.Output, error);
++        }
++    }
++
++    public static async Task Run(string app, string connection, params string[] args)
++    {
++        await using var host = new TestHost(app, connection, args);
++        await host.process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
++        Equal(0, host.process.ExitCode, host.Output);
++    }
++
++    public string Output => string.Join(Environment.NewLine, logs);
++
++    public Task<JsonElement> Get(string path, HttpStatusCode expected = OK) =>
++        Request(Client.GetAsync(path), expected);
++
++    public Task<JsonElement> Post(string path, HttpStatusCode expected = OK, object? input = null) =>
++        Request(Client.PostAsync(path, input is null ? null : JsonContent.Create(input)), expected);
++
++    public async Task<JsonElement> Request(Task<HttpResponseMessage> pending, HttpStatusCode expected)
++    {
++        using var response = await pending;
++        var body = await response.Content.ReadAsStringAsync();
++        Equal(expected, response.StatusCode, $"{response.RequestMessage?.RequestUri}\n{body}\n{Output}");
++        return body.Length == 0 ? default : JsonDocument.Parse(body).RootElement.Clone();
++    }
++
++    public static void Equal<T>(T expected, T actual, string message)
++    {
++        if (!EqualityComparer<T>.Default.Equals(expected, actual))
++            throw new InvalidOperationException($"{message}\nExpected {expected}, got {actual}.");
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        Client?.Dispose();
++        if (!process.HasExited)
++            process.Kill(entireProcessTree: true);
++        await process.WaitForExitAsync();
++        process.Dispose();
++    }
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/TransitionChecks.cs
+@@ -0,0 +1,48 @@
++using Cohesive.Execution;
++using Cohesive.Simulation;
++using Cohesive.Transitions.Assurance;
++using Fulfillment.Application;
++
++static class TransitionChecks
++{
++    public static void Run()
++    {
++        var transitions = new FulfillmentDomain().OrderTransitions;
++        var submit = TransitionAssurance.Prepare(transitions.SubmitWithReservation);
++        var ship = TransitionAssurance.Prepare(transitions.Ship);
++        var quantities = Simulation.Define<Quantities>(generator => generator
++            .Member(x => x.Reserved, Gen.Int32(minimum: 2, maximum: 100))
++            .Member(x => x.Allowance, Gen.Int32(minimum: 1, maximum: 100)))
++            .Compile();
++
++        var run = quantities.CheckProperty(seed: 42, property: sample =>
++        {
++            var draft = new Order("test", "local");
++            var submission = submit.Execute(draft, new(sample.Reserved), new ActivationId("submit"));
++            if (submission.Outcome.Outcome != SubmissionOutcome.Submitted ||
++                submission.State.Remaining != sample.Reserved)
++                return false;
++
++            var allowance = Math.Min(sample.Allowance, sample.Reserved);
++            var packed = submission.State with { Status = OrderStatus.Packed, ShippingHold = true, Released = allowance };
++            var shipment = ship.Execute(packed, new(allowance), new ActivationId("authorized-shipment"));
++            var excess = ship.Execute(packed, new(allowance + 1), new ActivationId("excess-shipment"));
++            var terminal = packed with { Status = OrderStatus.Cancelled, Remaining = 0, Released = 0,
++                ShippingHold = false, CancelledRemainder = sample.Reserved };
++            var afterCancel = ship.Execute(terminal, new(1), new ActivationId("shipment-after-cancel"));
++
++            var remaining = sample.Reserved - allowance;
++            return shipment.Outcome == ShipOutcome.Shipped &&
++                shipment.State.Remaining == remaining && shipment.State.Released == 0 &&
++                shipment.State.Status == (remaining == 0 ? OrderStatus.Shipped : OrderStatus.Packed) &&
++                excess.Outcome == ShipOutcome.Held && excess.State == packed &&
++                afterCancel.Outcome == ShipOutcome.NotShippable && afterCancel.State == terminal;
++        }, options: new(requiredPassedCases: 100));
++
++        if (run.Status.ToString() != "Passed")
++            throw new InvalidOperationException($"Transition property failed: {run}");
++        Console.WriteLine("Cohesive Assurance and Simulation transition checks passed.");
++    }
++
++    public sealed record Quantities(int Reserved, int Allowance);
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -0,0 +1,275 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Cohesive.Simulation": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "Aly5es8798tGw3of6AnvxPGZ+ZJrJbSYBAdizkVA9O3/aar4SE8Bkg8ddpoINRiSsP7XGydNXhqUyFRcl0y3Hw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Transitions.Assurance": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "1c325JjFo+dauEed63EdSFmP2oEHz/mSHbS79R4P7D2DrZuCV+sN+Crz/C6uEbw4d8vF5s99LsHhbOCmoPOGTg==",
++        "dependencies": {
++          "Cohesive.Assurance": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "FWhfLncVmSvjdDTbSboWzinVuw/d7gcMVPkqFqJXqli3KvY6t82L9vMT9QnvPDlSEGanasxgIMnIZP02Niqv+g==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.AspNet": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "GW3xpdDnX6z8rFztVVAUxciG0pvjC81vVbL1qKVwxUyX3spW7PF53pZyY+HWMD6ktCjHayu7Dk2l8X2p3CItfQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Application": "0.1.0-eval.75fecb77",
++          "Cohesive.Host": "0.1.0-eval.75fecb77",
++          "Cohesive.Identity": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Postgres": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "RRHL59xJqPVdMjQX58ZCJfVvpvNXLiJ5YPv1+Z/YPorZZ7F16Ij4tbhLeQpLOV2NtBnznTidgUhJaC5E220Fpw==",
++        "dependencies": {
++          "Cohesive.Adapters.Sql": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Npgsql": "10.0.3"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "cpVjhB1HZQzW79b8EwdDzj2O1YQqDSLiKh/Ab1ZNKhUrotg+LpnwwGmkMN1EUX4/nq45OzljfwQXDyiZfWC6NQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations.Infra": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Services": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "/6fjKWezOLdtso5qmGmnWZl0AQX+uKRx/GHAqMh5f9tYaRdRKGgh3RrNG26M/VjtQk9VU0WvFBPWBcNaByN+Sw==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Sql": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "DxVQj2Xt/y9Dp8RbcUsxu1QrVIH9gYWFwc4LBwGlKt1gDcNRYOH4HSkFmGDoXDG39bvbBOpB1Sx/iQHUGhShqw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Analyzers": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "ZZUm3DyZ0GtCO8I0t8RGPaNy3yrLuGKIZw/giCpHHySkYxzmoHi9OqzOj/mTLoPzd5lWilur8eDIKb9yJy8inA=="
++      },
++      "Cohesive.Api": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "en8gcQWH2IjNxBlIXdRcf4Oc9iHRi+WkEfd0bvbAXSuBn5x4U9IJne4beVsma6Zul0Bdfd8yW1nFoESFBgDEaw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Api.Execution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "+iasSXUEkDmtiPlY+Q/Whrtwb4bgMFcWPLduWCAIbYhURP68FxFCnH1tc0xX+B4RdTeQvh3F1MPFgT0KcolCdg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api": "0.1.0-eval.75fecb77",
++          "Cohesive.Identity": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Application": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "aDzRc0n5M0/Y03qy7mjHVsND+W008amM0kIwSUFhAobPhioRBdfsdFcr+op0Dec9b3IrO0F8uIVBviNYryWqUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Assurance": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "pjgx9Di1LbU65pXJGM1iIuRhu7Nv/QECivrWPINk1fGrrP4XcPz1CXMCtIXw1Mktejg2LDz1P2EvAPHi/C+qHg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Cli": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "fTpyE92khn5OXAfpN/ZkduJpYxvpbq5RmBf/LH29R9GuiZj1JBFl/+SfvrioAkMiv4hGIy2DM0ZvZ1pwLI8szA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Configuration": "0.1.0-eval.75fecb77",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Configuration": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "bFC4Zn3IiiEjX7NjsHLyPISKZ2S+ufPavw9qHtL/Y4FkelewM7auMeTuX9vcJO8NuFhHTgnMB2dXQWTxiTza7Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Host": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "zLpSiv+zx0bMfkmMbYsDgE46ZdTphu70DcLZXbYSGzU2rbeQwayDHQfdS2YBWurtrnBbLe4ltJhE+QuCyKZ5DA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Cli": "0.1.0-eval.75fecb77",
++          "Cohesive.Configuration": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Identity": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "l8QT42USuYvrafMry0QqOgoT/+AKLmv2WX77BtQC+U5DEj1QlHYcYO1cWlOPCaAp8FVUhL6k/rDGPjWfaRklbQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "3WpN7H/lLwu/9dBCIPJP1MnQ3yMxVEkRjPLKkQqqWQQSTTUm941uo+HmrfT5YMm8vDWld1MyGN7oqCAKeEZl4w==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Processes": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "ZfnIV3JGnImVFknlhmrEaQ1q95vyeEa64Qo6DhiWjjATCvCeuj2lnUXCfygMjXphZ2xI5Z6QGaHB1IRVo5Ni8Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Processes.Distribution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "d0+/X52eo5mho4sVTNpog8AMxjmKvXloa8kNuAFhz+d9TxvkFZBUUNrODwm4Q1H4xs9Fik0gWtKNCmHJwnIsjg==",
++        "dependencies": {
++          "Cohesive.Processes": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Relations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "lyBYGCpyj+0r1FUGmr9G4TXJc/shfXSLF3kTUTQ8XcCbabqljC5TIFYyyA4swpvINpqlNUSLoqCM3zbaTyJWbg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Relations.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "mIYcR12ArJ15LQwluqxLge86YVfUNJ1nM3g/wf+Zx8/7VFFgoETD93VPpzC2MhxfebCIdJZcdw0br1mCMgCLPQ==",
++        "dependencies": {
++          "Cohesive.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Storage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "zz1DtQ/sWJmXgr/MhMh+NQ+B4+kN7u1hJYIP4iRIBSu/HJ/+o/o4Rp4Ty9jNY5cbvQjSFXFoGqLSpXtFhb4mwg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Transitions": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "H0FJXY2QhxUU0asX1BARCtN0OcVNCRCaVvn/IonEGJ5lpHsfYy3d8YjECmLtxDQfJ1D4PJaRBro5PnE9aJ3riQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Microsoft.Extensions.AsyncState": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "jzC9xdHiJF3vtxbP4ySqiOXDDwk45FEU6xrYXwBOqJY8xVkO7w6vfVT1Zgjt/T/lHf3TDZzcZdCu57PP8s8bww==",
++        "dependencies": {
++          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.0.0"
++        }
++      },
++      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "5t17Z77ysTmEla9/xUiOJLYLc8/9OyzlZJRxjTaSyiCi0mEroR0PwldKZsfwFLUOMSaNP6vngptYFbw7stO0rw=="
++      },
++      "Npgsql": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w=="
++      },
++      "System.CommandLine": {
++        "type": "Transitive",
++        "resolved": "2.0.5",
++        "contentHash": "2XtWAPk1G6arpe3OCFNrYYuf6iIboznxs2elJSGgd8e0euou7LfGYFon6hBEfDWNtOLr0M3+oUVgy1a5EGa41A=="
++      },
++      "fulfillment.application": {
++        "type": "Project",
++        "dependencies": {
++          "Cohesive.Adapters.AspNet": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Cohesive.Analyzers": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Npgsql": "[10.0.3, 10.0.3]"
++        }
++      }
++    }
++  }
++}
+\ No newline at end of file
