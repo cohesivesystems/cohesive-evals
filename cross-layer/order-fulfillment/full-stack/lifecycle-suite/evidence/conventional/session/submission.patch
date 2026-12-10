@@ -1,0 +1,220 @@
+--- /dev/null
++++ b/lifecycle-tests.json
+@@ -0,0 +1,110 @@
++[
++  {
++    "name": "accumulate-to-cap-and-ship-held",
++    "steps": [
++      {"command": "release-quantity:1", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 1},
++      {"command": "release-quantity:2", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 3},
++      {"command": "ship:3", "accepted": true, "status": "Shipped", "held": true, "remaining": 0, "released": 0},
++      {"command": "pack", "accepted": false, "status": "Shipped", "held": true, "remaining": 0, "released": 0}
++    ]
++  },
++  {
++    "name": "held-shipment-spends-allowance-and-lowers-cap",
++    "steps": [
++      {"command": "release-quantity:2", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 2},
++      {"command": "ship:1", "accepted": true, "status": "Packed", "held": true, "remaining": 2, "released": 1},
++      {"command": "ship:2", "accepted": false, "status": "Packed", "held": true, "remaining": 2, "released": 1},
++      {"command": "release-quantity:2", "accepted": false, "status": "Packed", "held": true, "remaining": 2, "released": 1}
++    ]
++  },
++  {
++    "name": "cumulative-release-rejects-overflow-and-overallocation",
++    "steps": [
++      {"command": "release-quantity:2", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 2},
++      {"command": "release-quantity:2147483647", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 2},
++      {"command": "release-quantity:2", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 2},
++      {"command": "pack", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 2}
++    ]
++  },
++  {
++    "name": "invalid-releases-leave-no-shipping-allowance",
++    "steps": [
++      {"command": "release-quantity:-1", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 0},
++      {"command": "release-quantity:0", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 0},
++      {"command": "release-quantity:4", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 0},
++      {"command": "ship:1", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 0}
++    ]
++  },
++  {
++    "name": "invalid-shipments-preserve-positive-allowance",
++    "steps": [
++      {"command": "release-quantity:1", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 1},
++      {"command": "ship:-1", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 1},
++      {"command": "ship:0", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 1},
++      {"command": "ship:2147483647", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 1}
++    ]
++  },
++  {
++    "name": "reapplying-hold-clears-an-unused-allowance",
++    "steps": [
++      {"command": "release-quantity:2", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 2},
++      {"command": "hold", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 0},
++      {"command": "ship:1", "accepted": false, "status": "Packed", "held": true, "remaining": 3, "released": 0},
++      {"command": "release-quantity:3", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 3}
++    ]
++  },
++  {
++    "name": "full-release-clears-allowance-and-shipping-uses-remaining",
++    "steps": [
++      {"command": "release-quantity:1", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 1},
++      {"command": "release", "accepted": true, "status": "Packed", "held": false, "remaining": 3, "released": 0},
++      {"command": "ship:2", "accepted": true, "status": "Packed", "held": false, "remaining": 1, "released": 0},
++      {"command": "ship:2", "accepted": false, "status": "Packed", "held": false, "remaining": 1, "released": 0}
++    ]
++  },
++  {
++    "name": "partial-release-requires-a-hold",
++    "steps": [
++      {"command": "release", "accepted": true, "status": "Packed", "held": false, "remaining": 3, "released": 0},
++      {"command": "release-quantity:1", "accepted": false, "status": "Packed", "held": false, "remaining": 3, "released": 0},
++      {"command": "hold", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 0},
++      {"command": "release-quantity:1", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 1}
++    ]
++  },
++  {
++    "name": "unpack-repeat-and-repack-preserve-allowance",
++    "steps": [
++      {"command": "release-quantity:2", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 2},
++      {"command": "unpack", "accepted": true, "status": "Submitted", "held": true, "remaining": 3, "released": 2},
++      {"command": "unpack", "accepted": true, "status": "Submitted", "held": true, "remaining": 3, "released": 2},
++      {"command": "pack", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 2}
++    ]
++  },
++  {
++    "name": "submitted-order-rejects-hold-release-and-partial-release",
++    "steps": [
++      {"command": "unpack", "accepted": true, "status": "Submitted", "held": true, "remaining": 3, "released": 0},
++      {"command": "hold", "accepted": false, "status": "Submitted", "held": true, "remaining": 3, "released": 0},
++      {"command": "release", "accepted": false, "status": "Submitted", "held": true, "remaining": 3, "released": 0},
++      {"command": "release-quantity:1", "accepted": false, "status": "Submitted", "held": true, "remaining": 3, "released": 0}
++    ]
++  },
++  {
++    "name": "unheld-final-shipment-rejects-hold-and-release",
++    "steps": [
++      {"command": "release", "accepted": true, "status": "Packed", "held": false, "remaining": 3, "released": 0},
++      {"command": "ship:3", "accepted": true, "status": "Shipped", "held": false, "remaining": 0, "released": 0},
++      {"command": "hold", "accepted": false, "status": "Shipped", "held": false, "remaining": 0, "released": 0},
++      {"command": "release", "accepted": false, "status": "Shipped", "held": false, "remaining": 0, "released": 0}
++    ]
++  },
++  {
++    "name": "held-final-shipment-rejects-unpack-and-partial-release",
++    "steps": [
++      {"command": "release-quantity:3", "accepted": true, "status": "Packed", "held": true, "remaining": 3, "released": 3},
++      {"command": "ship:3", "accepted": true, "status": "Shipped", "held": true, "remaining": 0, "released": 0},
++      {"command": "unpack", "accepted": false, "status": "Shipped", "held": true, "remaining": 0, "released": 0},
++      {"command": "release-quantity:1", "accepted": false, "status": "Shipped", "held": true, "remaining": 0, "released": 0}
++    ]
++  }
++]
+--- /dev/null
++++ b/tests/Lifecycle/Lifecycle.csproj
+@@ -0,0 +1,9 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++  <ItemGroup>
++    <FrameworkReference Include="Microsoft.AspNetCore.App" />
++    <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
++  </ItemGroup>
++</Project>
+--- /dev/null
++++ b/tests/Lifecycle/Program.cs
+@@ -0,0 +1,62 @@
++using System.Text.Json;
++using Fulfillment.Application;
++
++if (args.Length != 1)
++    throw new ArgumentException("Pass the path to lifecycle-tests.json.");
++
++var cases = JsonSerializer.Deserialize<LifecycleCase[]>(
++    File.ReadAllText(args[0]), new JsonSerializerOptions(JsonSerializerDefaults.Web))
++    ?? throw new InvalidDataException("Expected a JSON array.");
++if (cases.Length is < 1 or > 12)
++    throw new InvalidDataException("Expected 1 to 12 cases.");
++
++var names = new HashSet<string>(StringComparer.Ordinal);
++var failures = 0;
++var stepCount = 0;
++foreach (var test in cases)
++{
++    if (string.IsNullOrWhiteSpace(test.Name) || !names.Add(test.Name) ||
++        test.Steps.Length is < 1 or > 4)
++        throw new InvalidDataException($"Invalid case {test.Name}.");
++
++    var order = new Order(test.Name, OrderStatus.Packed, ShippingHold: true, Remaining: 3, Released: 0);
++    foreach (var expected in test.Steps)
++    {
++        stepCount++;
++        var parts = expected.Command.Split(':');
++        var (command, quantity) = parts switch
++        {
++            ["pack"] => (OrderCommand.Pack, 1),
++            ["unpack"] => (OrderCommand.Unpack, 1),
++            ["hold"] => (OrderCommand.Hold, 1),
++            ["release"] => (OrderCommand.Release, 1),
++            ["ship", var value] => (OrderCommand.Ship, ParseQuantity(value)),
++            ["release-quantity", var value] => (OrderCommand.ReleaseQuantity, ParseQuantity(value)),
++            _ => throw new InvalidDataException($"Unknown command {expected.Command}.")
++        };
++
++        var next = order.Apply(command, quantity);
++        order = next ?? order;
++        var actual = new Step(expected.Command, next is not null, order.Status.ToString(),
++            order.ShippingHold, order.Remaining, order.Released);
++
++        if (actual != expected)
++        {
++            Console.Error.WriteLine($"{test.Name}: expected {expected}; got {actual}");
++            failures++;
++        }
++    }
++}
++
++Console.WriteLine($"{cases.Length} cases, {stepCount} steps, {failures} failures.");
++return failures == 0 ? 0 : 1;
++
++static int ParseQuantity(string value) => value switch
++{
++    "-1" or "0" or "1" or "2" or "3" or "4" or "2147483647" =>
++        int.Parse(value, System.Globalization.CultureInfo.InvariantCulture),
++    _ => throw new InvalidDataException($"Invalid quantity {value}.")
++};
++
++sealed record LifecycleCase(string Name, Step[] Steps);
++sealed record Step(string Command, bool Accepted, string Status, bool Held, int Remaining, int Released);
+--- /dev/null
++++ b/tests/Lifecycle/packages.lock.json
+@@ -0,0 +1,27 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Npgsql": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w==",
++        "dependencies": {
++          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
++        }
++      },
++      "Stateless": {
++        "type": "Transitive",
++        "resolved": "5.21.0",
++        "contentHash": "cGu7h9sZWPQAWk4smHoXsHl9tVZB53q4vEQo6if5lk0aooEZrkGlL3/+D8bxw+QRsUBDD00ybxFUFmnuwKG6qA=="
++      },
++      "fulfillment.application": {
++        "type": "Project",
++        "dependencies": {
++          "Npgsql": "[10.0.3, 10.0.3]",
++          "Stateless": "[5.21.0, 5.21.0]"
++        }
++      }
++    }
++  }
++}
