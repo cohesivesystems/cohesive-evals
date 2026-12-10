@@ -87,7 +87,7 @@ def exercise(name, migrate):
 
 
 @contextmanager
-def compiled_host(work, *, environment=None):
+def compiled_host(work, *, environment=None, image=SDK):
     """Build a participant in an isolated SDK container and yield the host and its build result."""
     name = "release-grade-" + secrets.token_hex(6)
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "none", "--read-only",
@@ -95,7 +95,7 @@ def compiled_host(work, *, environment=None):
         "--tmpfs", "/tmp:rw,exec,mode=1777", "--tmpfs", "/home/app:uid=1654,gid=1654,mode=700",
         "-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget", "-e", "ConnectionStrings__Orders="+CONNECTION,
         *(option for key,value in (environment or {}).items() for option in ("-e",f"{key}={value}")),
-        "-v", f"{work}:/input:ro", SDK, "sleep", "infinity"], check=True, stdout=subprocess.DEVNULL)
+        "-v", f"{work}:/input:ro", image, "sleep", "infinity"], check=True, stdout=subprocess.DEVNULL)
     try:
         subprocess.run(["docker", "exec", name, "mkdir", "/tmp/work"], check=True)
         command(name, "cp", "-R", "/input/.", ".")

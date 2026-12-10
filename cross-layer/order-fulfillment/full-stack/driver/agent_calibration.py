@@ -77,7 +77,7 @@ async def socket_bridge(container, reader, writer):
 
 
 @asynccontextmanager
-async def controller(work, binary, model, mcp, *, writable=False, extra_args=()):
+async def controller(work, binary, model, mcp, *, writable=False, extra_args=(), image=SDK):
     """Yield a capability-checked controller bound exclusively to the participant container."""
     container = "order-author-" + secrets.token_hex(6)
     token = secrets.token_urlsafe(32)
@@ -86,7 +86,7 @@ async def controller(work, binary, model, mcp, *, writable=False, extra_args=())
                         "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1654:1654",
                         "--pids-limit", "256", "--memory", "3g", "--cpus", "2",
                         "--tmpfs", "/tmp:rw,exec,mode=1777", "--tmpfs", "/home/app:uid=1654,gid=1654,mode=700",
-                        *extra_args, "-v", f"{binary}:/tools/exec-server:ro", "-v", f"{work}:/work:{'rw' if writable else 'ro'}", "-w", "/work", SDK,
+                        *extra_args, "-v", f"{binary}:/tools/exec-server:ro", "-v", f"{work}:/work:{'rw' if writable else 'ro'}", "-w", "/work", image,
                         "/tools/exec-server", "--listen", "ws://127.0.0.1:8765", "--ws-auth", "capability-token",
                         "--ws-token-sha256", hashlib.sha256(token.encode()).hexdigest()], check=True, stdout=subprocess.DEVNULL)
         stack.callback(subprocess.run, ["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
