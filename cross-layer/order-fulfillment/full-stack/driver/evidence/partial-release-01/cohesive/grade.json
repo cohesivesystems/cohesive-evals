@@ -1,0 +1,421 @@
+{
+  "kind": "behavioral",
+  "passed": [
+    "0.2.ship.status",
+    "missing-0",
+    "1.3.unpack.status",
+    "1.4.pack.status",
+    "1.5.hold.status",
+    "1.6.ship.status",
+    "1.7.release.status",
+    "1.8.ship.status",
+    "missing-1"
+  ],
+  "failures": [
+    {
+      "assertion": "open-0",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 0
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "0.0.release-quantity.status",
+      "expected": 200,
+      "observed": 404
+    },
+    {
+      "assertion": "0.0.release-quantity.body",
+      "expected": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": true,
+        "remaining": 3,
+        "released": 2
+      },
+      "observed": null
+    },
+    {
+      "assertion": "0.0.release-quantity.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 2
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "0.1.ship.status",
+      "expected": 200,
+      "observed": 409
+    },
+    {
+      "assertion": "0.1.ship.body",
+      "expected": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 1
+      },
+      "observed": {
+        "code": "NotShippable"
+      }
+    },
+    {
+      "assertion": "0.1.ship.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "0.2.ship.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "open-1",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.0.release-quantity.status",
+      "expected": 400,
+      "observed": 404
+    },
+    {
+      "assertion": "1.0.release-quantity.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.1.release-quantity.status",
+      "expected": 400,
+      "observed": 404
+    },
+    {
+      "assertion": "1.1.release-quantity.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.2.release-quantity.status",
+      "expected": 409,
+      "observed": 404
+    },
+    {
+      "assertion": "1.2.release-quantity.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.3.unpack.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Submitted",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Submitted",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.4.pack.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.5.hold.body",
+      "expected": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": true,
+        "remaining": 2,
+        "released": 0
+      },
+      "observed": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": true,
+        "remaining": 3
+      }
+    },
+    {
+      "assertion": "1.5.hold.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 0
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.6.ship.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 0
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": true,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.7.release.body",
+      "expected": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": false,
+        "remaining": 2,
+        "released": 0
+      },
+      "observed": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": false,
+        "remaining": 3
+      }
+    },
+    {
+      "assertion": "1.7.release.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": false,
+          "remaining": 2,
+          "released": 0
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": false,
+          "remaining": 3
+        }
+      ]
+    },
+    {
+      "assertion": "1.8.ship.body",
+      "expected": {
+        "id": "legacy",
+        "status": "Shipped",
+        "held": false,
+        "remaining": 0,
+        "released": 0
+      },
+      "observed": {
+        "id": "legacy",
+        "status": "Packed",
+        "held": false,
+        "remaining": 1
+      }
+    },
+    {
+      "assertion": "1.8.ship.persisted",
+      "expected": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Shipped",
+          "held": false,
+          "remaining": 0,
+          "released": 0
+        }
+      ],
+      "observed": [
+        200,
+        {
+          "id": "legacy",
+          "status": "Packed",
+          "held": false,
+          "remaining": 1
+        }
+      ]
+    }
+  ]
+}

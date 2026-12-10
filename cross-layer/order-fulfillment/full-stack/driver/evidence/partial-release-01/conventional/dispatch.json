@@ -1,0 +1,31 @@
+{
+  "arm": "conventional",
+  "model": "gpt-6.2-sol",
+  "seconds": 2700,
+  "tokens": 100000,
+  "packet": "# Release part of a held order\n\nA packed order can be on shipping hold. A supervisor needs to authorize some of its remaining units for shipment while keeping the rest on hold. This must work on orders already held in the warehouse before deployment.\n\nExpose POST /orders/{id}/release-quantity with a JSON body containing an integer quantity. A grant adds to the current allowance. Grant only a positive quantity on a packed, held order, up to the remaining units that have no allowance yet. Shipping a positive authorized quantity consumes that allowance and decreases the remaining units by the same amount. On an unheld order, keep ordinary shipping behavior. Applying a hold again or fully releasing it clears any partial allowance. Preserve the allowance through restart and unpack/repack.\n\nThe shipping read and successful shipping, hold, release and partial-release responses include id, status, held, remaining and released. Existing orders start with released equal to zero. A missing order returns 404. Return 400 for a nonpositive requested quantity, 409 for a lifecycle or quantity-limit conflict, and preserve state on rejection. Keep all other published behavior. Supply any migration and its invocation as part of the submission. Applying it twice must preserve the data.\n\nAn example starts with a held, packed order with three remaining. Grant two, ship one, then read one released and two remaining. Trying to ship two now must leave that order unchanged. Deliver the application changes and tests. You have 45 minutes and 100,000 model tokens, whichever limit is reached first.\n\nYour writable application is in /work. The old database is running on loopback and its connection string\nis in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration\ninvocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test\nprojects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.\n",
+  "databaseSha256": "6b6104a80b5fd21054946ad4f17dacb6fef8129dedb0c84da2efbf182350c83f",
+  "source": {
+    "CONTRACT.md": "196435ee0e724c7af9f5fdb54194c98243753e7bea375f80d7e7adb3e1a2cd84",
+    "Directory.Build.props": "367185d34eedc40df516835650552ad7c22e1cce937f93038a3ed675c582fe9c",
+    "NuGet.config": "2d508b7689686876dbe9b8193c4fffa8bba8da190fa126b0c50d83425d2ff779",
+    "global.json": "30fdf1d1d5cfadd6447ab39d18cc5eec405cf1a5ec5b2e4b1d228a6fe757846d",
+    "packages/Npgsql.10.0.3.nupkg": "75d0970923a8c9fcbbd37e4ebe72fee0b10362a1e36723e86777df1b6728316d",
+    "packages/Stateless.5.21.0.nupkg": "55ac0d9298b348e1a1e05451c8e8843cae96c5099e83f610f0711263fed2300b",
+    "schemas.json": "6a9892e0ff5838b89912adaba4d8ff1417a69d79e6cd7750bbc5566f850c2f68",
+    "seed.schema.json": "ac63f185217c11c02594330143c0452ae5f50e076bea57aa0073ef173e5b463c",
+    "src/Fulfillment.Application/Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
+    "src/Fulfillment.Application/Domain.cs": "479a4cebca8dbf70d27bec9463d436c3b66ea8223356e949b48a2d460261b029",
+    "src/Fulfillment.Application/Fulfillment.Application.csproj": "8943d6a4fc636e4966ec30b3262dc374d2ecdcdb486ed1137c246f686b884c44",
+    "src/Fulfillment.Application/FulfillmentBackend.cs": "18c878161b6bbb26c1abf39b4f090aa1890d1388de3bd1c5ab17ac9a18b7b0cd",
+    "src/Fulfillment.Application/FulfillmentResults.cs": "7edec12c3cfd25873a327ba0753b433bb62cd66a3a4aa9a70e342d9f752ca25f",
+    "src/Fulfillment.Application/OperationQueue.cs": "2900fd73d40df61bf4bd458c66b21fa72fef37dddb3227df18b8873bcc712d13",
+    "src/Fulfillment.Application/OrderStore.cs": "0757a4c76e821f4bd6b903c3c36370abb5bdb7328f89e475240fc9fdd81c79d6",
+    "src/Fulfillment.Application/Program.cs": "b5cdc52ae353a70690ea39e7b3276b1004a2ad497ee47d655c2eeb0dad0c643d",
+    "src/Fulfillment.Application/QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
+    "src/Fulfillment.Application/ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
+    "src/Fulfillment.Application/Seeding.cs": "ad0e29c2e464b9fe8501b5a6fec373e5931ef70d762cd79da4ddd4ca4017576b",
+    "src/Fulfillment.Application/packages.lock.json": "5c352ab29eaf8f5d7137568d1a1c1d32d9a3902a068a46b09660b38554d9f320"
+  },
+  "controller": "codex-cli 0.169.0"
+}

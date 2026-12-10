@@ -18,10 +18,9 @@ var output = SemanticWorkspaceExport.WriteDocuments(root, "artifacts/development
     var process = new FulfillmentProcess(domain);
     var queries = new FulfillmentQueries(domain);
     var requests = new[] { queries.OrderDetails.CompilationRequest, queries.ReservationAvailability.CompilationRequest };
-    var executions = new[] { domain.OrderTransitions.Submit.Document, domain.OrderTransitions.Cancel.Document,
-        domain.OrderTransitions.Pack.Document, domain.OrderTransitions.Unpack.Document, domain.OrderTransitions.ChangeHold.Document,
-        domain.OrderTransitions.Ship.Document, domain.InventoryTransitions.SetLimit.Document, domain.InventoryTransitions.Reserve.Document,
-        domain.InventoryTransitions.Release.Document, domain.ReservationTransitions.Create.Document, process.Definition.Document };
+    ExecutionDefinitionDocument[] executions = [.. SemanticWorkspaceExport.ExecutionMembers(domain.OrderTransitions),
+        .. SemanticWorkspaceExport.ExecutionMembers(domain.InventoryTransitions),
+        .. SemanticWorkspaceExport.ExecutionMembers(domain.ReservationTransitions), process.Definition.Document];
     var options = RelationQueryJsonSerializer.CreateOptions();
     var entities = domain.Definition.Entities;
     var shapes = requests.SelectMany(r => r.ShapeDocuments)

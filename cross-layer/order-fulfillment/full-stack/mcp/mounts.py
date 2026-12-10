@@ -10,7 +10,7 @@ IMAGE = "mcr.microsoft.com/dotnet/aspnet@sha256:f1126d438ccc359f51cc6d4701a8deae
 
 def configure(workspaces, feed):
     """Verify the tool package and expose only the on-arm workspace to the read-only server."""
-    name = "Cohesive.Adapters.Mcp.Development.0.1.0-eval.e1201f16.nupkg"
+    name = "Cohesive.Adapters.Mcp.Development.0.1.0-eval.b38e6b49.nupkg"
     expected = dict(line.split()[::-1] for line in (feed / "development-tools.sha256").read_text().splitlines())
     package = feed / name
     if hashlib.sha256(package.read_bytes()).hexdigest() != expected[name]:

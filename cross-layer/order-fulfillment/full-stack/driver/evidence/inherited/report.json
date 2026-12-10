@@ -1,0 +1,38 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "conventional": {
+      "snapshot": "conventional.dump",
+      "sha256": "6b6104a80b5fd21054946ad4f17dacb6fef8129dedb0c84da2efbf182350c83f",
+      "assertions": [
+        "pack",
+        "hold",
+        "restored-held-order",
+        "restored-order-denies-shipping",
+        "rejection-preserves-state"
+      ]
+    },
+    "cohesive": {
+      "snapshot": "cohesive.dump",
+      "sha256": "ea4506ab1875c1b81441bb0df4028be86dfbd6c30574a269a146a48d29b1d391",
+      "assertions": [
+        "pack",
+        "hold",
+        "restored-held-order",
+        "restored-order-denies-shipping",
+        "rejection-preserves-state"
+      ]
+    },
+    "cohesive-mcp": {
+      "snapshot": "cohesive.dump",
+      "sha256": "ea4506ab1875c1b81441bb0df4028be86dfbd6c30574a269a146a48d29b1d391",
+      "assertions": [
+        "restored-held-order",
+        "restored-order-denies-shipping",
+        "rejection-preserves-state"
+      ]
+    }
+  }
+}
