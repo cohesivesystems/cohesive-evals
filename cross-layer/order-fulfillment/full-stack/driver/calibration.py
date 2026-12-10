@@ -2,14 +2,12 @@
 
 import argparse
 from collections import Counter
-import gzip
-import json
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals.evidence import dump, sha
+from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from cohesive_evals.fulfillment_history import ARMS, inventory
-from budget import CALIBRATION, ORIGINAL, Meter
+from budget import CALIBRATION, ORIGINAL, Meter, token_update, uncached
 
 HERE = Path(__file__).resolve().parent
 GRAPH = HERE.parents[1] / "graph-v1.json"
@@ -21,17 +19,15 @@ def replay(trace, session, policy):
     alternate = Meter(ORIGINAL if policy == CALIBRATION else CALIBRATION)
     tools = Counter()
     terminal = None
-    with gzip.open(trace) as stream:
-        for line in stream:
-            event = json.loads(line)
-            params = event.get("params", {})
-            if event["method"] == "thread/tokenUsage/updated":
-                meter.update(params["tokenUsage"]["total"], params["tokenUsage"].get("last"))
-                alternate.update(meter.usage)
-            elif event["method"] == "item/completed":
-                tools[params["item"]["type"]] += 1
-            elif event["method"] == "turn/completed":
-                terminal = params["turn"]["status"]
+    for event in trace_events(trace):
+        update = token_update(event)
+        if update is not None:
+            meter.update(*update)
+            alternate.update(*update)
+        elif event["method"] == "item/completed":
+            tools[event["params"]["item"]["type"]] += 1
+        elif event["method"] == "turn/completed":
+            terminal = event["params"]["turn"]["status"]
     if session["stop"] == "wall-budget" and session["elapsedSeconds"] < 2700:
         raise ValueError(f"Premature wall stop at {trace}")
     if meter.usage != session["usage"]:
@@ -59,7 +55,7 @@ def history():
         if sha(trace) != row["traceSha256"]:
             raise ValueError("Unexpected historical trace")
         row.update(replay(trace, row, ORIGINAL))
-    costs = [CALIBRATION.charge(row["usage"]) for row in rows]
+    costs = [uncached(row["usage"]) for row in rows]
     return dict(sessions=len(rows), minCharged=min(costs), medianCharged=median(costs),
                 maxCharged=max(costs), minUpdates=min(row["updates"] for row in rows),
                 maxUpdates=max(row["updates"] for row in rows),
@@ -68,7 +64,7 @@ def history():
 
 def measurements(fresh, arm, session):
     """Validate the final database and recompute every meter field from the controller trace."""
-    if sha(fresh / "database.dump") != json.loads((fresh / "checkpoint.json").read_bytes())["databaseSha256"]:
+    if sha(fresh / "database.dump") != read_json(fresh / "checkpoint.json")["databaseSha256"]:
         raise ValueError(f"Unmatched final database for {arm}")
     counts = replay(fresh / "events.jsonl.gz", session, CALIBRATION)
     if arm != "cohesive-mcp" and counts["mcp"]:
@@ -82,7 +78,7 @@ def measurements(fresh, arm, session):
 
 def submitted_result(fresh):
     """Report a participant suite's first failing command separately from the HTTP result."""
-    tests = json.loads((fresh / "submitted-tests.json").read_bytes())
+    tests = read_json(fresh / "submitted-tests.json")
     if tests == {"kind": "missing"} and fresh.parent.name in ("remainder", "ranked"):
         return "missing"
     # A submitted script may own its restore and build. Its exit code only
@@ -109,17 +105,17 @@ def rehearsal(root, arm):
     """Bind a fresh run to the matching source, archive, task, controller and tool inventory."""
     old = HERE / "evidence/partial-release-01" / arm
     fresh = root / arm
-    dispatch = json.loads((fresh / "dispatch.json").read_bytes())
-    expected = json.loads((old / "dispatch.json").read_bytes())
+    dispatch = read_json(fresh / "dispatch.json")
+    expected = read_json(old / "dispatch.json")
     task = (HERE / "partial-release.md").read_text()
     expected.update(tokens=CALIBRATION.limit, tokenPolicy=CALIBRATION.name,
                     packet=CALIBRATION.prompt(task) + expected["packet"].removeprefix(task))
-    session = json.loads((fresh / "session.json").read_bytes())
-    before = json.loads((old / "session.json").read_bytes())
+    session = read_json(fresh / "session.json")
+    before = read_json(old / "session.json")
     if dispatch != expected or session["tools"] != before["tools"]:
         raise ValueError(f"Unmatched rehearsal for {arm}")
     counts = measurements(fresh, arm, session)
-    grade = json.loads((fresh / "grade.json").read_bytes())
+    grade = read_json(fresh / "grade.json")
     submitted = submitted_result(fresh)
     return dict(arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"],
                 submittedTests=submitted,
@@ -137,13 +133,13 @@ def report(root):
 
 def grade_summary(path):
     """Count named successful observations only on a complete run, preserving failure kinds."""
-    grade = json.loads(path.read_bytes())
+    grade = read_json(path)
     result = dict(kind=grade["kind"])
     # Legacy readiness failures were folded into setup. Require a separate, reviewed
     # reproduction before assigning an application startup failure to a participant.
     evidence = path.with_name("startup.json")
     if path.name == "grade.json" and evidence.exists():
-        review = json.loads(evidence.read_bytes())
+        review = read_json(evidence)
         if (grade["kind"] != "setup" or review["kind"] != "startup" or not review["reason"]
                 or not review["diagnostic"] or review["exitCode"] in (0, 124)):
             raise ValueError(f"Unconfirmed startup classification at {path}")
@@ -186,22 +182,22 @@ def checked_session(root, stage, arm, plan, packet):
         raise ValueError(f"Changed database for {stage}/{arm}")
     if arm == "cohesive-mcp" and seed != dict(plan["arms"]["cohesive"], arm=arm):
         raise ValueError(f"Different native inputs at {stage}")
-    dispatch = json.loads((folder / "dispatch.json").read_bytes())
-    session = json.loads((folder / "session.json").read_bytes())
+    dispatch = read_json(folder / "dispatch.json")
+    session = read_json(folder / "session.json")
     previous = HERE / "evidence/budget-01" / arm
-    expected = json.loads((previous / "dispatch.json").read_bytes())
+    expected = read_json(previous / "dispatch.json")
     expected.update(source=seed["source"], databaseSha256=seed["databaseSha256"],
                     packet=CALIBRATION.prompt(packet.read_text()) + (root / "guidance.txt").read_text())
     if arm == "cohesive-mcp":
         expected["packet"] += (root / "refresh.txt").read_text()
-    if dispatch != expected or session["tools"] != json.loads((previous / "session.json").read_bytes())["tools"]:
+    if dispatch != expected or session["tools"] != read_json(previous / "session.json")["tools"]:
         raise ValueError(f"Dispatch drift for {stage}/{arm}")
     return session
 
 
 def followup(root):
     """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
-    pins = json.loads((root / "inputs.json").read_bytes())
+    pins = read_json(root / "inputs.json")
     if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (CALIBRATION.name, CALIBRATION.limit, 2700):
         raise ValueError("Unexpected budget policy")
     verify_dependencies(pins)
@@ -215,7 +211,7 @@ def followup(root):
             folder = root / stage / arm
             session = checked_session(root, stage, arm, plan, packet)
             counts = measurements(folder, arm, session)
-            retained = json.loads((folder / "offline.json").read_bytes())
+            retained = read_json(folder / "offline.json")
             submitted = submitted_result(folder)
             patch = (folder / "submission.patch").read_text()
             row = dict(task=stage, arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"],

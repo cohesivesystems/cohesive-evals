@@ -1,6 +1,7 @@
 """Qualify cumulative metering and the real interruption path using synthetic controller events."""
 
 import asyncio
+from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,9 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from author_session import observe
-from budget import CALIBRATION, GROWTH, ORIGINAL, Meter
-from budget_replay import replay
-from transcripts import write_csv
+from budget import CALIBRATION, GROWTH, ORIGINAL, OUTPUT, Meter, token_update
 
 
 def usage(inputs, cached, output):
@@ -51,15 +50,31 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "consecutive"):
                 Meter(GROWTH).update(usage(300, 0, 2), last)
 
-    def test_replay(self):
-        """Every archived prefix must reproduce the report with cold and warm cache labels."""
-        rows = replay()
-        self.assertEqual(95, len(rows))
-        with TemporaryDirectory() as tmp:
-            target = Path(tmp) / "sessions.csv"
-            write_csv(target, rows)
-            frozen = Path(__file__).parent / "evidence/budget-replay/sessions.csv"
-            self.assertEqual(frozen.read_bytes(), target.read_bytes())
+    def test_alternative_thresholds(self):
+        """Threshold changes and renamed policies retain their step and first crossing."""
+        growth = Meter(replace(GROWTH, name="trial", limit=40))
+        output = Meter(replace(OUTPUT, limit=15))
+        for total, last in ((usage(100, 0, 5), usage(100, 0, 5)),
+                            (usage(240, 0, 10), usage(140, 0, 5)),
+                            (usage(390, 0, 20), usage(150, 0, 10))):
+            growth.update(total, last)
+            output.update(total, last)
+        self.assertEqual((2, 60), (growth.crossing, growth.charged))
+        self.assertEqual((3, 20), (output.crossing, output.charged))
+
+    def test_legacy_usage_without_last(self):
+        """Total-only notifications work for legacy policies and fail clearly for growth."""
+        total = usage(100, 50, 5)
+        event = dict(method="thread/tokenUsage/updated", params=dict(tokenUsage=dict(total=total)))
+        update = token_update(event)
+        self.assertIsNone(token_update(dict(method="turn/completed")))
+        self.assertIsNone(token_update(dict(id=1, result={})))
+        for policy, expected in ((ORIGINAL, 105), (CALIBRATION, 55)):
+            meter = Meter(policy)
+            meter.update(*update)
+            self.assertEqual(expected, meter.charged)
+        with self.assertRaisesRegex(ValueError, "tokenUsage.last"):
+            Meter(GROWTH).update(*update)
 
     async def test_growth_interrupt(self):
         """Enforce the same cutoff on both cache extremes through the actual turn controller."""

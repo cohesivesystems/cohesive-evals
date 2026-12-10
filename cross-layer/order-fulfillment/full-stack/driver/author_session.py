@@ -14,7 +14,7 @@ import time
 
 from agent_calibration import controller, rpc
 from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
-from budget import CALIBRATION, GROWTH, ORIGINAL, Meter
+from budget import CALIBRATION, GROWTH, ORIGINAL, USAGE_EVENT, Meter, token_update
 from participant import SDK, files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
@@ -64,14 +64,13 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL):
                 while raw := await app.stdout.readline():
                     event = json.loads(raw)
                     method = event.get("method")
-                    if method in ("item/completed", "thread/tokenUsage/updated", "turn/completed", "error"):
+                    if method in ("item/completed", USAGE_EVENT, "turn/completed", "error"):
                         log.write(json.dumps(event) + "\n")
                         log.flush()
-                    if method == "thread/tokenUsage/updated":
-                        usage = event["params"]["tokenUsage"]
-                        if meter.update(usage["total"], usage.get("last")):
-                            reason = "token-budget"
-                            break
+                    update = token_update(event)
+                    if update is not None and meter.update(*update):
+                        reason = "token-budget"
+                        break
                     if method == "turn/completed":
                         reason = event["params"]["turn"]["status"]
                         break

@@ -2,12 +2,12 @@
 
 import argparse
 import csv
-import gzip
-import json
+from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from budget import CALIBRATION, GROWTH, ORIGINAL, Meter
-from cohesive_evals.evidence import sha
+from budget import CALIBRATION, GROWTH, ORIGINAL, OUTPUT, Meter, token_updates
+from cohesive_evals.evidence import read_json, sha
 from transcripts import ROOT, write_csv
 
 
@@ -17,7 +17,7 @@ def inventory():
         for row in csv.DictReader(stream):
             yield row["cohort"], row
     for pilot in ("environment-01", "discovery-01"):
-        for row in json.loads((ROOT / pilot / "report.json").read_bytes())["sessions"]:
+        for row in read_json(ROOT / pilot / "report.json")["sessions"]:
             yield pilot, row
 
 
@@ -28,28 +28,19 @@ def compare(pilot, row):
         raise ValueError(f"Transcript drift at {path}")
     gross, cached, growth = Meter(ORIGINAL), Meter(CALIBRATION), Meter(GROWTH)
     cold, warm = Meter(GROWTH), Meter(GROWTH)
-    # Smaller thresholds and an output-only rule show sensitivity on the very same prefix.
-    crossings = dict(growth40k=None, growth50k=None, output15k=None)
-    with gzip.open(path) as stream:
-        for raw in stream:
-            event = json.loads(raw)
-            if event["method"] != "thread/tokenUsage/updated":
-                continue
-            usage = event["params"]["tokenUsage"]
-            for meter in (gross, cached, growth):
-                meter.update(usage["total"], usage["last"])
-            # Change only cache labels, keeping the same input and output at every boundary.
-            for shadow, hit in ((cold, False), (warm, True)):
-                total, last = usage["total"], usage["last"]
-                shadow.update(dict(total, cachedInputTokens=total["inputTokens"] if hit else 0),
-                              dict(last, cachedInputTokens=last["inputTokens"] if hit else 0))
-                if shadow.summary() != growth.summary():
-                    raise ValueError(f"Cache-dependent growth at {path}")
-            for key, reached in (("growth40k", growth.charged >= 40_000),
-                                 ("growth50k", growth.charged >= 50_000),
-                                 ("output15k", growth.usage["outputTokens"] >= 15_000)):
-                if reached and crossings[key] is None:
-                    crossings[key] = growth.updates
+    alternatives = dict(growth40k=Meter(replace(GROWTH, limit=40_000)),
+                        growth50k=Meter(replace(GROWTH, limit=50_000)),
+                        output15k=Meter(OUTPUT))
+    for total, last in token_updates(path):
+        for meter in (gross, cached, growth, *alternatives.values()):
+            meter.update(total, last)
+        # Use the verified request counters. A repeated notification can omit last.
+        request = growth.delta
+        for shadow, hit in ((cold, False), (warm, True)):
+            shadow.update(dict(total, cachedInputTokens=total["inputTokens"] if hit else 0),
+                          dict(request, cachedInputTokens=request["inputTokens"] if hit else 0))
+            if shadow.summary() != growth.summary():
+                raise ValueError(f"Cache-dependent growth at {path}")
     actual = gross if pilot == "historical" else cached
     if (cached.charged != int(row["counted"]) or actual.updates != int(row["updates"])
             or actual.crossing != (actual.updates if row["stop"] == "token-budget" else None)):
@@ -58,7 +49,7 @@ def compare(pilot, row):
                 updates=actual.updates, gross=gross.charged, uncachedPlusOutput=cached.charged,
                 output=growth.usage["outputTokens"], growthPlusOutput=growth.charged,
                 gross100k=gross.crossing, uncached60k=cached.crossing, growth60k=growth.crossing,
-                **crossings, trace=row["trace"])
+                **{key: meter.crossing for key, meter in alternatives.items()}, trace=row["trace"])
 
 
 def replay():
@@ -69,7 +60,24 @@ def replay():
     return rows
 
 
+def check_archive():
+    """Audit every archived prefix and require byte-for-byte agreement with the frozen CSV."""
+    rows = replay()
+    with TemporaryDirectory() as tmp:
+        actual = Path(tmp) / "sessions.csv"
+        write_csv(actual, rows)
+        if actual.read_bytes() != (ROOT / "budget-replay/sessions.csv").read_bytes():
+            raise ValueError("Replayed budget results differ from the frozen report")
+    print(f"Verified {len(rows)} sessions and {sum(row['updates'] for row in rows)} updates.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    write_csv(parser.parse_args().output, replay())
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true", help="Verify the frozen report without overwriting it")
+    mode.add_argument("output", type=Path, nargs="?")
+    args = parser.parse_args()
+    if args.check:
+        check_archive()
+    else:
+        write_csv(args.output, replay())

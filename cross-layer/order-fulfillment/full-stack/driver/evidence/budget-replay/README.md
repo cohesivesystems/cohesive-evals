@@ -33,9 +33,10 @@ From the repository root, audit the frozen reports and replay without model call
 d=cross-layer/order-fulfillment/full-stack/driver
 export PYTHONPATH="$PWD:$PWD/$d"
 python3.13 -m unittest discover -s "$d"
-python3.13 "$d/budget_replay.py" /tmp/budget-crossings.csv
-cmp /tmp/budget-crossings.csv "$d/evidence/budget-replay/sessions.csv"
+python3.13 "$d/budget_replay.py" --check
 ```
+
+The separate `--check` command replays all 95 sessions and compares the CSV byte for byte. Pass an output path instead to inspect a fresh report.
 
 Columns ending in k give the first one-based usage update reaching that threshold. Blank means unobserved. Trace paths are relative to [full-stack](../../../). Each checksum comes from the prior transcript inventory or pilot report.
 
