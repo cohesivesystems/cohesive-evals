@@ -1,4 +1,4 @@
-"""Replay archived counters and audit matched partial-release rehearsals without scoring the stacks."""
+"""Replay archived counters and audit budget rehearsals separately from framework scores."""
 
 import argparse
 from collections import Counter
@@ -66,6 +66,36 @@ def history():
                 reachedCandidate=sum(row["otherPolicyFirstCrossing"] is not None for row in rows))
 
 
+def measurements(fresh, arm, session):
+    """Validate the final database and recompute every meter field from the controller trace."""
+    if sha(fresh / "database.dump") != json.loads((fresh / "checkpoint.json").read_bytes())["databaseSha256"]:
+        raise ValueError(f"Unmatched final database for {arm}")
+    counts = replay(fresh / "events.jsonl.gz", session, CALIBRATION)
+    if arm != "cohesive-mcp" and counts["mcp"]:
+        raise ValueError(f"Unexpected semantic call for {arm}")
+    if session["budget"] != {
+        k: counts[k] for k in ("charged", "overrun", "updates", "firstCrossing")
+    }:
+        raise ValueError(f"Meter mismatch for {arm}")
+    return counts
+
+
+def submitted_result(fresh):
+    """Report a participant suite's first failing command separately from the HTTP result."""
+    tests = json.loads((fresh / "submitted-tests.json").read_bytes())
+    if tests == {"kind": "missing"} and fresh.parent.name in ("remainder", "ranked"):
+        return "missing"
+    stages = ["restore", "build", "run"]
+    if not tests or [t["command"][1] for t in tests] != stages[:len(tests)] or any(
+        t["exitCode"] for t in tests[:-1]
+    ):
+        raise ValueError(f"Invalid submitted test sequence at {fresh}")
+    failed = tests[-1]["exitCode"] != 0
+    if not failed and len(tests) != len(stages):
+        raise ValueError(f"Incomplete submitted tests at {fresh}")
+    return tests[-1]["command"][1] + "-failed" if failed else "passed"
+
+
 def rehearsal(root, arm):
     """Bind a fresh run to the matching source, archive, task, controller and tool inventory."""
     old = HERE / "evidence/partial-release-01" / arm
@@ -79,27 +109,11 @@ def rehearsal(root, arm):
     before = json.loads((old / "session.json").read_bytes())
     if dispatch != expected or session["tools"] != before["tools"]:
         raise ValueError(f"Unmatched rehearsal for {arm}")
-    if sha(fresh / "database.dump") != json.loads((fresh / "checkpoint.json").read_bytes())["databaseSha256"]:
-        raise ValueError(f"Unmatched final database for {arm}")
-    counts = replay(fresh / "events.jsonl.gz", session, CALIBRATION)
-    if arm != "cohesive-mcp" and counts["mcp"]:
-        raise ValueError(f"Unexpected semantic call for {arm}")
-    if session["budget"] != {
-        k: counts[k] for k in ("charged", "overrun", "updates", "firstCrossing")
-    }:
-        raise ValueError(f"Meter mismatch for {arm}")
+    counts = measurements(fresh, arm, session)
     grade = json.loads((fresh / "grade.json").read_bytes())
-    tests = json.loads((fresh / "submitted-tests.json").read_bytes())
-    stages = ["restore", "build", "run"]
-    if not tests or [t["command"][1] for t in tests] != stages[:len(tests)] or any(
-        t["exitCode"] for t in tests[:-1]
-    ):
-        raise ValueError(f"Invalid submitted test sequence for {arm}")
-    failed = tests[-1]["exitCode"] != 0
-    if not failed and len(tests) != len(stages):
-        raise ValueError(f"Incomplete submitted tests for {arm}")
+    submitted = submitted_result(fresh)
     return dict(arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"],
-                submittedTests=tests[-1]["command"][1] + "-failed" if failed else "passed",
+                submittedTests=submitted,
                 usage=session["usage"], **counts, emptyPatch=not (fresh / "submission.patch").stat().st_size,
                 grade=grade["kind"], passed=len(grade["passed"]) if "passed" in grade else None,
                 evidence={p.name: sha(p) for p in sorted(fresh.iterdir()) if p.is_file()})
@@ -112,9 +126,107 @@ def report(root):
                 historicalPrefixes=history(), sessions=[rehearsal(root, arm) for arm in ARMS])
 
 
+def grade_summary(path):
+    """Count named successful observations only on a complete run, preserving failure kinds."""
+    grade = json.loads(path.read_bytes())
+    result = dict(kind=grade["kind"])
+    # Legacy readiness failures were folded into setup. Require a separate, reviewed
+    # reproduction before assigning an application startup failure to a participant.
+    evidence = path.with_name("startup.json")
+    if path.name == "grade.json" and evidence.exists():
+        review = json.loads(evidence.read_bytes())
+        if (grade["kind"] != "setup" or review["kind"] != "startup" or not review["reason"]
+                or not review["diagnostic"] or review["exitCode"] in (0, 124)):
+            raise ValueError(f"Unconfirmed startup classification at {path}")
+        result = dict(kind="startup", originalKind=grade["kind"])
+    elif grade["kind"] == "passed":
+        if "scenarios" in grade:
+            result["checks"] = sum(len(s["checks"]) for s in grade["scenarios"])
+        else:
+            result["checks"] = len(grade["checks"])
+    elif grade["kind"] == "behavioral":
+        result["assertion"] = grade["assertion"]
+    return result
+
+
+def verify_dependencies(pins):
+    """Reject a changed feed, project or lockfile between tasks even if a dispatch matches it."""
+    for arm in ARMS:
+        manifests = []
+        for stage in ("remainder", "ranked"):
+            source = pins["stages"][stage]["arms"][arm]["source"]
+            installed = {k: v for k, v in source.items()
+                         if k.startswith("packages/") or k.endswith((".csproj", "packages.lock.json"))}
+            manifests.append(installed)
+        if not manifests[0] or manifests[0] != manifests[1]:
+            raise ValueError(f"Dependency drift between tasks for {arm}")
+        sdk = [k for k in manifests[0] if k.startswith("packages/Cohesive.")]
+        if (arm != "conventional") != bool(sdk) or any(
+            not k.endswith(f".{pins['sdk'][:8]}.nupkg") for k in sdk
+        ):
+            raise ValueError(f"Unexpected SDK for {arm}")
+
+
+def checked_session(root, stage, arm, plan, packet):
+    """Match a dispatch to the precommitted source, fixture, task and prior tool inventory."""
+    folder = root / stage / arm
+    seed = plan["arms"][arm]
+    native = "cohesive" if arm == "cohesive-mcp" else arm
+    archive = packet.parent / "evidence" / native / "database.dump"
+    if sha(archive) != seed["databaseSha256"]:
+        raise ValueError(f"Changed database for {stage}/{arm}")
+    if arm == "cohesive-mcp" and seed != dict(plan["arms"]["cohesive"], arm=arm):
+        raise ValueError(f"Different native inputs at {stage}")
+    dispatch = json.loads((folder / "dispatch.json").read_bytes())
+    session = json.loads((folder / "session.json").read_bytes())
+    previous = HERE / "evidence/budget-01" / arm
+    expected = json.loads((previous / "dispatch.json").read_bytes())
+    expected.update(source=seed["source"], databaseSha256=seed["databaseSha256"],
+                    packet=CALIBRATION.prompt(packet.read_text()) + (root / "guidance.txt").read_text())
+    if arm == "cohesive-mcp":
+        expected["packet"] += (root / "refresh.txt").read_text()
+    if dispatch != expected or session["tools"] != json.loads((previous / "session.json").read_bytes())["tools"]:
+        raise ValueError(f"Dispatch drift for {stage}/{arm}")
+    return session
+
+
+def followup(root):
+    """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
+    pins = json.loads((root / "inputs.json").read_bytes())
+    if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (CALIBRATION.name, CALIBRATION.limit, 2700):
+        raise ValueError("Unexpected budget policy")
+    verify_dependencies(pins)
+    rows = []
+    for stage in ("remainder", "ranked"):
+        plan = pins["stages"][stage]
+        packet = HERE.parent / stage / "task.md"
+        if sha(packet) != plan["packetSha256"]:
+            raise ValueError(f"Changed request for {stage}")
+        for arm in ARMS:
+            folder = root / stage / arm
+            session = checked_session(root, stage, arm, plan, packet)
+            counts = measurements(folder, arm, session)
+            retained = json.loads((folder / "offline.json").read_bytes())
+            submitted = submitted_result(folder)
+            patch = (folder / "submission.patch").read_text()
+            row = dict(task=stage, arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"],
+                       usage=session["usage"], **counts,
+                       emptyPatch=not patch, instructions="+++ b/SUBMISSION.md" in patch.splitlines(),
+                       submittedTests=submitted,
+                       grade=grade_summary(folder / "grade.json"), offline=retained,
+                       evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
+            if stage == "ranked":
+                row["retainedCancellation"] = grade_summary(folder / "cancellation.json")
+            rows.append(row)
+    return dict(version=1, scope="independent-checkpoint-calibration", sdk=pins["sdk"],
+                inputsSha256=sha(root / "inputs.json"), tokenPolicy=pins["policy"],
+                limit=pins["limit"], wallSeconds=pins["wallSeconds"], sessions=rows)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--followup", action="store_true", help="Audit cancellation and ranked picking")
     args = parser.parse_args()
-    dump(args.output, report(args.root))
+    dump(args.output, followup(args.root) if args.followup else report(args.root))

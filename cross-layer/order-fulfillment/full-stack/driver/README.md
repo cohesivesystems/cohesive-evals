@@ -1,6 +1,6 @@
 # Isolated lifecycle authoring driver
 
-See the [budget rehearsal](CALIBRATION.md) for the opt-in limit and the matched partial-release runs.
+See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation and ranked picking](evidence/budget-02/README.md) for the six fixed-SDK runs.
 
 The first participant packet asks a supervisor to release part of a held order. The three ordinary authoring shells receive only their own application and a local NuGet feed. Both Cohesive arms receive the identical source and verification libraries. The evaluator keeps the semantic exporter, MCP server, and grader outside those shells.
 

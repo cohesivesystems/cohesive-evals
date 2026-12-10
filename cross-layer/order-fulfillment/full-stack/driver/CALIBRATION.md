@@ -30,7 +30,7 @@ The old threshold was crossed on updates 5, 6 and 5 respectively. All three now 
 
 We applied each patch to its original manifest and verified byte equality against the submission outside bin and obj. We then ran each author's tests in a fresh container. The Cohesive tests reference a nonexistent `TransitionDecisionKind.Rejected`. The MCP suite builds but creates its own orders table with an incompatible key (`postgres.schema.keyMismatch`). The original carried database passes. No test or application was repaired.
 
-**Keep this as a trial budget.** It permits a meaningful first edit in every arm here. It still cuts off verification in two turns, and gross usage varies more than threefold. Record cache hits, elapsed time, gross cost and completion of tests separately. Repeat the same policy on cancellation and ranking with one pinned SDK before choosing a campaign limit. Do not raise a single arm's limit to make its tests pass.
+**Keep this as a trial budget.** It permits a meaningful first edit in every arm here. It still cuts off verification in two turns, and gross usage varies more than threefold. Record cache hits, elapsed time, gross cost and completion of tests separately. The [fixed-SDK follow-up](evidence/budget-02/README.md) repeats this policy on cancellation and ranked picking. Three of six turns hit the cap, including two with passing tests. Do not raise a single arm's limit to make its tests pass.
 
 ## Reproduce
 
