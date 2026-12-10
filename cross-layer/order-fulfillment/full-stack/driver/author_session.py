@@ -37,9 +37,7 @@ async def refresh_requests(work, template, published, requests):
     while True:
         await asyncio.sleep(0.25)
         marker = requests / "request"
-        try:
-            marker.unlink()
-        except FileNotFoundError:
+        if marker.is_symlink() or not marker.is_file():
             continue
         try:
             await asyncio.to_thread(refresh, work, template, published)
@@ -51,6 +49,8 @@ async def refresh_requests(work, template, published, requests):
         result.unlink(missing_ok=True)
         with result.open("x") as stream:
             stream.write(message + "\n")
+        # Acknowledge only after the complete result replaces any previous response.
+        marker.unlink(missing_ok=True)
 
 
 async def observe(app, thread, turn, output, start, policy=ORIGINAL):
@@ -207,9 +207,9 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
         record(mcp, server_manifest(work, template, published, base))
         extra.extend(["-v", f"{controls}:/semantic-refresh"])
         packet += """
-Semantic MCP tools inspect this application's model. After editing the model, refresh with
-rm -f /semantic-refresh/result && touch /semantic-refresh/request , then wait for /semantic-refresh/result
-and check its contents before inspecting the new snapshot.
+Semantic MCP tools inspect this application's model. After editing the model, run
+touch /semantic-refresh/request and wait for that request file to disappear. Then read
+/semantic-refresh/result and check for Ready before inspecting the new snapshot.
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=policy.limit,

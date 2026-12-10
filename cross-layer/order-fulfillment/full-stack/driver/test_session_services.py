@@ -1,4 +1,5 @@
 """Guard the shared authoring driver against lost fixture options and discarded evidence."""
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -100,3 +101,32 @@ class SessionServicesTests(unittest.TestCase):
         freeze(source, session, frozen)
         subprocess.run(["git", "apply", str(frozen / "submission.patch")], cwd=source, check=True)
         self.assertEqual(driver.files(source), driver.files(work))
+
+
+class RefreshTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise a second refresh with a stale response on the control mount."""
+
+    async def test_acknowledge_after_publish(self):
+        """A participant can wait on its request without deleting the previous result."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            request = root / "request"
+            result = root / "result"
+            result.write_text("old")
+            request.touch()
+
+            def check_pending(*args):
+                """The old response must never look complete while the export runs."""
+                self.assertTrue(request.exists())
+                self.assertEqual(result.read_text(), "old")
+
+            with patch.object(driver, "refresh", side_effect=check_pending):
+                watcher = asyncio.create_task(driver.refresh_requests(root, root, root, root))
+                try:
+                    async with asyncio.timeout(3):
+                        while request.exists():
+                            await asyncio.sleep(0.02)
+                    self.assertEqual(result.read_text(), "Ready\n")
+                finally:
+                    watcher.cancel()
+                    await asyncio.gather(watcher, return_exceptions=True)
