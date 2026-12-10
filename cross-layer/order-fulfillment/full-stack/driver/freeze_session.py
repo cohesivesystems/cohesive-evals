@@ -13,6 +13,9 @@ def freeze(source, session, destination):
     """Reject mismatched starting files or linked outputs; keep database, observations and exact source edits."""
     if files(source) != json.loads((session / "dispatch.json").read_text())["source"]:
         raise ValueError("Cannot freeze a submission against a different authoring input")
+    checkpoint = json.loads((session / "checkpoint.json").read_text())
+    if not checkpoint.get("postgresRetired") and not (session / "database.dump").is_file():
+        raise ValueError("Missing PostgreSQL session snapshot")
     destination.mkdir(parents=True, exist_ok=False)
     for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json"):
         shutil.copyfile(session / name, destination / name)

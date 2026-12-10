@@ -112,16 +112,17 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
     for path in [work, *work.rglob("*")]:
         path.chmod(0o777 if path.is_dir() else 0o666)
     extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
-             "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
-    packet = task.read_text() + """
+             "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1"]
+    if retired:
+        packet = task.read_text() + "\nWork in /work with the locked local NuGet feed. Use the live isolated services described in CONTRACT.md.\n"
+    else:
+        extra.extend(["-e", "ConnectionStrings__Orders=" + CONNECTION])
+        packet = task.read_text() + """
 Your writable application is in /work. The old database is running on loopback and its connection string
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
 projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
-    if retired:
-        extra = extra[:-2]
-        packet = task.read_text() + "\nWork in /work with the locked local NuGet feed. Use the live isolated services described in CONTRACT.md.\n"
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":

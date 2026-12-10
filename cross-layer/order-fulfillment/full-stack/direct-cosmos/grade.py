@@ -100,11 +100,15 @@ def exercise(host, broker, writer, history):
         pages({"B":[], "A":targets["A"],"H":initial["H"]},time.monotonic()+5)
         equal("after-restart",ledger,reviews(host))
         equal("restore-stock",200,write(writer,"stock","dispatch","B","x",2))
-        equal("refresh",202,app(host,"/warehouse-publications","POST")[0])
-        pages(targets,time.monotonic()+5)
+        # A real missing document distinguishes reconstruction from serving an inherited page.
+        command(host,"curl","-fsS","-X","DELETE","http://127.0.0.1:9200"+alias+"B")
+        equal("page-removed",404,request(host,alias+"B")[0])
+        end = time.monotonic()+5
+        equal("refresh",202,app(host,"/warehouse-publications","POST",seconds=5)[0])
+        pages(targets,end)
         equal("unchanged-history",first_versions["H"],versions()["H"])
         return dict(kind="passed",finalOffset=offset,reviewIds=[row["id"] for row in ledger],seed=144,
-                    redeliveries=12,unrelatedVersion=first_versions["H"],stockCorrections=[1,2])
+                    redeliveries=12,unrelatedVersion=first_versions["H"],stockCorrections=[1,2],rebuiltMissingPage="B")
 
 
 def grade(work, archive, tool):
