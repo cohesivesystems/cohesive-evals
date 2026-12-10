@@ -1,0 +1,12 @@
+# Reservation delivery over the warehouse broker
+
+Development branch from the qualified independent-consumer pilot (#91 and #95). The participant inherits PostgreSQL, the direct SQL writer, the Elasticsearch reader and a Kafka-compatible warehouse broker. Reservation changes must go over the broker. Each arm retains its previously qualified query and source schema. The workflow effect remains a transactional local review item. The new contract leaves capture, delivery, checkpointing and redelivery handling to the implementation.
+
+Use the existing independent-consumer seed, moves, whole-page oracle, rollback and unrelated-document-version checks. Initialize from the same 153 orders at A, C and U. Register the consumers and take a consistent initial snapshot before issuing controlled mutations. Pin the local single-node Kafka API runtime to Redpanda docker.redpanda.com/redpandadata/redpanda@sha256:f8473678d20fef8f432c25238334ede220cd65db0cff2c8d5481989a11669970. Use a fresh topic each run; record actual broker identity. Parent checkpoint and all numeric limits are shared between arms.
+
+1. Increase moving line quantity to two. Wait for A02/C01/U01. Roll back an A01→C01 update. Prove no target rewrite and no review after both consumers have passed a subsequent marker.
+2. Stop the review consumer. Commit A01→C01. Interrupt the publisher after the broker acknowledges the event and before its durable source progress advances. Restart the publisher, allow the same event to be delivered again and independently inspect the broker for distinct offsets with that stable identity. The indexing consumer must repair A and C while review remains stopped.
+3. Resume review. It produces exactly one review for the move. Stop index consumption, commit C01→A01, and require the reverse review while the old pages remain readable. Resume index consumption and require the reversed page changes.
+4. Commit A01→C01 a second time. After draining, the ordered review ledger contains forward, reverse, forward. Distinct logical moves retain distinct identities despite identical payloads. U's document version and the active generation remain the same throughout. Retain all 150 ordered rows per observation and allow 30 seconds to converge per phase.
+
+A setup, broker or transport failure is distinct from a named failed page, effect, or duplicate-delivery observation. Use this run to compare adaptation and recovery. No throughput or exactly-once transport claim.

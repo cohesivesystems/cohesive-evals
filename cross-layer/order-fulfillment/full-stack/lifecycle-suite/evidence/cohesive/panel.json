@@ -1,0 +1,217 @@
+{
+  "arm": "cohesive",
+  "paths": 532,
+  "steps": 3452,
+  "mutations": {
+    "exact-allowance-rejected": {
+      "witness": [
+        "release-quantity:3"
+      ],
+      "expected": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 3
+        }
+      ],
+      "observed": [
+        {
+          "accepted": false,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 0
+        }
+      ],
+      "affectedPaths": 166,
+      "traceSha256": "e2fe7411c814367606ef6449b676cf6966003ff2e4c885d2ee012d44d96ae02c"
+    },
+    "grant-overwrites-balance": {
+      "witness": [
+        "release-quantity:1",
+        "release-quantity:1"
+      ],
+      "expected": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 2
+        }
+      ],
+      "observed": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        }
+      ],
+      "affectedPaths": 13,
+      "traceSha256": "a00fccb1e2acacd20490ef8f85fe5f64f3d3498e525b62f2474164566ea128a1"
+    },
+    "rehold-retains-allowance": {
+      "witness": [
+        "release-quantity:1",
+        "hold"
+      ],
+      "expected": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 0
+        }
+      ],
+      "observed": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        }
+      ],
+      "affectedPaths": 21,
+      "traceSha256": "21c09c95e931a2119c545be910e86fa62066c38ba63f16b986a23415aeefd240"
+    },
+    "shipment-retains-allowance": {
+      "witness": [
+        "release-quantity:1",
+        "ship:1"
+      ],
+      "expected": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 0
+        }
+      ],
+      "observed": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 2,
+          "released": 1
+        }
+      ],
+      "affectedPaths": 230,
+      "traceSha256": "59184dfc5c1c7a0ec5a49fecac55ae87307fd91d9ff915cb6b478089eeabcc78"
+    },
+    "grant-ignores-existing-allowance": {
+      "witness": [
+        "release-quantity:1",
+        "release-quantity:3"
+      ],
+      "expected": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": false,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        }
+      ],
+      "observed": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 1
+        },
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 4
+        }
+      ],
+      "affectedPaths": 33,
+      "traceSha256": "563bf49a3754f30d86b375daec0f480b97fdc828dc64d04a981de5ed5c7a5c97"
+    },
+    "zero-grant-accepted": {
+      "witness": [
+        "release-quantity:0"
+      ],
+      "expected": [
+        {
+          "accepted": false,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 0
+        }
+      ],
+      "observed": [
+        {
+          "accepted": true,
+          "status": "Packed",
+          "held": true,
+          "remaining": 3,
+          "released": 0
+        }
+      ],
+      "affectedPaths": 41,
+      "traceSha256": "45dbf835cf38d4e8f6eeb254edf50761e1179b557752bd8b08c85b6f65d79a8b"
+    }
+  }
+}
