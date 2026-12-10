@@ -21,35 +21,20 @@ def ledger(node, *, payment=False):
 def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
     """Offer only the vendor HTTP contract to the participant and optionally retain its final ledger."""
     inherited = json.loads(initial.read_text()) if initial else []
-    name = "partner-" + secrets.token_hex(5)
     root = Path(__file__).resolve().parent.parent
-    source = root / "partner-reservation/provider.py"
-    entry = "/processor.py" if payment else "/provider.py"
-    mounts = ["-v", f"{source}:/provider.py:ro"]
-    if payment:
-        mounts.extend(["-v", f"{root / 'payment/processor.py'}:/processor.py:ro"])
+    script = root / ("payment/processor.py" if payment else "partner-reservation/provider.py")
     if expiry:
-        entry = "/provider_expiry.py"
-        mounts.extend(["-v", f"{root / 'expiry/provider_expiry.py'}:{entry}:ro"])
-    port = 8282 if payment else 8181
-    subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "container:" + host,
-                    "--read-only", "--cap-drop", "ALL", "--tmpfs", "/tmp:mode=1777", "--user", "65534:65534",
-                    *mounts, IMAGE, "python", "-B", entry], check=True, capture_output=True)
-    try:
-        for _ in range(80):
-            result = subprocess.run(["docker", "exec", name, "python", "-c",
-                                     f"from urllib.request import urlopen; urlopen('http://127.0.0.1:{port}/ready')"],
-                                    capture_output=True, timeout=5)
-            if result.returncode == 0:
-                break
-            time.sleep(.1)
-        else:
-            raise RuntimeError("Reservation provider did not become ready")
+        if payment:
+            raise ValueError("Expiry applies only to the reservation provider")
+        script = root / "expiry/provider_expiry.py"
+    with external_service(host, script, 8282 if payment else 8181) as name:
         if expiry:
-            # Verify this specific provider capability before dispatching a budgeted participant.
-            subprocess.run(["docker", "exec", name, "python", "-c",
-                "import sqlite3; sqlite3.connect('/tmp/partner.sqlite').execute('SELECT replacement FROM replacements LIMIT 0')"],
-                check=True, capture_output=True)
+            # The base provider also answers /ready. Check replacement support before dispatch.
+            subprocess.run([
+                "docker", "exec", name, "python", "-c",
+                "import sqlite3; sqlite3.connect('/tmp/partner.sqlite').execute("
+                "'SELECT replacement FROM replacements LIMIT 0')",
+            ], check=True, capture_output=True, timeout=10)
         if inherited:
             database, table, columns = ("payment", "authorizations", 6) if payment else ("partner", "reservations", 5)
             placeholders = ",".join("?" for _ in range(columns))
@@ -62,6 +47,32 @@ def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
         yield name
         if output:
             output.write_text(json.dumps(ledger(name,payment=payment), indent=2) + "\n")
+
+
+@contextmanager
+def external_service(host,script,port):
+    """Run an isolated HTTP fixture and wait for its internal readiness before handing over its container."""
+    name = "fixture-" + secrets.token_hex(5)
+    root = Path(__file__).resolve().parent.parent
+    source = root / "partner-reservation/provider.py"
+    entry = "/" + script.name
+    mounts = ["-v", f"{source}:/provider.py:ro"]
+    if script != source:
+        mounts.extend(["-v", f"{script}:{entry}:ro"])
+    subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "container:" + host,
+                    "--read-only", "--cap-drop", "ALL", "--tmpfs", "/tmp:mode=1777", "--user", "65534:65534",
+                    *mounts, IMAGE, "python", "-B", entry], check=True, capture_output=True)
+    try:
+        for _ in range(80):
+            result = subprocess.run(["docker", "exec", name, "python", "-c",
+                                     f"from urllib.request import urlopen; urlopen('http://127.0.0.1:{port}/ready')"],
+                                    capture_output=True, timeout=5)
+            if result.returncode == 0:
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError("External HTTP fixture did not become ready")
+        yield name
     finally:
         subprocess.run(["docker", "stop", "-t", "1", name], check=True, capture_output=True)
 

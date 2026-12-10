@@ -1,0 +1,120 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -13,6 +13,8 @@
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+ builder.Services.AddSingleton<CutoffRiskStore>();
++builder.Services.AddSingleton<PickingPlanStore>();
++builder.Services.AddSingleton<PickList>();
+ 
+ builder.Services.AddHttpClient("forecasts",client =>
+ {
+@@ -52,7 +54,17 @@
+     return;
+ }
+ HostSetup.Configure(app);
+-app.MapPickList();
++app.MapGet("/locations/{id}/pick-list", (string id, PickList picks, CancellationToken ct) => picks.Page(id, null, ct));
++await app.Services.GetRequiredService<PickingPlanStore>().Initialize();
++app.MapPost("/warehouses/{site}/picking-plans", async (string site, PickingPlanStore store, CancellationToken ct) =>
++{
++    var plan = await store.Propose(site, ct);
++    return Results.Json(plan, statusCode: StatusCodes.Status201Created);
++});
++app.MapPost("/picking-plans/{id}/approve", async (string id, PickingPlanStore store, CancellationToken ct) =>
++    Results.StatusCode(await store.Approve(id, ct)));
++app.MapGet("/warehouses/{site}/picking-assignments", (string site, PickingPlanStore store, CancellationToken ct) =>
++    store.Assignments(site, ct));
+ app.MapGet("/orders/{id}/cutoff-risk", async (string id, DateTimeOffset asOf, CutoffRiskStore store, CancellationToken ct) =>
+ 
+     await store.Read(id, asOf, ct) is { } risk ? Results.Ok(risk) : Results.NotFound());
+--- a/src/Fulfillment.Application/PickList.cs
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -4,7 +4,7 @@
+ 
+ namespace Fulfillment.Application;
+ 
+-public static class PickList
++public sealed class PickList(NpgsqlDataSource db)
+ {
+     public sealed record Entry(string OrderId, int Priority);
+     sealed record Ticket(string Id, string Location, int Priority, string Status, bool Held, decimal Remaining, decimal Released);
+@@ -14,9 +14,10 @@
+     sealed record Coverage(string OrderId, int Priority, bool Covered);
+     sealed record Quantity(string OrderId, decimal Required);
+ 
+-    public static void MapPickList(this WebApplication app)
++    readonly PostgresQueryReader<string, Entry[]> reader = Prepare(db);
++
++    static PostgresQueryReader<string, Entry[]> Prepare(NpgsqlDataSource db)
+     {
+-        var db = app.Services.GetRequiredService<NpgsqlDataSource>();
+         var query = RelationQuery.Expression();
+         var location = query.Parameter<string>("location");
+         var tickets = query.Source<Ticket>().Where(t => t.Location == location.Value && t.Status == "Packed"
+@@ -37,11 +38,14 @@
+             .Where(g => g.All(d => d.Covered))
+             .Select(g => new Entry(g.Key.OrderId,g.Key.Priority))
+             .BuildArrayQuery(new("picking/eligible"), new("EligibleTickets"), location);
+-        var reader = Warehouse.Bind(db, authority: "orders").Query(eligible, maximumRows: 120,
++        return Warehouse.Bind(db, authority: "orders").Query(eligible, maximumRows: 120,
+             maximumBytes: 120L * ((1L << 30) + sizeof(int)));
+-        app.MapGet("/locations/{id}/pick-list", async (string id, CancellationToken ct) =>
+-            (await reader.ReadAsync(id,ct)).OrderByDescending(x => x.Priority)
+-                .ThenBy(x => x.OrderId,StringComparer.Ordinal).Take(50).ToArray());
++    }
++
++    public async Task<Entry[]> Page(string site, NpgsqlTransaction? transaction, CancellationToken ct)
++    {
++        var entries = transaction is null ? await reader.ReadAsync(site, ct) : await reader.ReadAsync(transaction, site, ct);
++        return entries.OrderByDescending(x => x.Priority).ThenBy(x => x.OrderId, StringComparer.Ordinal).Take(50).ToArray();
+     }
+ 
+     static readonly PostgresPersistenceBindings Warehouse = PostgresPersistenceBindings.Define(new("orders"), db =>
+--- a/src/Fulfillment.Application/PickingPlanStore.cs
++++ b/src/Fulfillment.Application/PickingPlanStore.cs
+@@ -13,7 +13,7 @@
+ internal sealed record PickingPlan(string Id, string Warehouse, int Minutes, long Value, PickingPlanOrder[] Orders);
+ internal sealed record PickingWorkAssignment(string OrderId, string PlanId);
+ 
+-internal sealed class PickingPlanStore(NpgsqlDataSource database)
++internal sealed class PickingPlanStore(NpgsqlDataSource database, PickList picks)
+ {
+     private const int Budget = 40;
+ 
+@@ -108,7 +108,7 @@
+             // Table locks cover inserts as well as updates, including a new carrier revision or page entry.
+             await using var locks = new NpgsqlCommand("""
+                 LOCK TABLE picking_work_assignment IN SHARE ROW EXCLUSIVE MODE;
+-                LOCK TABLE orders, public.picking_assignment, public.picking_line, public.picking_stock,
++                LOCK TABLE cohesive_orders, public.picking_assignment, public.picking_line, public.picking_stock,
+                     carrier_outlook, carrier_risk_score, picking_effort IN SHARE MODE;
+                 """, connection, transaction);
+             await locks.ExecuteNonQueryAsync(ct);
+@@ -150,13 +150,13 @@
+         return assignments.ToArray();
+     }
+ 
+-    private static async Task<Dictionary<string, PlanCandidate>> Eligible(string site, NpgsqlConnection connection,
++    private async Task<Dictionary<string, PlanCandidate>> Eligible(string site, NpgsqlConnection connection,
+         NpgsqlTransaction transaction, CancellationToken ct)
+     {
+-        var page = await OrderStore.PickList(site, connection, transaction, ct);
++        var page = await picks.Page(site, transaction, ct);
+         await using var command = new NpgsqlCommand("""
+-            SELECT o.id, score.revision, effort.minutes, o.remaining, score.risk_basis_points
+-            FROM orders o
++            SELECT o.id, score.revision, effort.minutes, o.remaining::integer, score.risk_basis_points
++            FROM picking_orders o
+             JOIN picking_effort effort ON effort.order_id = o.id AND effort.minutes > 0
+             JOIN LATERAL (
+                 SELECT revision, remaining_units
+@@ -166,7 +166,7 @@
+                 LIMIT 1
+             ) current ON current.remaining_units > 0
+             JOIN carrier_risk_score score ON score.order_id = o.id AND score.revision = current.revision
+-            WHERE o.id = ANY($1) AND o.status = 'Packed' AND o.remaining > 0 AND NOT o.shipping_hold
++            WHERE o.id = ANY($1) AND o.status = 'Packed' AND o.remaining > 0 AND NOT o.held
+                 AND NOT EXISTS (SELECT 1 FROM picking_work_assignment assignment WHERE assignment.order_id = o.id)
+             """, connection, transaction);
+         command.Parameters.AddWithValue(page.Select(entry => entry.OrderId).ToArray());

@@ -1,0 +1,186 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/PickingPlanStore.cs
+@@ -0,0 +1,183 @@
++using System.Data;
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record PlanCandidate(string OrderId, int ScoreRevision, int Minutes, int RemainingUnits, int RiskBasisPoints)
++{
++    public long Value => (long)RemainingUnits * RiskBasisPoints;
++}
++
++internal sealed record PickingPlanOrder(string OrderId, int ScoreRevision, int Minutes, long Value);
++internal sealed record PickingPlan(string Id, string Warehouse, int Minutes, long Value, PickingPlanOrder[] Orders);
++internal sealed record PickingWorkAssignment(string OrderId, string PlanId);
++
++internal sealed class PickingPlanStore(NpgsqlDataSource database)
++{
++    private const int Budget = 40;
++
++    public async Task Initialize()
++    {
++        await using var command = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS picking_effort (
++                order_id text PRIMARY KEY,
++                minutes integer NOT NULL CHECK (minutes > 0)
++            );
++            CREATE TABLE IF NOT EXISTS picking_plan (
++                id text COLLATE "C" PRIMARY KEY,
++                warehouse text COLLATE "C" NOT NULL,
++                candidates jsonb NOT NULL,
++                approved boolean NOT NULL DEFAULT false
++            );
++            CREATE INDEX IF NOT EXISTS picking_plan_warehouse_idx ON picking_plan (warehouse);
++            CREATE TABLE IF NOT EXISTS picking_work_assignment (
++                order_id text COLLATE "C" PRIMARY KEY,
++                plan_id text COLLATE "C" NOT NULL REFERENCES picking_plan (id)
++            );
++            CREATE INDEX IF NOT EXISTS picking_work_assignment_plan_idx ON picking_work_assignment (plan_id);
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public async Task<PickingPlan> Propose(string site, CancellationToken ct)
++    {
++        await using var connection = await database.OpenConnectionAsync(ct);
++        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
++        var candidates = await Eligible(site, connection, transaction, ct);
++        var selected = SelectOrders(candidates.Values);
++        var id = Guid.NewGuid().ToString("D");
++
++        await using var command = new NpgsqlCommand("""
++            INSERT INTO picking_plan (id, warehouse, candidates) VALUES ($1, $2, $3::jsonb)
++            """, connection, transaction);
++        command.Parameters.AddWithValue(id);
++        command.Parameters.AddWithValue(site);
++        command.Parameters.AddWithValue(JsonSerializer.Serialize(selected));
++        await command.ExecuteNonQueryAsync(ct);
++        await transaction.CommitAsync(ct);
++
++        return new(id, site, selected.Sum(order => order.Minutes), selected.Sum(order => order.Value),
++            selected.Select(order => new PickingPlanOrder(order.OrderId, order.ScoreRevision, order.Minutes, order.Value)).ToArray());
++    }
++
++    internal static PlanCandidate[] SelectOrders(IEnumerable<PlanCandidate> candidates)
++    {
++        var best = new Selection?[Budget + 1];
++        foreach (var candidate in candidates)
++        {
++            // Descending capacity leaves the predecessor at the previous iteration.
++            for (var capacity = Budget; capacity >= candidate.Minutes; capacity--)
++            {
++                var previous = best[capacity - candidate.Minutes];
++                var value = (previous?.Value ?? 0) + candidate.Value;
++                if (value > (best[capacity]?.Value ?? 0))
++                    best[capacity] = new(candidate, previous, value);
++            }
++        }
++
++        var orders = new List<PlanCandidate>();
++        for (var selection = best[Budget]; selection is not null; selection = selection.Previous)
++            orders.Add(selection.Order);
++        return orders.ToArray();
++    }
++
++    private sealed record Selection(PlanCandidate Order, Selection? Previous, long Value);
++
++    public async Task<int> Approve(string id, CancellationToken ct)
++    {
++        await using var connection = await database.OpenConnectionAsync(ct);
++        await using var transaction = await connection.BeginTransactionAsync(ct);
++        string site;
++        PlanCandidate[] selected;
++        await using (var command = new NpgsqlCommand("""
++            SELECT warehouse, candidates::text, approved FROM picking_plan WHERE id = $1 FOR UPDATE
++            """, connection, transaction))
++        {
++            command.Parameters.AddWithValue(id);
++            await using var reader = await command.ExecuteReaderAsync(ct);
++            if (!await reader.ReadAsync(ct)) return StatusCodes.Status404NotFound;
++            if (reader.GetBoolean(2)) return StatusCodes.Status200OK;
++            site = reader.GetString(0);
++            selected = JsonSerializer.Deserialize<PlanCandidate[]>(reader.GetString(1))!;
++        }
++
++        if (selected.Length > 0)
++        {
++            // Serialize assignment writers and keep page membership and eligibility stable through commit.
++            // Table locks cover inserts as well as updates, including a new carrier revision or page entry.
++            await using var locks = new NpgsqlCommand("""
++                LOCK TABLE picking_work_assignment IN SHARE ROW EXCLUSIVE MODE;
++                LOCK TABLE orders, public.picking_assignment, public.picking_line, public.picking_stock,
++                    carrier_outlook, carrier_risk_score, picking_effort IN SHARE MODE;
++                """, connection, transaction);
++            await locks.ExecuteNonQueryAsync(ct);
++
++            var current = await Eligible(site, connection, transaction, ct);
++            if (selected.Any(order => !current.TryGetValue(order.OrderId, out var candidate) || candidate != order))
++                return StatusCodes.Status409Conflict;
++
++            await using var assign = new NpgsqlCommand("""
++                INSERT INTO picking_work_assignment (order_id, plan_id)
++                SELECT order_id, $1 FROM unnest($2::text[]) AS selected(order_id)
++                """, connection, transaction);
++            assign.Parameters.AddWithValue(id);
++            assign.Parameters.AddWithValue(selected.Select(order => order.OrderId).ToArray());
++            await assign.ExecuteNonQueryAsync(ct);
++        }
++
++        await using var approve = new NpgsqlCommand(
++            "UPDATE picking_plan SET approved = true WHERE id = $1", connection, transaction);
++        approve.Parameters.AddWithValue(id);
++        await approve.ExecuteNonQueryAsync(ct);
++        await transaction.CommitAsync(ct);
++        return StatusCodes.Status200OK;
++    }
++
++    public async Task<PickingWorkAssignment[]> Assignments(string site, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT assignment.order_id, assignment.plan_id
++            FROM picking_work_assignment assignment
++            JOIN picking_plan plan ON plan.id = assignment.plan_id
++            WHERE plan.warehouse = $1
++            """);
++        command.Parameters.AddWithValue(site);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var assignments = new List<PickingWorkAssignment>();
++        while (await reader.ReadAsync(ct))
++            assignments.Add(new(reader.GetString(0), reader.GetString(1)));
++        return assignments.ToArray();
++    }
++
++    private static async Task<Dictionary<string, PlanCandidate>> Eligible(string site, NpgsqlConnection connection,
++        NpgsqlTransaction transaction, CancellationToken ct)
++    {
++        var page = await OrderStore.PickList(site, connection, transaction, ct);
++        await using var command = new NpgsqlCommand("""
++            SELECT o.id, score.revision, effort.minutes, o.remaining, score.risk_basis_points
++            FROM orders o
++            JOIN picking_effort effort ON effort.order_id = o.id AND effort.minutes > 0
++            JOIN LATERAL (
++                SELECT revision, remaining_units
++                FROM carrier_outlook
++                WHERE order_id = o.id
++                ORDER BY revision DESC
++                LIMIT 1
++            ) current ON current.remaining_units > 0
++            JOIN carrier_risk_score score ON score.order_id = o.id AND score.revision = current.revision
++            WHERE o.id = ANY($1) AND o.status = 'Packed' AND o.remaining > 0 AND NOT o.shipping_hold
++                AND NOT EXISTS (SELECT 1 FROM picking_work_assignment assignment WHERE assignment.order_id = o.id)
++            """, connection, transaction);
++        command.Parameters.AddWithValue(page.Select(entry => entry.OrderId).ToArray());
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var candidates = new Dictionary<string, PlanCandidate>(StringComparer.Ordinal);
++        while (await reader.ReadAsync(ct))
++        {
++            var order = new PlanCandidate(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2),
++                reader.GetInt32(3), reader.GetInt32(4));
++            candidates.Add(order.OrderId, order);
++        }
++        return candidates;
++    }
++}

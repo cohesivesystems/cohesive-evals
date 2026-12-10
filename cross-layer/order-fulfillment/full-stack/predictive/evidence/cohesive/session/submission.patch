@@ -1,0 +1,245 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/CutoffRiskStore.cs
+@@ -0,0 +1,93 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++sealed record CutoffRiskView(int CurrentRevision, int? ScoreRevision, string? ModelVersion,
++    int? RiskBasisPoints, long? AgeSeconds);
++
++sealed record CarrierPrediction(string OrderId, int Revision, string ModelVersion,
++    int RemainingUnits, int BlockedUnits, int Priority, long MinutesToCutoff);
++
++sealed record CarrierEstimate(string ModelVersion, int RiskBasisPoints);
++
++sealed class CutoffRiskStore(NpgsqlDataSource database)
++{
++    public async Task Migrate()
++    {
++        await using var resource = typeof(CutoffRiskStore).Assembly.GetManifestResourceStream(
++            "Fulfillment.Application.Migrations.001-cutoff-risk.sql")
++            ?? throw new InvalidOperationException("Missing cutoff risk migration.");
++        using var reader = new StreamReader(resource);
++        await using var command = database.CreateCommand(await reader.ReadToEndAsync());
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public async Task<CutoffRiskView?> Read(string id, DateTimeOffset asOf, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT current.revision, score.revision, score.model_version, score.risk_basis_points, scored.observed_at
++            FROM (
++                SELECT revision, remaining_units
++                FROM carrier_outlook
++                WHERE order_id = $1
++                ORDER BY revision DESC
++                LIMIT 1
++            ) current
++            LEFT JOIN carrier_risk_score score ON score.order_id = $1 AND current.remaining_units > 0
++            LEFT JOIN carrier_outlook scored ON (scored.order_id, scored.revision) = (score.order_id, score.revision)
++            """);
++        command.Parameters.AddWithValue(id);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        if (!await reader.ReadAsync(ct)) return null;
++
++        var currentRevision = reader.GetInt32(0);
++        if (reader.IsDBNull(1)) return new(currentRevision, null, null, null, null);
++
++        var age = asOf.UtcDateTime - reader.GetDateTime(4);
++        return new(currentRevision, reader.GetInt32(1), reader.GetString(2), reader.GetInt32(3),
++            Math.Max(0, age.Ticks / TimeSpan.TicksPerSecond));
++    }
++
++    public async Task<List<CarrierPrediction>> Pending(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT latest.order_id, latest.revision, latest.remaining_units, latest.held,
++                   latest.released_units, latest.priority, latest.observed_at, latest.cutoff_at
++            FROM (
++                SELECT DISTINCT ON (order_id) *
++                FROM carrier_outlook
++                ORDER BY order_id, revision DESC
++            ) latest
++            LEFT JOIN carrier_risk_score score USING (order_id)
++            WHERE latest.remaining_units > 0 AND (score.revision IS NULL OR score.revision < latest.revision)
++            """);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var predictions = new List<CarrierPrediction>();
++        while (await reader.ReadAsync(ct))
++        {
++            var remaining = reader.GetInt32(2);
++            var blocked = reader.GetBoolean(3) ? Math.Max(0, remaining - reader.GetInt32(4)) : 0;
++            var untilCutoff = reader.GetDateTime(7) - reader.GetDateTime(6);
++            predictions.Add(new(reader.GetString(0), reader.GetInt32(1), "carrier-v3", remaining,
++                blocked, reader.GetInt32(5), Math.Max(0, untilCutoff.Ticks / TimeSpan.TicksPerMinute)));
++        }
++        return predictions;
++    }
++
++    public async Task Save(CarrierPrediction prediction, CarrierEstimate estimate, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            INSERT INTO carrier_risk_score (order_id, revision, model_version, risk_basis_points)
++            VALUES ($1, $2, $3, $4)
++            ON CONFLICT (order_id) DO UPDATE
++            SET revision = EXCLUDED.revision, model_version = EXCLUDED.model_version,
++                risk_basis_points = EXCLUDED.risk_basis_points
++            WHERE carrier_risk_score.revision < EXCLUDED.revision
++            """);
++        command.Parameters.AddWithValue(prediction.OrderId);
++        command.Parameters.AddWithValue(prediction.Revision);
++        command.Parameters.AddWithValue(estimate.ModelVersion);
++        command.Parameters.AddWithValue(estimate.RiskBasisPoints);
++        await command.ExecuteNonQueryAsync(ct);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/CutoffRiskWorker.cs
+@@ -0,0 +1,70 @@
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++sealed class CutoffRiskWorker(HttpClient client, CutoffRiskStore store, ILogger<CutoffRiskWorker> logger)
++    : BackgroundService
++{
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
++        var inFlight = new Dictionary<(string OrderId, int Revision), Task>();
++        try
++        {
++            do
++            {
++                foreach (var key in inFlight.Where(entry => entry.Value.IsCompleted).Select(entry => entry.Key).ToArray())
++                {
++                    await inFlight[key];
++                    inFlight.Remove(key);
++                }
++
++                try
++                {
++                    foreach (var prediction in await store.Pending(stoppingToken))
++                    {
++                        var key = (prediction.OrderId, prediction.Revision);
++                        if (!inFlight.ContainsKey(key))
++                            inFlight.Add(key, Predict(prediction, stoppingToken));
++                    }
++                }
++                catch (NpgsqlException exception)
++                {
++                    logger.LogWarning(exception, "Unable to read pending carrier outlooks.");
++                }
++            }
++            while (await timer.WaitForNextTickAsync(stoppingToken));
++        }
++        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
++        {
++        }
++        finally
++        {
++            await Task.WhenAll(inFlight.Values);
++        }
++    }
++
++    async Task Predict(CarrierPrediction prediction, CancellationToken stoppingToken)
++    {
++        try
++        {
++            using var response = await client.PostAsJsonAsync("predict", prediction, stoppingToken);
++            if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable) return;
++
++            response.EnsureSuccessStatusCode();
++            var estimate = await response.Content.ReadFromJsonAsync<CarrierEstimate>(stoppingToken);
++            if (estimate is { ModelVersion.Length: > 0 })
++                await store.Save(prediction, estimate, stoppingToken);
++        }
++        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
++        {
++        }
++        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException
++            or JsonException or NpgsqlException)
++        {
++            logger.LogWarning(exception, "Carrier prediction failed for order {OrderId} revision {Revision}.",
++                prediction.OrderId, prediction.Revision);
++        }
++    }
++}
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,4 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.3312bd13]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.3312bd13]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.3312bd13]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+-</ItemGroup></Project>
++</ItemGroup><ItemGroup><EmbeddedResource Include="Migrations/001-cutoff-risk.sql" /></ItemGroup></Project>
+--- /dev/null
++++ b/src/Fulfillment.Application/Migrations/001-cutoff-risk.sql
+@@ -0,0 +1,7 @@
++CREATE TABLE IF NOT EXISTS carrier_risk_score (
++    order_id text PRIMARY KEY,
++    revision integer NOT NULL,
++    model_version text NOT NULL,
++    risk_basis_points integer NOT NULL,
++    FOREIGN KEY (order_id, revision) REFERENCES carrier_outlook (order_id, revision)
++);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -2,7 +2,8 @@
+ using Npgsql;
+ using System.Text.Json.Serialization;
+ 
+-var builder = WebApplication.CreateBuilder(args);
++var migrateCutoffRisk = args is ["--migrate-cutoff-risk"];
++var builder = WebApplication.CreateBuilder(migrateCutoffRisk ? [] : args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
+ builder.Services.ConfigureHttpJsonOptions(options =>
+@@ -11,11 +12,35 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++builder.Services.AddSingleton<CutoffRiskStore>();
++
++builder.Services.AddHttpClient<CutoffRiskWorker>(client =>
++
++{
++
++    client.BaseAddress = new Uri("http://127.0.0.1:8383");
++
++    client.Timeout = TimeSpan.FromSeconds(2);
++
++});
++
++builder.Services.AddHostedService(provider => provider.GetRequiredService<CutoffRiskWorker>());
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
++if (migrateCutoffRisk)
++
++{
++
++    await using (app)
++
++        await app.Services.GetRequiredService<CutoffRiskStore>().Migrate();
++
++    return;
++
++}
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+@@ -31,6 +56,9 @@
+ }
+ HostSetup.Configure(app);
+ app.MapPickList();
++app.MapGet("/orders/{id}/cutoff-risk", async (string id, DateTimeOffset asOf, CutoffRiskStore store, CancellationToken ct) =>
++
++    await store.Read(id, asOf, ct) is { } risk ? Results.Ok(risk) : Results.NotFound());
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
