@@ -17,7 +17,7 @@ def freeze(source, session, destination):
     for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json", "database.dump"):
         shutil.copyfile(session / name, destination / name)
     for name in ("forecast-ledger.json", "planner-transcript.jsonl", "payment-ledger.json",
-                 "provider-ledger.json", "search.tar.gz"):
+                 "provider-ledger.json", "search.tar.gz", "cosmos.json.gz", "broker-records.json"):
         if (session / name).exists():
             shutil.copyfile(session / name, destination / name)
     (destination / "events.jsonl.gz").write_bytes(gzip.compress((session / "events.jsonl").read_bytes(), mtime=0))

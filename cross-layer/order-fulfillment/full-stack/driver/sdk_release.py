@@ -15,14 +15,15 @@ def checked(path, expected):
     return path
 
 
-def upgrade(output, feed, previous, manifest_hash, tools_hash):
+def upgrade(output, feed, previous, manifest_hash, tools_hash=None):
     """Replace installed SDK packages in a disposable participant copy and resolve its new lockfile."""
     manifest = checked(feed / "dependency-manifest.json", manifest_hash)
-    companion = checked(feed / "development-tools.sha256", tools_hash)
     hashes = {item["file"]: item["sha256"] for item in json.loads(manifest.read_text())["packages"]}
-    for line in companion.read_text().splitlines():
-        digest, name = line.split()
-        hashes[name] = digest
+    if tools_hash is not None:
+        companion = checked(feed / "development-tools.sha256", tools_hash)
+        for line in companion.read_text().splitlines():
+            digest, name = line.split()
+            hashes[name] = digest
     revision = json.loads(manifest.read_text())["sourceRevision"][:8]
     for old in (output / "packages").glob(f"*.{previous}.nupkg"):
         name = old.name.replace(previous, revision)
