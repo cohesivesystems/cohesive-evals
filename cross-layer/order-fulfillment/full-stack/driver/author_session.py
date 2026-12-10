@@ -13,6 +13,7 @@ import time
 
 from agent_calibration import controller, rpc
 from author_database import CONNECTION, carried_database, seed_for
+from budget import CALIBRATION, ORIGINAL, Meter
 from participant import files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
@@ -23,7 +24,6 @@ from warehouse_cosmos import warehouse_cosmos, write
 
 HERE = Path(__file__).resolve().parent
 MODEL = "gpt-6.2-sol"
-LIMIT = 100_000
 SECONDS = 45 * 60
 
 
@@ -53,9 +53,9 @@ async def refresh_requests(work, template, published, requests):
             stream.write(message + "\n")
 
 
-async def observe(app, thread, turn, output, start):
-    """Count reported total tokens and elapsed time. Keep completed tool events and the exact stop reason."""
-    usage = None
+async def observe(app, thread, turn, output, start, policy=ORIGINAL):
+    """Enforce the selected usage policy and wall deadline. Keep completed tool events and the exact stop reason."""
+    meter = Meter(policy)
     reason = None
     with (output / "events.jsonl").open("x") as log:
         try:
@@ -67,8 +67,7 @@ async def observe(app, thread, turn, output, start):
                         log.write(json.dumps(event) + "\n")
                         log.flush()
                     if method == "thread/tokenUsage/updated":
-                        usage = event["params"]["tokenUsage"]["total"]
-                        if usage["totalTokens"] >= LIMIT:
+                        if meter.update(event["params"]["tokenUsage"]["total"]):
                             reason = "token-budget"
                             break
                     if method == "turn/completed":
@@ -81,7 +80,10 @@ async def observe(app, thread, turn, output, start):
         if reason in ("token-budget", "wall-budget"):
             # Stop the model and its remote execution before freezing the writable files.
             await rpc(app, 99, "turn/interrupt", dict(threadId=thread, turnId=turn))
-    return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
+    if reason == "completed" and meter.usage is None:
+        raise ValueError("Completed author turn without usage")
+    return dict(stop=reason, usage=meter.usage, budget=meter.summary() if meter.usage else None,
+                elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
 @contextmanager
@@ -145,7 +147,8 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
-                 partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None):
+                 partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
+                 policy=ORIGINAL):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if expiry and not partner:
         raise ValueError("Partner expiry requires the reservation partner")
@@ -175,7 +178,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
         path.chmod(0o777 if path.is_dir() else 0o666)
     extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
              "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
-    packet = task.read_text() + """
+    packet = policy.prompt(task.read_text()) + """
 Your writable application is in /work. The old database is running on loopback and its connection string
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
@@ -209,7 +212,8 @@ rm -f /semantic-refresh/result && touch /semantic-refresh/request , then wait fo
 and check its contents before inspecting the new snapshot.
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
-    record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=LIMIT,
+    record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=policy.limit,
+           tokenPolicy=policy.name,
            packet=packet, databaseSha256=digest, source=manifest,
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
     try:
@@ -224,7 +228,7 @@ and check its contents before inspecting the new snapshot.
                     result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                         sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
                         input=[dict(type="text", text=packet, text_elements=[])]))
-                    report = await observe(app, thread, result["turn"]["id"], output, start)
+                    report = await observe(app, thread, result["turn"]["id"], output, start, policy)
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                     subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                     paused = True
@@ -259,10 +263,13 @@ if __name__ == "__main__":
     parser.add_argument("--payment-processor", action="store_true")
     parser.add_argument("--forecast-service", action="store_true")
     parser.add_argument("--partner-expiry", action="store_true")
+    parser.add_argument("--calibration-budget", action="store_true",
+                        help="Use the fixed uncached input plus output rehearsal budget")
     args = parser.parse_args()
     asyncio.run(author(
         args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
         args.template.resolve(), args.base.resolve(),
+        policy=CALIBRATION if args.calibration_budget else ORIGINAL,
         cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None,
         stage=args.stage.resolve() if args.stage else None,
         search=args.warehouse_search, partner=args.reservation_partner,
