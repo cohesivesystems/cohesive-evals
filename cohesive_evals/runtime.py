@@ -24,17 +24,25 @@ def capture(*command, **kwargs) -> str:
 
 
 @contextmanager
-def durable_task_scheduler(image):
-    """Start the pinned emulator, wait for its listener, and clean up on exit."""
+def durable_task_scheduler(image, *, participant=None):
+    """Start the pinned emulator on host loopback or within a disconnected participant namespace."""
     name = "durability-scheduler-" + uuid.uuid4().hex
-    capture("docker", "run", "-d", "--name", name, "-p", "127.0.0.1::8080", image)
+    network = ["--network", f"container:{participant}"] if participant else ["-p", "127.0.0.1::8080"]
+    capture("docker", "run", "-d", "--name", name, *network, image)
     try:
-        port = int(capture("docker", "port", name, "8080/tcp").rsplit(":", 1)[1])
+        port = 8080 if participant else int(capture("docker", "port", name, "8080/tcp").rsplit(":", 1)[1])
         deadline = time.monotonic() + 30
         while True:
             try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-                    break
+                if participant:
+                    probe = subprocess.run(["docker", "exec", participant, "bash", "-c",
+                                            "exec 3<>/dev/tcp/127.0.0.1/8080"], capture_output=True, timeout=2)
+                    if probe.returncode:
+                        raise OSError("Scheduler listener unavailable on participant loopback")
+                else:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                        pass
+                break
             except OSError as error:
                 if time.monotonic() >= deadline:
                     raise AdapterError(
