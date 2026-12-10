@@ -1,5 +1,6 @@
 """Run a fresh bounded development turn on one qualified arm and retain its working tree and database."""
 import argparse
+from contextlib import nullcontext
 import asyncio
 import hashlib
 import json
@@ -12,6 +13,7 @@ from agent_calibration import controller, rpc
 from author_database import CONNECTION, carried_database, seed_for
 from participant import files
 from refresh import refresh, server_manifest
+from warehouse_search import warehouse_search
 
 HERE = Path(__file__).resolve().parent
 MODEL = "gpt-6.2-sol"
@@ -76,7 +78,7 @@ async def observe(app, thread, turn, output, start):
     return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def author(arm, roots, binary, output, template, base, stage=None):
+async def author(arm, roots, binary, output, template, base, stage=None, search=False):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if stage:
         source = roots / arm / "work"
@@ -127,7 +129,7 @@ and check its contents before inspecting the new snapshot.
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
     try:
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
-            with carried_database(container, archive, digest, output / "database.dump"):
+            with carried_database(container, archive, digest, output / "database.dump"), (warehouse_search(container) if search else nullcontext()):
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
@@ -150,5 +152,6 @@ if __name__ == "__main__":
     for name in ("roots", "binary", "output", "template", "base"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--stage", type=Path)
+    parser.add_argument("--warehouse-search", action="store_true")
     args = parser.parse_args()
-    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None))
+    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search))

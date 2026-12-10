@@ -1,0 +1,35 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1 +1 @@
+-<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /><PackageReference Include="Stateless" Version="[5.21.0]" /></ItemGroup></Project>
++<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /><PackageReference Include="Stateless" Version="[5.21.0]" /><PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" /></ItemGroup></Project>
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -2,6 +2,15 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
++      "Elastic.Clients.Elasticsearch": {
++        "type": "Direct",
++        "requested": "[8.19.13, 8.19.13]",
++        "resolved": "8.19.13",
++        "contentHash": "r5/IgwIwc2pe2nKg9XEcURRNN2Yvk47AEFER5ABeEiZ7Q+AwIXiJCKzSKC83JGXvl3tDHt6CQERvJyxBnWmkfA==",
++        "dependencies": {
++          "Elastic.Transport": "0.10.1"
++        }
++      },
+       "Npgsql": {
+         "type": "Direct",
+         "requested": "[10.0.3, 10.0.3]",
+@@ -13,6 +22,11 @@
+         "requested": "[5.21.0, 5.21.0]",
+         "resolved": "5.21.0",
+         "contentHash": "cGu7h9sZWPQAWk4smHoXsHl9tVZB53q4vEQo6if5lk0aooEZrkGlL3/+D8bxw+QRsUBDD00ybxFUFmnuwKG6qA=="
++      },
++      "Elastic.Transport": {
++        "type": "Transitive",
++        "resolved": "0.10.1",
++        "contentHash": "8qUyxd4LzMiR+wtNEzdHHnu+iEpbKfoA001NyYgZZT0YZaNE9fWmFeZMxcTz7HMcYUidZSeT6vvongjZh1j/hQ=="
+       }
+     }
+   }
