@@ -1,0 +1,41 @@
+[
+  {
+    "command": [
+      "dotnet",
+      "restore",
+      "tests/Fulfillment.IntegrationTests",
+      "--configfile",
+      "NuGet.config",
+      "--locked-mode"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.IntegrationTests/Fulfillment.IntegrationTests.csproj (in 51 ms).\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "build",
+      "tests/Fulfillment.IntegrationTests",
+      "--no-restore"
+    ],
+    "exitCode": 0,
+    "stdout": "  Fulfillment.IntegrationTests -> /tmp/work/tests/Fulfillment.IntegrationTests/bin/Debug/net10.0/Fulfillment.IntegrationTests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.38\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "run",
+      "--project",
+      "tests/Fulfillment.IntegrationTests",
+      "--no-restore",
+      "--no-build",
+      "--",
+      "src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 0,
+    "stdout": "Passed migration, restart, HTTP behavior and concurrency tests.\n",
+    "stderr": ""
+  }
+]

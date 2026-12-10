@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import gzip
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,9 +13,9 @@ import sys
 import time
 
 from agent_calibration import controller, rpc
-from author_database import CONNECTION, carried_database, seed_for
+from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
 from budget import CALIBRATION, ORIGINAL, Meter
-from participant import files
+from participant import SDK, files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
 from reservation_partner import vendor
@@ -148,7 +149,7 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
-                 policy=ORIGINAL):
+                 policy=ORIGINAL, author_image=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if expiry and not partner:
         raise ValueError("Partner expiry requires the reservation partner")
@@ -171,6 +172,14 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
         checkpoint = {}
     if files(source) != manifest:
         raise ValueError("Participant source differs from the qualified checkpoint")
+    image = SDK
+    environment = {}
+    expected = checkpoint.get("authorImage") if stage else None
+    if author_image != expected or (expected is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", expected)):
+        raise ValueError("Author image must match the prepared checkpoint")
+    if expected:
+        image = expected
+        environment = dict(authorImage=image)
     output.mkdir(parents=True, exist_ok=False)
     work = output / "work"
     shutil.copytree(source, work)
@@ -184,6 +193,8 @@ is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a repr
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
 projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
+    if author_image:
+        extra.extend(arg for key, value in POSTGRES_ENV.items() for arg in ("-e", f"{key}={value}"))
     if payment:
         packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])
     logical = bool(stage and checkpoint.get("logicalReplication"))
@@ -213,11 +224,11 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=policy.limit,
-           tokenPolicy=policy.name,
+           tokenPolicy=policy.name, **environment,
            packet=packet, databaseSha256=digest, source=manifest,
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
     try:
-        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
+        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra, image=image) as (app, container, thread, env, exposed):
             paused = False
             try:
                 with session_services(
@@ -257,6 +268,7 @@ if __name__ == "__main__":
     for name in ("roots", "binary", "output", "template", "base"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--stage", type=Path)
+    parser.add_argument("--author-image", help="Local image ID from the prepared checkpoint")
     parser.add_argument("--warehouse-search", action="store_true")
     parser.add_argument("--cosmos-tool", type=Path)
     parser.add_argument("--reservation-partner", action="store_true")
@@ -269,7 +281,7 @@ if __name__ == "__main__":
     asyncio.run(author(
         args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
         args.template.resolve(), args.base.resolve(),
-        policy=CALIBRATION if args.calibration_budget else ORIGINAL,
+        policy=CALIBRATION if args.calibration_budget else ORIGINAL, author_image=args.author_image,
         cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None,
         stage=args.stage.resolve() if args.stage else None,
         search=args.warehouse_search, partner=args.reservation_partner,

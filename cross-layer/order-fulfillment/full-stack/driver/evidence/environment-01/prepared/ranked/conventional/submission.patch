@@ -1,0 +1,344 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,27 @@
++# Migration and verification
++
++Run from `/work` with `ConnectionStrings__Orders` set to the target PostgreSQL database. Provision the three warehouse-owned tables in `public` before starting the upgraded application.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode --configfile NuGet.config
++dotnet run --project src/Fulfillment.Application --no-restore -- --migrate-only=true
++```
++
++The existing idempotent migration prepares the fulfillment schema alongside the warehouse tables. The pick list needs no backfill or derived state. Each request reads the current committed assignment, ticket, physical stock and lifecycle state in a single PostgreSQL statement. The application sorts eligible orders by descending priority and ascending ordinal order ID before returning the first 50.
++
++To start the application after migration, run:
++
++```sh
++dotnet run --project src/Fulfillment.Application --no-restore
++```
++
++## Integration checks
++
++Use a connection with permission to create and drop a temporary test database on the supplied PostgreSQL server. The tests create their own database and run the HTTP host twice against it.
++
++```sh
++dotnet restore tests/Fulfillment.Tests --locked-mode --configfile NuGet.config
++dotnet run --project tests/Fulfillment.Tests --no-restore
++```
++
++The checks exercise full pages for 120 orders across two locations, an ordinal tie at position 50, committed changes to assignment, ticket, stock and shipping state, and persistence after restart. They also verify the inherited cancellation balance and credited inventory using a fixture matching the supplied database.
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -7,6 +7,7 @@
+ public sealed record ReservationBalanceView(string Id, string Status, int Shipped, int Cancelled, int Outstanding);
+ public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
+ public sealed record InventoryView(string Sku, int Available, int MaxPerOrder);
++public sealed record PickListEntry(string OrderId, int Priority);
+ public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
+ public sealed record Completion(string Status, string Outcome);
+ public sealed record Admission(string OperationId, string ResultUrl);
+@@ -20,6 +21,7 @@
+     Task<OrderSummary?> GetOrder(string id);
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
++    Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
+     void MapLifecycle(WebApplication app);
+     void MapInventoryLimits(WebApplication app);
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -14,6 +14,8 @@
+         await store.SetLimit(sku, QuantityLimitInput.Get(context).MaxPerOrder) is { } item
+             ? Results.Ok(item) : Results.NotFound()).AddEndpointFilter<QuantityLimitInput>();
+     public Task<OrderDetailsView?> GetDetails(string id) => store.Details(id);
++    public Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken) =>
++        store.PickList(location, cancellationToken);
+     public void MapLifecycle(WebApplication app)
+     {
+         app.MapGet("/orders/{id}/reservation-balance", (string id) => BalanceResponse(store.ReservationBalance(id), "ReservationBalanceUnavailable"));
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -44,6 +44,39 @@
+         command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();
+         return await reader.ReadAsync() ? new(reader.GetString(0), Enum.Parse<OrderStatus>(reader.GetString(1)), reader.GetBoolean(2), reader.GetInt32(3), reader.GetInt32(4)) : null;
+     }
++    public async Task<PickListEntry[]> PickList(string location, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            WITH demand AS (
++                SELECT a.order_id, a.priority, o.remaining, l.sku,
++                       sum(l.quantity) AS required_units
++                FROM public.picking_assignment a
++                JOIN orders o ON o.id = a.order_id
++                JOIN public.picking_line l ON l.order_id = a.order_id
++                WHERE a.location = $1 AND o.status = 'Packed' AND o.remaining > 0
++                  AND (NOT o.shipping_hold OR o.released >= o.remaining)
++                GROUP BY a.order_id, a.priority, o.remaining, l.sku
++            )
++            SELECT d.order_id, d.priority
++            FROM demand d
++            LEFT JOIN public.picking_stock s ON s.location = $1 AND s.sku = d.sku
++            GROUP BY d.order_id, d.priority, d.remaining
++            HAVING sum(d.required_units) = d.remaining
++               AND bool_and(d.required_units <= coalesce(s.units, 0))
++            """);
++        command.Parameters.AddWithValue(location);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var ready = new List<PickListEntry>();
++        while (await reader.ReadAsync(cancellationToken))
++            ready.Add(new(reader.GetString(0), reader.GetInt32(1)));
++
++        // Compare UTF-16 code units before taking the page.
++        return ready.OrderByDescending(order => order.Priority)
++            .ThenBy(order => order.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++
+     public async Task<InventoryItem?> Inventory(string sku)
+     {
+         await using var command = database.CreateCommand("SELECT sku,available,max_per_order FROM inventory WHERE sku=$1");
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -46,6 +46,8 @@
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", (string id, IFulfillmentBackend backend, CancellationToken cancellationToken) =>
++    backend.GetPickList(id, cancellationToken));
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetDetails(id) is { } details ? ReadResults.Reply(details, details.Reservations.Count) : Results.NotFound());
+ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend backend) =>
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -1,3 +1,212 @@
+-// Replace this entry point with your checks. A successful test run must exit zero.
+-Console.Error.WriteLine("No verification checks have been implemented.");
+-return 2;
++using System.Diagnostics;
++using System.Net.Http.Json;
++using Fulfillment.Application;
++using Npgsql;
++
++var source = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++    ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a PostgreSQL server with database creation privileges.");
++var databaseName = $"picking_test_{Guid.NewGuid():N}";
++await using var admin = NpgsqlDataSource.Create(source);
++await Execute(admin, $"CREATE DATABASE {databaseName}");
++try
++{
++    var settings = new NpgsqlConnectionStringBuilder(source) { Database = databaseName };
++    await using var database = NpgsqlDataSource.Create(settings.ConnectionString);
++    await Execute(database, """
++        CREATE TABLE public.picking_assignment (
++            order_id text PRIMARY KEY, location text NOT NULL, priority integer NOT NULL);
++        CREATE TABLE public.picking_line (
++            id text PRIMARY KEY, order_id text NOT NULL, sku text NOT NULL,
++            quantity integer NOT NULL CHECK (quantity > 0));
++        CREATE TABLE public.picking_stock (
++            location text NOT NULL, sku text NOT NULL, units integer NOT NULL CHECK (units >= 0),
++            PRIMARY KEY(location, sku));
++        """);
++    await new OrderStore(database).Initialize();
++    await Execute(database, """
++        INSERT INTO orders (id, status, remaining, cancelled_remainder)
++        VALUES ('legacy', 'Cancelled', 0, 2);
++        INSERT INTO inventory (sku, available) VALUES ('widget', 9);
++        INSERT INTO reservations VALUES ('res-legacy', 'legacy', 'widget', 3);
++        INSERT INTO orders (id, status, remaining)
++        SELECT CASE i WHEN 49 THEN U&'\+010000' WHEN 50 THEN U&'\E000'
++                      ELSE 'order-' || lpad(i::text, 3, '0') END,
++               'Packed', CASE WHEN i = 51 THEN 3 ELSE 1 END
++        FROM generate_series(0,119) AS i;
++        INSERT INTO reservations VALUES ('res-051', 'order-051', 'widget', 3);
++        INSERT INTO public.picking_assignment
++        SELECT id, CASE WHEN id < 'order-060' OR id IN (U&'\+010000', U&'\E000') THEN 'A' ELSE 'B' END,
++               CASE WHEN id < 'order-049' THEN 10 WHEN id IN (U&'\+010000', U&'\E000') THEN 5 ELSE 0 END
++        FROM orders WHERE id <> 'legacy';
++        INSERT INTO public.picking_line
++        SELECT order_id, order_id, 'widget', 1 FROM public.picking_assignment;
++        INSERT INTO public.picking_stock VALUES ('A', 'widget', 1), ('B', 'widget', 1);
++        INSERT INTO public.picking_assignment VALUES ('legacy', 'A', 999), ('unknown-order', 'A', 999);
++        INSERT INTO public.picking_line VALUES ('legacy', 'legacy', 'widget', 1), ('unknown-order', 'unknown-order', 'widget', 1);
++        """);
++
++    var a = Enumerable.Range(0, 49).Select(i => new PickListEntry($"order-{i:D3}", 10)).ToList();
++    a.Add(new("\U00010000", 5));
++    a.Add(new("\uE000", 5));
++    a.AddRange(Enumerable.Range(52, 8).Select(i => new PickListEntry($"order-{i:D3}", 0)));
++    var b = Enumerable.Range(60, 60).Select(i => new PickListEntry($"order-{i:D3}", 0)).ToList();
++    var special = new PickListEntry("order-051", 100);
++    var first = a[0];
++
++    using (var host = await StartHost(settings.ConnectionString))
++    {
++        using var http = host.Client;
++        await AssertPage(http, "missing", []);
++        await AssertPage(http, "A", a);
++        await AssertPage(http, "B", b);
++        await AssertLegacy(http);
++
++        await Execute(database, "DELETE FROM public.picking_assignment WHERE order_id='order-000'");
++        await AssertPage(http, "A", a.Skip(1));
++        await Execute(database, "INSERT INTO public.picking_assignment VALUES ('order-000', 'A', 10)");
++        await AssertPage(http, "A", a);
++
++        await Execute(database, "UPDATE public.picking_assignment SET priority=100 WHERE order_id='order-051'");
++        await AssertPage(http, "A", a);
++        await Execute(database, "INSERT INTO public.picking_line VALUES ('extra', 'order-051', 'widget', 1), ('other', 'order-051', 'bin', 1)");
++        await AssertPage(http, "A", a);
++        await Execute(database, "INSERT INTO public.picking_stock VALUES ('A', 'bin', 1)");
++        await AssertPage(http, "A", a);
++        await Execute(database, "UPDATE public.picking_stock SET units=2 WHERE location='A' AND sku='widget'");
++        await AssertPage(http, "A", a.Prepend(special));
++        await AssertPage(http, "B", b);
++
++        await Post(http, "/orders/order-051/hold");
++        await AssertPage(http, "A", a);
++        await Post(http, "/orders/order-051/release-quantity", new { quantity = 2 });
++        await AssertPage(http, "A", a);
++        await Post(http, "/orders/order-051/release-quantity", new { quantity = 1 });
++        await AssertPage(http, "A", a.Prepend(special));
++        await Post(http, "/orders/order-051/ship", new { quantity = 1 });
++        await AssertPage(http, "A", a);
++        await Execute(database, "DELETE FROM public.picking_line WHERE id='extra'");
++        await AssertPage(http, "A", a.Prepend(special));
++        await AssertJson(http, "/orders/order-051/reservation-balance", new ReservationBalanceView("order-051", "Packed", 1, 0, 2));
++
++        await Post(http, "/orders/order-051/unpack");
++        await AssertPage(http, "A", a);
++        await Post(http, "/orders/order-051/pack");
++        await AssertPage(http, "A", a.Prepend(special));
++        await Execute(database, "DELETE FROM public.picking_line WHERE order_id='order-051'");
++        await AssertPage(http, "A", a);
++        await Execute(database, "UPDATE public.picking_assignment SET location='B', priority=20 WHERE order_id='order-000'");
++        a.Remove(first);
++        b.Insert(0, new(first.OrderId, 20));
++        await AssertPage(http, "A", a);
++        await AssertPage(http, "B", b);
++        await Execute(database, "UPDATE public.picking_assignment SET priority=-1 WHERE order_id='order-001'");
++        var demoted = a[0];
++        a.RemoveAt(0);
++        a.Add(demoted with { Priority = -1 });
++        await AssertPage(http, "A", a);
++        await Execute(database, "DELETE FROM public.picking_stock WHERE location='B' AND sku='widget'");
++        await AssertPage(http, "B", []);
++        await AssertPage(http, "A", a);
++        await Execute(database, "INSERT INTO public.picking_stock VALUES ('B', 'widget', 1)");
++        await AssertPage(http, "B", b);
++        await AssertLegacy(http);
++    }
++
++    using (var host = await StartHost(settings.ConnectionString))
++    {
++        using var http = host.Client;
++        await AssertPage(http, "A", a);
++        await AssertPage(http, "B", b);
++        await AssertLegacy(http);
++    }
++    Console.WriteLine("Picking integration checks passed.");
++}
++finally
++{
++    await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
++}
++
++static async Task Execute(NpgsqlDataSource database, string sql)
++{
++    await using var command = database.CreateCommand(sql);
++    await command.ExecuteNonQueryAsync();
++}
++
++static async Task AssertPage(HttpClient http, string location, IEnumerable<PickListEntry> expected)
++{
++    var path = $"/locations/{location}/pick-list";
++    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
++    var actual = await http.GetFromJsonAsync<PickListEntry[]>(path, timeout.Token);
++    var page = expected.Take(50).ToArray();
++    if (actual is null || !actual.SequenceEqual(page))
++        throw new InvalidOperationException($"{path} expected [{string.Join(", ", page.AsEnumerable())}], got [{string.Join(", ", actual ?? [])}].");
++}
++
++static async Task AssertJson<T>(HttpClient http, string path, T expected)
++{
++    var actual = await http.GetFromJsonAsync<T>(path);
++    if (!EqualityComparer<T>.Default.Equals(expected, actual))
++        throw new InvalidOperationException($"{path} expected {expected}, got {actual}.");
++}
++
++static async Task AssertLegacy(HttpClient http)
++{
++    await AssertJson(http, "/orders/legacy/reservation-balance", new ReservationBalanceView("legacy", "Cancelled", 1, 2, 0));
++    await AssertJson(http, "/inventory/widget", new InventoryView("widget", 9, int.MaxValue));
++}
++
++static async Task Post(HttpClient http, string path, object? body = null)
++{
++    using var response = await http.PostAsync(path, body is null ? null : JsonContent.Create(body));
++    response.EnsureSuccessStatusCode();
++}
++
++static async Task<RunningHost> StartHost(string connectionString)
++{
++    var start = new ProcessStartInfo("dotnet")
++    {
++        RedirectStandardOutput = true,
++        UseShellExecute = false,
++        ArgumentList = { typeof(OrderStore).Assembly.Location, "--urls", "http://127.0.0.1:0" }
++    };
++    start.Environment["ConnectionStrings__Orders"] = connectionString;
++    start.Environment["Logging__LogLevel__Default"] = "Warning";
++    start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++    var listening = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
++    var process = new Process { StartInfo = start, EnableRaisingEvents = true };
++    process.OutputDataReceived += (_, args) =>
++    {
++        const string marker = "Now listening on: ";
++        if (args.Data?.IndexOf(marker, StringComparison.Ordinal) is int offset && offset >= 0)
++            listening.TrySetResult(new Uri(args.Data[(offset + marker.Length)..]));
++    };
++    process.Exited += (_, _) => listening.TrySetException(new InvalidOperationException($"Application exited with code {process.ExitCode}."));
++    if (!process.Start()) throw new InvalidOperationException("Could not start the application.");
++    try
++    {
++        process.BeginOutputReadLine();
++        var address = await listening.Task.WaitAsync(TimeSpan.FromSeconds(15));
++        return new(process, new HttpClient { BaseAddress = address, Timeout = TimeSpan.FromSeconds(5) });
++    }
++    catch
++    {
++        RunningHost.Stop(process);
++        throw;
++    }
++}
++
++sealed record RunningHost(Process Process, HttpClient Client) : IDisposable
++{
++    public void Dispose()
++    {
++        Client.Dispose();
++        Stop(Process);
++    }
++
++    public static void Stop(Process process)
++    {
++        if (!process.HasExited) process.Kill();
++        process.WaitForExit();
++        process.Dispose();
++    }
++}
+--- a/tests/Fulfillment.Tests/README.md
++++ b/tests/Fulfillment.Tests/README.md
+@@ -1,10 +1,3 @@
+ # Offline verification
+ 
+-Replace Program.cs with your checks. The placeholder exits with code 2. From the application root run
+-
+-```sh
+-dotnet restore tests/Fulfillment.Tests --locked-mode
+-dotnet run --project tests/Fulfillment.Tests --no-restore
+-```
+-
+-The project references the application and the shared ASP.NET runtime. Use the local feed if you add dependencies. The shell includes rg, python3, unzip, jq and psql. Run `psql -c 'select current_database()'` to inspect the supplied database.
++See [SUBMISSION.md](../../SUBMISSION.md) for the migration and integration test commands.

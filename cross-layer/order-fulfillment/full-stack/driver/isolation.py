@@ -7,7 +7,7 @@ import subprocess
 from participant import SDK, files
 
 
-def inspect_inputs(root, arm, expected):
+def inspect_inputs(root, arm, expected, *, image=SDK):
     """Refuse drift, then check the actual container with only the ordinary participant mount."""
     workspace = root / arm
     if files(workspace) != expected:
@@ -31,13 +31,13 @@ dotnet --version
     command = ["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
                "--security-opt", "no-new-privileges", "--user", "1654:1654",
                "--tmpfs", "/tmp:rw,exec,mode=1777", "--tmpfs", "/home/app:uid=1654,gid=1654,mode=700",
-               "-v", f"{workspace}:/work:ro", "-w", "/work", SDK, "sh", "-ec", script]
+               "-v", f"{workspace}:/work:ro", "-w", "/work", image, "sh", "-ec", script]
     result = subprocess.run(command, text=True, capture_output=True, timeout=60)
     if result.returncode:
         raise RuntimeError(f"Isolation probe failed in {arm}: {result.stderr}")
     if result.stdout.strip() != "10.0.402":
         raise RuntimeError(f"Unexpected SDK version in {arm}: {result.stdout}")
-    return {"sdk": result.stdout.strip(), "image": SDK, "files": len(expected)}
+    return {"sdk": result.stdout.strip(), "image": image, "files": len(expected)}
 
 
 if __name__ == "__main__":

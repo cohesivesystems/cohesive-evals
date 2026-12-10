@@ -1,0 +1,349 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,44 @@
++# Warehouse pick list
++
++`GET /locations/{id}/pick-list` returns up to 50 ready orders as a JSON array of
++`{orderId, priority}` objects. Priority sorts descending, then order ID sorts
++ascending with .NET ordinal comparison. An unknown location returns `[]`.
++
++## Upgrade
++
++From the repository root, use the supplied PostgreSQL environment for `psql`
++and point `ConnectionStrings__Orders` at that same database. The warehouse
++writer's three public source tables must already exist, as they do in the
++evaluation environment.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode
++psql -X -v ON_ERROR_STOP=1 -f migrations/001-pick-list.sql
++dotnet run --project src/Fulfillment.Application --no-restore
++```
++
++The migration can be rerun. It creates a regular PostgreSQL view and leaves
++existing order, inventory, reservation, and writer-owned data intact. Each
++request reads the view in one SQL statement, so a request started after a commit
++sees the committed ticket, stock, assignment, and lifecycle state directly.
++Readiness uses the current ticket and evaluates stock independently for each
++order. The application applies ordinal ordering before truncating the page.
++
++## Verification
++
++Run with the supplied inherited database as the default `psql` connection and
++`ConnectionStrings__Orders` pointing at the same PostgreSQL instance. Stop
++clients connected to the inherited database before running the test so
++PostgreSQL can copy it with `createdb --template`. The runner migrates and
++modifies only that disposable copy, then drops it.
++
++```sh
++sh tests/run-pick-list.sh
++```
++
++The test checks complete HTTP pages for 120 assignments across two locations
++after individual committed changes. It covers an ordinal tie at the cutoff,
++missing and insufficient stock, per-SKU aggregation, partial shipping and held
++allowance, assignment movement and deletion, an unknown location, and restart.
++It also checks the inherited cancelled order's reservation balance and credited
++inventory before and after restart.
+--- /dev/null
++++ b/migrations/001-pick-list.sql
+@@ -0,0 +1,27 @@
++BEGIN;
++
++CREATE OR REPLACE VIEW public.fulfillment_pick_ready AS
++SELECT orders.partition_key, assignment.location, orders.order_id, assignment.priority
++FROM public.picking_assignment AS assignment
++JOIN public.cohesive_orders AS orders
++    ON orders.order_id = assignment.order_id COLLATE "C"
++CROSS JOIN LATERAL (
++    SELECT sum(demand.units) AS ticket_units,
++           bool_and(demand.units <= coalesce(stock.units, 0)) AS stocked
++    FROM (
++        SELECT line.sku COLLATE "C" AS sku, sum(line.quantity) AS units
++        FROM public.picking_line AS line
++        WHERE line.order_id COLLATE "C" = orders.order_id
++        GROUP BY line.sku COLLATE "C"
++    ) AS demand
++    LEFT JOIN public.picking_stock AS stock
++        ON stock.location COLLATE "C" = assignment.location COLLATE "C"
++        AND stock.sku COLLATE "C" = demand.sku
++) AS ticket
++WHERE orders.status = 'Packed'
++    AND orders.remaining > 0
++    AND (NOT orders.shipping_hold OR orders.released >= orders.remaining)
++    AND ticket.ticket_units = orders.remaining
++    AND ticket.stocked;
++
++COMMIT;
+--- /dev/null
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -0,0 +1,30 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++public sealed record PickListEntry(string OrderId, int Priority);
++
++public sealed class PickList(NpgsqlDataSource database)
++{
++    public async Task<PickListEntry[]> ReadAsync(string location, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, priority
++            FROM public.fulfillment_pick_ready
++            WHERE partition_key = $1 AND location COLLATE "C" = $2
++            """);
++        command.Parameters.AddWithValue(FulfillmentStoragePolicy.LocalPartition);
++        command.Parameters.AddWithValue(location);
++
++        var ready = new List<PickListEntry>();
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        while (await reader.ReadAsync(cancellationToken))
++            ready.Add(new PickListEntry(reader.GetString(0), reader.GetInt32(1)));
++
++        // PostgreSQL's C collation compares UTF-8 bytes. The page uses UTF-16 ordinal order.
++        return ready.OrderByDescending(entry => entry.Priority)
++            .ThenBy(entry => entry.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -11,6 +11,7 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++builder.Services.AddSingleton<PickList>();
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+@@ -39,6 +40,8 @@
+ });
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", async (string id, PickList pickList, CancellationToken cancellationToken) =>
++    TypedResults.Ok(await pickList.ReadAsync(id, cancellationToken)));
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+--- /dev/null
++++ b/tests/pick_list.py
+@@ -0,0 +1,198 @@
++"""HTTP integration test. Run against a disposable copy of the inherited database."""
++import json
++import os
++from pathlib import Path
++import socket
++import subprocess
++import time
++from urllib.error import HTTPError, URLError
++from urllib.request import Request, urlopen
++
++ROOT = Path(__file__).resolve().parents[1]
++APP = ROOT / "src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
++
++
++def sql(statement):
++    subprocess.run(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", statement], check=True)
++
++
++def request(path, method="GET", body=None, status=200):
++    payload = None if body is None else json.dumps(body).encode()
++    query = Request(base + path, data=payload, method=method,
++                    headers={"Content-Type": "application/json"})
++    try:
++        with urlopen(query, timeout=2) as response:
++            assert response.status == status, (path, response.status)
++            return json.load(response)
++    except HTTPError as error:
++        if error.code != status:
++            raise AssertionError((path, error.code, error.read())) from error
++        return json.load(error)
++
++
++def start_host():
++    process = subprocess.Popen(["dotnet", APP, "--urls", base], cwd=ROOT)
++    try:
++        deadline = time.monotonic() + 10
++        while time.monotonic() < deadline and process.poll() is None:
++            try:
++                assert request("/locations/unknown/pick-list") == []
++                return process
++            except URLError:
++                time.sleep(0.05)
++        raise AssertionError("Host did not start")
++    except BaseException:
++        stop_host(process)
++        raise
++
++
++def stop_host(process):
++    if process.poll() is None:
++        process.terminate()
++        process.wait(timeout=10)
++
++
++def check_pages():
++    for location, candidates in ready.items():
++        # UTF-16 big-endian byte order matches ordinal UTF-16 code-unit order.
++        page = sorted(candidates.items(), key=lambda row: (-row[1], row[0].encode("utf-16-be")))[:50]
++        expected = [{"orderId": order, "priority": priority} for order, priority in page]
++        actual = request(f"/locations/{location}/pick-list")
++        assert actual == expected, (location, actual, expected)
++        assert all(type(row["priority"]) is int for row in actual)
++
++
++def check_legacy():
++    assert request("/orders/legacy/reservation-balance") == {
++        "id": "legacy", "status": "Cancelled", "shipped": 1, "cancelled": 2, "outstanding": 0,
++    }
++    assert request("/inventory/widget") == {
++        "sku": "widget", "available": 9, "maxPerOrder": 2147483647,
++    }
++    assert request("/orders/legacy/details")["reservations"] == [
++        {"id": "res-legacy", "sku": "widget", "quantity": 3, "availableStock": 9},
++    ]
++    request("/orders/legacy/pack", "POST", status=409)
++
++
++def exercise():
++    check_legacy()
++    check_pages()
++    sql("""
++        INSERT INTO public.cohesive_orders
++            (order_id, partition_key, remaining, shipping_hold, status, observation_version)
++        SELECT 'pick-test-' || lpad(n::text, 3, '0'), 'local', 2, false, 'Packed', 0
++        FROM generate_series(0, 117) AS n;
++        INSERT INTO public.cohesive_orders
++            (order_id, partition_key, remaining, shipping_hold, status, observation_version)
++        VALUES ('pick-test-𐀀', 'local', 2, false, 'Packed', 0),
++               ('pick-test-', 'local', 2, false, 'Packed', 0);
++        INSERT INTO public.picking_assignment (order_id, location, priority)
++        SELECT order_id, CASE WHEN order_id BETWEEN 'pick-test-059' AND 'pick-test-117'
++                              THEN 'south' ELSE 'north' END,
++               CASE WHEN order_id BETWEEN 'pick-test-048' AND 'pick-test-058' THEN -2
++                    WHEN order_id IN ('pick-test-𐀀', 'pick-test-') THEN -1 ELSE 7 END
++        FROM public.cohesive_orders WHERE order_id LIKE 'pick-test-%';
++        INSERT INTO public.picking_line (id, order_id, sku, quantity)
++        SELECT order_id || ':1', order_id, 'shared', 1 FROM public.picking_assignment
++        UNION ALL
++        SELECT order_id || ':2', order_id, 'shared', 1 FROM public.picking_assignment;
++        INSERT INTO public.picking_stock VALUES ('north', 'shared', 2), ('south', 'shared', 2);
++        INSERT INTO public.cohesive_reservations
++            (reservation_id, order_id, partition_key, sku, quantity, observation_version)
++        VALUES ('pick-test-ledger', 'pick-test-000', 'local', 'widget', 2, 0);
++    """)
++    north, south = ready["north"], ready["south"]
++    north.update({f"pick-test-{n:03}": 7 if n < 48 else -2 for n in range(59)})
++    north.update({"pick-test-𐀀": -1, "pick-test-\ue000": -1})
++    south.update({f"pick-test-{n:03}": 7 for n in range(59, 118)})
++    check_pages()
++
++    # Leave one space for the Unicode tie. Ordinal places the surrogate pair first.
++    sql("UPDATE picking_assignment SET priority = 7 WHERE order_id = 'pick-test-048'")
++    north["pick-test-048"] = 7
++    check_pages()
++
++    sql("UPDATE picking_stock SET units = 1 WHERE location = 'north' AND sku = 'shared'")
++    saved = north.copy()
++    north.clear()
++    check_pages()
++    sql("UPDATE picking_stock SET units = 2 WHERE location = 'north' AND sku = 'shared'")
++    north.update(saved)
++    check_pages()
++
++    sql("DELETE FROM picking_line WHERE order_id = 'pick-test-002'")
++    del north["pick-test-002"]
++    check_pages()
++    sql("INSERT INTO picking_line VALUES ('pick-test-002:1', 'pick-test-002', 'shared', 1)")
++    check_pages()
++    sql("INSERT INTO picking_line VALUES ('pick-test-002:2', 'pick-test-002', 'other', 1)")
++    check_pages()
++    sql("INSERT INTO picking_stock VALUES ('north', 'other', 1)")
++    north["pick-test-002"] = 7
++    check_pages()
++
++    order = "pick-test-000"
++    path = f"/orders/{order}"
++    request(path + "/hold", "POST")
++    del north[order]
++    check_pages()
++    request(path + "/release-quantity", "POST", {"quantity": 1})
++    check_pages()
++    request(path + "/release-quantity", "POST", {"quantity": 1})
++    north[order] = 7
++    check_pages()
++    request(path + "/ship", "POST", {"quantity": 1})
++    del north[order]
++    check_pages()
++    sql("DELETE FROM picking_line WHERE id = 'pick-test-000:2'")
++    north[order] = 7
++    check_pages()
++    assert request(path + "/reservation-balance")["shipped"] == 1
++    assert request(path + "/details")["reservations"][0]["quantity"] == 2
++
++    sql("UPDATE picking_line SET sku = 'new-sku' WHERE id = 'pick-test-000:1'")
++    del north[order]
++    check_pages()
++    sql("INSERT INTO picking_stock VALUES ('north', 'new-sku', 1)")
++    north[order] = 7
++    check_pages()
++    sql("UPDATE picking_assignment SET location = 'south', priority = 100 WHERE order_id = 'pick-test-000'")
++    del north[order]
++    check_pages()
++    sql("INSERT INTO picking_stock VALUES ('south', 'new-sku', 1)")
++    south[order] = 100
++    check_pages()
++
++    request(path + "/unpack", "POST")
++    del south[order]
++    check_pages()
++    request(path + "/pack", "POST")
++    south[order] = 100
++    check_pages()
++    sql("DELETE FROM picking_assignment WHERE order_id = 'pick-test-001'")
++    del north["pick-test-001"]
++    check_pages()
++    sql("INSERT INTO picking_assignment VALUES ('legacy', 'north', 2147483647)")
++    sql("INSERT INTO picking_line VALUES ('pick-test-legacy', 'legacy', 'shared', 1)")
++    check_pages()
++    check_legacy()
++
++
++assert os.environ.get("PICK_LIST_DISPOSABLE_DATABASE") == "1", "Use the disposable database runner"
++with socket.socket() as port:
++    port.bind(("127.0.0.1", 0))
++    base = f"http://127.0.0.1:{port.getsockname()[1]}"
++ready = {"north": {}, "south": {}}
++host = start_host()
++try:
++    exercise()
++finally:
++    stop_host(host)
++host = start_host()
++try:
++    check_pages()
++    check_legacy()
++finally:
++    stop_host(host)
++print("Pick list integration checks passed, including restart.")
+--- /dev/null
++++ b/tests/run-pick-list.sh
+@@ -0,0 +1,16 @@
++#!/bin/sh
++set -eu
++cd "$(dirname "$0")/.."
++
++dotnet restore src/Fulfillment.Application --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++test_database="pick_list_test_$$"
++source_database=$(psql -X -Atc 'SELECT current_database()')
++createdb --template="$source_database" "$test_database"
++trap 'dropdb --if-exists "$test_database"' EXIT
++export PGDATABASE="$test_database"
++export ConnectionStrings__Orders="${ConnectionStrings__Orders:?Set ConnectionStrings__Orders};Database=$test_database"
++export PICK_LIST_DISPOSABLE_DATABASE=1
++export Logging__LogLevel__Default=Warning
++psql -X -v ON_ERROR_STOP=1 -f migrations/001-pick-list.sql
++python3 tests/pick_list.py

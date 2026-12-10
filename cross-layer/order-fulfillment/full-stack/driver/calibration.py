@@ -85,8 +85,17 @@ def submitted_result(fresh):
     tests = json.loads((fresh / "submitted-tests.json").read_bytes())
     if tests == {"kind": "missing"} and fresh.parent.name in ("remainder", "ranked"):
         return "missing"
+    # A submitted script may own its restore and build. Its exit code only
+    # describes the whole command, so do not infer which substep failed.
+    if not isinstance(tests, list) or not tests or any(
+        not isinstance(t, dict) or not isinstance(t.get("command"), list) or len(t["command"]) < 2
+        or type(t.get("exitCode")) is not int for t in tests
+    ):
+        raise ValueError(f"Invalid submitted test record at {fresh}")
+    if len(tests) == 1 and tests[0]["command"][0] in ("sh", "bash", "python3"):
+        return "passed" if tests[0]["exitCode"] == 0 else "script-failed"
     stages = ["restore", "build", "run"]
-    if not tests or [t["command"][1] for t in tests] != stages[:len(tests)] or any(
+    if [t["command"][:2] for t in tests] != [["dotnet", stage] for stage in stages[:len(tests)]] or any(
         t["exitCode"] for t in tests[:-1]
     ):
         raise ValueError(f"Invalid submitted test sequence at {fresh}")

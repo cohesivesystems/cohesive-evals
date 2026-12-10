@@ -93,9 +93,12 @@ def action(item, seen, snapshots):
     if kind == "commandExecution":
         output = item.get("aggregatedOutput") or ""
         paths = {a["path"] for a in item["commandActions"] if a["type"] == "read" and a.get("path")}
+        # Scratch programs can fail even when the supplied verification project restores.
+        logging_projects = {line.split(" : error", 1)[0].strip() for line in output.splitlines()
+                            if "Unable to find package Microsoft.Extensions.Logging.Abstractions." in line}
         result.update(characters=len(output), repeatedPaths=sorted(paths & seen),
                       exitCode=item["exitCode"],
-                      loggingMissing="Unable to find package Microsoft.Extensions.Logging.Abstractions." in output,
+                      loggingMissing=bool(logging_projects), loggingProjects=sorted(logging_projects),
                       errors=sorted(set(re.findall(r"\berror ((?:CS|NU|MSB)\d+)", output))),
                       missing=sorted(set(re.findall(r"(?:/bin/)?sh: \d+: ([\w.-]+): not found", output))))
         seen.update(paths)
@@ -134,7 +137,7 @@ def intervals(events, phases):
         # A compacted or extended cached prefix can make either difference negative.
         group = {a["phase"] for a in pending}
         phase = "unassigned"
-        if pending:
+        if pending and phases:
             phase = next(iter(group)) if len(group) == 1 else "mixed"
         rows.append(dict(update=meter.updates, line=line, phase=phase, actions=pending,
                          elapsedMs=event["emittedAtMs"] - start, counted=meter.summary()["charged"],
@@ -158,7 +161,7 @@ def analyze(cohort, folder, record, review):
         events = [json.loads(line) for line in stream]
     items = {n: e["params"]["item"] for n, e in enumerate(events, 1)
              if e["method"] == "item/completed" and e["params"]["item"]["type"] in TOOLS}
-    phases = labels(review, items)
+    phases = labels(review, items) if review is not None else {}
     rows = intervals(events, phases)
     calls = [a for row in rows for a in row["actions"]]
     mcp = [a for a in calls if a["type"] == "mcpToolCall"]
@@ -184,6 +187,8 @@ def analyze(cohort, folder, record, review):
                    missingTools=" ".join(sorted({s for a in calls for s in a.get("missing", [])})),
                    errors=" ".join(sorted({s for a in calls for s in a.get("errors", [])})),
                    trace=path.relative_to(HERE.parent).as_posix(), sha256=record["traceSha256"])
+    if review is None:
+        return summary, rows
     for key in MILESTONES:
         boundary = next((r for r in rows if any(a["line"] == review.get(key) for a in r["actions"])), None)
         summary[key] = boundary["counted"] if boundary else None

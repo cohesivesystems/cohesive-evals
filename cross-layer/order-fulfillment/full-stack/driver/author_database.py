@@ -9,7 +9,10 @@ import time
 
 FIXTURES = Path(__file__).resolve().parent / "evidence/inherited"
 IMAGE = "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"
-CONNECTION = "Host=127.0.0.1;Port=5432;Database=orders;Username=postgres;Password=fixture-only"
+POSTGRES_ENV = dict(PGHOST="127.0.0.1", PGPORT="5432", PGDATABASE="orders", PGUSER="postgres",
+                    PGPASSWORD="fixture-only")
+CONNECTION = "Host={PGHOST};Port={PGPORT};Database={PGDATABASE};Username={PGUSER};Password={PGPASSWORD}".format(
+    **POSTGRES_ENV)
 
 
 @contextmanager

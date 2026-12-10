@@ -1,0 +1,41 @@
+[
+  {
+    "command": [
+      "dotnet",
+      "restore",
+      "tests/Fulfillment.PickListTests",
+      "--configfile",
+      "NuGet.config",
+      "--locked-mode"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.PickListTests/Fulfillment.PickListTests.csproj (in 57 ms).\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "build",
+      "tests/Fulfillment.PickListTests",
+      "--no-restore"
+    ],
+    "exitCode": 0,
+    "stdout": "  Fulfillment.PickListTests -> /tmp/work/tests/Fulfillment.PickListTests/bin/Debug/net10.0/Fulfillment.PickListTests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.50\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "run",
+      "--project",
+      "tests/Fulfillment.PickListTests",
+      "--no-restore",
+      "--no-build",
+      "--",
+      "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+    ],
+    "exitCode": 0,
+    "stdout": "warn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:0'.\ninfo: Microsoft.Hosting.Lifetime[14]\ninfo: Microsoft.Hosting.Lifetime[0]\n      Application started. Press Ctrl+C to shut down.\ninfo: Microsoft.Hosting.Lifetime[0]\n      Hosting environment: Production\ninfo: Microsoft.Hosting.Lifetime[0]\n      Content root path: /tmp/work/tests/Fulfillment.PickListTests\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:0'.\ninfo: Microsoft.Hosting.Lifetime[14]\ninfo: Microsoft.Hosting.Lifetime[0]\n      Application started. Press Ctrl+C to shut down.\ninfo: Microsoft.Hosting.Lifetime[0]\n      Hosting environment: Production\ninfo: Microsoft.Hosting.Lifetime[0]\n      Content root path: /tmp/work/tests/Fulfillment.PickListTests\nPick list integration checks passed.\n",
+    "stderr": ""
+  }
+]
