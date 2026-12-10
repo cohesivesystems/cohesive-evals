@@ -62,11 +62,11 @@ def history():
                 reachedCandidate=sum(row["otherPolicyFirstCrossing"] is not None for row in rows))
 
 
-def measurements(fresh, arm, session):
+def measurements(fresh, arm, session, policy=CALIBRATION):
     """Validate the final database and recompute every meter field from the controller trace."""
     if sha(fresh / "database.dump") != read_json(fresh / "checkpoint.json")["databaseSha256"]:
         raise ValueError(f"Unmatched final database for {arm}")
-    counts = replay(fresh / "events.jsonl.gz", session, CALIBRATION)
+    counts = replay(fresh / "events.jsonl.gz", session, policy)
     if arm != "cohesive-mcp" and counts["mcp"]:
         raise ValueError(f"Unexpected semantic call for {arm}")
     if session["budget"] != {
@@ -172,7 +172,7 @@ def verify_dependencies(pins):
             raise ValueError(f"Unexpected SDK for {arm}")
 
 
-def checked_session(root, stage, arm, plan, packet):
+def checked_session(root, stage, arm, plan, packet, policy, guidance):
     """Match a dispatch to the precommitted source, fixture, task and prior tool inventory."""
     folder = root / stage / arm
     seed = plan["arms"][arm]
@@ -187,18 +187,21 @@ def checked_session(root, stage, arm, plan, packet):
     previous = HERE / "evidence/budget-01" / arm
     expected = read_json(previous / "dispatch.json")
     expected.update(source=seed["source"], databaseSha256=seed["databaseSha256"],
-                    packet=CALIBRATION.prompt(packet.read_text()) + (root / "guidance.txt").read_text())
+                    tokens=policy.limit, tokenPolicy=policy.name,
+                    packet=policy.prompt(packet.read_text()) + (guidance / "guidance.txt").read_text())
+    if "authorImage" in seed:
+        expected["authorImage"] = seed["authorImage"]
     if arm == "cohesive-mcp":
-        expected["packet"] += (root / "refresh.txt").read_text()
+        expected["packet"] += (guidance / "refresh.txt").read_text()
     if dispatch != expected or session["tools"] != read_json(previous / "session.json")["tools"]:
         raise ValueError(f"Dispatch drift for {stage}/{arm}")
     return session
 
 
-def followup(root):
+def followup(root, *, policy=CALIBRATION, guidance=None):
     """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
     pins = read_json(root / "inputs.json")
-    if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (CALIBRATION.name, CALIBRATION.limit, 2700):
+    if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (policy.name, policy.limit, 2700):
         raise ValueError("Unexpected budget policy")
     verify_dependencies(pins)
     rows = []
@@ -209,8 +212,8 @@ def followup(root):
             raise ValueError(f"Changed request for {stage}")
         for arm in ARMS:
             folder = root / stage / arm
-            session = checked_session(root, stage, arm, plan, packet)
-            counts = measurements(folder, arm, session)
+            session = checked_session(root, stage, arm, plan, packet, policy, guidance or root)
+            counts = measurements(folder, arm, session, policy)
             retained = read_json(folder / "offline.json")
             submitted = submitted_result(folder)
             patch = (folder / "submission.patch").read_text()

@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from budget import CALIBRATION
+from budget import CALIBRATION, GROWTH
 from calibration import (HERE, followup, grade_summary, history, replay, report,
                          submitted_result, verify_dependencies)
 
@@ -36,6 +36,22 @@ class ReplayTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     replay(path, session | change, CALIBRATION)
             path.write_bytes(gzip.compress(line * 2))
+            with self.assertRaisesRegex(ValueError, "first crossing"):
+                replay(path, session, CALIBRATION)
+
+    def test_growth_replay_distinguishes_uncached_crossing(self):
+        """A large uncached opening request can cross the old cap while growth finishes normally."""
+        usage = dict(inputTokens=70000, cachedInputTokens=0, outputTokens=900, totalTokens=70900)
+        event = dict(method="thread/tokenUsage/updated", params=dict(tokenUsage=dict(total=usage, last=usage)))
+        end = dict(method="turn/completed", params=dict(turn=dict(status="completed")))
+        session = dict(stop="completed", usage=usage, elapsedSeconds=1)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl.gz"
+            path.write_bytes(gzip.compress((json.dumps(event) + "\n" + json.dumps(end) + "\n").encode()))
+            result = replay(path, session, GROWTH)
+            self.assertEqual(result["charged"], 900)
+            self.assertIsNone(result["firstCrossing"])
+            self.assertEqual(result["otherPolicyFirstCrossing"], 1)
             with self.assertRaisesRegex(ValueError, "first crossing"):
                 replay(path, session, CALIBRATION)
 

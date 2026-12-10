@@ -4,12 +4,15 @@ import argparse
 from pathlib import Path
 import shutil
 
-from author_environment import add_tests, smoke
-from budget import GROWTH
-from calibration import HERE, verify_dependencies
+from author_database import carried_database
+from author_environment import TESTS, TEMPLATE, add_tests, smoke
+from budget import GROWTH, uncached
+from calibration import HERE, followup, verify_dependencies
 from calibration_checkpoints import ARMS, STAGES, prepare_tools
 from cohesive_evals.evidence import dump, read_json, sha
 from discovery import check
+from grade import get
+from grade_release import compiled_host, serve
 from isolation import inspect_inputs
 from participant import files
 from sdk_release import checked, upgrade
@@ -76,9 +79,68 @@ def prepare(source, feed, out):
     dump(out / "inputs.json", plan)
 
 
+def verify_starts(ready):
+    """Compare HTTP state on fresh restores with the four independently saved starting observations."""
+    for stage in STAGES:
+        for arm in ("conventional", "cohesive"):
+            root = ready / stage
+            seed = root / "evidence" / arm
+            digest = read_json(seed / "checkpoint.json")["databaseSha256"]
+            with compiled_host(root / arm / "work") as (host, build):
+                build.check_returncode()
+                with carried_database(host, seed / "database.dump", digest), serve(host):
+                    observed = dict(shipping=list(get(host, "/orders/legacy/shipping")),
+                                    available=get(host, "/inventory/widget")[1]["available"],
+                                    balance=list(get(host, "/orders/legacy/reservation-balance")),
+                                    page=list(get(host, "/locations/A/pick-list")))
+                    if observed != read_json(ROOT / f"{stage}-{arm}-start.json"):
+                        raise ValueError(f"Unexpected starting behavior at {stage}/{arm}")
+
+
+def report():
+    """Recompute both meters and validate the SDK, example and reference fixture for every arm."""
+    pins = read_json(ROOT / "inputs.json")
+    previous = read_json(BASE / "inputs.json")
+    if (pins["sdk"], pins["manifest"], pins["tools"]) != (SDK, MANIFEST, TOOLS):
+        raise ValueError("Unexpected SDK or host tools")
+    if pins["execServer"] != previous["execServer"]:
+        raise ValueError("Unexpected execution server")
+    if pins["image"] != read_json(HERE / "evidence/environment-01/environment.json")["image"]:
+        raise ValueError("Different author environment")
+    for stage, entry in pins["stages"].items():
+        if entry["example"] != "Offline checks passed.":
+            raise ValueError(f"Unverified guide at {stage}")
+        for arm, seed in entry["arms"].items():
+            guide = None if arm == "conventional" else sha(GUIDE)
+            if seed["authorImage"] != pins["image"] or seed["source"].get(GUIDE.name) != guide:
+                raise ValueError(f"Image or guide drift at {stage}/{arm}")
+            for name in ("Fulfillment.Tests.csproj", "Program.cs", "README.md"):
+                if seed["source"][str(TESTS / name)] != sha(TEMPLATE / name):
+                    raise ValueError(f"Different test starter at {stage}/{arm}")
+            if arm != "cohesive-mcp":
+                expected = previous["stages"][stage]["arms"][arm]["observed"]
+                if read_json(ROOT / f"{stage}-{arm}-start.json") != expected:
+                    raise ValueError(f"Starting observation drift at {stage}/{arm}")
+    result = followup(ROOT, policy=GROWTH, guidance=BASE)
+    for row in result["sessions"]:
+        row["uncachedPlusOutput"] = uncached(row["usage"])
+        if row["task"] == "remainder":
+            folder = ROOT / row["task"] / row["arm"]
+            row["eligibilityChecks"] = len(read_json(folder / "eligibility.json")["checks"])
+            row["rollback"] = read_json(folder / "rollback.json")
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    build = commands.add_parser("prepare")
     for name in ("source", "feed", "out"):
-        parser.add_argument(name, type=Path)
+        build.add_argument(name, type=Path)
+    commands.add_parser("report").add_argument("output", type=Path)
     args = parser.parse_args()
-    prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve())
+    if args.action == "prepare":
+        prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve())
+        verify_starts(args.out.resolve())
+    else:
+        dump(args.output, report())
