@@ -1,0 +1,37 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -100,7 +100,10 @@
+         await transaction.CommitAsync(); return result;
+     }
+     public Task<OrderDecision?> Apply(string id, OrderCommand trigger, string? key = null, int quantity = 1) =>
+-        Step<OrderDecision?>(key, id, async (connection, transaction) =>
++        Step<OrderDecision?>(key, id, (connection, transaction) => ApplyInTransaction(connection, transaction, id, trigger, quantity));
++
++    internal static async Task<OrderDecision?> ApplyInTransaction(NpgsqlConnection connection, NpgsqlTransaction transaction,
++        string id, OrderCommand trigger, int quantity)
+     {
+         await using var read = new NpgsqlCommand("SELECT status,shipping_hold,remaining,released FROM orders WHERE id=$1 FOR UPDATE", connection, transaction);
+         read.Parameters.AddWithValue(id);
+@@ -122,7 +125,7 @@
+             await write.ExecuteNonQueryAsync();
+         }
+         return new OrderDecision(next ?? order, next is not null);
+-    });
++    }
+     public Task<StockOutcome> Stock(string sku, int quantity, bool release, string key) =>
+         Step(key, JsonSerializer.Serialize(new { sku, quantity, release }), async (connection, transaction) =>
+     {
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -23,7 +23,11 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddSingleton<ShippableStore>();
++builder.Services.AddSingleton<ShipmentQueue>();
++builder.Services.AddHostedService(sp => sp.GetRequiredService<ShipmentQueue>());
+ var app = builder.Build();
++app.MapPost("/shipments", (ShipmentRequest request, ShipmentQueue queue, CancellationToken ct) => queue.Admit(request, ct));
++app.MapGet("/shipments/{id:guid}", (Guid id, ShipmentQueue queue, CancellationToken ct) => queue.Poll(id, ct));
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ var shippable = app.Services.GetRequiredService<ShippableStore>();
+ var resync = args.SequenceEqual(["--resync-shippable"]);

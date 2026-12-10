@@ -1,0 +1,55 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -12,6 +12,7 @@
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+ builder.Services.AddSingleton<CutoffRiskStore>();
++builder.Services.AddSingleton<PickingPlanStore>();
+ builder.Services.AddHttpClient<CutoffRiskWorker>(client => client.BaseAddress = new Uri("http://127.0.0.1:8383/"));
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<CutoffRiskWorker>());
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+@@ -48,6 +49,16 @@
+ });
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
++await app.Services.GetRequiredService<PickingPlanStore>().Initialize();
++app.MapPost("/warehouses/{site}/picking-plans", async (string site, PickingPlanStore store, CancellationToken ct) =>
++{
++    var plan = await store.Propose(site, ct);
++    return Results.Json(plan, statusCode: StatusCodes.Status201Created);
++});
++app.MapPost("/picking-plans/{id}/approve", async (string id, PickingPlanStore store, CancellationToken ct) =>
++    Results.StatusCode(await store.Approve(id, ct)));
++app.MapGet("/warehouses/{site}/picking-assignments", (string site, PickingPlanStore store, CancellationToken ct) =>
++    store.Assignments(site, ct));
+ app.MapGet("/orders/{id}/cutoff-risk", async (string id, DateTimeOffset asOf, CutoffRiskStore store, CancellationToken cancellationToken) =>
+     await store.Read(id, asOf, cancellationToken) is { } risk ? Results.Ok(risk) : Results.NotFound());
+ app.MapGet("/locations/{id}/pick-list", async (string id, IFulfillmentBackend backend, CancellationToken cancellationToken) =>
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -46,8 +46,15 @@
+     }
+     public async Task<PickListEntry[]> PickList(string location, CancellationToken cancellationToken)
+     {
++        await using var connection = await database.OpenConnectionAsync(cancellationToken);
++        return await PickList(location, connection, null, cancellationToken);
++    }
++
++    internal static async Task<PickListEntry[]> PickList(string location, NpgsqlConnection connection,
++        NpgsqlTransaction? transaction, CancellationToken cancellationToken)
++    {
+         // One statement reads the ticket, physical stock and lifecycle from the same snapshot.
+-        await using var command = database.CreateCommand("""
++        await using var command = new NpgsqlCommand("""
+             WITH demand AS (
+                 SELECT o.id, a.priority, o.remaining, l.sku COLLATE "C" AS sku, SUM(l.quantity) AS units
+                 FROM public.picking_assignment a
+@@ -62,7 +69,7 @@
+             LEFT JOIN public.picking_stock s ON s.location COLLATE "C" = $1 AND s.sku COLLATE "C" = d.sku
+             GROUP BY d.id, d.priority, d.remaining
+             HAVING SUM(d.units) = d.remaining AND BOOL_AND(d.units <= COALESCE(s.units, 0))
+-            """);
++            """, connection, transaction);
+         command.Parameters.AddWithValue(location);
+         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+         var entries = new List<PickListEntry>();

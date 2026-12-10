@@ -1,0 +1,44 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,4 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.b38e6b49]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.b38e6b49]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.b38e6b49]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+-</ItemGroup></Project>
++</ItemGroup><ItemGroup><PackageReference Include="ModelContextProtocol" Version="[1.3.0]" /></ItemGroup></Project>
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -14,6 +14,12 @@
+ await using var database = NpgsqlDataSource.Create(connection);
+ var backend = new FulfillmentBackend(database);
+ await backend.Initialize();
++var discovery = backend.CreateDiscovery();
++if (args.SequenceEqual(["--mcp-fulfillment"]))
++{
++    await discovery.RunMcp();
++    return;
++}
+ var shippable = backend.Shippable;
+ if (args.SequenceEqual(["--resync-shippable"]))
+ {
+@@ -30,6 +36,8 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
++app.MapGet("/orders/{id}/actions", async (string id) =>
++    await discovery.Find(id) is { } result ? Results.Ok(result) : Results.NotFound());
+ app.MapGet("/orders/{id}/shippable", async (string id, CancellationToken ct) =>
+     (await shippable.ReadAsync(id, ct)).SingleOrDefault() is { } row ? Results.Ok(row) : Results.NotFound());
+ if (builder.Configuration["seed"] is { } seedFile)
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -77,6 +77,9 @@
+         var id = Guid.NewGuid().ToString("D");
+         await orders.Upsert(Context(), new Order(id, FulfillmentStoragePolicy.LocalPartition)); return new(id);
+     }
++    public DispatchActions CreateDiscovery() => new(
++        async id => await orders.TryGetEntity(Context(), id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)),
++        new DispatchRules(domain));
+     public async Task<OrderSummary?> GetOrder(string id) =>
+         await orders.TryGetEntity(Context(), id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)) is { } order ? new(order.Id, order.Status.ToString()) : null;
+     public async Task<InventoryView?> GetInventory(string sku) =>

@@ -1,6 +1,6 @@
 """Run a fresh bounded development turn on one qualified arm and retain its working tree and database."""
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager
 import asyncio
 import hashlib
 import gzip
@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
 from agent_calibration import controller, rpc
@@ -15,6 +16,8 @@ from author_database import CONNECTION, carried_database, seed_for
 from participant import files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
+from reservation_partner import vendor
+from forecast_service import predictor
 from warehouse_broker import warehouse_broker, records
 from warehouse_cosmos import warehouse_cosmos, write
 
@@ -81,8 +84,71 @@ async def observe(app, thread, turn, output, start):
     return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def author(arm, roots, binary, output, template, base, stage=None, search=False, cosmos_tool=None):
+@contextmanager
+def session_services(container, archive, digest, output, checkpoint, *, search=False,
+                     partner=False, expiry=False, payment=False, forecast=False, cosmos_tool=None):
+    """Restore the selected fixtures before dispatch and unwind them if any startup step fails."""
+    previous = archive.parent
+    ledger = None
+    if checkpoint.get("providerSha256"):
+        ledger = previous / "provider-ledger.json"
+        if hashlib.sha256(ledger.read_bytes()).hexdigest() != checkpoint["providerSha256"]:
+            raise ValueError("Inherited provider ledger digest mismatch")
+    history = None
+    if checkpoint.get("brokerSha256"):
+        topic = (previous / "broker.json").read_bytes()
+        if hashlib.sha256(topic).hexdigest() != checkpoint["brokerSha256"]:
+            raise ValueError("Inherited topic archive digest mismatch")
+        history = json.loads(topic)
+    if checkpoint.get("cosmosSha256") and cosmos_tool is None:
+        raise ValueError("A Cosmos source checkpoint requires its admitted fixture tool")
+
+    with ExitStack() as stack:
+        stack.enter_context(carried_database(
+            container, archive, digest, output / "database.dump",
+            logical=bool(checkpoint.get("logicalReplication")),
+        ))
+        if search:
+            search_digest = checkpoint.get("searchSha256")
+            stack.enter_context(warehouse_search(
+                container, archive=previous / "search.tar.gz" if search_digest else None,
+                digest=search_digest, final_dump=output / "search.tar.gz",
+            ))
+        if partner:
+            stack.enter_context(vendor(container, output / "provider-ledger.json", initial=ledger, expiry=expiry))
+        if payment:
+            stack.enter_context(vendor(container, output / "payment-ledger.json", payment=True))
+        if forecast:
+            stack.enter_context(predictor(container, output / "forecast-ledger.json"))
+        if checkpoint.get("productPlanner"):
+            sys.path.insert(0, str(HERE.parent / "shipment-planner"))
+            from gateway import gateway
+            stack.enter_context(gateway(container, output / "planner-transcript.jsonl"))
+        if checkpoint.get("schedulerImage"):
+            sys.path.insert(0, str(HERE.parents[3]))
+            from cohesive_evals.runtime import durable_task_scheduler
+            stack.enter_context(durable_task_scheduler(checkpoint["schedulerImage"], participant=container))
+        kafka = writer = None
+        if checkpoint.get("brokerTopic"):
+            kafka = stack.enter_context(warehouse_broker(container, history=history))
+        if checkpoint.get("cosmosSha256"):
+            writer = stack.enter_context(warehouse_cosmos(
+                container, cosmos_tool, previous / "cosmos.json.gz", checkpoint["cosmosSha256"],
+            ))
+        yield
+        # Capture external state while the participant is still paused and the services are live.
+        if writer:
+            snapshot = write(writer, "snapshot")
+            (output / "cosmos.json.gz").write_bytes(gzip.compress(json.dumps(snapshot).encode(), mtime=0))
+        if kafka:
+            record(output / "broker-records.json", records(kafka))
+
+
+async def author(arm, roots, binary, output, template, base, stage=None, search=False,
+                 partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    if expiry and not partner:
+        raise ValueError("Partner expiry requires the reservation partner")
     if stage:
         source = roots / arm / "work"
         previous = stage / "evidence" / arm
@@ -115,6 +181,17 @@ is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a repr
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
 projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
+    if payment:
+        packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])
+    logical = bool(stage and checkpoint.get("logicalReplication"))
+    if logical:
+        extra += ["-e", "Shippable__PositionKey=" + checkpoint["fixturePositionKey"]]
+    planner = bool(stage and checkpoint.get("productPlanner"))
+    if planner:
+        extra.extend(["-e", "Planner__Endpoint=http://127.0.0.1:8484", "-e", "Planner__Model=dispatch-planner"])
+    scheduler = checkpoint.get("schedulerImage") if stage else None
+    if scheduler:
+        extra.extend(["-e", "ConnectionStrings__Scheduler=Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"])
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":
@@ -137,40 +214,31 @@ and check its contents before inspecting the new snapshot.
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
     try:
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra) as (app, container, thread, env, exposed):
-            elastic = warehouse_search(container, archive=previous/"search.tar.gz" if search_digest else None,
-                                      digest=search_digest, final_dump=output/"search.tar.gz") if search else nullcontext()
-            history = None
-            if checkpoint.get("brokerSha256"):
-                topic = (previous / "broker.json").read_bytes()
-                if hashlib.sha256(topic).hexdigest() != checkpoint["brokerSha256"]:
-                    raise ValueError("Inherited topic archive digest mismatch")
-                history = json.loads(topic)
-            broker = warehouse_broker(container, history=history) if checkpoint.get("brokerTopic") else nullcontext()
-            cosmos = nullcontext()
-            if checkpoint.get("cosmosSha256"):
-                if cosmos_tool is None:
-                    raise ValueError("A Cosmos source checkpoint requires its admitted fixture tool")
-                cosmos = warehouse_cosmos(container, cosmos_tool, previous / "cosmos.json.gz", checkpoint["cosmosSha256"])
-            with carried_database(container, archive, digest, output / "database.dump"), elastic, broker as kafka, cosmos as writer:
-                start = asyncio.get_running_loop().time()
-                result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
-                    sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
-                    input=[dict(type="text", text=packet, text_elements=[])]))
-                report = await observe(app, thread, result["turn"]["id"], output, start)
-                # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
-                subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
-                record(output / "session.json", dict(report, tools=exposed))
-                if writer:
-                    snapshot = write(writer, "snapshot")
-                    (output / "cosmos.json.gz").write_bytes(gzip.compress(json.dumps(snapshot).encode(),mtime=0))
-                if kafka:
-                    record(output / "broker-records.json", records(kafka))
-            subprocess.run(["docker", "unpause", container], check=True, stdout=subprocess.DEVNULL)
+            paused = False
+            try:
+                with session_services(
+                    container, archive, digest, output, checkpoint, search=search, partner=partner,
+                    expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,
+                ):
+                    start = asyncio.get_running_loop().time()
+                    result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
+                        sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
+                        input=[dict(type="text", text=packet, text_elements=[])]))
+                    report = await observe(app, thread, result["turn"]["id"], output, start)
+                    # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
+                    subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
+                    paused = True
+                    record(output / "session.json", dict(report, tools=exposed))
+            finally:
+                if paused:
+                    subprocess.run(["docker", "unpause", container], check=True, stdout=subprocess.DEVNULL)
     finally:
         if watcher:
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
     final = dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest())
+    if logical:
+        final.update(logicalReplication=True,fixturePositionKey=checkpoint["fixturePositionKey"])
     if search:
         final["searchSha256"] = hashlib.sha256((output/"search.tar.gz").read_bytes()).hexdigest()
     for filename in ("cosmos.json.gz", "broker-records.json"):
@@ -187,5 +255,16 @@ if __name__ == "__main__":
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--warehouse-search", action="store_true")
     parser.add_argument("--cosmos-tool", type=Path)
+    parser.add_argument("--reservation-partner", action="store_true")
+    parser.add_argument("--payment-processor", action="store_true")
+    parser.add_argument("--forecast-service", action="store_true")
+    parser.add_argument("--partner-expiry", action="store_true")
     args = parser.parse_args()
-    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search, cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None))
+    asyncio.run(author(
+        args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
+        args.template.resolve(), args.base.resolve(),
+        cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None,
+        stage=args.stage.resolve() if args.stage else None,
+        search=args.warehouse_search, partner=args.reservation_partner,
+        payment=args.payment_processor, forecast=args.forecast_service, expiry=args.partner_expiry,
+    ))

@@ -1,0 +1,83 @@
+"""Guard the shared authoring driver against lost fixture options and discarded evidence."""
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import author_session as driver
+from freeze_session import freeze
+
+
+class SessionServicesTests(unittest.TestCase):
+    """Exercise service selection independently of the candidate and the Docker runtime."""
+
+    def setUp(self):
+        """Create an empty authoring directory and a mock database lifecycle."""
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.database = self.enterContext(patch.object(driver, "carried_database"))
+
+    def services(self, checkpoint, **options):
+        """Open the fixture combination requested by a synthetic checkpoint."""
+        return driver.session_services("host", self.root / "database.dump", "digest",
+                                       self.root, checkpoint, **options)
+
+    def test_expiry_and_forecast_do_not_replace_each_other(self):
+        """Keep provider roles separate and pass logical replication through to PostgreSQL."""
+        with patch.object(driver, "vendor") as vendor, patch.object(driver, "predictor") as forecast:
+            with self.services({"logicalReplication": True}, partner=True, expiry=True,
+                               payment=True, forecast=True):
+                self.assertTrue(self.database.call_args.kwargs["logical"])
+                self.assertEqual(vendor.call_count, 2)
+                vendor.assert_any_call("host", self.root / "provider-ledger.json", initial=None, expiry=True)
+                vendor.assert_any_call("host", self.root / "payment-ledger.json", payment=True)
+                forecast.assert_called_once_with("host", self.root / "forecast-ledger.json")
+
+    def test_bad_history_prevents_dispatch(self):
+        """Do not start any service for an untrusted broker archive or a missing Cosmos fixture."""
+        (self.root / "broker.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "topic archive"):
+            with self.services({"brokerSha256": "wrong"}):
+                self.fail("Bad archive accepted")
+        with self.assertRaisesRegex(ValueError, "fixture tool"):
+            with self.services({"cosmosSha256": "digest"}):
+                self.fail("Missing fixture accepted")
+        self.database.assert_not_called()
+
+    def test_startup_failure_unwinds_services(self):
+        """A late fixture failure must release started services and skip final capture."""
+        history = b'{"records": [], "groups": {}}'
+        (self.root / "broker.json").write_bytes(history)
+        checkpoint = dict(brokerSha256=hashlib.sha256(history).hexdigest(),
+                          brokerTopic="warehouse-reservations", cosmosSha256="digest")
+        with patch.object(driver, "warehouse_broker") as broker, patch.object(
+                driver, "warehouse_cosmos", side_effect=RuntimeError("restore failed")):
+            with self.assertRaisesRegex(RuntimeError, "restore failed"):
+                with self.services(checkpoint, cosmos_tool=self.root):
+                    self.fail("Dispatch attempted")
+            broker.assert_called_once_with("host", history=json.loads(history))
+            broker.return_value.__exit__.assert_called_once()
+            self.database.return_value.__exit__.assert_called_once()
+            self.assertFalse((self.root / "broker-records.json").exists())
+
+    def test_freeze_retains_all_service_outputs(self):
+        """Every optional service artifact survives a freeze without changing participant files."""
+        source = self.root / "source"
+        source.mkdir()
+        session = self.root / "session"
+        (session / "work").mkdir(parents=True)
+        (session / "dispatch.json").write_text('{"source": {}}')
+        for name in ("events.jsonl", "session.json", "checkpoint.json", "grade.json", "database.dump"):
+            (session / name).touch()
+        artifacts = ("search.tar.gz", "planner-transcript.jsonl", "provider-ledger.json",
+                     "payment-ledger.json", "forecast-ledger.json", "broker-records.json", "cosmos.json.gz")
+        for name in artifacts:
+            (session / name).write_bytes(name.encode())
+        frozen = self.root / "frozen"
+        freeze(source, session, frozen)
+        for name in artifacts:
+            self.assertEqual((frozen / name).read_bytes(), name.encode())
+        self.assertEqual((frozen / "submission.patch").read_bytes(), b"")

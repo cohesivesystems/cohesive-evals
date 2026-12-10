@@ -1,0 +1,38 @@
+{
+  "kind": "behavioral",
+  "assertion": "http-actions",
+  "expected": [
+    200,
+    {
+      "orderId": "legacy",
+      "actions": [
+        {
+          "name": "hold"
+        },
+        {
+          "name": "pack"
+        },
+        {
+          "name": "release"
+        },
+        {
+          "name": "release-quantity",
+          "minQuantity": 1,
+          "maxQuantity": 1
+        },
+        {
+          "name": "ship",
+          "minQuantity": 1,
+          "maxQuantity": 1
+        },
+        {
+          "name": "unpack"
+        }
+      ]
+    }
+  ],
+  "observed": [
+    404,
+    null
+  ]
+}

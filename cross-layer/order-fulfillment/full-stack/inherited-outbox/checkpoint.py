@@ -35,8 +35,13 @@ def native_sdk(work, feed):
         package.unlink()
     project = work / "src/Fulfillment.Application/Fulfillment.Application.csproj"
     project.write_text(project.read_text().replace(old, new))
-    with TemporaryDirectory() as cache:
-        subprocess.run(["dotnet", "restore", str(project), "--packages", cache, "--force-evaluate"], cwd=work, check=True)
+    # Keep machine-specific NuGet paths out of the files hashed and handed to the author.
+    with TemporaryDirectory() as scratch:
+        subprocess.run([
+            "dotnet", "restore", str(project), "--force-evaluate",
+            "--packages", str(Path(scratch) / "packages"),
+            "--artifacts-path", str(Path(scratch) / "artifacts"),
+        ], cwd=work, check=True)
 
 
 def prepare(previous, output, arm, sdk):
