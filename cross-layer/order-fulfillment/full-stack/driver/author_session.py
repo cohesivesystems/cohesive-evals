@@ -80,8 +80,11 @@ async def observe(app, thread, turn, output, start):
     return dict(stop=reason, usage=usage, elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
-async def author(arm, roots, binary, output, template, base, stage=None, search=False, partner=False, payment=False, forecast=False):
+async def author(arm, roots, binary, output, template, base, stage=None, search=False,
+                 partner=False, payment=False, forecast=False, expiry=False):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    if expiry and not partner:
+        raise ValueError("Partner expiry requires the reservation partner")
     if stage:
         source = roots / arm / "work"
         previous = stage / "evidence" / arm
@@ -142,7 +145,7 @@ and check its contents before inspecting the new snapshot.
             previous_ledger = previous / "provider-ledger.json" if stage and checkpoint.get("providerSha256") else None
             if previous_ledger and hashlib.sha256(previous_ledger.read_bytes()).hexdigest() != checkpoint["providerSha256"]:
                 raise ValueError("Inherited provider ledger digest mismatch")
-            provider = vendor(container, output / "provider-ledger.json", initial=previous_ledger) if partner else nullcontext()
+            provider = vendor(container, output / "provider-ledger.json", initial=previous_ledger, expiry=expiry) if partner else nullcontext()
             processor = vendor(container, output / "payment-ledger.json", payment=True) if payment else nullcontext()
             forecasting = predictor(container, output / "forecast-ledger.json") if forecast else nullcontext()
             with carried_database(container, archive, digest, output / "database.dump"), elastic, provider, processor, forecasting:
@@ -175,5 +178,12 @@ if __name__ == "__main__":
     parser.add_argument("--reservation-partner", action="store_true")
     parser.add_argument("--payment-processor", action="store_true")
     parser.add_argument("--forecast-service", action="store_true")
+    parser.add_argument("--partner-expiry", action="store_true")
     args = parser.parse_args()
-    asyncio.run(author(args.arm, *(getattr(args, n).resolve() for n in ("roots","binary","output","template","base")), stage=args.stage.resolve() if args.stage else None, search=args.warehouse_search, partner=args.reservation_partner, payment=args.payment_processor, forecast=args.forecast_service))
+    asyncio.run(author(
+        args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
+        args.template.resolve(), args.base.resolve(),
+        stage=args.stage.resolve() if args.stage else None,
+        search=args.warehouse_search, partner=args.reservation_partner,
+        payment=args.payment_processor, forecast=args.forecast_service, expiry=args.partner_expiry,
+    ))

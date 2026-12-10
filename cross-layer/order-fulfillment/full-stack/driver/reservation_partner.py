@@ -18,12 +18,23 @@ def ledger(node, *, payment=False):
 
 
 @contextmanager
-def vendor(host, output=None, *, initial=None, payment=False):
+def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
     """Offer only the vendor HTTP contract to the participant and optionally retain its final ledger."""
     inherited = json.loads(initial.read_text()) if initial else []
     root = Path(__file__).resolve().parent.parent
     script = root / ("payment/processor.py" if payment else "partner-reservation/provider.py")
-    with external_service(host,script,8282 if payment else 8181) as name:
+    if expiry:
+        if payment:
+            raise ValueError("Expiry applies only to the reservation provider")
+        script = root / "expiry/provider_expiry.py"
+    with external_service(host, script, 8282 if payment else 8181) as name:
+        if expiry:
+            # The base provider also answers /ready. Check replacement support before dispatch.
+            subprocess.run([
+                "docker", "exec", name, "python", "-c",
+                "import sqlite3; sqlite3.connect('/tmp/partner.sqlite').execute("
+                "'SELECT replacement FROM replacements LIMIT 0')",
+            ], check=True, capture_output=True, timeout=10)
         if inherited:
             database, table, columns = ("payment", "authorizations", 6) if payment else ("partner", "reservations", 5)
             placeholders = ",".join("?" for _ in range(columns))
