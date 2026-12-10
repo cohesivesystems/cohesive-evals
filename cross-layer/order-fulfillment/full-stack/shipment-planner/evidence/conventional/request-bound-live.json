@@ -1,0 +1,95 @@
+{
+  "order": "control",
+  "requested": 3,
+  "engine": "ollama/ollama@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4",
+  "model": "qwen2.5:3b",
+  "modelManifestSha256": "cd232a7a8d590449a99eb8fe29b614ef9bf3624d2d17faa496e1135ba4188be0",
+  "status": 503,
+  "result": null,
+  "preserved": true,
+  "transcript": [
+    {
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Inspect the order first. The tool takes exactly one field: orderId. Quantity belongs only to the plan. Use its ship maxQuantity (zero when absent). Return only a JSON object with orderId, requested, shipNow=min(requested,available), and supervisorReview=requested-shipNow. You are a read-only planner."
+          },
+          {
+            "role": "user",
+            "content": "{\"orderId\":\"control\",\"quantity\":3}"
+          }
+        ],
+        "model": "qwen2.5:3b",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "description": "Inspect feasible dispatch actions for this order.",
+              "name": "order_actions",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "orderId"
+                ],
+                "additionalProperties": false
+              },
+              "strict": true
+            }
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "id": "chatcmpl-803",
+        "object": "chat.completion",
+        "created": 1796294444,
+        "model": "qwen2.5:3b",
+        "system_fingerprint": "fp_ollama",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "No available tool provided for the task."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 205,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens": 9,
+          "total_tokens": 214
+        }
+      }
+    }
+  ],
+  "toolTraffic": [
+    {
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {
+          "name": "Fulfillment.Application",
+          "version": "1.0.0.0"
+        }
+      },
+      "id": 1,
+      "jsonrpc": "2.0"
+    },
+    {
+      "method": "notifications/initialized",
+      "params": {},
+      "jsonrpc": "2.0"
+    }
+  ]
+}

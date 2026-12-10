@@ -8,6 +8,8 @@ Use the existing reassignment verifier for behavioral comparisons. Freeze each s
 
 [Issue #138](https://github.com/cohesivesystems/cohesive-evals/issues/138) · [Author request](task.md) · [Deployed feed](starting-contract.md) · [Independent checks](../reassignment/verify_moves.py)
 
+The frozen Cohesive workspaces matched on application source and dependencies. Four generated NuGet files under `obj/` had different hashes, so the full workspaces were not byte-identical. The original manifests are preserved. Future restores put build intermediates outside the participant directory.
+
 ## Results
 
 | Arm | Tokens at first over-budget report | Frozen authored result | Development reference |

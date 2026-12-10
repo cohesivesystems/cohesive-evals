@@ -1,0 +1,98 @@
+--- /dev/null
++++ b/src/Fulfillment.Application/ShippableStore.cs
+@@ -0,0 +1,95 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++public sealed record ShippableView(string OrderId, int Quantity);
++
++public sealed class ShippableStore(NpgsqlDataSource database)
++{
++    public async Task Initialize(bool resync)
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++
++        // Keep source writes out until the trigger and initial rows commit together.
++        await using var inspect = new NpgsqlCommand("""
++            LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE;
++            SELECT to_regclass('order_shippable') IS NULL;
++            """, connection, transaction);
++        var needsBackfill = (bool)(await inspect.ExecuteScalarAsync())!;
++
++        await using var install = new NpgsqlCommand("""
++            CREATE TABLE IF NOT EXISTS order_shippable (
++                order_id text COLLATE "C" PRIMARY KEY,
++                quantity integer NOT NULL CHECK (quantity >= 0)
++            );
++
++            CREATE OR REPLACE FUNCTION shippable_quantity(
++                status text, shipping_hold boolean, remaining integer, released integer
++            ) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS $function$
++                SELECT CASE WHEN status <> 'Packed' THEN 0
++                            WHEN shipping_hold THEN released
++                            ELSE remaining END
++            $function$;
++
++            CREATE OR REPLACE FUNCTION publish_order_shippable()
++            RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $function$
++            BEGIN
++                IF TG_OP = 'TRUNCATE' THEN
++                    DELETE FROM order_shippable;
++                    RETURN NULL;
++                END IF;
++                IF TG_OP = 'DELETE' THEN
++                    DELETE FROM order_shippable WHERE order_id = OLD.id;
++                    RETURN NULL;
++                END IF;
++                IF TG_OP = 'UPDATE' AND OLD.id IS DISTINCT FROM NEW.id THEN
++                    DELETE FROM order_shippable WHERE order_id = OLD.id;
++                END IF;
++
++                INSERT INTO order_shippable (order_id, quantity)
++                VALUES (NEW.id, shippable_quantity(NEW.status, NEW.shipping_hold, NEW.remaining, NEW.released))
++                ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++                WHERE order_shippable.quantity IS DISTINCT FROM EXCLUDED.quantity;
++                RETURN NULL;
++            END
++            $function$;
++
++            CREATE OR REPLACE TRIGGER publish_order_shippable
++                AFTER INSERT OR UPDATE OR DELETE ON orders
++                FOR EACH ROW EXECUTE FUNCTION publish_order_shippable();
++            CREATE OR REPLACE TRIGGER truncate_order_shippable
++                AFTER TRUNCATE ON orders
++                FOR EACH STATEMENT EXECUTE FUNCTION publish_order_shippable();
++            """, connection, transaction);
++        await install.ExecuteNonQueryAsync();
++
++        if (needsBackfill || resync)
++        {
++            await using var rebuild = new NpgsqlCommand("""
++                LOCK TABLE order_shippable IN SHARE ROW EXCLUSIVE MODE;
++                INSERT INTO order_shippable (order_id, quantity)
++                SELECT id, shippable_quantity(status, shipping_hold, remaining, released) FROM orders
++                ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++                WHERE order_shippable.quantity IS DISTINCT FROM EXCLUDED.quantity;
++
++                DELETE FROM order_shippable AS published
++                WHERE NOT EXISTS (SELECT 1 FROM orders WHERE id = published.order_id);
++                """, connection, transaction);
++            await rebuild.ExecuteNonQueryAsync();
++        }
++
++        await transaction.CommitAsync();
++    }
++
++    public async Task<ShippableView?> Get(string id, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand(
++            "SELECT order_id, quantity FROM order_shippable WHERE order_id = $1");
++        command.Parameters.AddWithValue(id);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        return await reader.ReadAsync(cancellationToken)
++            ? new(reader.GetString(0), reader.GetInt32(1))
++            : null;
++    }
++}

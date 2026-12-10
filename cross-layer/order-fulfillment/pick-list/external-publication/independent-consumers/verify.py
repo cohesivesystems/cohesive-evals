@@ -197,11 +197,9 @@ async def trial(arm, hosts_root, binaries, folder):
                 if docker('wait', boot) != '0':
                     raise RuntimeError(docker('logs', boot))
             worker = stack.enter_context(container(network,*common,'-p','127.0.0.1::8080','-e','PageIndex=pages',
-                '-e','IndexWorker=true', NET,'dotnet','/app/Pages.dll'))
+                '-e','IndexWorker=true','-e','IndexReplicatedWrites=true', NET,'dotnet','/app/Pages.dll'))
             base = f'http://127.0.0.1:{port(worker,"8080")}'
             await wait_ready(base, http)
-            if native:
-                install(pg, 'indexing', 'index-replica.sql', lines=lines)
             # Normal application restart must preserve replica-trigger enrollment.
             docker('restart', worker)
             base = f'http://127.0.0.1:{port(worker,"8080")}'
