@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -81,3 +82,21 @@ class SessionServicesTests(unittest.TestCase):
         for name in artifacts:
             self.assertEqual((frozen / name).read_bytes(), name.encode())
         self.assertEqual((frozen / "submission.patch").read_bytes(), b"")
+
+    def test_freeze_replays_missing_line_endings(self):
+        """Git must reconstruct edited and newly created files without adding final newlines."""
+        source = self.root / "source"
+        source.mkdir()
+        session = self.root / "session"
+        work = session / "work"
+        work.mkdir(parents=True)
+        (source / "a").write_bytes(b"old")
+        (work / "a").write_bytes(b"changed")
+        (work / "b").write_bytes(b"new\nlast")
+        (session / "dispatch.json").write_text(json.dumps(dict(source=driver.files(source))))
+        for name in ("events.jsonl", "session.json", "checkpoint.json", "grade.json", "database.dump"):
+            (session / name).touch()
+        frozen = self.root / "frozen"
+        freeze(source, session, frozen)
+        subprocess.run(["git", "apply", str(frozen / "submission.patch")], cwd=source, check=True)
+        self.assertEqual(driver.files(source), driver.files(work))

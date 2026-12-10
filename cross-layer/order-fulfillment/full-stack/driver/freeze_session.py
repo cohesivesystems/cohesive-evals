@@ -37,8 +37,16 @@ def freeze(source, session, destination):
             before = left.read_bytes() if left.exists() else b""
             after = right.read_bytes() if right.exists() else b""
             if before != after:
-                patch.writelines(difflib.unified_diff(before.decode().splitlines(True), after.decode().splitlines(True),
-                    "a/" + path if left.exists() else "/dev/null", "b/" + path if right.exists() else "/dev/null"))
+                lines = difflib.unified_diff(
+                    before.decode().splitlines(True), after.decode().splitlines(True),
+                    "a/" + path if left.exists() else "/dev/null",
+                    "b/" + path if right.exists() else "/dev/null",
+                )
+                for line in lines:
+                    patch.write(line)
+                    # difflib preserves missing line endings but omits Git's required marker.
+                    if not line.endswith("\n"):
+                        patch.write("\n\\ No newline at end of file\n")
 
 
 if __name__ == "__main__":
