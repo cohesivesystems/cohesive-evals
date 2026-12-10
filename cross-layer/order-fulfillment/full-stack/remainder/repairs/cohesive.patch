@@ -1,0 +1,169 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -22,6 +22,9 @@
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
++    PostgresPersistenceRegistration persistence = null!;
++    PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
++    PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
+     HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+ 
+@@ -47,13 +50,15 @@
+         var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+         await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+         var receiptStorage = await receipts.BindAsync(database);
+-        var persistence = bindings.Bind(database, authority: "fulfillment");
++        persistence = bindings.Bind(database, authority: "fulfillment");
+         orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+         inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+         reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
+         // Public row/serialized-byte limits are enforced by shared ReadResults.
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+         details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
++        cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
++        creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
+         var process = new FulfillmentProcess(domain);
+         hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+             .Use(new ServiceDependencies().Process(process))
+@@ -95,8 +100,41 @@
+         return result is null ? null : new(result.Id, result.Status.ToString(), result.Reservations
+             .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
+     }
++    static IResult Balance(OrderDetails? row)
++    {
++        if (row is null) return Results.NotFound();
++        if (row.Reservations.Count != 1) return Results.Conflict();
++        var original = row.Reservations[0].Quantity;
++        if (row.Remaining > original || row.Cancelled > original - row.Remaining) return Results.Conflict();
++        return Results.Ok(new { row.Id, status = row.Status.ToString(), shipped = original - row.Remaining - row.Cancelled,
++            cancelled = row.Cancelled, outstanding = row.Remaining });
++    }
++
++    Task<IResult> CancelRemainder(string id, CancellationToken ct) => persistence.InTransactionAsync<IResult>(async tx =>
++    {
++        var row = await details.ReadAsync(tx, id, ct);
++        if (row is null) return Results.NotFound();
++        if (row.Reservations.Count != 1 || row.Remaining > row.Reservations[0].Quantity) return Results.Conflict();
++        if (row.Cancelled > 0) return Balance(row);
++        var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
++        var scope = FulfillmentStoragePolicy.LocalPartition;
++        var cancelled = await cancelRemainder.ApplyAsync(tx, context, scope, id, default, new(Guid.NewGuid().ToString()));
++        if (cancelled is null) return Results.NotFound();
++        if (cancelled.Outcome)
++        {
++            var credited = await creditStock.ApplyAsync(tx, context, scope, row.Reservations[0].Sku,
++                new(cancelled.State.CancelledUnits), new(Guid.NewGuid().ToString()));
++            if (credited?.Outcome.Outcome != StockOutcome.Released) throw new InvalidOperationException("Could not restore reserved inventory.");
++        }
++        else if (cancelled.State.CancelledUnits == 0) return Results.Conflict();
++        return Balance(row with { Status = cancelled.State.Status, Remaining = cancelled.State.Remaining,
++            Cancelled = cancelled.State.CancelledUnits });
++    }, ct);
++
+     public void MapLifecycle(WebApplication app)
+     {
++        app.MapGet("/orders/{id}/reservation-balance", async (string id) => Balance(await details.ReadAsync(id)));
++        app.MapPost("/orders/{id}/cancel-remainder", (string id, CancellationToken ct) => CancelRemainder(id, ct));
+         app.MapGet("/orders/{id}/shipping", async (string id) =>
+             await orders.TryGetEntity(Context(), id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)) is { } order
+                 ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "7")
++    public FulfillmentDomain() : base(revision: "8")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+@@ -90,7 +90,8 @@
+     [property: JsonPropertyName("status")] OrderStatus Status = OrderStatus.Draft,
+     [property: JsonPropertyName("shippingHold")] bool ShippingHold = false,
+     [property: JsonPropertyName("remaining")] int Remaining = 1,
+-    [property: JsonPropertyName("released")] int Released = 0);
++    [property: JsonPropertyName("released")] int Released = 0,
++    [property: JsonPropertyName("cancelledUnits")] int CancelledUnits = 0);
+ 
+ public sealed record HoldSetting(bool Held);
+ [JsonConverter(typeof(JsonStringEnumConverter<ReleaseOutcome>))]
+@@ -140,6 +141,7 @@
+ {
+     public MachineDiscriminatorBinding<Order, OrderStatus> Binding { get; }
+     public MachineMovement ReleaseQuantity { get; }
++    public MachineMovement CancelRemainder { get; }
+     public MachineMovement ChangeHold { get; }
+     public MachineAction Ship { get; }
+     public MachineMovement Submit { get; }
+@@ -149,12 +151,13 @@
+ 
+     public OrderLifecycle()
+     {
+-        var machine = Machine.Define("order.lifecycle", "2");
++        var machine = Machine.Define("order.lifecycle", "3");
+         var draft = machine.State(nameof(OrderStatus.Draft)).Initial();
+         var submitted = machine.State(nameof(OrderStatus.Submitted));
+         var packed = machine.State(nameof(OrderStatus.Packed));
+         var cancelled = machine.State(nameof(OrderStatus.Cancelled));
+         var shipped = machine.State(nameof(OrderStatus.Shipped)).Final();
++        CancelRemainder = machine.Edge("cancel-remainder").From(packed).To(cancelled);
+         ReleaseQuantity = machine.Edge("release-quantity").From(packed).To(packed);
+         ChangeHold = machine.Edge("change-hold").From(packed).To(packed);
+         Ship = machine.Action("ship");
+@@ -182,6 +185,7 @@
+     public Transition<Order, Cohesive.Prelude.Unit, SubmitOrderResult> Submit { get; }
+     public Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> Cancel { get; }
+ 
++    public Transition<Order, Unit, bool> CancelRemainder { get; }
+     public Transition<Order, OrderQuantity, ReleaseOutcome> ReleaseQuantity { get; }
+     public Transition<Order, HoldSetting, bool> ChangeHold { get; }
+     public Transition<Order, OrderQuantity, ShipOutcome> Ship { get; }
+@@ -197,6 +201,14 @@
+             .Move(lifecycle.ChangeHold, (_, _) => false)
+             .Set(order => order.Released, 0)
+             .Set(new("hold/set"), order => order.ShippingHold, (_, input) => input.Held)
++            .Return(true));
++        CancelRemainder = orders.Transition<bool>(new("example/order/cancel-remainder"), new("1"), t => t
++            .Requires(order => order.Remaining > 0, _ => false)
++            .Move(lifecycle.CancelRemainder, (_, _) => false)
++            .Set(new("cancel/units"), order => order.CancelledUnits, (order, _) => order.Remaining)
++            .Set(order => order.Remaining, 0)
++            .Set(order => order.Released, 0)
++            .Set(order => order.ShippingHold, false)
+             .Return(true));
+         ReleaseQuantity = orders.Transition<OrderQuantity, ReleaseOutcome>(new("example/order/release-quantity"), new("1"), t => t
+             .Requires((order, input) => input.Quantity > 0, (_, _) => ReleaseOutcome.InvalidQuantity)
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -15,7 +15,7 @@
+             .Table("public", "cohesive_orders").Identity(x => x.Id, "order_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.Status, "status")
+             .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining")
+-            .Column(x => x.Released, "released").Build();
++            .Column(x => x.Released, "released").Column(x => x.CancelledUnits, "cancelled_units").Build();
+         Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)
+             .Table("public", "cohesive_reservations").Identity(x => x.Id, "reservation_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.OrderId, "order_id")
+--- a/src/Fulfillment.Application/FulfillmentQueries.cs
++++ b/src/Fulfillment.Application/FulfillmentQueries.cs
+@@ -22,6 +22,8 @@
+                 .From(inventory)
+                 .Key(orders, order => order.Id, result => result.Id)
+                 .Field(result => result.Status, orders, order => order.Status)
++                .Field(result => result.Remaining, orders, order => order.Remaining)
++                .Field(result => result.Cancelled, orders, order => order.CancelledUnits)
+                 .Collection(result => result.Reservations, reservations, reservation => reservation.Id, item => item.Id,
+                     items => items
+                         .Field(result => result.Sku, inventory, item => item.Sku)
+@@ -58,7 +60,7 @@
+ /// <param name="Id">Order identity.</param>
+ /// <param name="Status">Current lifecycle state.</param>
+ /// <param name="Reservations">Joined reservations ordered by identity.</param>
+-public sealed record OrderDetails(string Id, OrderStatus Status, IReadOnlyList<ReservationSummary> Reservations);
++public sealed record OrderDetails(string Id, OrderStatus Status, int Remaining, int Cancelled, IReadOnlyList<ReservationSummary> Reservations);
+ 
+ /// <summary>One reservation and its current inventory availability, not an event-sourced snapshot.</summary>
+ /// <param name="Id">Reservation identity.</param>
