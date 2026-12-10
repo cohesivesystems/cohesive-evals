@@ -1,0 +1,839 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -101,7 +101,9 @@
+             await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order
+                 ? Results.Ok(ShippingState.From(order)) : Results.NotFound());
+ 
+-        var quantities = app.MapGroup("").AddEndpointFilter<ShippingQuantityInput>();
++        var quantities = app.MapGroup("")
++            .AddEndpointFilter(new ShippingQuantityInput(requireJsonNumber: false))
++            .AddEndpointFilter(RetryConcurrentOrderCommand);
+         quantities.MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings =>
+         {
+             bindings.Transition("Ship", "/orders/{id}/ship", domain.OrderTransitions.Ship)
+@@ -109,6 +111,16 @@
+                 .OnApplied((order, _) => TypedResults.Ok(ShippingState.From(order)))
+                 .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("NotShippable")));
+         });
++        app.MapGroup("")
++            .AddEndpointFilter(new ShippingQuantityInput(requireJsonNumber: true))
++            .AddEndpointFilter(RetryConcurrentOrderCommand)
++            .MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings =>
++            {
++                bindings.Transition("ReleaseQuantity", "/orders/{id}/release-quantity", domain.OrderTransitions.ReleaseQuantity)
++                    .Input(context => ShippingQuantityInput.Get(context.HttpContext))
++                    .OnApplied((order, _) => TypedResults.Ok(ShippingState.From(order)))
++                    .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("NotReleasable")));
++            });
+         var commands = app.MapGroup("").AddEndpointFilter(RetryConcurrentOrderCommand);
+         commands.MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings =>
+         {
+@@ -137,7 +149,7 @@
+         });
+     }
+ 
+-    // These bodyless commands can safely rerun the decision after a failed compare-and-swap.
++    // Quantity bodies are parsed before this filter, so retries reuse the same input.
+     // Retry only the SDK's pre-commit concurrency result; never retry a domain rejection.
+     static async ValueTask<object?> RetryConcurrentOrderCommand(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+     {
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,7 +22,7 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "6")
++    public FulfillmentDomain() : base(revision: "7")
+     {
+         var lifecycle = new OrderLifecycle();
+         (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+@@ -89,7 +89,8 @@
+     [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
+     [property: JsonPropertyName("status")] OrderStatus Status = OrderStatus.Draft,
+     [property: JsonPropertyName("shippingHold")] bool ShippingHold = false,
+-    [property: JsonPropertyName("remaining")] int Remaining = 1);
++    [property: JsonPropertyName("remaining")] int Remaining = 1,
++    [property: JsonPropertyName("released")] int Released = 0);
+ 
+ public sealed record HoldSetting(bool Held);
+ public sealed record ShipQuantity(int Quantity);
+@@ -133,6 +134,7 @@
+ {
+     public MachineDiscriminatorBinding<Order, OrderStatus> Binding { get; }
+     public MachineMovement ChangeHold { get; }
++    public MachineMovement ReleaseQuantity { get; }
+     public MachineAction Ship { get; }
+     public MachineMovement Submit { get; }
+     public MachineAction Cancel { get; }
+@@ -141,13 +143,14 @@
+ 
+     public OrderLifecycle()
+     {
+-        var machine = Machine.Define("order.lifecycle", "1");
++        var machine = Machine.Define("order.lifecycle", "2");
+         var draft = machine.State(nameof(OrderStatus.Draft)).Initial();
+         var submitted = machine.State(nameof(OrderStatus.Submitted));
+         var packed = machine.State(nameof(OrderStatus.Packed));
+         var cancelled = machine.State(nameof(OrderStatus.Cancelled));
+         var shipped = machine.State(nameof(OrderStatus.Shipped)).Final();
+         ChangeHold = machine.Edge("change-hold").From(packed).To(packed);
++        ReleaseQuantity = machine.Edge("release-quantity").From(packed).To(packed);
+         Ship = machine.Action("ship");
+         Ship.Edge().From(packed).To(shipped).When((Order order, ShipQuantity input) => input.Quantity == order.Remaining);
+         Ship.Edge("partial").From(packed).To(packed).When((Order order, ShipQuantity input) => input.Quantity < order.Remaining);
+@@ -174,6 +177,7 @@
+     public Transition<Order, Cohesive.Prelude.Unit, CancellationOutcome> Cancel { get; }
+ 
+     public Transition<Order, HoldSetting, bool> ChangeHold { get; }
++    public Transition<Order, ShipQuantity, bool> ReleaseQuantity { get; }
+     public Transition<Order, ShipQuantity, bool> Ship { get; }
+     public Transition<Order, Unit, bool> Pack { get; }
+     public Transition<Order, Unit, bool> Unpack { get; }
+@@ -183,15 +187,24 @@
+         Cancel = orders.Transition<CancellationOutcome>(new("example/order/cancel"), new("3"), t => t
+             .Move(lifecycle.Cancel, (_, _) => CancellationOutcome.NotCancellable)
+             .Return(CancellationOutcome.Cancelled));
+-        ChangeHold = orders.Transition<HoldSetting, bool>(new("example/order/change-hold"), new("1"), t => t
++        ChangeHold = orders.Transition<HoldSetting, bool>(new("example/order/change-hold"), new("2"), t => t
+             .Move(lifecycle.ChangeHold, (_, _) => false)
+             .Set(new("hold/set"), order => order.ShippingHold, (_, input) => input.Held)
++            .Set(new("hold/clear-allowance"), order => order.Released, (_, _) => 0)
+             .Return(true));
+-        Ship = orders.Transition<ShipQuantity, bool>(new("example/order/ship"), new("2"), t => t
+-            .Requires((order, input) => !order.ShippingHold, (_, _) => false)
++        ReleaseQuantity = orders.Transition<ShipQuantity, bool>(new("example/order/release-quantity"), new("1"), t => t
++            .Requires((order, _) => order.ShippingHold, (_, _) => false)
++            .Requires((_, input) => input.Quantity > 0, (_, _) => false)
++            .Requires((order, input) => input.Quantity <= order.Remaining - order.Released, (_, _) => false)
++            .Move(lifecycle.ReleaseQuantity, (_, _) => false)
++            .Set(new("release-quantity/allowance"), order => order.Released, (order, input) => order.Released + input.Quantity)
++            .Return(true));
++        Ship = orders.Transition<ShipQuantity, bool>(new("example/order/ship"), new("3"), t => t
++            .Requires((order, input) => !order.ShippingHold || input.Quantity <= order.Released, (_, _) => false)
+             .Requires((order, input) => input.Quantity > 0, (_, _) => false)
+             .Move(lifecycle.Ship, (_, _) => false)
+             .Set(new("ship/remaining"), order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
++            .Set(new("ship/allowance"), order => order.Released, (order, input) => order.ShippingHold ? order.Released - input.Quantity : 0)
+             .Return(true));
+         Pack = orders.Transition<bool>(new("example/order/pack"), new("3"), t => t
+             .Move(lifecycle.Pack, (_, _) => false).Return(true));
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -14,7 +14,8 @@
+         Orders = PostgresEntityRepositoryMapping.For(domain.Orders)
+             .Table("public", "cohesive_orders").Identity(x => x.Id, "order_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.Status, "status")
+-            .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining").Build();
++            .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining")
++            .Column(x => x.Released, "released").Build();
+         Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)
+             .Table("public", "cohesive_reservations").Identity(x => x.Id, "reservation_id")
+             .Partition(x => x.Partition, "partition_key").Column(x => x.OrderId, "order_id")
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -5,6 +5,16 @@
+ var builder = WebApplication.CreateBuilder(args);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
++if (builder.Configuration.GetValue<bool>("migrate-release-quantity"))
++{
++    await using var database = NpgsqlDataSource.Create(connection);
++    await using var command = database.CreateCommand("""
++        ALTER TABLE public.cohesive_orders
++        ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
++        """);
++    await command.ExecuteNonQueryAsync();
++    return;
++}
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+--- a/src/Fulfillment.Application/ShippingState.cs
++++ b/src/Fulfillment.Application/ShippingState.cs
+@@ -1,24 +1,31 @@
+ using System.Text.Json;
++using System.Text.Json.Serialization;
+ 
+ namespace Fulfillment.Application;
+ 
+-public sealed record ShippingState(string Id, string Status, bool Held, int Remaining)
++public sealed record ShippingState(string Id, string Status, bool Held, int Remaining, int Released)
+ {
+     public static ShippingState From(Order order) =>
+-        new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining);
++        new(order.Id, order.Status.ToString(), order.ShippingHold, order.Remaining, order.Released);
+ }
+ 
+-public sealed class ShippingQuantityInput : IEndpointFilter
++public sealed class ShippingQuantityInput(bool requireJsonNumber) : IEndpointFilter
+ {
+     static readonly object Key = new();
++    static readonly JsonSerializerOptions StrictNumbers = new(JsonSerializerDefaults.Web)
++    {
++        NumberHandling = JsonNumberHandling.Strict,
++        RespectRequiredConstructorParameters = true
++    };
++
+     public static ShipQuantity Get(HttpContext context) => (ShipQuantity)context.Items[Key]!;
+     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+     {
+         if (!context.HttpContext.Request.HasJsonContentType()) return Results.StatusCode(415);
+         try
+         {
+-            var quantity = await context.HttpContext.Request.ReadFromJsonAsync<ShipQuantity>();
+-            if (quantity is null) return Results.BadRequest();
++            var quantity = await context.HttpContext.Request.ReadFromJsonAsync<ShipQuantity>(requireJsonNumber ? StrictNumbers : null);
++            if (quantity is null || quantity.Quantity <= 0) return Results.BadRequest();
+             context.HttpContext.Items[Key] = quantity;
+         }
+         catch (JsonException) { return Results.BadRequest(); }
+--- /dev/null
++++ b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+@@ -0,0 +1,11 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++  <ItemGroup>
++    <FrameworkReference Include="Microsoft.AspNetCore.App" />
++    <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.b38e6b49]" />
++    <PackageReference Include="Cohesive.Simulation.Assurance" Version="[0.1.0-eval.b38e6b49]" />
++  </ItemGroup>
++</Project>
+--- /dev/null
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -0,0 +1,108 @@
++using Cohesive.Transitions.Assurance;
++using Cohesive.Transitions.IR;
++using Cohesive.Simulation;
++using Fulfillment.Application;
++
++ShippingModelTests.Run();
++if (args is ["--postgres"]) await ShippingHttpTests.Run();
++else if (args.Length != 0) throw new ArgumentException("Expected --postgres or no arguments.");
++
++static class ShippingModelTests
++{
++    public static void Run()
++    {
++        var domain = new FulfillmentDomain();
++        var transitions = domain.OrderTransitions;
++        var order = new Order("order", "local", OrderStatus.Packed, ShippingHold: true, Remaining: 3);
++        var sequence = TransitionAssurance.ForSequences<Order>()
++            .Command("grant", transitions.ReleaseQuantity, new ShipQuantity(2))
++            .Command("ship-one", transitions.Ship, new ShipQuantity(1))
++            .Command("ship-two", transitions.Ship, new ShipQuantity(2))
++            .Command("hold", transitions.ChangeHold, new HoldSetting(true))
++            .Command("release", transitions.ChangeHold, new HoldSetting(false))
++            .Command("unpack", transitions.Unpack)
++            .Command("pack", transitions.Pack);
++        var afterGrant = order with { Released = 2 };
++        var afterShip = afterGrant with { Remaining = 2, Released = 1 };
++        var history = sequence.ExecuteSequence(order, ["grant", "unpack", "ship-one", "pack", "ship-one", "ship-two", "hold"]).ToArray();
++        var unpacked = afterGrant with { Status = OrderStatus.Submitted };
++        Check.Equal((afterGrant, TransitionDecisionKind.Applied, true), history[0]);
++        Check.Equal((unpacked, TransitionDecisionKind.Applied, true), history[1]);
++        VerifyRejected(unpacked, history[2]);
++        Check.Equal((afterGrant, TransitionDecisionKind.Applied, true), history[3]);
++        Check.Equal((afterShip, TransitionDecisionKind.Applied, true), history[4]);
++        VerifyRejected(afterShip, history[5]);
++        Check.Equal((afterShip with { Released = 0 }, TransitionDecisionKind.Applied, true), history[6]);
++        Check.Equal((afterGrant with { Released = 0, ShippingHold = false }, TransitionDecisionKind.Applied, true),
++            sequence.ExecuteSequence(afterGrant, ["release"]).Single());
++
++        var generator = Simulation.Define<ShippingCase>(g => g
++            .Member(x => x.Remaining, Gen.Int32(1, 16))
++            .Member(x => x.Released, Gen.Int32(0, 16))
++            .Member(x => x.Quantity, Gen.Int32(-2, 18))
++            .Member(x => x.Packed, Gen.Bernoulli(0.75))
++            .Member(x => x.Held, Gen.Bernoulli(0.75))).Compile();
++        foreach (var sample in generator.GenerateSequence(1143, 256))
++        {
++            var input = sample.Value;
++            var available = input.Held ? Math.Min(input.Released, input.Remaining) : 0;
++            var before = order with
++            {
++                Status = input.Packed ? OrderStatus.Packed : OrderStatus.Submitted,
++                ShippingHold = input.Held,
++                Remaining = input.Remaining,
++                Released = available
++            };
++            VerifyQuantities(before, input.Quantity);
++        }
++        var maximum = order with { Remaining = int.MaxValue, Released = int.MaxValue - 1 };
++        VerifyQuantities(maximum, 1);
++        VerifyQuantities(maximum, 2);
++        VerifyQuantities(maximum with { Released = int.MaxValue }, int.MaxValue);
++        VerifyQuantities(maximum, int.MinValue);
++        Console.WriteLine("Shipping model checks passed.");
++
++        void VerifyQuantities(Order before, int quantity)
++        {
++            var canGrant = before.Status == OrderStatus.Packed && before.ShippingHold &&
++                quantity > 0 && quantity <= before.Remaining - before.Released;
++            var grantSequence = TransitionAssurance.ForSequences<Order>()
++                .Command("grant", transitions.ReleaseQuantity, new ShipQuantity(quantity));
++            var shippingSequence = TransitionAssurance.ForSequences<Order>()
++                .Command("ship", transitions.Ship, new ShipQuantity(quantity));
++            var canShip = before.Status == OrderStatus.Packed && quantity > 0 &&
++                quantity <= (before.ShippingHold ? before.Released : before.Remaining);
++            var afterGrant = canGrant ? before with { Released = before.Released + quantity } : before;
++            var afterShip = canShip ? before with
++            {
++                Remaining = before.Remaining - quantity,
++                Released = before.ShippingHold ? before.Released - quantity : 0,
++                Status = before.Remaining == quantity ? OrderStatus.Shipped : OrderStatus.Packed
++            } : before;
++            var grant = grantSequence.ExecuteSequence(before, ["grant"]).Single();
++            var ship = shippingSequence.ExecuteSequence(before, ["ship"]).Single();
++            if (canGrant) Check.Equal((afterGrant, TransitionDecisionKind.Applied, true), grant);
++            else VerifyRejected(before, grant);
++            if (canShip) Check.Equal((afterShip, TransitionDecisionKind.Applied, true), ship);
++            else VerifyRejected(before, ship);
++        }
++    }
++
++    static void VerifyRejected(Order before, (Order State, TransitionDecisionKind Kind, bool Outcome) result)
++    {
++        Check.Equal(before, result.State);
++        Check.Equal(false, result.Outcome);
++        Check.Equal(true, result.Kind is TransitionDecisionKind.AdmissionRejected or TransitionDecisionKind.DomainRejected);
++    }
++}
++
++public sealed record ShippingCase(int Remaining, int Released, int Quantity, bool Packed, bool Held);
++
++static class Check
++{
++    public static void Equal<T>(T expected, T actual)
++    {
++        if (!EqualityComparer<T>.Default.Equals(expected, actual))
++            throw new InvalidOperationException($"Expected {expected}, got {actual}.");
++    }
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/ShippingHttpTests.cs
+@@ -0,0 +1,206 @@
++using System.Diagnostics;
++using System.Net;
++using System.Text;
++using System.Text.Json;
++using Fulfillment.Application;
++using Npgsql;
++
++static class ShippingHttpTests
++{
++    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
++    {
++        RespectRequiredConstructorParameters = true
++    };
++
++    public static async Task Run()
++    {
++        var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++            ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a PostgreSQL connection with CREATEDB.");
++        var databaseName = $"fulfillment_shipping_test_{Guid.NewGuid():N}";
++        var isolated = new NpgsqlConnectionStringBuilder(connection) { Database = databaseName }.ConnectionString;
++        await using var admin = NpgsqlDataSource.Create(connection);
++        await Execute(admin, $"""CREATE DATABASE "{databaseName}" """);
++        try
++        {
++            await using var database = NpgsqlDataSource.Create(isolated);
++            await Execute(database, """
++                CREATE TABLE public.cohesive_orders (
++                    order_id text COLLATE "C" PRIMARY KEY,
++                    partition_key text NOT NULL,
++                    status text NOT NULL,
++                    shipping_hold boolean NOT NULL,
++                    remaining integer NOT NULL,
++                    observation_version bigint NOT NULL
++                );
++                INSERT INTO public.cohesive_orders VALUES
++                    ('legacy', 'local', 'Packed', true, 3, 8),
++                    ('ordinary', 'local', 'Packed', false, 2, 3),
++                    ('concurrent', 'local', 'Packed', true, 3, 4),
++                    ('unpacked', 'local', 'Submitted', true, 3, 7);
++                """);
++            await Migrate(isolated);
++            await using (var command = database.CreateCommand("""
++                SELECT observation_version FROM public.cohesive_orders WHERE order_id = 'legacy'
++                """))
++                Check.Equal(8L, (long)(await command.ExecuteScalarAsync())!);
++            using (var host = Launch(isolated, "--urls", "http://127.0.0.1:0"))
++            {
++                try
++                {
++                    using var client = await Connect(host);
++                    await View(client, "legacy", "shipping", "Packed", true, 3, 0);
++                    await Reject(client, "legacy", "ship", """{"quantity":1}""", HttpStatusCode.Conflict);
++                    await View(client, "legacy", "release-quantity", "Packed", true, 3, 2, 2);
++                    await View(client, "legacy", "ship", "Packed", true, 2, 1, 1);
++                    await View(client, "legacy", "shipping", "Packed", true, 2, 1);
++                    await Reject(client, "legacy", "ship", """{"quantity":2}""", HttpStatusCode.Conflict);
++                    await Reject(client, "legacy", "release-quantity", """{"quantity":2}""", HttpStatusCode.Conflict);
++                    foreach (var body in new[] { """{"quantity":0}""", """{"quantity":-1}""", "{}", "null",
++                                 """{"quantity":1.5}""", """{"quantity":2147483648}""", """{"quantity":"1"}""", "{" })
++                        await Reject(client, "legacy", "release-quantity", body, HttpStatusCode.BadRequest);
++                    await Reject(client, "legacy", "ship", """{"quantity":0}""", HttpStatusCode.BadRequest);
++                    await Reject(client, "unpacked", "release-quantity", """{"quantity":1}""", HttpStatusCode.Conflict);
++                    await Reject(client, "ordinary", "release-quantity", """{"quantity":1}""", HttpStatusCode.Conflict);
++                    await Reject(client, "missing", "release-quantity", """{"quantity":1}""", HttpStatusCode.NotFound);
++                    await Reject(client, "missing", "ship", """{"quantity":1}""", HttpStatusCode.NotFound);
++                    using (var missing = await client.GetAsync("/orders/missing/shipping"))
++                        Check.Equal(HttpStatusCode.NotFound, missing.StatusCode);
++                    await View(client, "legacy", "shipping", "Packed", true, 2, 1);
++                    await ChangePacking(client, "legacy", "unpack", "Submitted");
++                    await View(client, "legacy", "shipping", "Submitted", true, 2, 1);
++                    await Reject(client, "legacy", "release-quantity", """{"quantity":1}""", HttpStatusCode.Conflict);
++                    await ChangePacking(client, "legacy", "pack", "Packed");
++                    await View(client, "legacy", "release-quantity", "Packed", true, 2, 2, 1);
++
++                    var grants = await Task.WhenAll(GrantTwo(client), GrantTwo(client));
++                    Check.Equal(1, grants.Count(code => code == HttpStatusCode.OK));
++                    Check.Equal(1, grants.Count(code => code == HttpStatusCode.Conflict));
++                    await View(client, "concurrent", "shipping", "Packed", true, 3, 2);
++                }
++                finally { await Stop(host); }
++            }
++
++            // Replay the deployed migration after an allowance has been written.
++            await Migrate(isolated);
++            using (var host = Launch(isolated, "--urls", "http://127.0.0.1:0"))
++            {
++                try
++                {
++                    using var client = await Connect(host);
++                    await View(client, "legacy", "shipping", "Packed", true, 2, 2);
++                    await View(client, "legacy", "hold", "Packed", true, 2, 0);
++                    await Reject(client, "legacy", "ship", """{"quantity":1}""", HttpStatusCode.Conflict);
++                    await View(client, "legacy", "release-quantity", "Packed", true, 2, 1, 1);
++                    await View(client, "legacy", "release", "Packed", false, 2, 0);
++                    await View(client, "legacy", "ship", "Shipped", false, 0, 0, 2);
++                    await View(client, "concurrent", "ship", "Packed", true, 1, 0, 2);
++                    await View(client, "concurrent", "release-quantity", "Packed", true, 1, 1, 1);
++                    await View(client, "concurrent", "ship", "Shipped", true, 0, 0, 1);
++                    await Reject(client, "concurrent", "release-quantity", """{"quantity":1}""", HttpStatusCode.Conflict);
++                    await View(client, "ordinary", "ship", "Packed", false, 1, 0, 1);
++                    await View(client, "ordinary", "ship", "Shipped", false, 0, 0, 1);
++                    await View(client, "unpacked", "shipping", "Submitted", true, 3, 0);
++                }
++                finally { await Stop(host); }
++            }
++        }
++        finally
++        {
++            await Execute(admin, $"""DROP DATABASE "{databaseName}" WITH (FORCE)""");
++        }
++
++        Console.WriteLine("PostgreSQL migration, restart, and shipping HTTP checks passed.");
++    }
++
++    static async Task<HttpStatusCode> GrantTwo(HttpClient client)
++    {
++        using var reply = await client.PostAsync("/orders/concurrent/release-quantity", Body("""{"quantity":2}"""));
++        return reply.StatusCode;
++    }
++
++    static async Task ChangePacking(HttpClient client, string id, string action, string status)
++    {
++        using var reply = await client.PostAsync($"/orders/{id}/{action}", null);
++        await ExpectStatus(reply, HttpStatusCode.OK);
++        Check.Equal(new OrderSummary(id, status), JsonSerializer.Deserialize<OrderSummary>(await reply.Content.ReadAsStringAsync(), Json));
++    }
++
++    static async Task View(HttpClient client, string id, string action, string status, bool held, int remaining, int released,
++        int? requestQuantity = null)
++    {
++        var path = $"/orders/{id}/{action}";
++        using var reply = action == "shipping" ? await client.GetAsync(path)
++            : await client.PostAsync(path, requestQuantity.HasValue
++                ? Body(JsonSerializer.Serialize(new ShipQuantity(requestQuantity.Value), Json)) : null);
++        await ExpectStatus(reply, HttpStatusCode.OK);
++        Check.Equal(new ShippingState(id, status, held, remaining, released),
++            JsonSerializer.Deserialize<ShippingState>(await reply.Content.ReadAsStringAsync(), Json));
++    }
++
++    static async Task Reject(HttpClient client, string id, string action, string body, HttpStatusCode status)
++    {
++        using var reply = await client.PostAsync($"/orders/{id}/{action}", Body(body));
++        await ExpectStatus(reply, status);
++    }
++
++    static async Task ExpectStatus(HttpResponseMessage reply, HttpStatusCode status)
++    {
++        if (reply.StatusCode != status)
++            throw new InvalidOperationException($"{reply.RequestMessage?.RequestUri}: expected {status}, got {reply.StatusCode}. " +
++                await reply.Content.ReadAsStringAsync());
++    }
++
++    static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
++
++    static async Task Execute(NpgsqlDataSource db, string sql)
++    {
++        await using var command = db.CreateCommand(sql);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    static async Task Migrate(string connection)
++    {
++        using var migration = Launch(connection, "--migrate-release-quantity", "true");
++        try
++        {
++            await migration.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
++            Check.Equal(0, migration.ExitCode);
++        }
++        finally { await Stop(migration); }
++    }
++
++    static Process Launch(string connection, params string[] arguments)
++    {
++        var start = new ProcessStartInfo("dotnet")
++        {
++            RedirectStandardOutput = arguments[0] == "--urls",
++            UseShellExecute = false
++        };
++        start.ArgumentList.Add(typeof(Order).Assembly.Location);
++        foreach (var argument in arguments) start.ArgumentList.Add(argument);
++        start.Environment["ConnectionStrings__Orders"] = connection;
++        start.Environment["Logging__LogLevel__Default"] = "Warning";
++        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++        return Process.Start(start) ?? throw new InvalidOperationException("Could not start the application.");
++    }
++
++    static async Task<HttpClient> Connect(Process host)
++    {
++        var listening = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
++        const string prefix = "Now listening on: ";
++        host.OutputDataReceived += (_, line) =>
++        {
++            if (line.Data is null) listening.TrySetException(new InvalidOperationException("Application exited during startup."));
++            else if (line.Data.IndexOf(prefix, StringComparison.Ordinal) is var index && index >= 0)
++                listening.TrySetResult(new(line.Data[(index + prefix.Length)..]));
++        };
++        host.BeginOutputReadLine();
++        return new() { BaseAddress = await listening.Task.WaitAsync(TimeSpan.FromSeconds(30)), Timeout = TimeSpan.FromSeconds(15) };
++    }
++
++    static async Task Stop(Process host)
++    {
++        if (!host.HasExited) host.Kill();
++        await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
++    }
++}
+--- /dev/null
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -0,0 +1,311 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Cohesive.Simulation.Assurance": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.b38e6b49, 0.1.0-eval.b38e6b49]",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "7w004bM+NLdMRrEg7UKCqKoI6eq+RSVDZw3GDI6cy2SHCVBL/zqng5w3Ju2tWn8kYDgBShGmhKgqYQ0oyY0xmw==",
++        "dependencies": {
++          "Cohesive.Assurance": "0.1.0-eval.b38e6b49",
++          "Cohesive.Simulation": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Transitions.Assurance": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.b38e6b49, 0.1.0-eval.b38e6b49]",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "NHqX+pdrUsbhdeSnAsnUxnSsArZlhwuYDwGuhcI7W/pObJygK/XOY8MlNC/FUIu0P88ej6RHvMbu9bx8pw5BFQ==",
++        "dependencies": {
++          "Cohesive.Assurance": "0.1.0-eval.b38e6b49",
++          "Cohesive.Transitions": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "eTrZwlTLIf1acp0WY9whrkbPdCEzkmZ9QakspJHd9kWO8kaf8t4iGIiET0yFMVfSSo+eDWXxX3ZKsaXGRBJOdw==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0",
++          "Microsoft.Extensions.Primitives": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.AspNet": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "N756xiAEAvalye8ro+BaxIDcB3hHAGacAGOfGVnwYI8SJG1P3QpEsxWtnH4Ui1IUD/2x2eLXnsaY/myQCfFINw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Api": "0.1.0-eval.b38e6b49",
++          "Cohesive.Api.Execution": "0.1.0-eval.b38e6b49",
++          "Cohesive.Application": "0.1.0-eval.b38e6b49",
++          "Cohesive.Host": "0.1.0-eval.b38e6b49",
++          "Cohesive.Identity": "0.1.0-eval.b38e6b49",
++          "Cohesive.Processes": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Storage": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Adapters.Postgres": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "6F9ILG8qmB1Oxd3/Wvy1S42ACIqOreUZnKqnQCr2WW8jRMLhID8fSSe3Rl4rGmMbWZ/aqVl8RGpZxxt/FoSEJQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Sql": "0.1.0-eval.b38e6b49",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Storage": "0.1.0-eval.b38e6b49",
++          "Npgsql": "10.0.3"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "/eq+kVP384lU2A7LACNzzNOpFKnncO+MMXr6XP+QU5jDqFyl3vH6w0WVPSQNZO3Un7YpIgjfK8WwGzgDA5y0HQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations.Infra": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Services": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "EZs9EjxTzzfmOyIWAyNNajYQcEonnLc5pz7+UTgDQOndKR7vCpWADjioU5fhocT30tnDSzb7vPGi0KPJKvs/ng==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.b38e6b49",
++          "Cohesive.Api.Execution": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.Sql": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "Wnk/xmXFiECN2g93fjLTO6jN//fNov5IlJZTzffYaHyjHZMj9I5ukJwhpKnO0hdlFwI1WQL0WZE2sGtEfGInyg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Analyzers": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "/A6KB1dbEA0aextaiNRhed6yVI8SuosJLlMSof9EjFJDaTbDLJhLmdukHPoZpS0qCHv678MmF5/CWxtb3aHs8A=="
++      },
++      "Cohesive.Api": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "TWFQ0crwwxPMgMVsqRKtG6k4AtSvRi5bshY3WflvjmhCEZVBeBq/TLBZzEhcmji+oZhWmpjexDjmO8nuk00rvA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Transitions": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Api.Execution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "dW9vMFP+eHElkzEW1Jnx4EO2vbJbKLzvClecJ4m+3GdlHj5dyZWgwbpBdn8tklTSE2pi3t9sfm0aGy2lAQ0iJQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Api": "0.1.0-eval.b38e6b49",
++          "Cohesive.Identity": "0.1.0-eval.b38e6b49",
++          "Cohesive.Processes": "0.1.0-eval.b38e6b49",
++          "Cohesive.Storage": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.Configuration.Abstractions": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Application": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "2Vdsfs3HDqAV6Jx6bfV7M4gikIeKSSTeWzX+K+djF8Si7I1W95A8FbhHpr2YGgB6iP2+4zzxKJZ1pCPbgknMHw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Api.Execution": "0.1.0-eval.b38e6b49",
++          "Cohesive.Infra": "0.1.0-eval.b38e6b49",
++          "Cohesive.Processes": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Storage": "0.1.0-eval.b38e6b49",
++          "Cohesive.Transitions": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.DependencyInjection": "10.0.0"
++        }
++      },
++      "Cohesive.Assurance": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "+MTKC3ck5wjLk2b73JM2Q58iLff7eqV9xC5Ahrd4bO26PqZEwIcvE7gE/fs5LZISqGHiBGf9BBUps8lPdb73Fw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Cli": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "hdX4nXhMrSwfGiUIB9fufu4TDIpCHIpgiN8JqT1GMZDm+49WvJfMr+IAdAoZr4U0ZSCjn80iJgbejvozToJTbw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Configuration": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.Configuration": "10.0.0",
++          "Microsoft.Extensions.Configuration.EnvironmentVariables": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Configuration": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "+aSn0R0F5hubRua2B69XnoeEON0NLWzJnhzAu95IUGJkC002SsrvHHf74eOknhiPTRwd3GMqcr6jlyZEhTJFUw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.Configuration": "10.0.0",
++          "Microsoft.Extensions.Configuration.Binder": "10.0.0",
++          "Microsoft.Extensions.Configuration.CommandLine": "10.0.0",
++          "Microsoft.Extensions.Configuration.EnvironmentVariables": "10.0.0",
++          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Host": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "gur6UqvBHlFyfmBEDA/MhN6voSQseyhyeu9nqwalYx2VpCauFMQJ/52W1Z+z11eSagL0a6opgICoTy8WmLdStw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Api.Execution": "0.1.0-eval.b38e6b49",
++          "Cohesive.Cli": "0.1.0-eval.b38e6b49",
++          "Cohesive.Configuration": "0.1.0-eval.b38e6b49",
++          "Cohesive.Processes": "0.1.0-eval.b38e6b49",
++          "Cohesive.Storage": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.Configuration": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
++          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0",
++          "Microsoft.Extensions.Logging": "10.0.0",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Identity": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "+eaOiLBnWpXXZGyGIBZPo00K1rgaYkBz83kGsoXtzhiyZ/C8HB4iNWVI35hdWCpIQfF0vZYfS3HUlo2/hDjUUQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Storage": "0.1.0-eval.b38e6b49",
++          "Cohesive.Transitions": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "zVXu7NcayzFWv8R60KGzdhJNz3SHDic/JAeytAil+VWcehQtvRqR6OWBELayVBgZnlq5D0QzNErw5GkbqEjv4A==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Processes": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "M5UpdJrsfXOMGCRlQTiw0IAelMKiGZeu2Y95o2E4HHWzOt494Vee5gxAg4zqYc366QNbtmMMwl6EN1iJTW8VQQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Transitions": "0.1.0-eval.b38e6b49",
++          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Processes.Distribution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "5pHdyjlqTvtycWDEi9ZZbUXhK8jB/93PkxHLtKYTvpufZUsAKvQrSzzvVYCzzCgP+kM1Drnlb0gZsWTOdkqXOg==",
++        "dependencies": {
++          "Cohesive.Processes": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Relations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "UbN4YYvkjtpzrtLZbnlJTNGb0cOSH6gBON2U6SDtOzgQ1ODWbLB0qLShxEh2gWn0NyUAMcAPeiBQfZ6VHlO3dw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Relations.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "ERx4aT3xtr4p1mM5Gr7pub4wSNlIGUA15zIQiVXsm6yNSvK8QpfyXmTKxQ6zIU86HxqFM4P4FeDrVpsMeVGytQ==",
++        "dependencies": {
++          "Cohesive.Infra": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Simulation": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "qs8nwGfBTjfync/lg4RzOV+ijSodGJA+5I6K8TZgS2J2gcBu6hdYLTRj8CkmIIVVRaGTlf6/4C/HIGSXaeUYDw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Storage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "OAptb4lpnTw6fDlDCCRktQ2SObu2yyGu+EM9fyBG+4oYIhr41up47eQPNhT1IpcWB3wQVvcmyMC3VOsp/gVHMQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Processes": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49",
++          "Cohesive.Transitions": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Cohesive.Transitions": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.b38e6b49",
++        "contentHash": "nynmPo3F2T+ex4/XMBVIKHGCT7M/RpDAe42UCjk4mnsRmPJ8LWNtPD8hYVxcKdeZZAr+m+BKnAH9IfjLNR3e2Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.b38e6b49",
++          "Cohesive.Relations": "0.1.0-eval.b38e6b49"
++        }
++      },
++      "Microsoft.Extensions.AsyncState": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "jzC9xdHiJF3vtxbP4ySqiOXDDwk45FEU6xrYXwBOqJY8xVkO7w6vfVT1Zgjt/T/lHf3TDZzcZdCu57PP8s8bww==",
++        "dependencies": {
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.0.0",
++          "Microsoft.Extensions.ObjectPool": "10.0.0"
++        }
++      },
++      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "5t17Z77ysTmEla9/xUiOJLYLc8/9OyzlZJRxjTaSyiCi0mEroR0PwldKZsfwFLUOMSaNP6vngptYFbw7stO0rw==",
++        "dependencies": {
++          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0"
++        }
++      },
++      "Npgsql": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w==",
++        "dependencies": {
++          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
++        }
++      },
++      "System.CommandLine": {
++        "type": "Transitive",
++        "resolved": "2.0.5",
++        "contentHash": "2XtWAPk1G6arpe3OCFNrYYuf6iIboznxs2elJSGgd8e0euou7LfGYFon6hBEfDWNtOLr0M3+oUVgy1a5EGa41A=="
++      },
++      "fulfillment.application": {
++        "type": "Project",
++        "dependencies": {
++          "Cohesive.Adapters.AspNet": "[0.1.0-eval.b38e6b49, 0.1.0-eval.b38e6b49]",
++          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.b38e6b49, 0.1.0-eval.b38e6b49]",
++          "Cohesive.Analyzers": "[0.1.0-eval.b38e6b49, 0.1.0-eval.b38e6b49]",
++          "Npgsql": "[10.0.3, 10.0.3]"
++        }
++      }
++    }
++  }
++}
+\ No newline at end of file

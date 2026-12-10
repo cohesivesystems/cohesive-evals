@@ -64,3 +64,33 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             interrupt.assert_awaited_once_with(app, 99, "turn/interrupt", dict(threadId="t", turnId="a"))
         self.assertEqual(result["stop"], "token-budget")
         self.assertEqual(result["budget"], dict(charged=61000, overrun=1000, updates=2, firstCrossing=2))
+
+    async def test_wall_deadline(self):
+        """No telemetry before the wall deadline must still interrupt without inventing usage."""
+        app = SimpleNamespace(stdout=asyncio.StreamReader())
+        with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+            start = asyncio.get_running_loop().time() - 2701
+            result = await observe(app, "t", "a", Path(tmp), start, CALIBRATION)
+            interrupt.assert_awaited_once()
+        self.assertEqual(result["stop"], "wall-budget")
+        self.assertIsNone(result["budget"])
+
+    async def test_completed_turn(self):
+        """Preserve normal completion under the cap without silently accepting missing usage."""
+        for measured in (True, False):
+            app = SimpleNamespace(stdout=asyncio.StreamReader())
+            if measured:
+                event = dict(method="thread/tokenUsage/updated",
+                             params=dict(tokenUsage=dict(total=usage(90000, 88000, 1000))))
+                app.stdout.feed_data(json.dumps(event).encode() + b"\n")
+            app.stdout.feed_data(b'{"method":"turn/completed","params":{"turn":{"status":"completed"}}}\n')
+            with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+                start = asyncio.get_running_loop().time()
+                if measured:
+                    result = await observe(app, "t", "a", Path(tmp), start, CALIBRATION)
+                    self.assertEqual(result["stop"], "completed")
+                    self.assertEqual(result["budget"]["charged"], 3000)
+                else:
+                    with self.assertRaisesRegex(ValueError, "without usage"):
+                        await observe(app, "t", "a", Path(tmp), start, CALIBRATION)
+                interrupt.assert_not_awaited()

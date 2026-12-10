@@ -1,0 +1,39 @@
+[
+  {
+    "command": [
+      "dotnet",
+      "restore",
+      "tests/Fulfillment.Tests",
+      "--locked-mode"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 67 ms).\n  1 of 2 projects are up-to-date for restore.\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "build",
+      "tests/Fulfillment.Tests",
+      "--no-restore"
+    ],
+    "exitCode": 0,
+    "stdout": "  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n  Fulfillment.Tests -> /tmp/work/tests/Fulfillment.Tests/bin/Debug/net10.0/Fulfillment.Tests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.50\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "run",
+      "--no-build",
+      "--no-restore",
+      "--project",
+      "tests/Fulfillment.Tests",
+      "--",
+      "--postgres"
+    ],
+    "exitCode": 134,
+    "stdout": "Shipping model checks passed.\n",
+    "stderr": "Unhandled exception. Cohesive.Adapters.Postgres.PostgresSchemaValidationException: Schema \"public\".\"cohesive_orders\" does not match the declaration (postgres.schema.keyMismatch). Restore the declared immediate primary/unique key and required NULL semantics; partial or deferred keys do not qualify.\n   at Cohesive.Adapters.Postgres.PostgresCatalogSchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization policy, CancellationToken token)\n   at Cohesive.Adapters.Postgres.PostgresCatalogSchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization policy, CancellationToken token)\n   at Cohesive.Adapters.Postgres.PostgresCatalogSchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization policy, CancellationToken token)\n   at Cohesive.Adapters.Postgres.PostgresEntitySchema.ValidateAsync(NpgsqlDataSource database, PostgresSchemaInitialization initialization, CancellationToken cancellationToken)\n   at Cohesive.Adapters.Postgres.PostgresPersisten"
+  }
+]
