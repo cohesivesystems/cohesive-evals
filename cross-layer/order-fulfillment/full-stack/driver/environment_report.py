@@ -35,11 +35,17 @@ def expected_dispatch(stage, arm, environment):
 
 def observation(profile, stage, arm, environment):
     """Match one transcript, fixture, stop, submitted suite and independent grade without score imputation."""
-    folder = ROOT / profile / stage / arm
+    expected = expected_dispatch(stage, arm, environment)
+    summary, _ = read_observation(ROOT / profile / stage / arm, profile, stage, arm, expected)
+    return summary
+
+
+def read_observation(folder, profile, stage, arm, expected):
+    """Audit a frozen session against its expected dispatch and return its row and usage boundaries."""
     dispatch = json.loads((folder / "dispatch.json").read_bytes())
     session = json.loads((folder / "session.json").read_bytes())
     old = json.loads((BASE / stage / arm / "session.json").read_bytes())
-    if dispatch != expected_dispatch(stage, arm, environment) or session["tools"] != old["tools"]:
+    if dispatch != expected or session["tools"] != old["tools"]:
         raise ValueError(f"Dispatch drift at {folder}")
     measurements(folder, arm, session)
     patch = (folder / "submission.patch").read_text()
@@ -59,7 +65,7 @@ def observation(profile, stage, arm, environment):
     if stage == "ranked":
         summary["retainedCancellation"] = grade_summary(folder / "cancellation.json")
     summary["evidence"] = {p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()}
-    return summary
+    return summary, intervals
 
 
 def report():

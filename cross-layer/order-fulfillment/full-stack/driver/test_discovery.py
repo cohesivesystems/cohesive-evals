@@ -1,0 +1,55 @@
+"""Exercise guide extraction, exposure, test milestones and complete frozen replay."""
+
+import gzip
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from discovery import GUIDE, snippet
+from discovery_report import PILOT, guide_reads, observations, report
+
+
+class DiscoveryTests(unittest.TestCase):
+    """Keep the example, trial intervention and test labels independently auditable."""
+
+    def test_exact_example(self):
+        """Ambiguous or unfinished snippets must fail before dispatch."""
+        guide = GUIDE.read_text()
+        for language in ("xml", "csharp"):
+            self.assertTrue(snippet(guide, language).strip())
+            for bad in ("", guide + guide, "```" + language + "\npartial"):
+                with self.assertRaises(ValueError):
+                    snippet(bad, language)
+
+    def test_listing_does_not_count(self):
+        """Count a command returning the guide even when another command in the same call failed."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl.gz"
+            with gzip.open(path, "wt") as stream:
+                for output in (GUIDE.name, GUIDE.read_text()):
+                    item = dict(type="commandExecution", aggregatedOutput=output, exitCode=1)
+                    print(json.dumps(dict(method="item/completed", params=dict(item=item))), file=stream)
+            self.assertEqual([2], list(guide_reads(path)))
+
+    def test_boundaries(self):
+        """Charge milestones at the next update and reject duplicate or impossible labels."""
+        actions = [dict(type="commandExecution", line=n, characters=100, exitCode=int(n == 2),
+                        failed=n == 2) for n in (1, 2, 3)]
+        rows = [dict(actions=actions[:2], counted=300, elapsedMs=123),
+                dict(actions=actions[2:], counted=480, elapsedMs=234)]
+        review = dict(sdkCommands=[1], firstRun=2, firstPass=3)
+        result = observations(rows, review, [1])
+        self.assertEqual(100, result["sdkShellChars"])
+        self.assertEqual(300, result["firstRun"]["counted"])
+        self.assertEqual(234, result["firstPass"]["elapsedMs"])
+        for bad in (dict(sdkCommands=[]), dict(sdkCommands=[1, 1]), dict(firstPass=2),
+                    dict(firstRun=None), dict(firstRun=4), dict(firstRun=1)):
+            with self.assertRaises(ValueError):
+                observations(rows, review | bad, [1])
+
+    def test_archived_pairs(self):
+        """Require all eight frozen sessions to replay against their exact prepared inputs."""
+        actual = report()
+        self.assertEqual(8, len(actual["sessions"]))
+        self.assertEqual(json.loads((PILOT / "report.json").read_bytes()), actual)
