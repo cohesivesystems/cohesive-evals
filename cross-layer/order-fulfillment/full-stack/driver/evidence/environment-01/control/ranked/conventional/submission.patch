@@ -1,0 +1,393 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,51 @@
++# Pick list
++
++`GET /locations/{id}/pick-list` reads the current ticket, physical stock and
++order lifecycle from a single PostgreSQL statement. The application sorts the
++eligible orders by descending priority and ascending ordinal order ID before
++taking 50. Each request reads committed database state, including after a host
++restart.
++
++## Upgrade
++
++Run from the repository root with `ConnectionStrings__Orders` set to the
++existing database. The warehouse writer provisions the three `public.picking_*`
++tables before this step. The endpoint reads those tables directly, so this
++upgrade uses the application's existing idempotent schema migration.
++
++```sh
++dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only=true
++```
++
++## Verify
++
++The integration test uses the configured PostgreSQL server to create and drop
++a disposable database. Run it with a PostgreSQL role that can create databases.
++It checks complete pages across individual commits for 120 orders at two
++locations, the ordinal tie at position 50, ticket and stock aggregation,
++hold and partial shipping, visibility after restart, and cancellation credit.
++
++```sh
++dotnet restore tests/Fulfillment.PickListTests --configfile NuGet.config --locked-mode
++dotnet run --project tests/Fulfillment.PickListTests --no-restore -- \
++  "$PWD/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
++```
++
++With the migrated inherited database configured, run the application in one
++terminal and check the inherited cancellation and inventory from another.
++
++```sh
++dotnet run --project src/Fulfillment.Application --no-build -- --urls=http://127.0.0.1:5080
++```
++
++```sh
++curl -fsS http://127.0.0.1:5080/orders/legacy/reservation-balance
++curl -fsS http://127.0.0.1:5080/inventory/widget
++curl -fsS http://127.0.0.1:5080/locations/unknown-location/pick-list
++```
++
++The inherited balance is Cancelled with 1 shipped, 2 cancelled and 0
++outstanding. The inherited widget inventory has 9 available units. The unknown
++location returns `[]`.
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -7,6 +7,7 @@
+ public sealed record ReservationBalanceView(string Id, string Status, int Shipped, int Cancelled, int Outstanding);
+ public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
+ public sealed record InventoryView(string Sku, int Available, int MaxPerOrder);
++public sealed record PickListEntry(string OrderId, int Priority);
+ public sealed record FulfillmentRequest(string RequestId, string OrderId, string Sku, int Quantity);
+ public sealed record Completion(string Status, string Outcome);
+ public sealed record Admission(string OperationId, string ResultUrl);
+@@ -20,6 +21,7 @@
+     Task<OrderSummary?> GetOrder(string id);
+     Task<InventoryView?> GetInventory(string sku);
+     Task<OrderDetailsView?> GetDetails(string id);
++    Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
+     void MapLifecycle(WebApplication app);
+     void MapInventoryLimits(WebApplication app);
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -14,6 +14,8 @@
+         await store.SetLimit(sku, QuantityLimitInput.Get(context).MaxPerOrder) is { } item
+             ? Results.Ok(item) : Results.NotFound()).AddEndpointFilter<QuantityLimitInput>();
+     public Task<OrderDetailsView?> GetDetails(string id) => store.Details(id);
++    public Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken) =>
++        store.PickList(location, cancellationToken);
+     public void MapLifecycle(WebApplication app)
+     {
+         app.MapGet("/orders/{id}/reservation-balance", (string id) => BalanceResponse(store.ReservationBalance(id), "ReservationBalanceUnavailable"));
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -79,6 +79,38 @@
+         return new(id, status, rows.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray());
+     }
+ 
++    public async Task<PickListEntry[]> PickList(string location, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            WITH ticket AS (
++                SELECT o.id, a.priority, o.remaining, l.sku COLLATE "C" AS sku,
++                       sum(l.quantity) AS quantity
++                FROM public.picking_assignment a
++                JOIN orders o ON o.id = a.order_id COLLATE "C"
++                JOIN public.picking_line l ON l.order_id COLLATE "C" = o.id
++                WHERE a.location COLLATE "C" = $1 AND o.status = 'Packed' AND o.remaining > 0
++                  AND (NOT o.shipping_hold OR o.released >= o.remaining)
++                GROUP BY o.id, a.priority, o.remaining, l.sku COLLATE "C"
++            )
++            SELECT t.id, t.priority
++            FROM ticket t
++            LEFT JOIN public.picking_stock s ON s.location COLLATE "C" = $1 AND s.sku COLLATE "C" = t.sku
++            GROUP BY t.id, t.priority, t.remaining
++            HAVING sum(t.quantity) = t.remaining AND bool_and(t.quantity <= coalesce(s.units, 0))
++            """);
++        command.Parameters.AddWithValue(location);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var ready = new List<PickListEntry>();
++        while (await reader.ReadAsync(cancellationToken))
++            ready.Add(new(reader.GetString(0), reader.GetInt32(1)));
++
++        // Sort before taking the page. PostgreSQL's C collation orders UTF-8 bytes.
++        return ready.OrderByDescending(entry => entry.Priority)
++            .ThenBy(entry => entry.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++
+     public async Task<(bool Exists, ReservationBalanceView? Balance)> ReservationBalance(string id)
+     {
+         await using var connection = await database.OpenConnectionAsync();
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -46,6 +46,8 @@
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", async (string id, IFulfillmentBackend backend, CancellationToken cancellationToken) =>
++    Results.Ok(await backend.GetPickList(id, cancellationToken)));
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetDetails(id) is { } details ? ReadResults.Reply(details, details.Reservations.Count) : Results.NotFound());
+ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend backend) =>
+--- /dev/null
++++ b/tests/Fulfillment.PickListTests/Fulfillment.PickListTests.csproj
+@@ -0,0 +1,8 @@
++<Project Sdk="Microsoft.NET.Sdk.Web">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++  <ItemGroup>
++    <PackageReference Include="Npgsql" Version="[10.0.3]" />
++  </ItemGroup>
++</Project>
+--- /dev/null
++++ b/tests/Fulfillment.PickListTests/Program.cs
+@@ -0,0 +1,227 @@
++using System.Diagnostics;
++using System.Net.Http.Json;
++using Npgsql;
++
++var appPath = Path.GetFullPath(args.Single());
++var options = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++    ?? throw new InvalidOperationException("Set ConnectionStrings__Orders."));
++var databaseName = "pick_list_test_" + Guid.NewGuid().ToString("N");
++await using var admin = NpgsqlDataSource.Create(options.ConnectionString);
++await Execute(admin, $"CREATE DATABASE {databaseName}");
++try
++{
++    options.Database = databaseName;
++    await using var database = NpgsqlDataSource.Create(options.ConnectionString);
++    await Execute(database, """
++        CREATE TABLE public.picking_assignment(order_id text PRIMARY KEY, location text NOT NULL, priority integer NOT NULL);
++        CREATE TABLE public.picking_line(id text PRIMARY KEY, order_id text NOT NULL, sku text NOT NULL,
++            quantity integer NOT NULL CHECK (quantity > 0));
++        CREATE TABLE public.picking_stock(location text NOT NULL, sku text NOT NULL,
++            units integer NOT NULL CHECK (units >= 0), PRIMARY KEY(location,sku));
++        """);
++
++    var north = Enumerable.Range(0, 70)
++        .Select(i => new Entry(i switch { 49 => "pick-😀", 50 => "pick-\uE000", _ => $"pick-{i:D3}" },
++            i < 49 ? 20 : i <= 50 ? 10 : -1))
++        .ToArray();
++    var south = Enumerable.Range(0, 50).Select(i => new Entry($"south-{i:D3}", i)).ToArray();
++    var northReady = north.ToList();
++    var southReady = south.ToList();
++    var order = north[0];
++    var moved = order with { Priority = int.MaxValue };
++
++    using (var host = StartHost(appPath, options.ConnectionString, out var address))
++    {
++        try
++        {
++            using var client = new HttpClient { BaseAddress = await address, Timeout = TimeSpan.FromSeconds(2) };
++            await CheckPage(client, "north", []);
++            await CheckPage(client, "missing", []);
++
++            var ids = north.Concat(south).Select(entry => entry.OrderId).ToArray();
++            var priorities = north.Concat(south).Select(entry => entry.Priority).ToArray();
++            await Execute(database, """
++                INSERT INTO orders(id,status,remaining)
++                    SELECT id,'Packed',3 FROM unnest($1::text[]) AS ids(id)
++                """, (object)ids);
++            await Execute(database, """
++                INSERT INTO picking_assignment
++                    SELECT id,CASE WHEN index <= 70 THEN 'north' ELSE 'south' END,priority
++                    FROM unnest($1::text[], $2::integer[]) WITH ORDINALITY AS assignments(id,priority,index)
++                """, ids, priorities);
++            await Execute(database, """
++                INSERT INTO picking_line
++                    SELECT id || '-' || part, id, CASE WHEN part = 3 THEN 'other' ELSE 'shared' END, 1
++                    FROM unnest($1::text[]) AS ids(id) CROSS JOIN generate_series(1,3) AS parts(part)
++                """, (object)ids);
++            await Execute(database, """
++                INSERT INTO picking_stock VALUES ('north','shared',2),('north','other',1),('south','shared',2),('south','other',1);
++                INSERT INTO inventory(sku,available) VALUES ('ledger',9);
++                INSERT INTO reservations(id,order_id,sku,quantity) VALUES ('ledger-entry','pick-000','ledger',3);
++                """);
++            await CheckPage(client, "north", northReady);
++            await CheckPage(client, "south", southReady);
++
++            await Execute(database, "UPDATE picking_assignment SET priority = 30 WHERE order_id = $1", north[50].OrderId);
++            northReady[50] = north[50] with { Priority = 30 };
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "DELETE FROM picking_assignment WHERE order_id = $1", north[50].OrderId);
++            northReady.RemoveAt(50);
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "INSERT INTO picking_assignment VALUES ($1, 'north', 30)", north[50].OrderId);
++            northReady.Add(north[50] with { Priority = 30 });
++            await CheckPage(client, "north", northReady);
++
++            await Execute(database, "UPDATE picking_stock SET units = 1 WHERE location = 'north' AND sku = 'shared'");
++            await CheckPage(client, "north", []);
++            await CheckPage(client, "south", southReady);
++            await Execute(database, "UPDATE picking_stock SET units = 2 WHERE location = 'north' AND sku = 'shared'");
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "DELETE FROM picking_stock WHERE location = 'north' AND sku = 'other'");
++            await CheckPage(client, "north", []);
++            await Execute(database, "INSERT INTO picking_stock VALUES ('north','other',1)");
++            await CheckPage(client, "north", northReady);
++
++            await Execute(database, "DELETE FROM picking_line WHERE order_id = $1", order.OrderId);
++            northReady.Remove(order);
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "INSERT INTO picking_line VALUES ('ticket-1',$1,'shared',2147483647),('ticket-2',$1,'shared',2147483647)", order.OrderId);
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "UPDATE picking_line SET quantity = 1 WHERE order_id = $1", order.OrderId);
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "INSERT INTO picking_line VALUES ('ticket-3',$1,'other',1)", order.OrderId);
++            northReady.Add(order);
++            await CheckPage(client, "north", northReady);
++
++            await Post(client, order, "unpack");
++            northReady.Remove(order);
++            await CheckPage(client, "north", northReady);
++            await Post(client, order, "pack");
++            northReady.Add(order);
++            await CheckPage(client, "north", northReady);
++            await Post(client, order, "hold");
++            northReady.Remove(order);
++            await CheckPage(client, "north", northReady);
++            await Post(client, order, "release-quantity", 2);
++            await CheckPage(client, "north", northReady);
++            await Post(client, order, "release-quantity", 1);
++            northReady.Add(order);
++            await CheckPage(client, "north", northReady);
++
++            await Post(client, order, "ship", 1);
++            northReady.Remove(order);
++            await CheckPage(client, "north", northReady);
++            await Execute(database, "DELETE FROM picking_line WHERE id = 'ticket-3'");
++            northReady.Add(order);
++            await CheckPage(client, "north", northReady);
++
++            await Execute(database, "UPDATE picking_assignment SET location = 'south', priority = $2 WHERE order_id = $1", order.OrderId, moved.Priority);
++            northReady.Remove(order);
++            southReady.Add(moved);
++            await CheckPage(client, "north", northReady);
++            await CheckPage(client, "south", southReady);
++        }
++        finally
++        {
++            await StopHost(host);
++        }
++    }
++
++    using (var host = StartHost(appPath, options.ConnectionString, out var address))
++    {
++        try
++        {
++            using var client = new HttpClient { BaseAddress = await address, Timeout = TimeSpan.FromSeconds(2) };
++            await CheckPage(client, "north", northReady);
++            await CheckPage(client, "south", southReady);
++            await Post(client, order, "cancel-remainder");
++            southReady.Remove(moved);
++            await CheckPage(client, "south", southReady);
++            var balance = await client.GetFromJsonAsync<Balance>("orders/pick-000/reservation-balance");
++            if (balance != new Balance("Cancelled", 1, 2, 0))
++                throw new InvalidOperationException($"Unexpected reservation balance: {balance}");
++            var inventory = await client.GetFromJsonAsync<Inventory>("inventory/ledger");
++            if (inventory != new Inventory(11))
++                throw new InvalidOperationException($"Unexpected ledger inventory: {inventory}");
++            await Post(client, order, "cancel-remainder");
++            if (await client.GetFromJsonAsync<Inventory>("inventory/ledger") != inventory)
++                throw new InvalidOperationException("Replayed cancellation credited inventory again.");
++        }
++        finally
++        {
++            await StopHost(host);
++        }
++    }
++    Console.WriteLine("Pick list integration checks passed.");
++}
++finally
++{
++    await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
++}
++
++static async Task Execute(NpgsqlDataSource database, string sql, params object[] values)
++{
++    await using var command = database.CreateCommand(sql);
++    foreach (var value in values)
++        command.Parameters.AddWithValue(value);
++    await command.ExecuteNonQueryAsync();
++}
++
++static async Task CheckPage(HttpClient client, string location, IEnumerable<Entry> ready)
++{
++    var expected = ready.OrderByDescending(entry => entry.Priority)
++        .ThenBy(entry => entry.OrderId, StringComparer.Ordinal).Take(50).ToArray();
++    var actual = await client.GetFromJsonAsync<Entry[]>($"locations/{location}/pick-list");
++    if (actual is null || !actual.SequenceEqual(expected))
++        throw new InvalidOperationException($"Unexpected page for {location}. Expected [{string.Join(", ", expected.AsEnumerable())}], got [{string.Join(", ", actual?.AsEnumerable() ?? [])}].");
++}
++
++static async Task Post(HttpClient client, Entry entry, string command, int? quantity = null)
++{
++    var path = $"orders/{entry.OrderId}/{command}";
++    using var response = quantity is { } value
++        ? await client.PostAsJsonAsync(path, new { quantity = value })
++        : await client.PostAsync(path, null);
++    response.EnsureSuccessStatusCode();
++}
++
++static Process StartHost(string appPath, string connectionString, out Task<Uri> address)
++{
++    const string listening = "Now listening on: ";
++    var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
++    var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
++    start.ArgumentList.Add(appPath);
++    start.ArgumentList.Add("--urls=http://127.0.0.1:0");
++    start.Environment["ConnectionStrings__Orders"] = connectionString;
++    start.Environment["Logging__LogLevel__Default"] = "Warning";
++    start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++    var host = new Process { StartInfo = start, EnableRaisingEvents = true };
++    host.OutputDataReceived += (_, e) =>
++    {
++        if (e.Data?.IndexOf(listening, StringComparison.Ordinal) is >= 0 and var index)
++            ready.TrySetResult(new Uri(e.Data[(index + listening.Length)..]));
++        else if (e.Data is not null)
++            Console.WriteLine(e.Data);
++    };
++    host.ErrorDataReceived += (_, e) =>
++    {
++        if (e.Data is not null) Console.Error.WriteLine(e.Data);
++    };
++    host.Exited += (_, _) => ready.TrySetException(new InvalidOperationException($"Host exited with code {host.ExitCode}."));
++    host.Start();
++    host.BeginOutputReadLine();
++    host.BeginErrorReadLine();
++    address = ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
++    return host;
++}
++
++static async Task StopHost(Process host)
++{
++    if (!host.HasExited)
++        host.Kill();
++    await host.WaitForExitAsync();
++}
++
++sealed record Entry(string OrderId, int Priority);
++sealed record Balance(string Status, int Shipped, int Cancelled, int Outstanding);
++sealed record Inventory(int Available);
+--- /dev/null
++++ b/tests/Fulfillment.PickListTests/packages.lock.json
+@@ -0,0 +1,13 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Npgsql": {
++        "type": "Direct",
++        "requested": "[10.0.3, 10.0.3]",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w=="
++      }
++    }
++  }
++}
+\ No newline at end of file

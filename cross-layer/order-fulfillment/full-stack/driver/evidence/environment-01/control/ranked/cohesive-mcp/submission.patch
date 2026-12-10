@@ -1,0 +1,695 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -2,4 +2,4 @@
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.75fecb77]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.75fecb77]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.75fecb77]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+-</ItemGroup></Project>
++</ItemGroup><ItemGroup><EmbeddedResource Include="Migrations/001-pick-list.sql" LogicalName="Fulfillment.Application.Migrations.PickList.sql" /></ItemGroup></Project>
+--- /dev/null
++++ b/src/Fulfillment.Application/Migrations/001-pick-list.sql
+@@ -0,0 +1,23 @@
++CREATE OR REPLACE VIEW public.fulfillment_pick_ready AS
++SELECT assignment.location COLLATE "C" AS location,
++       assignment.order_id COLLATE "C" AS order_id,
++       assignment.priority
++FROM public.picking_assignment AS assignment
++JOIN public.cohesive_orders AS orders
++  ON orders.order_id = assignment.order_id COLLATE "C"
++JOIN LATERAL (
++    SELECT line.sku COLLATE "C" AS sku, SUM(line.quantity) AS quantity
++    FROM public.picking_line AS line
++    WHERE line.order_id COLLATE "C" = assignment.order_id COLLATE "C"
++    GROUP BY line.sku COLLATE "C"
++) AS demand ON true
++LEFT JOIN public.picking_stock AS stock
++  ON stock.location COLLATE "C" = assignment.location COLLATE "C"
++ AND stock.sku COLLATE "C" = demand.sku
++WHERE orders.partition_key = 'local'
++  AND orders.status = 'Packed'
++  AND orders.remaining > 0
++  AND (NOT orders.shipping_hold OR orders.released >= orders.remaining)
++GROUP BY assignment.location COLLATE "C", assignment.order_id COLLATE "C", assignment.priority, orders.remaining
++HAVING SUM(demand.quantity) = orders.remaining
++   AND BOOL_AND(demand.quantity <= COALESCE(stock.units, 0));
+--- /dev/null
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -0,0 +1,39 @@
++using Npgsql;
++using NpgsqlTypes;
++
++namespace Fulfillment.Application;
++
++public sealed record PickListItem(string OrderId, int Priority);
++
++public sealed class PickList(NpgsqlDataSource database)
++{
++    public async Task<PickListItem[]> Read(string location, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id, priority
++            FROM public.fulfillment_pick_ready
++            WHERE location = $1
++            """);
++        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = location });
++
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var ready = new List<PickListItem>();
++        while (await reader.ReadAsync(cancellationToken))
++            ready.Add(new(reader.GetString(0), reader.GetInt32(1)));
++
++        // PostgreSQL's C collation orders UTF-8, while the API orders UTF-16 code units.
++        return ready.OrderByDescending(item => item.Priority)
++            .ThenBy(item => item.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++    }
++
++    internal static async Task Migrate(NpgsqlDataSource database)
++    {
++        await using var script = typeof(PickList).Assembly.GetManifestResourceStream("Fulfillment.Application.Migrations.PickList.sql")
++            ?? throw new InvalidOperationException("Missing pick-list migration.");
++        using var reader = new StreamReader(script);
++        await using var command = database.CreateCommand(await reader.ReadToEndAsync());
++        await command.ExecuteNonQueryAsync();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -12,10 +12,16 @@
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
++builder.Services.AddSingleton<PickList>();
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
++if (args is ["--migrate-pick-list"])
++{
++    await using (app) await PickList.Migrate(app.Services.GetRequiredService<NpgsqlDataSource>());
++    return;
++}
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+@@ -39,6 +45,7 @@
+ });
+ app.MapGet("/orders/{id}", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", (string id, PickList pickList, CancellationToken ct) => pickList.Read(id, ct));
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+ app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+--- /dev/null
++++ b/tests/PickList.Verification/PickList.Verification.csproj
+@@ -0,0 +1,10 @@
++<Project Sdk="Microsoft.NET.Sdk.Web">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++  <ItemGroup>
++    <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
++    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.75fecb77]" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.75fecb77]" />
++  </ItemGroup>
++</Project>
+--- /dev/null
++++ b/tests/PickList.Verification/Program.cs
+@@ -0,0 +1,270 @@
++using System.Diagnostics;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Cohesive.Simulation;
++using Cohesive.Transitions.Assurance;
++using Fulfillment.Application;
++using Npgsql;
++
++var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Orders")
++    ?? throw new InvalidOperationException("Set ConnectionStrings__Orders before running verification.");
++await using var admin = NpgsqlDataSource.Create(connection);
++var databaseName = "pick_list_test_" + Guid.NewGuid().ToString("N");
++await RunSql(admin, $"CREATE DATABASE {databaseName}");
++var fixtureConnection = new NpgsqlConnectionStringBuilder(connection) { Database = databaseName, Pooling = false };
++var seedPath = Path.GetTempFileName();
++try
++{
++    await using var database = NpgsqlDataSource.Create(fixtureConnection.ConnectionString);
++    await Verify(database);
++    Console.WriteLine("Pick-list verification passed.");
++}
++finally
++{
++    File.Delete(seedPath);
++    await RunSql(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
++}
++
++async Task Verify(NpgsqlDataSource database)
++{
++    const string north = "north";
++    const string south = "south";
++    const string ticket = "work-ticket";
++    const string cancelled = "cancelled-before-upgrade";
++    const string supplementary = "\U00010000";
++    const string privateUse = "\uE000";
++
++    var generator = Simulation.Define<PrioritySample>(sample => sample
++        .Member(x => x.Priority, Gen.Int32(3, 9))).Compile();
++    var priorities = generator.GenerateSequence(1947, 49).Select(row => row.Value.Priority).ToArray();
++    var northOrders = Enumerable.Range(0, 98)
++        .Select(i => new PickListItem($"order-{i:D3}", i < 49 ? priorities[i] : -10))
++        .Append(new(supplementary, 2)).Append(new(privateUse, 2)).ToArray();
++    var southOrders = Enumerable.Range(0, 20).Select(i => new PickListItem($"south-{i:D2}", 0)).ToArray();
++    var readyNorth = northOrders.ToDictionary(item => item.OrderId, item => item.Priority, StringComparer.Ordinal);
++    var readySouth = southOrders.ToDictionary(item => item.OrderId, item => item.Priority, StringComparer.Ordinal);
++    var seeded = northOrders.Concat(southOrders).Select(item => new SeedOrder(item.OrderId, "Packed"))
++        .Append(new(ticket, "Packed", 3)).Append(new(cancelled, "Packed", 2)).Append(new("no-lines", "Packed"));
++    await File.WriteAllTextAsync(seedPath, JsonSerializer.Serialize(new SeedData(seeded.ToArray(),
++        [new("ledger-sku", 15, 12)], [new(ticket, ticket, "ledger-sku", 3), new(cancelled, cancelled, "ledger-sku", 2)])));
++    using (var seed = Start("--seed", seedPath)) await ExpectExit(seed);
++    using (var legacyHost = Start())
++    {
++        using var client = await Connect(legacyHost);
++        await Post(client, $"/orders/{cancelled}/cancel-remainder");
++        await CheckLedger(client);
++        Stop(legacyHost);
++    }
++
++    // The warehouse writer owns and provisions these tables before the upgrade.
++    await RunSql(database, """
++        CREATE TABLE public.picking_assignment(order_id text PRIMARY KEY, location text NOT NULL, priority integer NOT NULL);
++        CREATE TABLE public.picking_line(id text PRIMARY KEY, order_id text NOT NULL, sku text NOT NULL,
++            quantity integer NOT NULL CHECK (quantity > 0));
++        CREATE TABLE public.picking_stock(location text NOT NULL, sku text NOT NULL, units integer NOT NULL CHECK (units >= 0),
++            PRIMARY KEY(location, sku));
++        INSERT INTO public.picking_stock VALUES ('north', 'shared', 1), ('south', 'shared', 1),
++            ('north', 'multi', 1), ('north', 'other', 1);
++        """);
++    using (var migration = Start("--migrate-pick-list")) await ExpectExit(migration);
++    using (var migration = Start("--migrate-pick-list")) await ExpectExit(migration);
++
++    using (var host = Start())
++    {
++        using var client = await Connect(host);
++        await CheckPage(client, "unknown", []);
++        await using (var writer = await database.OpenConnectionAsync())
++        await using (var transaction = await writer.BeginTransactionAsync())
++        {
++            await using var batch = new NpgsqlBatch(writer, transaction);
++            foreach (var (location, items) in new[] { (north, northOrders), (south, southOrders) })
++            foreach (var item in items)
++            {
++                var assignment = new NpgsqlBatchCommand("INSERT INTO public.picking_assignment VALUES ($1, $2, $3)");
++                assignment.Parameters.AddWithValue(item.OrderId);
++                assignment.Parameters.AddWithValue(location);
++                assignment.Parameters.AddWithValue(item.Priority);
++                batch.BatchCommands.Add(assignment);
++                var line = new NpgsqlBatchCommand("INSERT INTO public.picking_line VALUES ($1, $1, 'shared', 1)");
++                line.Parameters.AddWithValue(item.OrderId);
++                batch.BatchCommands.Add(line);
++            }
++            await batch.ExecuteNonQueryAsync();
++            await CheckPage(client, north, []);
++            await transaction.CommitAsync();
++        }
++        await Pages(client);
++
++        await Change("UPDATE public.picking_assignment SET priority = 99 WHERE order_id = 'order-097'",
++            () => readyNorth["order-097"] = 99);
++        await Change("UPDATE public.picking_assignment SET location = 'south' WHERE order_id = 'order-097'", () =>
++        {
++            readyNorth.Remove("order-097");
++            readySouth["order-097"] = 99;
++        });
++        await Change("""
++            INSERT INTO public.picking_assignment VALUES ('work-ticket', 'north', 100),
++                ('cancelled-before-upgrade', 'north', 101), ('no-lines', 'north', 102), ('no-order', 'north', 103);
++            INSERT INTO public.picking_line VALUES ('a', 'work-ticket', 'multi', 1), ('b', 'work-ticket', 'multi', 1),
++                ('c', 'work-ticket', 'other', 1), ('orphan', 'no-order', 'shared', 1);
++            """, () => { });
++        await Change("UPDATE public.picking_stock SET units = 2 WHERE location = 'north' AND sku = 'multi'",
++            () => readyNorth[ticket] = 100);
++        await Change("DELETE FROM public.picking_stock WHERE location = 'north' AND sku = 'other'",
++            () => readyNorth.Remove(ticket));
++        await Change("INSERT INTO public.picking_stock VALUES ('north', 'other', 1)", () => readyNorth[ticket] = 100);
++
++        var transitions = new FulfillmentDomain().OrderTransitions;
++        var scenario = TransitionAssurance.ForSequences<Order>()
++            .Command("hold", transitions.ChangeHold, new HoldSetting(true))
++            .Command("release-one", transitions.ReleaseQuantity, new OrderQuantity(1))
++            .Command("release-two", transitions.ReleaseQuantity, new OrderQuantity(2))
++            .Command("ship-one", transitions.Ship, new OrderQuantity(1));
++        var states = scenario.ExecuteSequence(new(ticket, "local", OrderStatus.Packed, Remaining: 3),
++            ["hold", "release-one", "release-two", "ship-one"]).Select(result => result.Item1).ToArray();
++        var operations = new (string Path, int? Quantity, bool Ready)[]
++        {
++            ("hold", null, false), ("release-quantity", 1, false), ("release-quantity", 2, true), ("ship", 1, false)
++        };
++        Require(states.Length == operations.Length, "Assurance did not return a state for each command.");
++        foreach (var (operation, state) in operations.Zip(states))
++        {
++            var actual = await Post(client, $"/orders/{ticket}/{operation.Path}",
++                operation.Quantity is int quantity ? new OrderQuantity(quantity) : null);
++            Require(actual.Deserialize<ShippingState>(JsonSerializerOptions.Web) == ShippingState.From(state),
++                $"The live {operation.Path} result differs from the Assurance transition.");
++            if (operation.Ready) readyNorth[ticket] = 100;
++            else readyNorth.Remove(ticket);
++            await Pages(client);
++        }
++
++        await Change("DELETE FROM public.picking_line WHERE id = 'a'", () => readyNorth[ticket] = 100);
++        await Change("UPDATE public.picking_line SET quantity = 2147483647 WHERE id = 'b'", () => readyNorth.Remove(ticket));
++        await Change("UPDATE public.picking_line SET quantity = 1 WHERE id = 'b'", () => readyNorth[ticket] = 100);
++        await Post(client, $"/orders/{ticket}/unpack");
++        readyNorth.Remove(ticket);
++        await Pages(client);
++        await Post(client, $"/orders/{ticket}/pack");
++        readyNorth[ticket] = 100;
++        await Pages(client);
++        await CheckLedger(client);
++        var details = await client.GetFromJsonAsync<OrderDetailsView>($"/orders/{ticket}/details");
++        Require(details?.Reservations.Single().Quantity == 3, "Shipping changed the original reservation.");
++        Stop(host);
++
++        async Task Change(string sql, Action updateExpected)
++        {
++            await RunSql(database, sql);
++            updateExpected();
++            await Pages(client);
++        }
++    }
++
++    using var restarted = Start();
++    using var afterRestart = await Connect(restarted);
++    await Pages(afterRestart);
++    await CheckLedger(afterRestart);
++    await Post(afterRestart, $"/orders/{cancelled}/cancel-remainder");
++    await CheckLedger(afterRestart);
++    Stop(restarted);
++
++    async Task Pages(HttpClient client)
++    {
++        await CheckPage(client, north, readyNorth);
++        await CheckPage(client, south, readySouth);
++    }
++
++    async Task CheckLedger(HttpClient client)
++    {
++        var balance = await client.GetFromJsonAsync<JsonElement>($"/orders/{cancelled}/reservation-balance");
++        Require(balance.GetProperty("status").GetString() == "Cancelled"
++            && balance.GetProperty("cancelled").GetInt32() == 2
++            && balance.GetProperty("outstanding").GetInt32() == 0, "Cancellation balance changed.");
++        Require(await client.GetFromJsonAsync<InventoryView>("/inventory/ledger-sku") == new InventoryView("ledger-sku", 17, 12),
++            "Credited inventory or its limit changed.");
++    }
++}
++
++Process Start(params string[] args)
++{
++    var command = new ProcessStartInfo("dotnet")
++    {
++        RedirectStandardOutput = true,
++        RedirectStandardError = false
++    };
++    command.ArgumentList.Add(typeof(PickList).Assembly.Location);
++    foreach (var arg in args) command.ArgumentList.Add(arg);
++    command.Environment["ConnectionStrings__Orders"] = fixtureConnection.ConnectionString;
++    command.Environment["FULFILLMENT_SETUP"] = "1";
++    command.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
++    command.Environment["Logging__LogLevel__Default"] = "Warning";
++    command.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
++    return Process.Start(command)!;
++}
++
++static async Task<HttpClient> Connect(Process host)
++{
++    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
++    try
++    {
++        while (await host.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
++        {
++            const string marker = "Now listening on: ";
++            var start = line.IndexOf(marker, StringComparison.Ordinal);
++            if (start >= 0)
++                return new HttpClient { BaseAddress = new(line[(start + marker.Length)..]), Timeout = TimeSpan.FromSeconds(2) };
++        }
++        throw new InvalidOperationException("Application exited before listening.");
++    }
++    catch
++    {
++        Stop(host);
++        throw;
++    }
++}
++
++static async Task ExpectExit(Process process)
++{
++    var output = await process.StandardOutput.ReadToEndAsync();
++    await process.WaitForExitAsync();
++    Require(process.ExitCode == 0, $"Application setup exited with {process.ExitCode}. {output}");
++}
++
++static async Task RunSql(NpgsqlDataSource database, string sql)
++{
++    await using var command = database.CreateCommand(sql);
++    await command.ExecuteNonQueryAsync();
++}
++
++static async Task<JsonElement> Post(HttpClient client, string path, OrderQuantity? quantity = null)
++{
++    using var response = quantity is null ? await client.PostAsync(path, null) : await client.PostAsJsonAsync(path, quantity);
++    response.EnsureSuccessStatusCode();
++    return await response.Content.ReadFromJsonAsync<JsonElement>();
++}
++
++static async Task CheckPage(HttpClient client, string location, Dictionary<string, int> expected)
++{
++    var body = await client.GetFromJsonAsync<JsonElement>($"/locations/{location}/pick-list");
++    var actual = body.EnumerateArray().Select(row =>
++    {
++        Require(row.EnumerateObject().Count() == 2, "Unexpected pick-list fields.");
++        return new PickListItem(row.GetProperty("orderId").GetString()!, row.GetProperty("priority").GetInt32());
++    });
++    var ordered = expected.OrderByDescending(row => row.Value).ThenBy(row => row.Key, StringComparer.Ordinal)
++        .Take(50).Select(row => new PickListItem(row.Key, row.Value));
++    Require(actual.SequenceEqual(ordered), $"Unexpected complete pick page for {location}. Response: {body}");
++}
++
++static void Stop(Process process)
++{
++    if (!process.HasExited) process.Kill(entireProcessTree: true);
++    process.WaitForExit();
++}
++
++static void Require(bool condition, string message)
++{
++    if (!condition) throw new InvalidOperationException(message);
++}
++
++public sealed record PrioritySample(int Priority);
+--- /dev/null
++++ b/tests/PickList.Verification/packages.lock.json
+@@ -0,0 +1,302 @@
++{
++  "version": 1,
++  "dependencies": {
++    "net10.0": {
++      "Cohesive.Simulation": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "Aly5es8798tGw3of6AnvxPGZ+ZJrJbSYBAdizkVA9O3/aar4SE8Bkg8ddpoINRiSsP7XGydNXhqUyFRcl0y3Hw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Transitions.Assurance": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "1c325JjFo+dauEed63EdSFmP2oEHz/mSHbS79R4P7D2DrZuCV+sN+Crz/C6uEbw4d8vF5s99LsHhbOCmoPOGTg==",
++        "dependencies": {
++          "Cohesive.Assurance": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "FWhfLncVmSvjdDTbSboWzinVuw/d7gcMVPkqFqJXqli3KvY6t82L9vMT9QnvPDlSEGanasxgIMnIZP02Niqv+g==",
++        "dependencies": {
++          "Microsoft.Extensions.AsyncState": "10.0.0",
++          "Microsoft.Extensions.Primitives": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.AspNet": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "GW3xpdDnX6z8rFztVVAUxciG0pvjC81vVbL1qKVwxUyX3spW7PF53pZyY+HWMD6ktCjHayu7Dk2l8X2p3CItfQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Application": "0.1.0-eval.75fecb77",
++          "Cohesive.Host": "0.1.0-eval.75fecb77",
++          "Cohesive.Identity": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Postgres": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "RRHL59xJqPVdMjQX58ZCJfVvpvNXLiJ5YPv1+Z/YPorZZ7F16Ij4tbhLeQpLOV2NtBnznTidgUhJaC5E220Fpw==",
++        "dependencies": {
++          "Cohesive.Adapters.Sql": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Npgsql": "10.0.3"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "cpVjhB1HZQzW79b8EwdDzj2O1YQqDSLiKh/Ab1ZNKhUrotg+LpnwwGmkMN1EUX4/nq45OzljfwQXDyiZfWC6NQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations.Infra": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Services": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "/6fjKWezOLdtso5qmGmnWZl0AQX+uKRx/GHAqMh5f9tYaRdRKGgh3RrNG26M/VjtQk9VU0WvFBPWBcNaByN+Sw==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Adapters.Sql": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "DxVQj2Xt/y9Dp8RbcUsxu1QrVIH9gYWFwc4LBwGlKt1gDcNRYOH4HSkFmGDoXDG39bvbBOpB1Sx/iQHUGhShqw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Analyzers": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "ZZUm3DyZ0GtCO8I0t8RGPaNy3yrLuGKIZw/giCpHHySkYxzmoHi9OqzOj/mTLoPzd5lWilur8eDIKb9yJy8inA=="
++      },
++      "Cohesive.Api": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "en8gcQWH2IjNxBlIXdRcf4Oc9iHRi+WkEfd0bvbAXSuBn5x4U9IJne4beVsma6Zul0Bdfd8yW1nFoESFBgDEaw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Api.Execution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "+iasSXUEkDmtiPlY+Q/Whrtwb4bgMFcWPLduWCAIbYhURP68FxFCnH1tc0xX+B4RdTeQvh3F1MPFgT0KcolCdg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api": "0.1.0-eval.75fecb77",
++          "Cohesive.Identity": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.Configuration.Abstractions": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Application": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "aDzRc0n5M0/Y03qy7mjHVsND+W008amM0kIwSUFhAobPhioRBdfsdFcr+op0Dec9b3IrO0F8uIVBviNYryWqUg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.DependencyInjection": "10.0.0"
++        }
++      },
++      "Cohesive.Assurance": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "pjgx9Di1LbU65pXJGM1iIuRhu7Nv/QECivrWPINk1fGrrP4XcPz1CXMCtIXw1Mktejg2LDz1P2EvAPHi/C+qHg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Cli": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "fTpyE92khn5OXAfpN/ZkduJpYxvpbq5RmBf/LH29R9GuiZj1JBFl/+SfvrioAkMiv4hGIy2DM0ZvZ1pwLI8szA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Configuration": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.Configuration": "10.0.0",
++          "Microsoft.Extensions.Configuration.EnvironmentVariables": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Configuration": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "bFC4Zn3IiiEjX7NjsHLyPISKZ2S+ufPavw9qHtL/Y4FkelewM7auMeTuX9vcJO8NuFhHTgnMB2dXQWTxiTza7Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.Configuration": "10.0.0",
++          "Microsoft.Extensions.Configuration.Binder": "10.0.0",
++          "Microsoft.Extensions.Configuration.CommandLine": "10.0.0",
++          "Microsoft.Extensions.Configuration.EnvironmentVariables": "10.0.0",
++          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Host": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "zLpSiv+zx0bMfkmMbYsDgE46ZdTphu70DcLZXbYSGzU2rbeQwayDHQfdS2YBWurtrnBbLe4ltJhE+QuCyKZ5DA==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Api.Execution": "0.1.0-eval.75fecb77",
++          "Cohesive.Cli": "0.1.0-eval.75fecb77",
++          "Cohesive.Configuration": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.Configuration": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
++          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0",
++          "Microsoft.Extensions.Logging": "10.0.0",
++          "System.CommandLine": "2.0.5"
++        }
++      },
++      "Cohesive.Identity": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "l8QT42USuYvrafMry0QqOgoT/+AKLmv2WX77BtQC+U5DEj1QlHYcYO1cWlOPCaAp8FVUhL6k/rDGPjWfaRklbQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Storage": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "3WpN7H/lLwu/9dBCIPJP1MnQ3yMxVEkRjPLKkQqqWQQSTTUm941uo+HmrfT5YMm8vDWld1MyGN7oqCAKeEZl4w==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Processes": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "ZfnIV3JGnImVFknlhmrEaQ1q95vyeEa64Qo6DhiWjjATCvCeuj2lnUXCfygMjXphZ2xI5Z6QGaHB1IRVo5Ni8Q==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77",
++          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
++        }
++      },
++      "Cohesive.Processes.Distribution": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "d0+/X52eo5mho4sVTNpog8AMxjmKvXloa8kNuAFhz+d9TxvkFZBUUNrODwm4Q1H4xs9Fik0gWtKNCmHJwnIsjg==",
++        "dependencies": {
++          "Cohesive.Processes": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Relations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "lyBYGCpyj+0r1FUGmr9G4TXJc/shfXSLF3kTUTQ8XcCbabqljC5TIFYyyA4swpvINpqlNUSLoqCM3zbaTyJWbg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Relations.Infra": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "mIYcR12ArJ15LQwluqxLge86YVfUNJ1nM3g/wf+Zx8/7VFFgoETD93VPpzC2MhxfebCIdJZcdw0br1mCMgCLPQ==",
++        "dependencies": {
++          "Cohesive.Infra": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Storage": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "zz1DtQ/sWJmXgr/MhMh+NQ+B4+kN7u1hJYIP4iRIBSu/HJ/+o/o4Rp4Ty9jNY5cbvQjSFXFoGqLSpXtFhb4mwg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Processes": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77",
++          "Cohesive.Transitions": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Cohesive.Transitions": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.75fecb77",
++        "contentHash": "H0FJXY2QhxUU0asX1BARCtN0OcVNCRCaVvn/IonEGJ5lpHsfYy3d8YjECmLtxDQfJ1D4PJaRBro5PnE9aJ3riQ==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.75fecb77",
++          "Cohesive.Relations": "0.1.0-eval.75fecb77"
++        }
++      },
++      "Microsoft.Extensions.AsyncState": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "jzC9xdHiJF3vtxbP4ySqiOXDDwk45FEU6xrYXwBOqJY8xVkO7w6vfVT1Zgjt/T/lHf3TDZzcZdCu57PP8s8bww==",
++        "dependencies": {
++          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
++          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.0.0",
++          "Microsoft.Extensions.ObjectPool": "10.0.0"
++        }
++      },
++      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
++        "type": "Transitive",
++        "resolved": "10.0.0",
++        "contentHash": "5t17Z77ysTmEla9/xUiOJLYLc8/9OyzlZJRxjTaSyiCi0mEroR0PwldKZsfwFLUOMSaNP6vngptYFbw7stO0rw==",
++        "dependencies": {
++          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0"
++        }
++      },
++      "Npgsql": {
++        "type": "Transitive",
++        "resolved": "10.0.3",
++        "contentHash": "7nb5YzXuvWWJxB0J8DiyL3we+X4FOctZrt0fIBnucOIaIevFEEwGQVZKtiu9olXdlNAK1eNgqSral6r/jlhI4w==",
++        "dependencies": {
++          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
++        }
++      },
++      "System.CommandLine": {
++        "type": "Transitive",
++        "resolved": "2.0.5",
++        "contentHash": "2XtWAPk1G6arpe3OCFNrYYuf6iIboznxs2elJSGgd8e0euou7LfGYFon6hBEfDWNtOLr0M3+oUVgy1a5EGa41A=="
++      },
++      "fulfillment.application": {
++        "type": "Project",
++        "dependencies": {
++          "Cohesive.Adapters.AspNet": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Cohesive.Analyzers": "[0.1.0-eval.75fecb77, 0.1.0-eval.75fecb77]",
++          "Npgsql": "[10.0.3, 10.0.3]"
++        }
++      }
++    }
++  }
++}
+\ No newline at end of file

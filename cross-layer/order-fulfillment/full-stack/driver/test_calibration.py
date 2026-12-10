@@ -85,3 +85,16 @@ class ReplayTests(unittest.TestCase):
                 (folder / "submitted-tests.json").write_text(json.dumps([command]))
                 with self.assertRaises(ValueError):
                     submitted_result(folder)
+
+    def test_script_result_is_not_a_build_diagnosis(self):
+        """A single verification script reports one outcome even when it includes several steps."""
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            evidence = folder / "submitted-tests.json"
+            for status, expected in [(0, "passed"), (1, "script-failed")]:
+                evidence.write_text(json.dumps([dict(command=["sh", "tests/run.sh"], exitCode=status)]))
+                self.assertEqual(submitted_result(folder), expected)
+            for invalid in ([], ["sh"], ["echo", "run"]):
+                evidence.write_text(json.dumps([dict(command=invalid, exitCode=0)]))
+                with self.assertRaises(ValueError):
+                    submitted_result(folder)
