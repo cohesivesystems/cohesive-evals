@@ -83,12 +83,16 @@ async def observe(app, thread, turn, output, start):
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False, cosmos_tool=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    retired = False
     if stage:
         source = roots / arm / "work"
         previous = stage / "evidence" / arm
         checkpoint = json.loads((previous / "checkpoint.json").read_text())
         manifest = checkpoint["source"]
-        archive, digest = previous / "database.dump", checkpoint["databaseSha256"]
+        retired = checkpoint.get("postgresRetired", False)
+        archive, digest = previous / "database.dump", checkpoint.get("databaseSha256")
+        if not retired and not digest:
+            raise ValueError("Missing PostgreSQL checkpoint digest")
         task = stage / "task.md"
         search_digest = checkpoint.get("searchSha256")
         if search_digest and not search:
@@ -115,6 +119,9 @@ is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a repr
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
 projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
+    if retired:
+        extra = extra[:-2]
+        packet = task.read_text() + "\nWork in /work with the locked local NuGet feed. Use the live isolated services described in CONTRACT.md.\n"
     mcp = None
     watcher = None
     if arm == "cohesive-mcp":
@@ -151,7 +158,8 @@ and check its contents before inspecting the new snapshot.
                 if cosmos_tool is None:
                     raise ValueError("A Cosmos source checkpoint requires its admitted fixture tool")
                 cosmos = warehouse_cosmos(container, cosmos_tool, previous / "cosmos.json.gz", checkpoint["cosmosSha256"])
-            with carried_database(container, archive, digest, output / "database.dump"), elastic, broker as kafka, cosmos as writer:
+            database = nullcontext() if retired else carried_database(container, archive, digest, output / "database.dump")
+            with database, elastic, broker as kafka, cosmos as writer:
                 start = asyncio.get_running_loop().time()
                 result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
                     sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
@@ -170,7 +178,7 @@ and check its contents before inspecting the new snapshot.
         if watcher:
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
-    final = dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest())
+    final = dict(postgresRetired=True) if retired else dict(databaseSha256=hashlib.sha256((output / "database.dump").read_bytes()).hexdigest())
     if search:
         final["searchSha256"] = hashlib.sha256((output/"search.tar.gz").read_bytes()).hexdigest()
     for filename in ("cosmos.json.gz", "broker-records.json"):

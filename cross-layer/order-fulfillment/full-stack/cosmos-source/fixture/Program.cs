@@ -40,6 +40,16 @@ if (args[0] == "snapshot")
     return;
 }
 var partitionKey = new PartitionKey(args[1]);
+if (args[0] == "stock")
+{
+    var stock = await container.ReadItemAsync<Doc>("stock:" + args[2] + ":" + args[3], partitionKey);
+    var corrected = (JsonObject)stock.Resource.Body.DeepClone();
+    corrected["units"] = int.Parse(args[4]);
+    var response = await container.ReplaceItemAsync(stock.Resource with { Body = corrected },
+        stock.Resource.Id, partitionKey, new ItemRequestOptions { IfMatchEtag = stock.ETag });
+    Console.WriteLine((int)response.StatusCode);
+    return;
+}
 var row = await container.ReadItemAsync<Doc>("line:" + args[2],partitionKey);
 if (args[0] == "read")
 {

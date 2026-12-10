@@ -14,9 +14,9 @@ def freeze(source, session, destination):
     if files(source) != json.loads((session / "dispatch.json").read_text())["source"]:
         raise ValueError("Cannot freeze a submission against a different authoring input")
     destination.mkdir(parents=True, exist_ok=False)
-    for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json", "database.dump"):
+    for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json"):
         shutil.copyfile(session / name, destination / name)
-    for name in ("search.tar.gz", "cosmos.json.gz", "broker-records.json"):
+    for name in ("database.dump", "search.tar.gz", "cosmos.json.gz", "broker-records.json"):
         if (session / name).exists():
             shutil.copyfile(session / name, destination / name)
     (destination / "events.jsonl.gz").write_bytes(gzip.compress((session / "events.jsonl").read_bytes(), mtime=0))
