@@ -1,14 +1,16 @@
 # Cohesive evaluations
 
+New to order fulfillment? [Follow one held order from reservation through cancellation](cross-layer/order-fulfillment/full-stack/DOMAIN.md).
+
 This repository contains controlled evaluations of whether Cohesive's semantic
 representations help a coding agent make correct software changes. It keeps the
 experimental protocol, matched application fixtures, private scoring oracles,
 runner, and run evidence together without making any one evaluation a general
 claim about Cohesive.
 
-**Status (November 2026):** fixtures, reference solutions, and evaluator
-qualification are in progress. No scored agent runs have been performed yet, so
-this repository contains no results about Cohesive's efficacy.
+**December 2026.** The [fulfillment task graph and scoring guide](cross-layer/order-fulfillment/full-stack/scoring/README.md)
+covers 22 development tasks and 66 author sessions. The pilot is for calibration.
+A scored comparison requires a frozen SDK, qualified graders and fresh runs.
 
 New to the terminology? See the [evaluation glossary](GLOSSARY.md) for short
 definitions and how these pilots use them.

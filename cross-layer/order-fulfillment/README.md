@@ -1,5 +1,7 @@
 # Order Fulfillment baseline fixtures
 
+New to order fulfillment? [Follow one held order from reservation through cancellation](full-stack/DOMAIN.md).
+
 These are the matched G0 starting applications for the [pilot protocol](protocol.md).
 Each condition is a standalone .NET 10 service with PostgreSQL persistence,
 order submission, stock reservation and compensation, and nested order reads.
