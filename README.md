@@ -1,6 +1,6 @@
 # Cohesive evaluations
 
-New to order fulfillment? [Follow one held order from reservation through cancellation](cross-layer/order-fulfillment/full-stack/DOMAIN.md).
+New to order fulfillment? [Follow one held order from reservation through cancellation](cross-layer/order-fulfillment/DOMAIN.md).
 
 This repository contains controlled evaluations of whether Cohesive's semantic
 representations help a coding agent make correct software changes. It keeps the
@@ -8,8 +8,9 @@ experimental protocol, matched application fixtures, private scoring oracles,
 runner, and run evidence together without making any one evaluation a general
 claim about Cohesive.
 
-**December 2026.** The [fulfillment task graph and scoring guide](cross-layer/order-fulfillment/full-stack/scoring/README.md)
-covers 22 development tasks and 66 author sessions. The pilot is for calibration.
+**December 2026.** The [fulfillment task graph](cross-layer/order-fulfillment/TASK-GRAPH.md) covers 22 development tasks.
+The [obligation graph](cross-layer/order-fulfillment/OBLIGATION-GRAPH.md) explains which behaviors depend on each other.
+The [scoring guide](cross-layer/order-fulfillment/scoring/README.md) summarizes 66 author sessions. The pilot is for calibration.
 A scored comparison requires a frozen SDK, qualified graders and fresh runs.
 
 New to the terminology? See the [evaluation glossary](GLOSSARY.md) for short
@@ -56,9 +57,8 @@ Supporting work, outside the scored matrix:
 - [Portable-validation probes](cross-layer/order-fulfillment/probes/portable-validation/protocol.md):
   single-item/batch validation reuse (PV1) followed by a shared request ID length
   rule (PV2), each with references and qualification.
-- [Typed input constraint audit](cross-layer/order-fulfillment/probes/portable-validation/typed-input-audit/README.md):
-  the pinned Cohesive SDK can declare a length constraint but does not enforce it,
-  tracked in [cohesivesystems/cohesive#529](https://github.com/cohesivesystems/cohesive/issues/529).
+- [Typed input validation](cross-layer/order-fulfillment/probes/portable-validation/typed-input/README.md)
+  exercises the same request ID limit using Cohesive's model constraints after PV2.
 
 Shared MV1 tooling and adapter contracts are documented in
 [`cohesive_evals`](cohesive_evals/README.md). Run `python3 -m cohesive_evals --help`.

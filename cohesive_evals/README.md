@@ -6,7 +6,7 @@ The package expects repository assets beside it; it is not a standalone benchmar
 
 | Boundary | Responsibility |
 | --- | --- |
-| [`evolution`, `fulfillment_history`](../cross-layer/order-fulfillment/full-stack/scoring/README.md) | Score one normalized path and inspect unscored development evidence separately |
+| [`evolution`, `fulfillment_history`](../cross-layer/order-fulfillment/scoring/README.md) | Score one normalized path and inspect unscored development evidence separately |
 | `snapshots`, `evidence` | Checked source deltas, hashes and JSON artifacts |
 | `runtime`, optional `postgres` | Bounded commands, HTTP, process/container cleanup |
 | `contracts`, `adapters/dotnet` | Versioned execution interface and .NET-specific mechanics |

@@ -20,15 +20,15 @@ Suppose the warehouse has ten widgets. Order `legacy` reserves three. That leave
 - Applying a hold again revokes the allowance. A full release clears both the hold and the allowance. Shipping the last unit makes the order **Shipped**.
 - A **reservation** keeps its original identity and quantity. In the cancellation example, shipped + cancelled + outstanding always equals three. If a second shipment wins the race with cancellation, only one returns to stock and eight are available. Retrying cancellation never credits stock twice.
 
-The [release](driver/partial-release.md) task starts before the grant. The [cancellation](remainder/task.md) task starts after the first shipment. A test can therefore check cancellation even if the application can no longer grant a new allowance.
+The [release](full-stack/driver/partial-release.md) task starts before the grant. The [cancellation](full-stack/remainder/task.md) task starts after the first shipment. A test can therefore check cancellation even if the application can no longer grant a new allowance.
 
 ## What can a picker work on?
 
 A **SKU** identifies a product, such as a widget. A **picking ticket** lists the lines a picker still needs to collect. An **assignment** gives an order a location and priority. Physical stock at a location and the unreserved inventory balance above answer different questions.
 
-The [pick list](ranked/task.md) shows up to 50 eligible orders per location, highest priority first, breaking ties by order ID in ordinal order. A packed order needs a complete ticket matching its positive remaining quantity, permission to ship the whole ticket and enough physical stock for each SKU. Two lines for two widgets each need four widgets. Reading a page never reserves stock. In the example above, one unit can ship after the first shipment, but the two-unit ticket cannot appear on the page.
+The [pick list](full-stack/ranked/task.md) shows up to 50 eligible orders per location, highest priority first, breaking ties by order ID in ordinal order. A packed order needs a complete ticket matching its positive remaining quantity, permission to ship the whole ticket and enough physical stock for each SKU. Two lines for two widgets each need four widgets. Reading a page never reserves stock. In the example above, one unit can ship after the first shipment, but the two-unit ticket cannot appear on the page.
 
-A [split allocation](split/task.md) sends some lines to another warehouse. Each site checks its own stock after the whole ticket qualifies. A [reassignment](reassignment/task.md) changes which **order** owns a line. Both affected pages may change, and a supervisor gets one review item for that move. Moving a line between sites on the same order creates no such review.
+A [split allocation](full-stack/split/task.md) sends some lines to another warehouse. Each site checks its own stock after the whole ticket qualifies. A [reassignment](full-stack/reassignment/task.md) changes which **order** owns a line. Both affected pages may change, and a supervisor gets one review item for that move. Moving a line between sites on the same order creates no such review.
 
 ## Which facts can change?
 
@@ -40,4 +40,4 @@ A [split allocation](split/task.md) sends some lines to another warehouse. Each 
 | Discovery and planning | The HTTP API and the product's Model Context Protocol (MCP) tool describe allowed actions. A plan suggests quantities. Execution checks permission again. A durable receipt lets a client look up the outcome after a restart. |
 | Decisions and reports | An assessment preserves why an order was offered or skipped at that moment. A daily report can change when late confirmations arrive. Risk estimates predict missed deadlines. An optimizer proposes the most valuable feasible set within a time limit, subject to approval. |
 
-The [task graph](scoring/README.md) shows which changes occur together. Separate branches explore different futures for the same warehouse. The [evaluation glossary](../../../GLOSSARY.md) covers benchmark terminology. This guide previews future requests and stays outside author sessions.
+The [task graph](TASK-GRAPH.md) shows which changes occur together. Separate branches explore different futures for the same warehouse. The [evaluation glossary](../../GLOSSARY.md) covers benchmark terminology. This guide previews future requests and stays outside author sessions.

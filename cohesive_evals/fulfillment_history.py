@@ -75,7 +75,8 @@ def inventory(graph_path):
     """Summarize all dispatched arms without treating distinct grader contracts as common scores."""
     graph = read(graph_path)
     index_graph(graph)
-    root = graph_path.parent.parent
+    # The v1 request and grader paths are relative to the archived pilot.
+    root = graph_path.parent / "full-stack"
     rows = []
     assets = {}
     for task in graph["tasks"]:

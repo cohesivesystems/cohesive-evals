@@ -12,7 +12,7 @@ from cohesive_evals.fulfillment_history import ARMS, inventory
 from budget import CALIBRATION, ORIGINAL, Meter
 
 HERE = Path(__file__).resolve().parent
-GRAPH = HERE.parent / "scoring/graph-v1.json"
+GRAPH = HERE.parents[1] / "graph-v1.json"
 
 
 def replay(trace, session, policy):

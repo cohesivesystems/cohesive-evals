@@ -1,8 +1,8 @@
 # Full-stack order fulfillment development pilot
 
-New to order fulfillment? [Follow one held order from reservation through cancellation](DOMAIN.md).
+New to order fulfillment? [Follow one held order from reservation through cancellation](../DOMAIN.md).
 
-Start with the [task graph and scoring guide](scoring/README.md) for the merged development paths.
+Follow the [task graph](../TASK-GRAPH.md) for the merged paths and the [obligation graph](../OBLIGATION-GRAPH.md) for credit prerequisites.
 The [sequence](sequence-v1.md) describes the product requests and SDK rewind rules.
 
 ## Original Cohesive development path

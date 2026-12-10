@@ -1,6 +1,17 @@
-# Order Fulfillment baseline fixtures
+# Order fulfillment benchmark
 
-New to order fulfillment? [Follow one held order from reservation through cancellation](full-stack/DOMAIN.md).
+How well can a coding agent extend an existing fulfillment system while preserving what already works? Each task introduces a product request. The author inherits the application, data and commitments from the previous step on that path.
+
+| Start here | Question |
+|---|---|
+| [Domain guide](DOMAIN.md) | What happens to a held order when a customer receives only part of it? |
+| [Task graph](TASK-GRAPH.md) | Which request comes next, and where does the application branch? |
+| [Obligation graph](OBLIGATION-GRAPH.md) | Which behaviors can the evaluator verify independently? |
+| [Scoring guide](scoring/README.md) | How do observed results become scores for new and preserved behavior? |
+
+The [development pilot](full-stack/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.
+
+## Baseline fixtures
 
 These are the matched G0 starting applications for the [pilot protocol](protocol.md).
 Each condition is a standalone .NET 10 service with PostgreSQL persistence,
@@ -16,8 +27,6 @@ The [persisted availability pilot](materialized-availability/README.md) adds and
 The [async availability evolution](async-availability/README.md) exercises worker lag, crash replay and writes during resync.
 
 The [offline lifecycle sequence pilot](lifecycle-sequences/README.md) compares multi-command test suites on matched order defects.
-
-The [full-stack held-order pilot](full-stack/README.md) carries one application and database from partial release toward planning and recovery.
 
 ## Run and verify
 

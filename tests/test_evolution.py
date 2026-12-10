@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -11,9 +12,9 @@ from cohesive_evals.evolution import index_graph, read, report, score
 from cohesive_evals.fulfillment_history import inventory
 
 
-ROOT = Path(__file__).resolve().parents[1] / "cross-layer/order-fulfillment/full-stack/scoring"
+ROOT = Path(__file__).resolve().parents[1] / "cross-layer/order-fulfillment"
 GRAPH = ROOT / "graph-v1.json"
-EXAMPLE = ROOT / "example.json"
+EXAMPLE = ROOT / "scoring/example.json"
 
 
 class EvolutionTests(unittest.TestCase):
@@ -23,6 +24,35 @@ class EvolutionTests(unittest.TestCase):
         """Reload the original documents for each mutation."""
         self.graph = read(GRAPH)
         self.run = read(EXAMPLE)
+
+    def test_documented_task_paths(self):
+        """Compare every arrow in the published Mermaid tree with the manifest's parent links."""
+        guide = (ROOT / "TASK-GRAPH.md").read_text()
+        diagram = guide.split("```mermaid", 1)[1].split("```", 1)[0]
+        edges = []
+        for line in diagram.splitlines():
+            if "-->" in line:
+                nodes = [node.split("[", 1)[0].strip() for node in line.split("-->")]
+                edges.extend(zip(nodes, nodes[1:]))
+        expected = [(t["parent"], t["id"]) for t in self.graph["tasks"] if t["parent"]]
+        self.assertCountEqual(edges, expected)
+
+    def test_documented_obligations(self):
+        """Keep each task's public index of IDs and direct prerequisites in sync with the scorer."""
+        guide = (ROOT / "OBLIGATION-GRAPH.md").read_text()
+        documented = {}
+        for line in guide.splitlines():
+            if not line.startswith("| ["):
+                continue
+            task_links, independent, dependencies = line.strip("|").split("|")
+            checks = {key: [] for key in re.findall(r"`([^`]+)`", independent)}
+            for entry in dependencies.split("<br>"):
+                if "→" in entry:
+                    needs, key = entry.split("→")
+                    checks[key.strip(" `")] = re.findall(r"`([^`]+)`", needs)
+            for task in re.findall(r"\[([^]]+)\]", task_links):
+                documented[task] = checks
+        self.assertEqual(documented, {t["id"]: t["checks"] for t in self.graph["tasks"]})
 
     def test_independent_cancellation_and_recovery(self):
         """Grant failure blocks consuming fresh permission, not cancellation on a restored order."""
