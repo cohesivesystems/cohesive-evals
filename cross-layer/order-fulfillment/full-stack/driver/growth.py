@@ -250,7 +250,7 @@ def report(trial=ORIGINAL):
         match_integrated(pins)
     if trial == REPEAT:
         match_repeat(pins)
-    result = followup(trial.root, policy=GROWTH, guidance=BASE, stages=trial.stages, sdk_lookup=trial == INTEGRATED)
+    result = followup(trial.root, policy=GROWTH, guidance=BASE, stages=trial.stages)
     for row in result["sessions"]:
         row["uncachedPlusOutput"] = uncached(row["usage"])
         if row["task"] == "remainder":

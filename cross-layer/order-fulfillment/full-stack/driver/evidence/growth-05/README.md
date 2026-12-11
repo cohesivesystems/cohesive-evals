@@ -1,6 +1,6 @@
 # Integrated SDK three-arm rehearsal
 
-One fresh session per condition on cancellation, then one per condition on ranked picking. Each task starts independently from its qualified #153 checkpoint. Conventional has no SDK, both native arms have identical source, packages and example, and only the MCP arm receives the integrated semantic server and signature lookup. The exporter includes queries registered by the application.
+One fresh session per condition on cancellation, then one per condition on ranked picking. Each task starts independently from its qualified #153 checkpoint. Conventional has no SDK, both native arms have identical source, packages and example, and only the MCP arm receives the integrated semantic server. Preflight found that the integrated release exposes the nine #153 tools. The additional signature lookup from the separate growth-04 experiment is absent. The inventory check stopped before any model turn. The exporter includes queries registered by the application.
 
 The [cancellation packet](remainder-task.md) clarifies the balance read for an unpacked order with one reservation. Its expected status and ledger were already part of the supplementary eligibility checks. Report that observation separately. The picking prompt and grading rules are the same as [#153](../growth-01/README.md).
 
