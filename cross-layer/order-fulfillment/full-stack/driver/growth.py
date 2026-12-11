@@ -240,15 +240,23 @@ def mcp_calls(events):
                 continue
             call = {key: item[key] for key in ("line", "tool", "limit", "characters", "failed", "snapshotFollowup")}
             call["update"] = row["update"]
+            if item["tool"] == "sdk":
+                lookup = events[item["line"] - 1]["params"]["item"]
+                call["query"] = lookup["arguments"].get("query")
+                if not item["failed"]:
+                    payload = lookup["result"]["structuredContent"]
+                    call["serverVersion"] = payload["serverVersion"]
+                    call["matches"] = payload["result"]["total"]
             if item["tool"] == "workspace" and index + 1 < len(rows):
                 call["nextInputGrowth"] = rows[index + 1]["inputGrowth"]
             calls.append(call)
     return calls
 
 
-def compact_report():
-    """Audit the single server-only repetition against the frozen three-arm dispatch."""
-    root = REPEAT.root.with_name("growth-03")
+def server_report(*, sdk_lookup=False):
+    """Check a server-only trial against the original dispatch and compare with its predecessor."""
+    compact = REPEAT.root.with_name("growth-03")
+    root = REPEAT.root.with_name("growth-04") if sdk_lookup else compact
     pins = read_json(root / "inputs.json")
     parent = REPEAT.root / "inputs.json"
     stage, arm = "remainder", "cohesive-mcp"
@@ -258,17 +266,24 @@ def compact_report():
         raise ValueError("Changed parent, task or authoring conditions")
     plan = read_json(parent)["stages"][stage]
     folder = root / stage / arm
-    previous = REPEAT.root / stage / arm
+    previous = (compact if sdk_lookup else REPEAT.root) / stage / arm
+    if pins.get("additionalTool") != ("sdk" if sdk_lookup else None):
+        raise ValueError("Wrong tool inventory for this trial")
     launch = read_json(root / "launch-audit.json")
     if (launch["serverPackage"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
             or not launch["sameContainerOptions"] or launch["verifiedServerFiles"] <= 0):
         raise ValueError("Launched MCP server differs from the pinned package")
     if not sha(folder / "dispatch.json") == sha(previous / "dispatch.json") == launch["dispatchSha256"]:
         raise ValueError("Dispatch differs from the original MCP session")
-    session = checked_session(root, stage, arm, plan, HERE.parent / stage / "task.md", GROWTH, BASE)
+    session = checked_session(root, stage, arm, plan, HERE.parent / stage / "task.md", GROWTH, BASE,
+                              sdk_lookup=sdk_lookup)
     counts = measurements(folder, arm, session, GROWTH)
     events = list(trace_events(folder / "events.jsonl.gz"))
     calls = mcp_calls(events)
+    # A completed lookup with zero matches is different from a failed tool call.
+    version = "0.1.0-eval." + pins["serverRevision"][:8]
+    if any(call.get("serverVersion", version) != version for call in calls):
+        raise ValueError("SDK lookup answered from a different server version")
     if len(calls) != counts["mcp"]:
         raise ValueError("Missing MCP calls")
     return dict(inputsSha256=sha(root / "inputs.json"), launchSha256=sha(root / "launch-audit.json"),
@@ -290,13 +305,14 @@ if __name__ == "__main__":
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    commands.add_parser("compact-report").add_argument("output", type=Path)
+    for name in ("compact-report", "sdk-report"):
+        commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
-    elif args.action == "compact-report":
-        dump(args.output, compact_report())
+    elif args.action in ("compact-report", "sdk-report"):
+        dump(args.output, server_report(sdk_lookup=args.action == "sdk-report"))
     else:
         dump(args.output, report(trial))

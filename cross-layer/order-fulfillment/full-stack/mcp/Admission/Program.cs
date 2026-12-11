@@ -30,12 +30,31 @@ async Task<JsonElement> Call(string name, Dictionary<string,object?>? args = nul
 
 var names = (await client.ListToolsAsync(cancellationToken: token)).Select(t => t.Name).Order().ToArray();
 string[] expectedTools = ["check","compare","compatibility","impact","inspect","learn","references","resolve","workspace"];
+var sdkLookup = args.Length == 4 && args[2] == "--sdk-query";
+if (sdkLookup) expectedTools = [.. expectedTools.Append("sdk").Order()];
 if (!names.SequenceEqual(expectedTools)) throw new Exception("Unexpected tool manifest");
 await Call("learn");
 var baseline = await Call("workspace");
 var snapshot = baseline.GetProperty("snapshotId").GetString();
 if (baseline.GetProperty("changedInputs").GetArrayLength() != 0) throw new Exception("Stale checkpoint");
-if (args.Length == 4 && args[2] == "--query")
+if (sdkLookup)
+{
+    foreach (var (name, fragment) in new[]
+    {
+        ("PostgresLocalTransition.ApplyAsync", "ActivationId invocation"),
+        ("PostgresTransitionResult.Kind", "TransitionDecisionKind Kind"),
+        ("TransitionOutcomeDisposition", "DomainRejected"),
+        ("TransitionAssurance.Prepare", "TransitionProbe"),
+        ("Simulation.Define", "PocoGenerationDefinition")
+    })
+    {
+        var lookup = await Call("sdk", new() { ["query"] = name });
+        var items = lookup.GetProperty("result").GetProperty("items");
+        if (!items.EnumerateArray().Any(item => item.GetProperty("signature").GetString()!.Contains(fragment)))
+            throw new Exception($"SDK lookup failed for {name}");
+    }
+}
+if (sdkLookup || (args.Length == 4 && args[2] == "--query"))
 {
     var query = args[3];
     var examples = new Dictionary<string, int>();

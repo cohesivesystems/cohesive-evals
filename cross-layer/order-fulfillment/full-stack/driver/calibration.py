@@ -172,7 +172,7 @@ def verify_dependencies(pins, stages=("remainder", "ranked")):
             raise ValueError(f"Unexpected SDK for {arm}")
 
 
-def checked_session(root, stage, arm, plan, packet, policy, guidance):
+def checked_session(root, stage, arm, plan, packet, policy, guidance, *, sdk_lookup=False):
     """Match a dispatch to the precommitted source, fixture, task and prior tool inventory."""
     folder = root / stage / arm
     seed = plan["arms"][arm]
@@ -193,7 +193,10 @@ def checked_session(root, stage, arm, plan, packet, policy, guidance):
         expected["authorImage"] = seed["authorImage"]
     if arm == "cohesive-mcp":
         expected["packet"] += (guidance / "refresh.txt").read_text()
-    if dispatch != expected or session["tools"] != read_json(previous / "session.json")["tools"]:
+    expected_tools = read_json(previous / "session.json")["tools"]
+    if sdk_lookup:
+        expected_tools["cohesive"] = sorted([*expected_tools["cohesive"], "sdk"])
+    if dispatch != expected or session["tools"] != expected_tools:
         raise ValueError(f"Dispatch drift for {stage}/{arm}")
     return session
 

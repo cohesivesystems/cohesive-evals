@@ -14,6 +14,19 @@ from calibration import (HERE, followup, grade_summary, history, replay, report,
 class ReplayTests(unittest.TestCase):
     """Protect the boundary between observed controller events and unobserved follow-up work."""
 
+    def test_sdk_lookup_inventory_is_explicit(self):
+        """Reject both missing and unrequested SDK tools on otherwise identical dispatches."""
+        from calibration import checked_session
+        from growth import BASE, REPEAT
+
+        plan = json.loads((REPEAT.root / "inputs.json").read_bytes())["stages"]["remainder"]
+        args = ("remainder", "cohesive-mcp", plan, HERE.parent / "remainder/task.md", GROWTH, BASE)
+        for trial, lookup in [("growth-03", False), ("growth-04", True)]:
+            root = HERE / "evidence" / trial
+            checked_session(root, *args, sdk_lookup=lookup)
+            with self.assertRaisesRegex(ValueError, "Dispatch drift"):
+                checked_session(root, *args, sdk_lookup=not lookup)
+
     def test_archived_prefixes(self):
         """The same 66 development sessions ended before the candidate threshold."""
         self.assertEqual(history(), dict(sessions=66, minCharged=9777, medianCharged=22530,
