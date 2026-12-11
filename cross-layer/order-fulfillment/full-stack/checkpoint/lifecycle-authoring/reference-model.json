@@ -1,0 +1,102 @@
+{
+  "revision": "6",
+  "entities": [
+    {
+      "name": "example/inventory",
+      "shape": "cohesive.transitions/inline-entity-shape/sha256/a75302b24b849b48c879dbb102b8cd25888005cffb5a103693d2fe213d1b8ef3:shape.entity.example/inventory"
+    },
+    {
+      "name": "example/order",
+      "shape": "cohesive.transitions/inline-entity-shape/sha256/d1927492906e4baf66ba7d43d15d59acbe83ade17e394511445e6ce554816da5:shape.entity.example/order"
+    },
+    {
+      "name": "example/reservation",
+      "shape": "cohesive.transitions/inline-entity-shape/sha256/13afb9d461855a27e4e1760d85fff32c1157836a8df6c0d6d99d81d810f4906d:shape.entity.example/reservation"
+    }
+  ],
+  "relationships": [
+    {
+      "Id": "relationship:v1:sha256:69660a0905da080236f1c3bae8c79a830c3f5256196e4c84b14b3f9c1d312847",
+      "SourceShape": {
+        "GraphId": "cohesive.transitions/inline-entity-shape/sha256/13afb9d461855a27e4e1760d85fff32c1157836a8df6c0d6d99d81d810f4906d",
+        "ShapeId": "shape.entity.example/reservation"
+      },
+      "SourceReference": {
+        "Segments": [
+          {
+            "Kind": 0,
+            "Segment": "orderId"
+          }
+        ]
+      },
+      "TargetShape": {
+        "GraphId": "cohesive.transitions/inline-entity-shape/sha256/d1927492906e4baf66ba7d43d15d59acbe83ade17e394511445e6ce554816da5",
+        "ShapeId": "shape.entity.example/order"
+      },
+      "TargetKey": {
+        "$targetKey": "observationIdentity"
+      },
+      "SourceReferenceUniqueness": "NotGuaranteed"
+    },
+    {
+      "Id": "relationship:v1:sha256:df3beff1a1973153f722b61779d43a7986d812a17a85de3a85ff6721a89a8193",
+      "SourceShape": {
+        "GraphId": "cohesive.transitions/inline-entity-shape/sha256/13afb9d461855a27e4e1760d85fff32c1157836a8df6c0d6d99d81d810f4906d",
+        "ShapeId": "shape.entity.example/reservation"
+      },
+      "SourceReference": {
+        "Segments": [
+          {
+            "Kind": 0,
+            "Segment": "sku"
+          }
+        ]
+      },
+      "TargetShape": {
+        "GraphId": "cohesive.transitions/inline-entity-shape/sha256/a75302b24b849b48c879dbb102b8cd25888005cffb5a103693d2fe213d1b8ef3",
+        "ShapeId": "shape.entity.example/inventory"
+      },
+      "TargetKey": {
+        "$targetKey": "observationIdentity"
+      },
+      "SourceReferenceUniqueness": "NotGuaranteed"
+    }
+  ],
+  "machine": {
+    "id": "order.lifecycle",
+    "revision": "1",
+    "fingerprint": "af41a06f2e8ecef223502447cfc2704777c45739a860be4c176d1df7dc85bc56"
+  },
+  "transitions": [
+    {
+      "id": "example/order/cancel",
+      "revision": "3",
+      "fingerprint": "5c7d5ab62e36a768b25cac7f412f21f3a1737d3148f30d72451de6f1a8af793d"
+    },
+    {
+      "id": "example/order/pack",
+      "revision": "3",
+      "fingerprint": "0b26864df9001441c645e94ad5d4aa1fe52cb4635637d5b009bed4e9a786464b"
+    },
+    {
+      "id": "example/order/unpack",
+      "revision": "3",
+      "fingerprint": "0c48a019bc82dbfd4d7e5f2267dbab81b88b8342788195d99f984fb5af36e4bc"
+    },
+    {
+      "id": "example/order/submit",
+      "revision": "7",
+      "fingerprint": "09dec6b1a663490d50ba8d598f02ee52272387159d9cbe08700b30e6b205e128"
+    },
+    {
+      "id": "example/order/change-hold",
+      "revision": "1",
+      "fingerprint": "ee5d01d42744576cb51305d1799cb89436fcd8287c7631b324fe84d504cd8605"
+    },
+    {
+      "id": "example/order/ship",
+      "revision": "2",
+      "fingerprint": "8e5c63fda9bf7fdbe4e9a4f7a26cf529949f4792f3a3928a9cb62bd5f64386dd"
+    }
+  ]
+}

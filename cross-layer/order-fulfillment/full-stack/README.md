@@ -24,7 +24,7 @@ The Step 1 allowance counts unshipped units approved while a hold remains active
 
 [Path tracker #71](https://github.com/cohesivesystems/cohesive-evals/issues/71) · [Partial release #72](https://github.com/cohesivesystems/cohesive-evals/issues/72)
 
-The [typed hosting replay](checkpoint/typed-host/README.md) measures the same step-zero behavior after three SDK refinements.
+The [typed hosting replay](checkpoint/typed-host/README.md) measures the same step-zero behavior after three SDK refinements. The [lifecycle authoring replay](checkpoint/lifecycle-authoring/README.md) extends that comparison to entity discovery, machine declarations and grouped HTTP commands.
 
 Step 0 is checkpoint commit `6232419`. Its host delta binds shipping commands and maps the existing hold and remaining quantity fields to PostgreSQL. The setup seed can supply a multi-unit order. The original public create route still creates a one-unit order.
 
