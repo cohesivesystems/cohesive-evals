@@ -254,6 +254,24 @@ It verifies the entire batch before invoking constructors. Source snapshots, loo
 and application ordering still run. Custom JSON converters and unsupported output shapes retain their
 existing materialization path. [SDK revision](https://github.com/cohesivesystems/cohesive/commit/5e32033ac367a4c44e02426f3848827a03455138)
 
+#### First call in a fresh process
+
+For one-off calls, the [cold benchmark](evidence/mapping-first-call.json) times a
+single `Execute` after preparing the input. The timer includes lazy relation
+initialization, JIT compilation on the execution path and mapping. Each cell is
+the median of three fresh processes. Each process checked the returned rows and
+stops after stopping the timer. Raw first-call ticks and allocations are retained.
+
+| Mapper | 1 load, ms | 64 loads, ms | 512 loads, ms |
+|---|---:|---:|---:|
+| Conventional C# | 1.89 | 1.91 | 2.11 |
+| Previous Cohesive | 359.5 | 360.9 | 366.5 |
+| Current Cohesive | 368.6 | 371.6 | 362.6 |
+
+At 512 loads, the previous and current SDK first-call ranges overlap. Most of the
+new mapper’s measured benefit appears on repeated calls. The cold measurement
+combines relation setup, runtime initialization and execution in one interval.
+
 ### Earlier measurement of deferred evidence
 
 On SDK `c46bce67`, a [matched diagnostic](evidence/mapping-deferred-evidence.json) used 40 warm-up
