@@ -95,10 +95,10 @@ index 0a64c69..cc707c7 100644
 +    public static CompiledRelationQueryPlan Plan => Relation.Plan;
  }
 diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index 74051b4..ceeecd5 100644
+index 74051b4..81d2b9e 100644
 --- a/src/LoadSearch.Application/LoadSearchService.cs
 +++ b/src/LoadSearch.Application/LoadSearchService.cs
-@@ -3,7 +3,6 @@ using Cohesive.Relations.Compilation;
+@@ -3,22 +3,11 @@
  using Cohesive.Relations.Diagnostics;
  using Cohesive.Relations.Execution;
  using Cohesive.Relations.IR;
@@ -106,7 +106,22 @@ index 74051b4..ceeecd5 100644
  
  namespace LoadSearch.Application;
  
-@@ -37,11 +36,13 @@ public sealed class LoadSearchService : ILoadSearchService
+ public sealed class LoadSearchService : ILoadSearchService
+ {
+-    static readonly IRelationRequirementGapPolicy GapPolicy = new RelationRequirementGapPolicy(
+-        new("load-search/equipment-optional/v1"),
+-        RelationRequirementGapPolicySource.Explicit,
+-        static (gap, impact) => impact.Requirement == QueryInputRequirement.Optional
+-            ? new(
+-                RelationRequirementGapDisposition.SubstituteNull,
+-                RelationRequirementGapReportingKind.Suppress,
+-                DiagnosticSeverity.Info)
+-            : RelationRequirementGapPolicy.Conventional.Decide(gap, impact));
+-
+     public LoadSearchOutcome Execute(LoadSearchInput input)
+     {
+         ArgumentNullException.ThrowIfNull(input);
+@@ -37,13 +26,16 @@
                  return LoadSearchOutcome.Failed("Equipment", load.EquipmentId);
          }
  
@@ -115,17 +130,21 @@ index 74051b4..ceeecd5 100644
 -            .Bind(input.Customers).Bind(input.Equipment));
 -        var execution = mapping.EvaluateAsync(evaluator, input.Loads, load => load.Id).AsTask().GetAwaiter().GetResult().Result
 -            ?? throw new InvalidOperationException("Acquisition failed.");
+-        if (execution.Status != RelationQueryExecutionStatus.Succeeded)
 +        var relation = LoadSearchRelation.Relation;
 +        var roots = input.Loads;
-+        var outcome = relation.EvaluateInMemoryAsync(roots, sources => sources
-+            .WithRequirementGapPolicy(GapPolicy)
++        var mapped = relation.MapInMemoryAsync(roots, sources => sources
++            .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)
 +            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
 +            .AsTask().GetAwaiter().GetResult();
-+        var execution = outcome.Result ?? throw new InvalidOperationException("Acquisition failed.");
-         if (execution.Status != RelationQueryExecutionStatus.Succeeded)
++        if (!mapped.IsSuccessful)
          {
++            var outcome = mapped.GetEvaluationAsync().GetAwaiter().GetResult();
++            var execution = outcome.Result ?? throw new InvalidOperationException("Acquisition failed.");
              if (MissingRequiredRelation(input, execution) is { } failure)
-@@ -53,16 +54,12 @@ public sealed class LoadSearchService : ILoadSearchService
+                 return failure;
+ 
+@@ -53,16 +45,12 @@
                      $"{diagnostic.Code}: {diagnostic.Message}")));
          }
  
@@ -139,7 +158,7 @@ index 74051b4..ceeecd5 100644
 -        }
 -
 -        var results = mapped.Rows.ToDictionary(static row => row.Value.LoadId, static row => row.Value, StringComparer.Ordinal);
-+        var results = relation.Materialize(outcome)
++        var results = mapped.Rows
 +            .ToDictionary(static row => row.LoadId, static row => row with
 +            {
 +                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
@@ -148,7 +167,7 @@ index 74051b4..ceeecd5 100644
          return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
      }
  
-@@ -75,7 +72,7 @@ public sealed class LoadSearchService : ILoadSearchService
+@@ -75,7 +63,7 @@
              .ToDictionary(static pair => pair.Id, static pair => pair.index, StringComparer.Ordinal);
          var missing = execution.RequirementGapAnalysis.Gaps
              .Select(gap => (Gap: gap, Relationship: gap.Input as RelationQueryRelationshipInput))

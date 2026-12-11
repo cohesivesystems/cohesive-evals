@@ -1,9 +1,9 @@
 diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index ceeecd5..5811276 100644
+index 81d2b9e..0b38794 100644
 --- a/src/LoadSearch.Application/LoadSearchService.cs
 +++ b/src/LoadSearch.Application/LoadSearchService.cs
-@@ -57,8 +57,7 @@ public sealed class LoadSearchService : ILoadSearchService
-         var results = relation.Materialize(outcome)
+@@ -48,8 +48,7 @@
+         var results = mapped.Rows
              .ToDictionary(static row => row.LoadId, static row => row with
              {
 -                Stops = row.Stops.OrderBy(static stop => stop.Sequence)

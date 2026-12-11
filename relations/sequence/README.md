@@ -15,20 +15,20 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 ## Application size
 
 [Per-file counts](evidence/application-loc.json) compare the original sequence
-(`b9270ac`), the forward-only SDK update (`8c8163f`) and the inverse traversal
+(`b9270ac`), the forward-only SDK update (`8c8163f`) and the indexed mapping
 update in [SDK PR #646](https://github.com/cohesivesystems/cohesive/pull/646).
 The baseline is the prepared step 1 input. Later rows count each completed reference.
 Savings are relative to the original Cohesive application.
 
-| Checkpoint | Conventional | Original Cohesive | Forward only | Forward and inverse | Lines saved |
+| Checkpoint | Conventional | Original Cohesive | Forward only | Indexed mapping | Lines saved |
 |---|---:|---:|---:|---:|---:|
 | Baseline | 105 | 363 | 187 | 187 | 176 |
 | Optional equipment | 106 | 385 | 205 | 205 | 180 |
 | EquipmentType | 111 | 389 | 210 | 210 | 179 |
-| Ordered stops | 128 | 422 | 422 | 220 | 202 |
-| Customer region | 203 | 508 | 508 | 304 | 204 |
-| HTTP pagination | 203 | 508 | 508 | 304 | 204 |
-| Dispatch notes | 236 | 542 | 542 | 338 | 204 |
+| Ordered stops | 128 | 422 | 422 | 212 | 210 |
+| Customer region | 203 | 508 | 508 | 296 | 212 |
+| HTTP pagination | 203 | 508 | 508 | 296 | 212 |
+| Dispatch notes | 236 | 542 | 542 | 330 | 212 |
 
 At baseline, binding customer and equipment collections removes the 160-line evidence
 factory. The prepared mapping also replaces explicit compilation. The compiled plan
@@ -39,9 +39,10 @@ preserves separate occurrences for each owner.
 
 Step 3 now binds stops by parent with `BindChildren`. The SDK assembles each
 load's stop collection and the application sorts by sequence and ID. This adds
-10 lines over step 2, down from 212 when the application rebuilt the evidence
-adapter. The final reference uses 37.6% fewer lines than the original Cohesive
-version and still has 102 more lines than conventional C#.
+2 lines over step 2, down from 212 when the application rebuilt the evidence
+adapter. The step 3 service uses the SDK’s optional-null policy and requests detailed
+evidence only when mapping fails. The final reference uses 39.1% fewer lines than the original Cohesive
+version and still has 94 more lines than conventional C#.
 
 To reproduce, run the campaign replay below and prepare both step 1 inputs separately.
 Run `cloc --by-file --skip-uniqueness --include-ext=cs --json src` with cloc 2.08 inside
@@ -209,39 +210,66 @@ on the second repetition. It measures the in-memory search mapper including
 relationship resolution and DTO assembly. The run validates identical outputs
 before and after timing each input size. The table shows the range of the
 two process medians in rows per second. Each revision uses the same workload.
-All indexed revisions have byte-identical application C# at every checkpoint.
+The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 1,006,307–1,045,075 | 2,409,412–2,570,178 | 2,419,140–2,494,519 |
+| Conventional C#, current | 1,011,524–1,043,390 | 2,401,873–2,411,784 | 2,393,457–2,399,768 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
 | [Indexed decisions](https://github.com/cohesivesystems/cohesive-evals/blob/ac0e9858d2355b4e24f83102b85cfeb4b8feafd0/relations/sequence/evidence/mapping-benchmark.json) | 2,261–2,427 | 11,795–12,930 | 13,052–13,343 |
 | [Batch and assembly reuse](https://github.com/cohesivesystems/cohesive-evals/blob/1f2b6b81ab89d09db3dcc6d72fb6dd595b8082d0/relations/sequence/evidence/mapping-benchmark.json) | 2,395–2,694 | 13,531–14,000 | 15,520–16,536 |
 | [Compiled projection](https://github.com/cohesivesystems/cohesive-evals/blob/d1c9723e325d3f485b7b9264127f86146f8d4b9c/relations/sequence/evidence/mapping-benchmark.json) | 2,510–2,567 | 14,092–15,004 | 15,733–17,503 |
-| Cohesive, reused evidence indexes | 2,426–2,584 | 15,713–17,258 | 18,685–19,427 |
+| [Reused evidence indexes](https://github.com/cohesivesystems/cohesive-evals/blob/dd9bd6884d25ba1eb46429c8347652cb818aaa61/relations/sequence/evidence/mapping-benchmark.json) | 2,426–2,584 | 15,713–17,258 | 18,685–19,427 |
+| Cohesive, direct mapping | 26,461–26,500 | 96,831–99,876 | 99,565–105,031 |
 
-The current SDK passes the field, traversal and occurrence indexes built during
-full evidence validation to the prepared in-memory interpreter. When validation
-covers only part of a prepared snapshot, execution builds a complete index.
-[SDK revision](https://github.com/cohesivesystems/cohesive/commit/f320e8c3b728b1524df4ef20b2a6d460ab0e4312)
+With five warm-up samples, direct mapping averaged 102,298 rows/s at 512 loads,
+5.4 times the preceding Cohesive reference. Conventional averaged 2.40 million
+rows/s, or 23.4 times the throughput of direct mapping.
 
-Compared with compiled projection alone, throughput changed by −1.3% at one load,
-+13.3% at 64 and +14.7% at 512, using the means of the two process medians.
-The single-load ranges overlap. Conventional C# processed about 129 times as
-many rows per second at 512 loads on this host.
+### Cost of requesting evidence
 
-### Warm-up sensitivity
+A [matched diagnostic](evidence/mapping-deferred-evidence.json) used 40 warm-up
+samples at each size in two fresh Release processes per mode, reversing the
+order on the second pass. It used the same SDK package, input, oracle and
+application result checks. The artifact includes the exact service diffs and
+raw ticks. Both direct modes checked that each call used direct mapping.
+The evidence mode also requested the canonical evaluation and checked its
+success and identity on every call. The canonical control used
+`EvaluateInMemoryAsync` and materialized its rows.
+
+| Mode | 1 load, rows/s | 64 loads, rows/s | 512 loads, rows/s | ms per 512 loads |
+|---|---:|---:|---:|---:|
+| Conventional C# | 813,182–1,106,627 | 2,225,681–2,377,713 | 2,302,847–2,494,009 | 0.205–0.222 |
+| Cohesive, rows only | 23,067–24,707 | 117,326–156,475 | 239,029–258,561 | 1.980–2.142 |
+| Cohesive, rows then detailed evidence | 8,087–8,732 | 27,768–29,456 | 23,697–25,172 | 20.340–21.606 |
+| Cohesive, canonical evaluation and rows | 8,746–8,796 | 27,362–27,537 | 23,502–23,721 | 21.584–21.785 |
+
+At 512 loads, warm rows-only mapping delivered 10.5 times the throughput of
+canonical evaluation. Conventional delivered 9.6 times the throughput of the
+rows-only SDK. Calling `GetEvaluationAsync()` on every result brought elapsed
+time back to the canonical range. At one load the fixed cost of calling the SDK
+still dominates. These timings cover in-memory mapping. They exclude database
+I/O, HTTP, model tokens and agent time.
+
+The SDK compiles indexed lookups, the optional region filter and nested projection
+for eligible plans. It snapshots typed inputs as validated observations, constructs
+the nested values, checks their shape and materializes the DTOs. Those operations
+still run when callers request rows alone. Detailed evidence uses the same frozen
+inputs and evaluation ID. Custom gap policies and instrumented executions use the
+canonical path. [SDK implementation](https://github.com/cohesivesystems/cohesive/commit/c46bce67ee1b036316124fbaedff6edc63993a0b)
+
+### Earlier warm-up measurements
 
 Earlier [single-load diagnostics](evidence/single-load-warmup.json) showed that
 timings can change substantially with warm-up. The [matched comparison](evidence/mapping-warmup.json)
-uses the previous and current Cohesive packages in fresh Release processes. The
+used the compiled-projection and reused-index packages in fresh Release processes. The
 only change to the temporary copy of [MappingBenchmark.cs](../oracle/load-search-mapping/src/LoadSearch.Oracle/MappingBenchmark.cs)
 was increasing warm-up from 5 to 40 samples at each size. The second repetition
 reversed the launch order. These measurements stay separate from the standard run.
 
-| Loads per call | Previous rows/s | Current rows/s | Change in mean of process medians |
+| Loads per call | Compiled projection, rows/s | Reused indexes, rows/s | Change in mean of process medians |
 |---:|---:|---:|---:|
 | 1 | 7,254–7,486 | 7,594–7,638 | +3.3% |
 | 64 | 21,419–22,886 | 23,857–23,874 | +7.7% |
@@ -251,6 +279,5 @@ reversed the launch order. These measurements stay separate from the standard ru
 
 One optional equipment gap affects two fields, equipment number and type, through
 three effects each. An experimental SDK build shared policy decision data across
-roots. It allocated more memory under each of the three tested policies. The
-published packages use validated-index reuse alone.
+roots. It allocated more memory under each of the three tested policies. The indexed SDK revision tested in that experiment used validated-index reuse alone.
 [Experiment, raw samples and reproduction steps](evidence/decision-sharing/README.md)
