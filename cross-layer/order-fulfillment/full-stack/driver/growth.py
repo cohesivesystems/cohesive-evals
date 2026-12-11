@@ -2,16 +2,16 @@
 
 import argparse
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 import shutil
-import hashlib
 
 from author_database import carried_database
 from author_environment import TESTS, TEMPLATE, add_tests, smoke
 from budget import GROWTH, uncached
 from calibration import HERE, followup, verify_dependencies
 from calibration_checkpoints import ARMS, STAGES, apply_patch, prepare_tools
-from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import check
 from grade import get
 from grade_release import compiled_host, serve
@@ -49,6 +49,57 @@ def example(trial):
     return (ROOT / "COHESIVE-EXAMPLE.md").read_text().replace(ORIGINAL.sdk[:8], trial.sdk[:8])
 
 
+def match_repeat(pins):
+    """Reject a changed fixture, ordinary source, package set or control arm before dispatch and audit."""
+    original = read_json(ROOT / "inputs.json")
+    for key in ("image", "policy", "limit", "wallSeconds", "execServer"):
+        if pins[key] != original[key]:
+            raise ValueError(f"Changed trial setting: {key}")
+    prior = original["stages"]["remainder"]
+    current = pins["stages"]["remainder"]
+    if (current["packetSha256"] != prior["packetSha256"]
+            or current["arms"]["conventional"] != prior["arms"]["conventional"]):
+        raise ValueError("Task or conventional control changed")
+    for arm in ("cohesive", "cohesive-mcp"):
+        old = prior["arms"][arm]
+        new = current["arms"][arm]
+        expected = {name.replace(ORIGINAL.sdk[:8], REPEAT.sdk[:8]): digest for name, digest in old["source"].items()}
+        if new["databaseSha256"] != old["databaseSha256"] or new["source"].keys() != expected.keys():
+            raise ValueError(f"Changed fixture or file set for {arm}")
+        for name, digest in expected.items():
+            # Only SDK packages, version pins, lockfiles and the example's package references can change.
+            if name.startswith("packages/Cohesive.") or name.endswith("packages.lock.json"):
+                continue
+            if name in ("COHESIVE-EXAMPLE.md", "src/Fulfillment.Application/Fulfillment.Application.csproj"):
+                continue
+            if new["source"][name] != digest:
+                raise ValueError(f"Unexpected source change for {arm}: {name}")
+
+
+def discovery_evidence(events):
+    """Count observed topic responses and XML lookups without assigning individual tool token costs."""
+    headings = ("# Atomic changes across mapped PostgreSQL rows", "# Machine-bound transitions and retries",
+                "# Discover and export typed queries")
+    result = dict(mcpTopics=[], scopedChecks=[], packageGuides=[], xmlSearches=[])
+    for line, event in enumerate(events, 1):
+        if event["method"] != "item/completed":
+            continue
+        item = event["params"]["item"]
+        if item["type"] == "commandExecution":
+            output = item.get("aggregatedOutput") or ""
+            if any(heading in output for heading in headings):
+                result["packageGuides"].append(line)
+            if "<member name=" in output:
+                result["xmlSearches"].append(line)
+        elif item["type"] == "mcpToolCall" and item["status"] == "completed":
+            args = item["arguments"]
+            if item["tool"] == "learn" and args.get("topic"):
+                result["mcpTopics"].append(dict(line=line, topic=args["topic"]))
+            if item["tool"] == "check" and args.get("id"):
+                result["scopedChecks"].append(dict(line=line, id=args["id"]))
+    return result
+
+
 def prepare(source, feed, out, trial=ORIGINAL):
     """Validate the prior sources, upgrade both native arms together and admit each cold workspace."""
     prior = read_json(BASE / "inputs.json")
@@ -81,7 +132,11 @@ def prepare(source, feed, out, trial=ORIGINAL):
                 if any(p.is_symlink() for p in work.rglob("*")) or files(work) != parent["source"]:
                     raise ValueError(f"Unexpected parent at {stage}/{arm}")
                 if arm == "cohesive":
+                    project = work / "src/Fulfillment.Application/Fulfillment.Application.csproj"
+                    expected = project.read_bytes().replace(prior["sdk"][:8].encode(), trial.sdk[:8].encode())
                     upgrade(work, feed, prior["sdk"][:8], trial.manifest)
+                    if project.read_bytes() != expected:
+                        raise ValueError("SDK upgrade changed the project beyond package versions")
                     (work / "COHESIVE-EXAMPLE.md").write_text(example(trial))
                 add_tests(work)
             observed = files(work)
@@ -102,6 +157,8 @@ def prepare(source, feed, out, trial=ORIGINAL):
         apply_patch(out / "tools/cohesive-mcp", trial.exporter_patch)
     plan["exporter"] = files(out / "tools/cohesive-mcp/Development")
     plan["server"] = sha(out / "tools/host-only/server/Cohesive.Adapters.Mcp.Development.dll")
+    if trial == REPEAT:
+        match_repeat(plan)
     dump(out / "inputs.json", plan)
 
 
@@ -147,12 +204,26 @@ def report(trial=ORIGINAL):
                 expected = previous["stages"][stage]["arms"][arm]["observed"]
                 if read_json(ROOT / f"{stage}-{arm}-start.json") != expected:
                     raise ValueError(f"Starting observation drift at {stage}/{arm}")
+    if trial == REPEAT:
+        match_repeat(pins)
     result = followup(trial.root, policy=GROWTH, guidance=BASE, stages=trial.stages)
     for row in result["sessions"]:
         row["uncachedPlusOutput"] = uncached(row["usage"])
         if row["task"] == "remainder":
             folder = trial.root / row["task"] / row["arm"]
-            row["eligibilityChecks"] = len(read_json(folder / "eligibility.json")["checks"])
+            if trial == REPEAT:
+                row["discovery"] = discovery_evidence(trace_events(folder / "events.jsonl.gz"))
+                row["inputGrowth"] = row["charged"] - row["usage"]["outputTokens"]
+            eligibility = read_json(folder / "eligibility.json")
+            if eligibility.get("kind") == "assertion":
+                # The control stops on its first failure. The secondary run records structured values.
+                failure = read_json(folder / "eligibility-recheck.json")
+                observed = (failure["assertion"], failure["actual"], failure["expected"])
+                if failure["kind"] != "behavioral" or eligibility["detail"] != str(observed):
+                    raise ValueError("Mismatched eligibility reproduction")
+                row["eligibilityFailure"] = failure
+            else:
+                row["eligibilityChecks"] = len(eligibility["checks"])
             row["rollback"] = read_json(folder / "rollback.json")
     return result
 
