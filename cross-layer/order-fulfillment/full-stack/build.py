@@ -18,17 +18,25 @@ def overlay(folder, patch):
     subprocess.run(['git', 'apply', str(patch)], cwd=folder, check=True)
 
 
-def build(output, evolved=False, *, relock=False, shippable=False):
-    """Build a disposable checkpoint host using the lifecycle replay SDK and lockfiles."""
+def build(output, evolved=False, *, relock=False, shippable=False, typed_host=False):
+    """Build the selected checkpoint from pinned packages and locks, failing on any mismatched overlay."""
+    if typed_host and evolved:
+        raise ValueError("The typed host replay is pinned to step zero.")
     if shippable and not evolved:
         raise ValueError("Shippable quantity requires the partial-release checkpoint.")
     stage = ROOT / 'partial-release' if evolved else LIFECYCLE / 'replay'
+    if typed_host:
+        stage = ROOT / 'checkpoint/typed-host'
     if shippable:
         stage = ROOT / 'shippable'
     shipping['fixtures'](output, stage=stage, relock=relock)
     folder = output / 'cohesive'
     overlay(folder, LIFECYCLE / 'reference/cohesive.patch')
     overlay(folder, ROOT / 'checkpoint/host.patch')
+    # The inherited manifest describes the Packed fixture. Publish the SDK actually restored to the verifier.
+    shutil.copyfile(stage / 'sdk/dependency-manifest.json', folder / 'dependency-manifest.json')
+    if typed_host:
+        overlay(folder, stage / 'host.patch')
     if evolved:
         overlay(folder, ROOT / 'partial-release/host.patch')
         for name in ['Cases.cs', 'Adapter.cs']:
