@@ -10,7 +10,7 @@ import subprocess
 
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import capture, run
-from .qualify import DOTNET, ORACLE, ROOT, install_nested_sdk, patch_chain, setup_files, snapshot
+from .qualify import DOTNET, ORACLE, ROOT, patch_chain, setup_files, snapshot
 
 
 CONDITIONS = ("conventional", "cohesive")
@@ -45,8 +45,6 @@ def prepare(condition, output):
     folder.mkdir()
     workspace = folder / "workspace"
     snapshot(condition, workspace, patch_chain(condition, 6, "reference"), step=6)
-    if condition == "cohesive":
-        install_nested_sdk(workspace)
     oracle = folder / "oracle"
     shutil.copytree(ORACLE / "src/LoadSearch.Oracle", oracle, ignore=shutil.ignore_patterns("bin", "obj"))
     with (folder / "build.log").open("wb") as log:

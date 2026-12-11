@@ -24,12 +24,12 @@ HTTP_SETUP = ROOT / "relations/sequence/setup/05-http-search"
 EDIT_SETUP = ROOT / "relations/sequence/setup/06-dispatch-note"
 BASELINE = "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2"
 DOTNET = os.environ.get("DOTNET_CLI", "dotnet")
-NESTED_SDK_DIR = ROOT / "cross-layer/order-fulfillment/pick-list/replay/linq/sdk"
-NESTED_SDK_HASHES = {
-    "Cohesive.0.1.0-eval.cb45a558.nupkg":
-        "8c2d8c1774fd0052498ab55f3dd1192a0fa92f35f8b926b9fb037fbd5589fd66",
-    "Cohesive.Relations.0.1.0-eval.cb45a558.nupkg":
-        "6f350e1fe46261b6a156e78200e7f2144aeffb1e5b7ec205c563a82c198e0b4b",
+INDEXED_SETUP = ROOT / "relations/sequence/setup/01-indexed"
+SDK_HASHES = {
+    "Cohesive.0.1.0-eval.facca8ea.nupkg":
+        "302201decd33f5a22d176236a721f65f1eef90a5f771124837ddc602b5f83158",
+    "Cohesive.Relations.0.1.0-eval.facca8ea.nupkg":
+        "35edf10b7bd447f5c8ec820dfcdbeb87a1448fa8e9a4614e4694ffa25d573117",
 }
 
 
@@ -44,6 +44,12 @@ class SubmissionBuildFailure(RuntimeError):
 
 def setup_files(condition, step):
     """Select shared scaffolding and the condition-specific host lockfile."""
+    if condition == "cohesive":
+        for name, expected in SDK_HASHES.items():
+            package = INDEXED_SETUP / "sdk" / name
+            if sha(package) != expected:
+                raise AdapterError("configuration", f"Unexpected indexed SDK package: {name}")
+            yield package, Path("packages") / name
     if step >= 4:
         yield DATABASE_HOST, Path("src/LoadSearch.Application") / DATABASE_HOST.name
     if step >= 5:
@@ -62,22 +68,16 @@ def snapshot(condition, workspace, patches, step=0):
     archive = run("git", "archive", f"{BASELINE}:{CASE / condition}", cwd=ROOT, stdout=subprocess.PIPE)
     workspace.mkdir()
     run("tar", "-xf", "-", "-C", workspace, input=archive.stdout)
+    if condition == "cohesive":
+        # Replace the frozen pilot feed only in this freshly exported sequence snapshot.
+        for package in (workspace / "packages").glob("*.nupkg"):
+            package.unlink()
     for source, destination in setup_files(condition, step):
         target = workspace / destination
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     for patch in patches:
         run("git", "apply", "--whitespace=error-all", patch, cwd=workspace)
-
-
-def install_nested_sdk(workspace):
-    """Reuse the published nested-materialization SDK from an existing fixture."""
-    for name, expected in NESTED_SDK_HASHES.items():
-        package = NESTED_SDK_DIR / name
-        if sha(package) != expected:
-            raise AdapterError("configuration", f"Unexpected nested result SDK package: {name}")
-        shutil.copy2(package, workspace / "packages" / name)
-    return NESTED_SDK_HASHES
 
 
 def build(workspace, oracle, report_dir, check_step, *, require_visible=True):
@@ -144,9 +144,14 @@ def observe(workspace, dll, report_dir, name, *arguments):
 
 def patch_chain(condition, step, mode):
     """Resolve the ordered reference ancestry and optional seeded defect."""
-    original_name = "LSM-QUAL-GOOD-COH.patch" if condition == "cohesive" else "LSM-QUAL-GOOD-CONV.patch"
-    patches = [ORACLE / "qualification/patches" / condition / original_name]
-    if step == 2 and mode == "baseline":
+    patches = [INDEXED_SETUP / "cohesive.patch"] if condition == "cohesive" else []
+    if step == 1 and mode == "baseline":
+        return patches
+    if condition == "cohesive":
+        patches.append(REFERENCES / "01-equipment-optional/cohesive.patch")
+    else:
+        patches.append(ORACLE / "qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch")
+    if step == 1 or (step == 2 and mode == "baseline"):
         return patches
     equipment_type = REFERENCES / "02-equipment-type"
     patches.append(equipment_type / f"{condition}.patch")
@@ -154,8 +159,6 @@ def patch_chain(condition, step, mode):
         patches.append(equipment_type / f"{condition}-always-null.patch")
     if step >= 3:
         stops = REFERENCES / "03-stops"
-        if condition == "cohesive":
-            patches.append(stops / "cohesive-sdk.patch")
         if step > 3 or mode != "baseline":
             patches.append(stops / f"{condition}.patch")
         if mode == "id-order":
@@ -211,7 +214,7 @@ def qualify(output, conditions, step):
             report_dir.mkdir()
             workspace = report_dir / "workspace"
             snapshot(condition, workspace, patches, step)
-            packages = install_nested_sdk(workspace) if step >= 3 and condition == "cohesive" else {}
+            packages = SDK_HASHES if condition == "cohesive" else {}
             oracle = report_dir / "oracle"
             shutil.copytree(ORACLE / "src/LoadSearch.Oracle", oracle, ignore=shutil.ignore_patterns("bin", "obj"))
             check_step = step - 1 if mode == "baseline" else step

@@ -23,7 +23,7 @@ index d416d96..4828f46 100644
  
  public sealed record LoadSearchInput(
 diff --git a/src/LoadSearch.Application/LoadSearchRelation.cs b/src/LoadSearch.Application/LoadSearchRelation.cs
-index c115712..7b32d17 100644
+index a6cc87d..0a64c69 100644
 --- a/src/LoadSearch.Application/LoadSearchRelation.cs
 +++ b/src/LoadSearch.Application/LoadSearchRelation.cs
 @@ -35,7 +35,8 @@ static class LoadSearchRelation
@@ -36,34 +36,3 @@ index c115712..7b32d17 100644
              },
              loads.Binding,
              customers.Binding);
-diff --git a/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs b/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
-index fc01756..d2ab127 100644
---- a/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
-+++ b/src/LoadSearch.Application/RelationRuntimeEvidenceFactory.cs
-@@ -151,11 +151,9 @@ static class RelationRuntimeEvidenceFactory
-     static RelationQueryFieldEvidence Value(
-         RelationQueryFieldInput input,
-         RelationQueryObservationOccurrence owner,
--        string value) => new(
--        input.Id,
--        owner.Id,
--        RelationQueryFieldEvidenceState.Value,
--        ObservationValue.FromString(value));
-+        string? value) => value is null
-+        ? new(input.Id, owner.Id, RelationQueryFieldEvidenceState.Null)
-+        : new(input.Id, owner.Id, RelationQueryFieldEvidenceState.Value, ObservationValue.FromString(value));
- 
-     static string LoadValue(Load load, FieldPath path) => path.ToString() switch
-     {
-@@ -171,9 +169,10 @@ static class RelationRuntimeEvidenceFactory
-         _ => throw new InvalidOperationException($"Unexpected Customer field '{path}'.")
-     };
- 
--    static string EquipmentValue(Equipment equipment, FieldPath path) => path.ToString() switch
-+    static string? EquipmentValue(Equipment equipment, FieldPath path) => path.ToString() switch
-     {
-         "number" => equipment.Number,
-+        "equipmentType" => equipment.EquipmentType,
-         _ => throw new InvalidOperationException($"Unexpected Equipment field '{path}'.")
-     };
- }

@@ -8,7 +8,7 @@ import shutil
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import run
 from relations.runner.run import manifest
-from .qualify import BASELINE, REFERENCES, ROOT, install_nested_sdk, patch_chain, setup_files, snapshot
+from .qualify import BASELINE, REFERENCES, ROOT, patch_chain, setup_files, snapshot
 
 
 TASKS = ("make-equipment-optional", "equipment-type", "stops", "customer-region", "http-search", "dispatch-note")
@@ -29,8 +29,6 @@ def task_text(step, *, control=False):
 
 def setup_patches(step, condition):
     """Return only the new evaluator scaffolding for the current carried-forward step."""
-    if step == 3 and condition == "cohesive":
-        return [REFERENCES / "03-stops/cohesive-sdk.patch"]
     if step == 4:
         return [REFERENCES / "04-customer-region" / f"{condition}-setup.patch"]
     if step == 5:
@@ -79,10 +77,8 @@ def prepare(output, condition, step, previous=None, *, control=False):
     workspace = output / "workspace"
     if previous is None:
         mode = "control" if control else "independent"
-        patches = patch_chain(condition, step, "reference" if control else "baseline") if step > 1 else []
+        patches = patch_chain(condition, step, "reference" if control else "baseline")
         snapshot(condition, workspace, patches, step)
-        if step >= 3 and condition == "cohesive":
-            install_nested_sdk(workspace)
         parent = None
     else:
         mode = "carried-forward"
@@ -100,8 +96,6 @@ def prepare(output, condition, step, previous=None, *, control=False):
             shutil.copy2(source, target)
         patches = setup_patches(step, condition)
         apply_patches(workspace, patches)
-        if step == 3 and condition == "cohesive":
-            install_nested_sdk(workspace)
 
     prompt = output / "task.md"
     prompt.write_text(task_text(step, control=control))
@@ -117,8 +111,6 @@ def prepare(output, condition, step, previous=None, *, control=False):
 
 def reference_patches(condition, step):
     """Subtract the prepared ancestry to select only the current reference solution."""
-    if step == 1:
-        return patch_chain(condition, 2, "baseline")
     baseline_patches = set(patch_chain(condition, step, "baseline"))
     return [patch for patch in patch_chain(condition, step, "reference") if patch not in baseline_patches]
 

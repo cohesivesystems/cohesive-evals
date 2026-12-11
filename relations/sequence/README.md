@@ -12,6 +12,40 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 | 6 | [Persist dispatch note edits](tasks/dispatch-note.md) | Public write operation and independent storage read | Report success without writing the note. |
 | Control | [Change the malformed page-size response](tasks/page-size-error.md) | Real HTTP requests on the step 5 reference checkpoint | Change the envelope for unrelated errors. |
 
+## Application size
+
+[Per-file counts](evidence/application-loc.json) compare the previous PR revision
+`b9270ac` with the sequence using [Cohesive #635](https://github.com/cohesivesystems/cohesive/pull/646).
+The baseline is the prepared step 1 input. Each later row counts the completed reference.
+
+| Checkpoint | Conventional | Previous Cohesive | Updated Cohesive | Lines removed |
+|---|---:|---:|---:|---:|
+| Baseline | 105 | 363 | 187 | 176 |
+| Optional equipment | 106 | 385 | 205 | 180 |
+| EquipmentType | 111 | 389 | 210 | 179 |
+| Ordered stops | 128 | 422 | 422 | 0 |
+| Customer region | 203 | 508 | 508 | 0 |
+| HTTP pagination | 203 | 508 | 508 | 0 |
+| Dispatch notes | 236 | 542 | 542 | 0 |
+
+At baseline, binding customer and equipment collections removes the 160-line evidence
+factory. The prepared mapping also replaces explicit compilation. The compiled plan
+remains accessible to the independent treatment check. The new baseline passes both
+equivalence tests, including all six public probe scenarios. The previous baseline
+could reuse occurrence IDs for repeated references and raise REL3004. Indexed lookup
+preserves separate occurrences for each owner.
+
+Step 3 needs an inverse one-to-many relationship and nested assembly. The reference
+solution reintroduces the manual evidence adapter at that point. This costs 212 net
+application lines over step 2. The step 3–6 application sources match the previous
+references byte for byte. The initial saving therefore does not carry through the sequence.
+
+To reproduce, run the campaign replay below and prepare both step 1 inputs separately.
+Run `cloc --by-file --skip-uniqueness --include-ext=cs --json src` with cloc 2.08 inside
+each clean workspace before building. Count the code column only. This excludes tests,
+tools (including the HTTP host), packages, generated build outputs, comments and blank lines.
+These overlapping snapshots measure application size and do not estimate agent effort.
+
 ## Run design
 
 1. **Independent checkpoints.** Both conditions start each task from reference solutions for the earlier steps and the same task-independent setup. Any database or host scaffolding supplied by the evaluator enters both snapshots before the task. Qualify the two starting snapshots for observable parity, both references for cumulative success, and matched seeded defects for named failures. Review both snapshots for comparable guidance and the conventional snapshot for idiomatic C#.
@@ -32,15 +66,15 @@ python3 -m relations.sequence.qualify --step 5 /tmp/load-search-step-5
 python3 -m relations.sequence.qualify --step 6 /tmp/load-search-step-6
 ```
 
-The replay starts at the pinned v0.1 candidate snapshot, applies the existing
-optional-equipment references followed by the step 2 patch, and scores both
+The replay exports the pinned v0.1 snapshot, applies the [indexed SDK setup](setup/01-indexed/)
+to the Cohesive sequence only, applies each optional-equipment reference
+followed by the step 2 patch, and scores both
 sets of obligations. Check `LSM-TYPE-001` must detect each fault while the
 remaining checks, step 1 obligations, and visible tests pass. Evidence includes
 the reference chain hashes and the individual verdicts.
 
-Step 3 first checks the step 2 reference snapshot in each condition. The
-Cohesive step 3 snapshot uses the pinned nested-result SDK already released
-for the pick-list eval. The reference assembles one collection per load with
+Step 3 first checks the step 2 reference snapshot in each condition. Both
+paths keep the same SDK throughout. The reference assembles one collection per load with
 the relation and applies the requested ordering to the assembled collection.
 The ID-only fault must fail the two stop ordering checks and preserve the
 rest, including the earlier obligations.
@@ -84,7 +118,7 @@ The [reference replay](evidence/reference-replay.json) verified that the
 independent and carried-forward paths produce identical starting files and
 reference submissions at all six steps in both conditions. The local grader
 copies trusted submitted code into a separate scoring directory and preserves
-individual earlier and current verdicts. The [grading smoke
+individual earlier and current verdicts. The pre-upgrade [grading smoke
 results](evidence/grading-smoke.json) include a carried-forward EquipmentType
 regression with passing Stops checks, a compiler-rejected contract, and a
 workspace rejected by the leakage audit.
@@ -108,8 +142,8 @@ python3 -m relations.sequence.container_grade score /tmp/load-search-replay \
   /tmp/load-search-container-grade --image "$score_image_id"
 ```
 
-The [offline matrix](evidence/sandbox-matrix.json) covers all twelve task
-snapshots and both control snapshots. The [scripted tool
+The pre-upgrade [offline matrix](evidence/sandbox-matrix.json) covers all twelve task
+snapshots and both control snapshots. The pre-upgrade [scripted tool
 replay](evidence/scripted-driver-results.json) applies and grades the HTTP
 control through the same tool boundary in both conditions. The command accepts
 scripted Responses API turns. Its host-side transport is tested without an API
@@ -171,6 +205,7 @@ ticks from two fresh processes per condition, with the launch order reversed
 on the second repetition. It measures the in-memory search mapper including
 relationship resolution and DTO assembly. The run validates identical outputs
 before and after timing each input size. For 64 loads per call, the two
-process medians were 2.42–2.56 million rows/s for conventional C# and
-4.93–5.27 thousand rows/s for the current Cohesive reference. These are
-measurements of the pinned implementations on one host.
+process medians were 2.33–2.35 million rows/s for conventional C# and
+4.84–4.88 thousand rows/s for the current Cohesive reference. These are
+measurements of the pinned step 6 implementations on one host. This workload still
+uses the nested manual adapter and cannot estimate the speed of the indexed step 1–2 path.
