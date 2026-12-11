@@ -9,7 +9,8 @@ import shutil
 from author_database import carried_database
 from author_environment import TESTS, TEMPLATE, add_tests, smoke
 from budget import GROWTH, uncached
-from calibration import HERE, followup, verify_dependencies
+from calibration import (HERE, checked_session, followup, grade_summary, measurements,
+                         submitted_result, verify_dependencies)
 from calibration_checkpoints import ARMS, STAGES, apply_patch, prepare_tools
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import check
@@ -18,6 +19,7 @@ from grade_release import compiled_host, serve
 from isolation import inspect_inputs
 from participant import files
 from sdk_release import checked, upgrade
+from transcripts import intervals
 
 ROOT = HERE / "evidence/growth-01"
 BASE = HERE / "evidence/budget-02"
@@ -228,6 +230,58 @@ def report(trial=ORIGINAL):
     return result
 
 
+def mcp_calls(events):
+    """Pair MCP sizes with the following usage update without assigning token cost to a tool."""
+    rows = intervals(events, {})
+    calls = []
+    for index, row in enumerate(rows):
+        for item in row["actions"]:
+            if item["type"] != "mcpToolCall":
+                continue
+            call = {key: item[key] for key in ("line", "tool", "limit", "characters", "failed", "snapshotFollowup")}
+            call["update"] = row["update"]
+            if item["tool"] == "workspace" and index + 1 < len(rows):
+                call["nextInputGrowth"] = rows[index + 1]["inputGrowth"]
+            calls.append(call)
+    return calls
+
+
+def compact_report():
+    """Audit the single server-only repetition against the frozen three-arm dispatch."""
+    root = REPEAT.root.with_name("growth-03")
+    pins = read_json(root / "inputs.json")
+    parent = REPEAT.root / "inputs.json"
+    stage, arm = "remainder", "cohesive-mcp"
+    if (pins["parentSha256"] != sha(parent) or pins["parent"] != REPEAT.root.name
+            or (pins["task"], pins["arm"]) != (stage, arm) or pins["applicationSdk"] != REPEAT.sdk
+            or (pins["policy"], pins["limit"], pins["wallSeconds"]) != (GROWTH.name, GROWTH.limit, 2700)):
+        raise ValueError("Changed parent, task or authoring conditions")
+    plan = read_json(parent)["stages"][stage]
+    folder = root / stage / arm
+    previous = REPEAT.root / stage / arm
+    launch = read_json(root / "launch-audit.json")
+    if (launch["serverPackage"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
+            or not launch["sameContainerOptions"] or launch["verifiedServerFiles"] <= 0):
+        raise ValueError("Launched MCP server differs from the pinned package")
+    if not sha(folder / "dispatch.json") == sha(previous / "dispatch.json") == launch["dispatchSha256"]:
+        raise ValueError("Dispatch differs from the original MCP session")
+    session = checked_session(root, stage, arm, plan, HERE.parent / stage / "task.md", GROWTH, BASE)
+    counts = measurements(folder, arm, session, GROWTH)
+    events = list(trace_events(folder / "events.jsonl.gz"))
+    calls = mcp_calls(events)
+    if len(calls) != counts["mcp"]:
+        raise ValueError("Missing MCP calls")
+    return dict(inputsSha256=sha(root / "inputs.json"), launchSha256=sha(root / "launch-audit.json"),
+                stop=session["stop"], seconds=session["elapsedSeconds"],
+                **counts, inputGrowth=counts["charged"] - session["usage"]["outputTokens"],
+                output=session["usage"]["outputTokens"], calls=calls, discovery=discovery_evidence(events),
+                previousCalls=mcp_calls(list(trace_events(previous / "events.jsonl.gz"))),
+                submittedTests=submitted_result(folder), grade=grade_summary(folder / "grade.json"),
+                eligibility=read_json(folder / "eligibility.json"), rollback=read_json(folder / "rollback.json"),
+                offline=read_json(folder / "offline.json"),
+                evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat", action="store_true", help="Use the cancellation-only discovery trial")
@@ -236,10 +290,13 @@ if __name__ == "__main__":
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
+    commands.add_parser("compact-report").add_argument("output", type=Path)
     args = parser.parse_args()
     trial = REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
+    elif args.action == "compact-report":
+        dump(args.output, compact_report())
     else:
         dump(args.output, report(trial))
