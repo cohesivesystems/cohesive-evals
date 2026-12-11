@@ -35,3 +35,7 @@ d=cross-layer/order-fulfillment/full-stack/driver
 PYTHONPATH="$PWD:$PWD/$d" python3.13 "$d/growth.py" ranked-neutral-report /tmp/ranked-neutral.json
 cmp /tmp/ranked-neutral.json "$d/evidence/growth-08/report.json"
 ```
+
+## Post-session SDK replay
+
+The [typed replay](typed-replay/README.md) runs the MCP submission’s task on the updated SDK. Both stock groupings and the whole-ticket check now execute in PostgreSQL. The frozen submissions and their authoring measurements remain the basis for the three-arm comparison.
