@@ -60,18 +60,25 @@ class CancellationDiscoveryTests(unittest.TestCase):
 
     def test_matched_inputs(self):
         """An SDK upgrade cannot silently change the application, fixture or control arm."""
-        from growth import REPEAT, match_repeat
+        from growth import INTEGRATED, REPEAT, match_checkpoints
 
-        pins = json.loads((REPEAT.root / "inputs.json").read_bytes())
-        match_repeat(pins)
-        arms = pins["stages"]["remainder"]["arms"]
-        for arm in arms.values():
-            source = arm["source"]
-            old = source["CONTRACT.md"]
-            source["CONTRACT.md"] = "changed"
-            with self.assertRaises(ValueError):
-                match_repeat(pins)
-            source["CONTRACT.md"] = old
+        for trial in (REPEAT, INTEGRATED):
+            pins = json.loads((trial.root / "inputs.json").read_bytes())
+            match_checkpoints(pins, trial)
+            for stage in trial.stages:
+                plan = pins["stages"][stage]
+                for arm in plan["arms"].values():
+                    source = arm["source"]
+                    old = source["CONTRACT.md"]
+                    source["CONTRACT.md"] = "changed"
+                    with self.assertRaises(ValueError):
+                        match_checkpoints(pins, trial)
+                    source["CONTRACT.md"] = old
+                digest = plan["packetSha256"]
+                plan["packetSha256"] = "changed"
+                with self.assertRaises(ValueError):
+                    match_checkpoints(pins, trial)
+                plan["packetSha256"] = digest
 
     def test_guide_evidence(self):
         """Listing a file or failing a topic lookup does not establish that guidance was returned."""

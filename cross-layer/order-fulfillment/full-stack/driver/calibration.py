@@ -201,7 +201,7 @@ def checked_session(root, stage, arm, plan, packet, policy, guidance, *, sdk_loo
     return session
 
 
-def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "ranked"), sdk_lookup=False):
+def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "ranked")):
     """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
     pins = read_json(root / "inputs.json")
     if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (policy.name, policy.limit, 2700):
@@ -219,7 +219,7 @@ def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "r
             raise ValueError(f"Changed request for {stage}")
         for arm in ARMS:
             folder = root / stage / arm
-            session = checked_session(root, stage, arm, plan, packet, policy, guidance or root, sdk_lookup=sdk_lookup and arm == "cohesive-mcp")
+            session = checked_session(root, stage, arm, plan, packet, policy, guidance or root)
             counts = measurements(folder, arm, session, policy)
             retained = read_json(folder / "offline.json")
             submitted = submitted_result(folder)
