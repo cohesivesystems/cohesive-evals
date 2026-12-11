@@ -16,7 +16,7 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 
 [Per-file counts](evidence/application-loc.json) compare the original sequence
 (`b9270ac`), the forward-only SDK update (`8c8163f`) and the indexed mapping
-update in [SDK PR #646](https://github.com/cohesivesystems/cohesive/pull/646).
+update in [SDK PR #646](https://github.com/cohesivesystems/cohesive/pull/646) with [ordered results](https://github.com/cohesivesystems/cohesive/pull/651).
 The baseline is the prepared step 1 input. Later rows count each completed reference.
 Savings are relative to the original Cohesive application.
 
@@ -25,10 +25,10 @@ Savings are relative to the original Cohesive application.
 | Baseline | 105 | 363 | 187 | 187 | 176 |
 | Optional equipment | 106 | 385 | 205 | 205 | 180 |
 | EquipmentType | 111 | 389 | 210 | 210 | 179 |
-| Ordered stops | 128 | 422 | 422 | 212 | 210 |
-| Customer region | 203 | 508 | 508 | 296 | 212 |
-| HTTP pagination | 203 | 508 | 508 | 296 | 212 |
-| Dispatch notes | 236 | 542 | 542 | 330 | 212 |
+| Ordered stops | 128 | 422 | 422 | 207 | 215 |
+| Customer region | 203 | 508 | 508 | 290 | 218 |
+| HTTP pagination | 203 | 508 | 508 | 290 | 218 |
+| Dispatch notes | 236 | 542 | 542 | 324 | 218 |
 
 At baseline, binding customer and equipment collections removes the 160-line evidence
 factory. The prepared mapping also replaces explicit compilation. The compiled plan
@@ -37,12 +37,7 @@ equivalence tests, including all six public probe scenarios. The previous baseli
 could reuse occurrence IDs for repeated references and raise REL3004. Indexed lookup
 preserves separate occurrences for each owner.
 
-Step 3 now binds stops by parent with `BindChildren`. The SDK assembles each
-load's stop collection and the application sorts by sequence and ID. This adds
-2 lines over step 2, down from 212 when the application rebuilt the evidence
-adapter. The step 3 service uses the SDK’s optional-null policy and requests detailed
-evidence only when mapping fails. The final reference uses 39.1% fewer lines than the original Cohesive
-version and still has 94 more lines than conventional C#.
+Beginning at step 3 the service requests input root order and stop sequence order from the SDK. Ordinal child ID breaks numeric ties. The service preserves the shared empty array used in DTO record equality. Mapping failures retain detailed canonical evidence.
 
 To reproduce, run the campaign replay below and prepare both step 1 inputs separately.
 Run `cloc --by-file --skip-uniqueness --include-ext=cs --json src` with cloc 2.08 inside
@@ -214,7 +209,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 1,010,360–1,072,251 | 2,408,936–2,447,325 | 2,420,089–2,475,421 |
+| Conventional C#, current | 962,482–1,016,462 | 2,289,977–2,456,625 | 2,341,690–2,400,938 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -225,9 +220,22 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Direct mapping via nested observations](https://github.com/cohesivesystems/cohesive-evals/blob/b2d8030693d7f5d16901e1fe124b8391a0d972dd/relations/sequence/evidence/mapping-benchmark.json) | 26,461–26,500 | 96,831–99,876 | 99,565–105,031 |
 | [Compiled typed construction](https://github.com/cohesivesystems/cohesive-evals/blob/682637170811f96beb35f2383eaa5cd03a65ab1c/relations/sequence/evidence/mapping-benchmark.json) | 32,406–32,433 | 243,322–256,947 | 295,811–302,139 |
 | [Compiled integer input](https://github.com/cohesivesystems/cohesive-evals/blob/da06f9153a0c0314ad87b503b367ea97711f7828/relations/sequence/evidence/mapping-benchmark.json) | 36,953–37,192 | 329,968–333,451 | 422,551–423,702 |
-| Cohesive, compiled input validation | 41,077–41,124 | 472,180–479,270 | 661,410–664,845 |
+| [Compiled input validation](https://github.com/cohesivesystems/cohesive-evals/blob/12e449d32852706c9266b986b0d3c3c436901c83/relations/sequence/evidence/mapping-benchmark.json) | 41,077–41,124 | 472,180–479,270 | 661,410–664,845 |
+| Cohesive, opt-in result ordering | 39,365–39,942 | 516,780–518,875 | 794,723–795,907 |
 
-With the standard five warm-up samples, 512 loads took 0.772 ms for Cohesive and 0.209 ms for conventional C#, averaged across two process medians.
+### Opt-in result ordering
+
+From step 3 onward, Load Search requests input root order and stop sequence order from the [SDK](https://github.com/cohesivesystems/cohesive/commit/1ab886e95828053a3152cbdb4d4f3cf14904ad8c). The application consumes the ordered DTOs on direct and fallback paths. It normalizes empty stop collections to the shared array used by its existing record equality contract. The unchanged visible tests exposed this requirement when the first integration returned empty lists.
+
+The [standard fixture](evidence/mapping-ordered-results.json) ran each implementation in 18 fresh Release processes. Each size received 40 warm-up samples and nine timed samples per process. Launch position rotated and alternate cycles reversed. The table reports mean process medians for the preloaded in-memory service. The [four-stop fixture](evidence/mapping-ordered-stress.json) used nine processes per implementation and checks sequence ties where ID and numeric order differ.
+
+| Implementation | 1 load (ms) | 64 loads (ms) | 512 loads (ms) | KiB per 512 loads | Four-stop fixture, 512 loads (ms) |
+|---|---:|---:|---:|---:|---:|
+| Previous SDK and application reorder | 0.0105 | 0.070 | 0.431 | 979 | 0.781 |
+| Published SDK and ordered call site | 0.0108 | 0.057 | 0.323 | 761 | 0.549 |
+| Conventional C# | 0.0009 | 0.026 | 0.209 | 295 | 0.240 |
+
+At 512 loads the updated service reduced mean latency by 25.0% and allocation by 22.3%. It took 1.54× as long as conventional C#, compared with 2.06× for the previous service in the same run. The earlier prototype passed the mapper's rows straight through and omitted empty-collection normalization.
 
 ### Compiled input-shape validation
 

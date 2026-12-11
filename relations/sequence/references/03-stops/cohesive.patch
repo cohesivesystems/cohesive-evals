@@ -95,7 +95,7 @@ index 0a64c69..cc707c7 100644
 +    public static CompiledRelationQueryPlan Plan => Relation.Plan;
  }
 diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index 74051b4..81d2b9e 100644
+index 74051b4..422b5b0 100644
 --- a/src/LoadSearch.Application/LoadSearchService.cs
 +++ b/src/LoadSearch.Application/LoadSearchService.cs
 @@ -3,22 +3,11 @@
@@ -133,9 +133,9 @@ index 74051b4..81d2b9e 100644
 -        if (execution.Status != RelationQueryExecutionStatus.Succeeded)
 +        var relation = LoadSearchRelation.Relation;
 +        var roots = input.Loads;
-+        var mapped = relation.MapInMemoryAsync(roots, sources => sources
++        var mapped = relation.MapInInputOrderAsync(roots, sources => sources
 +            .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)
-+            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
++            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops), integerChildOrderField: "sequence")
 +            .AsTask().GetAwaiter().GetResult();
 +        if (!mapped.IsSuccessful)
          {
@@ -144,7 +144,7 @@ index 74051b4..81d2b9e 100644
              if (MissingRequiredRelation(input, execution) is { } failure)
                  return failure;
  
-@@ -53,16 +45,12 @@
+@@ -53,17 +45,9 @@
                      $"{diagnostic.Code}: {diagnostic.Message}")));
          }
  
@@ -158,16 +158,14 @@ index 74051b4..81d2b9e 100644
 -        }
 -
 -        var results = mapped.Rows.ToDictionary(static row => row.Value.LoadId, static row => row.Value, StringComparer.Ordinal);
-+        var results = mapped.Rows
-+            .ToDictionary(static row => row.LoadId, static row => row with
-+            {
-+                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
-+                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
-+            }, StringComparer.Ordinal);
-         return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
+-        return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
++        // Preserve record equality with the DTO's default empty stop collection.
++        return LoadSearchOutcome.Success([.. mapped.Rows.Select(static row =>
++            row.Stops.Count == 0 ? row with { Stops = [] } : row)]);
      }
  
-@@ -75,7 +63,7 @@
+     static LoadSearchOutcome? MissingRequiredRelation(
+@@ -75,7 +59,7 @@
              .ToDictionary(static pair => pair.Id, static pair => pair.index, StringComparer.Ordinal);
          var missing = execution.RequirementGapAnalysis.Gaps
              .Select(gap => (Gap: gap, Relationship: gap.Input as RelationQueryRelationshipInput))

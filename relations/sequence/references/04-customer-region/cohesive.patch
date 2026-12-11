@@ -75,7 +75,7 @@ index cc707c7..a37d78a 100644
 +    [property: JsonPropertyName("equipmentId")] string? EquipmentId,
 +    [property: JsonPropertyName("requestedRegion")] string? RequestedRegion);
 diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index 81d2b9e..9058a7d 100644
+index 422b5b0..e2d3fa0 100644
 --- a/src/LoadSearch.Application/LoadSearchService.cs
 +++ b/src/LoadSearch.Application/LoadSearchService.cs
 @@ -27,7 +27,7 @@
@@ -84,16 +84,6 @@ index 81d2b9e..9058a7d 100644
          var relation = LoadSearchRelation.Relation;
 -        var roots = input.Loads;
 +        var roots = input.Loads.Select(load => new SearchLoad(load.Id, load.CustomerId, load.EquipmentId, input.Region));
-         var mapped = relation.MapInMemoryAsync(roots, sources => sources
+         var mapped = relation.MapInInputOrderAsync(roots, sources => sources
              .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)
-             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
-@@ -51,7 +51,8 @@
-                 Stops = row.Stops.OrderBy(static stop => stop.Sequence)
-                     .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
-             }, StringComparer.Ordinal);
--        return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
-+        var selected = input.Region is null ? input.Loads : input.Loads.Where(load => results.ContainsKey(load.Id));
-+        return LoadSearchOutcome.Success([.. selected.Select(load => results[load.Id])]);
-     }
- 
-     static LoadSearchOutcome? MissingRequiredRelation(
+             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops), integerChildOrderField: "sequence")
