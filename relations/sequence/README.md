@@ -209,7 +209,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 962,482–1,016,462 | 2,289,977–2,456,625 | 2,341,690–2,400,938 |
+| Conventional C#, current | 953,740–1,041,620 | 2,415,573–2,472,928 | 2,366,946–2,468,463 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -221,7 +221,22 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Compiled typed construction](https://github.com/cohesivesystems/cohesive-evals/blob/682637170811f96beb35f2383eaa5cd03a65ab1c/relations/sequence/evidence/mapping-benchmark.json) | 32,406–32,433 | 243,322–256,947 | 295,811–302,139 |
 | [Compiled integer input](https://github.com/cohesivesystems/cohesive-evals/blob/da06f9153a0c0314ad87b503b367ea97711f7828/relations/sequence/evidence/mapping-benchmark.json) | 36,953–37,192 | 329,968–333,451 | 422,551–423,702 |
 | [Compiled input validation](https://github.com/cohesivesystems/cohesive-evals/blob/12e449d32852706c9266b986b0d3c3c436901c83/relations/sequence/evidence/mapping-benchmark.json) | 41,077–41,124 | 472,180–479,270 | 661,410–664,845 |
-| Cohesive, opt-in result ordering | 39,365–39,942 | 516,780–518,875 | 794,723–795,907 |
+| [Opt-in result ordering](https://github.com/cohesivesystems/cohesive-evals/blob/819e673a5442d5e85d23232eb78685c20c9ca802/relations/sequence/evidence/mapping-benchmark.json) | 39,365–39,942 | 516,780–518,875 | 794,723–795,907 |
+| Cohesive, compiled field reads | 40,705–40,775 | 580,636–584,308 | 890,886–901,772 |
+
+### Compiled field reads
+
+The [SDK](https://github.com/cohesivesystems/cohesive/commit/224877d1370fed2284dd26e138c5b11d30392aef) binds field names to positions in the canonical observation layout when it prepares the direct mapping kernel. The kernel reads by position for the exact layout and by wire name for other representations. The previous and updated SDKs ran byte-identical Load Search application sources, including the reference validation and empty-stop pass.
+
+The [warm benchmark](evidence/mapping-layout-results.json) rotated the two SDKs and conventional C# through 18 fresh Release processes each. The table gives means of process medians, with 40 warm-up samples followed by nine timed samples for each input size. The [four-stop fixture](evidence/mapping-layout-stress.json) used nine fresh processes per implementation. Both runs checked the result contents before and after timing.
+
+| Implementation | 1 load (ms) | 64 loads (ms) | 512 loads (ms) | KiB per 512 loads | Four-stop fixture, 512 loads (ms) |
+|---|---:|---:|---:|---:|---:|
+| Previous SDK, ordered results | 0.0115 | 0.061 | 0.350 | 763.5 | 0.578 |
+| Published SDK, compiled field reads | 0.0100 | 0.051 | 0.280 | 762.5 | 0.536 |
+| Conventional C# | 0.0009 | 0.026 | 0.213 | 294.7 | 0.233 |
+
+At 512 loads the new SDK took 1.31× as long as conventional C#, compared with 1.64× for the previous SDK in this run. Mean latency fell 20.1% and allocated bytes fell 0.1%. Four previous-SDK process medians were between 0.487 and 0.497 ms. Taking the median across processes gives 0.309 ms for the previous SDK and 0.281 ms for the new SDK, a 9.2% reduction. The new SDK was faster in 17 of 18 paired rounds.
 
 ### Opt-in result ordering
 

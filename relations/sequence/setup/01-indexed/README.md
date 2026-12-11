@@ -1,6 +1,6 @@
 # Indexed Load Search setup
 
-The sequence uses [SDK commit 1ab886e9](https://github.com/cohesivesystems/cohesive/commit/1ab886e95828053a3152cbdb4d4f3cf14904ad8c)
+The sequence uses [SDK commit 224877d1](https://github.com/cohesivesystems/cohesive/commit/224877d1370fed2284dd26e138c5b11d30392aef)
 from the first input onward. The frozen v0.1 runner and its package feed remain unchanged.
 The [setup patch](cohesive.patch) updates the sequence baseline, dependency pins and locks.
 The separate [step 1 solution](../../references/01-equipment-optional/cohesive.patch)
@@ -13,8 +13,8 @@ from the package without changing library code. With .NET SDK 10.0.402, run from
 ```sh
 for project in Cohesive Cohesive.Relations; do
   dotnet pack "src/$project/$project.csproj" -c Release -o ./feed \
-    -p:Version=0.1.0-eval.1ab886e9 \
-    -p:RepositoryCommit=1ab886e95828053a3152cbdb4d4f3cf14904ad8c \
+    -p:Version=0.1.0-eval.224877d1 \
+    -p:RepositoryCommit=224877d1370fed2284dd26e138c5b11d30392aef \
     -p:ContinuousIntegrationBuild=true -p:NuGetAudit=false
 done
 ```
