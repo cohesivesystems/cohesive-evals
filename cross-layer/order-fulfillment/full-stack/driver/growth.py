@@ -310,10 +310,17 @@ def server_report(*, sdk_lookup=False):
                 evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
 
 
-def ranked_lookup_report(*, expanded=False):
-    """Audit three unchanged ranked dispatches and identify receipt of the published MCP example."""
-    parent = INTEGRATED.root.with_name("growth-06") if expanded else INTEGRATED.root
-    root = INTEGRATED.root.with_name("growth-07" if expanded else "growth-06")
+RANKED_REPORTS = {
+    "ranked-lookup-report": ("growth-06", "growth-05"),
+    "ranked-grouped-report": ("growth-07", "growth-06"),
+    "ranked-neutral-report": ("growth-08", "growth-07"),
+}
+
+
+def ranked_lookup_report(cohort, predecessor):
+    """Check each ranked dispatch against its pinned predecessor and audit the frozen results."""
+    root = INTEGRATED.root.with_name(cohort)
+    parent = INTEGRATED.root.with_name(predecessor)
     pins = read_json(root / "inputs.json")
     baseline = INTEGRATED.root / "inputs.json"
     previous = read_json(baseline)
@@ -325,15 +332,33 @@ def ranked_lookup_report(*, expanded=False):
     if (launch["packageSha256"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
             or not launch["matchedPriorOptions"] or launch["verifiedFiles"] <= 0):
         raise ValueError("Unverified MCP deployment")
+    original = HERE.parent / "ranked/task.md"
+    packet = root / "ranked-task.md" if cohort == "growth-08" else original
+    parent_pins = read_json(parent / "inputs.json")
+    if packet != original:
+        # A wording trial keeps the published server, complete example and all other settings fixed.
+        expected = parent_pins | dict(parent=parent.name, parentInputsSha256=sha(parent / "inputs.json"),
+            dispatchSha256=pins["dispatchSha256"], taskSha256=sha(packet), previousTaskSha256=sha(original))
+        if pins != expected or launch != read_json(parent / "launch.json"):
+            raise ValueError("Neutral trial changed a non-task setting")
     before = {r["arm"]: r for r in read_json(parent / "report.json")["sessions"] if r.get("task", "ranked") == "ranked"}
     rows = []
     for arm in ARMS:
         folder = root / "ranked" / arm
         dispatch = folder / "dispatch.json"
-        if not sha(dispatch) == pins["dispatchSha256"][arm] == sha(parent / "ranked" / arm / dispatch.name):
+        prior_dispatch = parent / "ranked" / arm / dispatch.name
+        prior_hash = parent_pins["dispatchSha256"][arm] if packet != original else pins["dispatchSha256"][arm]
+        if sha(dispatch) != pins["dispatchSha256"][arm] or sha(prior_dispatch) != prior_hash:
+            raise ValueError(f"Unpinned dispatch for {arm}")
+        expected = read_json(prior_dispatch)
+        old_prompt = GROWTH.prompt(original.read_text())
+        if not expected["packet"].startswith(old_prompt):
+            raise ValueError(f"Unexpected prior task for {arm}")
+        expected["packet"] = GROWTH.prompt(packet.read_text()) + expected["packet"][len(old_prompt):]
+        if read_json(dispatch) != expected:
             raise ValueError(f"Changed dispatch for {arm}")
         session = checked_session(root, "ranked", arm, previous["stages"]["ranked"],
-                                  HERE.parent / "ranked/task.md", GROWTH, BASE)
+                                  packet, GROWTH, BASE)
         counts = measurements(folder, arm, session, GROWTH)
         if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
             raise ValueError("Changed MCP tool inventory")
@@ -372,15 +397,15 @@ if __name__ == "__main__":
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report", "ranked-lookup-report", "ranked-grouped-report"):
+    for name in ("compact-report", "sdk-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
-    elif args.action in ("ranked-lookup-report", "ranked-grouped-report"):
-        dump(args.output, ranked_lookup_report(expanded=args.action == "ranked-grouped-report"))
+    elif args.action in RANKED_REPORTS:
+        dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
         dump(args.output, server_report(sdk_lookup=args.action == "sdk-report"))
     else:
