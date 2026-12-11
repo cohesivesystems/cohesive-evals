@@ -1,0 +1,128 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -39,18 +39,18 @@
+                     .Check(domain.Inventory, item => item.Available, SqlBinaryOperator.GreaterThanOrEqual, 0)
+                     .Check(domain.Inventory, item => item.MaxPerOrder, SqlBinaryOperator.GreaterThan, 0);
+             });
++            storage.TransitionReceipts(new("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition),
++                PostgresSchemaInitialization.CreateIfMissing);
+             storage.Entity(domain.Orders, mappings.Orders);
+             storage.Entity(domain.Inventory, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
+         });
+         await bindings.PrepareSchemaAsync(database);
+-        var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", "local");
+-        await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+-        var receiptStorage = await receipts.BindAsync(database);
+         var persistence = bindings.Bind(database, authority: "fulfillment");
+-        orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+-        inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+-        reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
++        var storage = persistence.ForServices(await bindings.PrepareReceiptsAsync(database));
++        orders = storage.Repository(domain.Orders);
++        inventory = storage.Repository(domain.Inventory);
++        reservations = storage.Repository(domain.Reservations);
+         // Public row/serialized-byte limits are enforced by shared ReadResults.
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+         details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+@@ -58,7 +58,7 @@
+         hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
+             .Use(new ServiceDependencies().Process(process))
+             .Operation("fulfill").Require(new("fulfillment.write")).Run(process.Definition).ExecuteEphemerally(TimeSpan.FromSeconds(15))
+-            .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
++            .Bind(process.Definition, orders, inventory, reservations)
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+     }
+     public async Task Seed(SeedData data)
+@@ -154,10 +154,10 @@
+ 
+     public async Task<Completion> Fulfill(string operationId, FulfillmentRequest request)
+     {
+-        var result = await hosted.Runtime.ExecuteProcessAsync(Context(), "fulfill", new(new(operationId), new("attempt/1")),
+-            ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity)));
+-        if (result.Kind != ApiResultKind.Success) throw new InvalidOperationException("Process execution did not succeed.");
+-        return ProcessCompletion.Read(result.Outcome?.Decision.State.Terminal);
++        var execution = await hosted.ExecuteAsync(Context(), new(new(operationId), new("attempt/1")),
++            new(request.OrderId, request.Sku, request.Quantity));
++        var result = execution.RequireResult();
++        return new(result.Status.ToString(), result.Outcome.ToString());
+     }
+ }
+ 
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -1,3 +1,4 @@
++using System.Text.Json;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Sql;
+ namespace Fulfillment.Application;
+@@ -11,17 +12,11 @@
+     public FulfillmentPostgresMappings(FulfillmentDomain domain)
+     {
+         this.domain = domain;
+-        Orders = PostgresEntityRepositoryMapping.For(domain.Orders)
+-            .Table("public", "cohesive_orders").Identity(x => x.Id, "order_id")
+-            .Partition(x => x.Partition, "partition_key").Column(x => x.Status, "status")
+-            .Column(x => x.ShippingHold, "shipping_hold").Column(x => x.Remaining, "remaining").Build();
+-        Reservations = PostgresEntityRepositoryMapping.For(domain.Reservations)
+-            .Table("public", "cohesive_reservations").Identity(x => x.Id, "reservation_id")
+-            .Partition(x => x.Partition, "partition_key").Column(x => x.OrderId, "order_id")
+-            .Column(x => x.Sku, "sku").Column(x => x.Quantity, "quantity").Build();
+-        Inventory = PostgresEntityRepositoryMapping.For(domain.Inventory)
+-            .Table("public", "cohesive_inventory").Identity(x => x.Sku, "sku")
+-            .Partition(x => x.Partition, "partition_key").Column(x => x.Available, "available").Column(x => x.MaxPerOrder, "max_per_order").Build();
++        var tables = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, partitionColumn: "partition_key");
++        Orders = tables.For(domain.Orders, "public", "cohesive_orders").Identity(x => x.Id, "order_id").Build();
++        Reservations = tables.For(domain.Reservations, "public", "cohesive_reservations")
++            .Identity(x => x.Id, "reservation_id").Build();
++        Inventory = tables.For(domain.Inventory, "public", "cohesive_inventory").Identity(x => x.Sku, "sku").Build();
+     }
+     /// <summary>Shared constraints for orders/reservations in either database placement.</summary>
+     /// <param name="schema">Native schema declaration for the mapped entities.</param>
+--- a/src/Fulfillment.Application/ProcessCompletion.cs
++++ /dev/null
+@@ -1,14 +0,0 @@
+-using Cohesive.Execution;
+-using Cohesive.Model;
+-
+-namespace Fulfillment.Application;
+-
+-public static class ProcessCompletion
+-{
+-    public static Completion Read(ExecutionTerminalOutcome? terminal)
+-    {
+-        var output = terminal?.Detail?.Value?.Value
+-            ?? throw new InvalidOperationException("Process returned no public result.");
+-        return new(output.GetProperty("Status").GetRequiredString(), output.GetProperty("Outcome").GetRequiredString());
+-    }
+-}
+--- a/src/Fulfillment.Application/RepositoryBindings.cs
++++ /dev/null
+@@ -1,27 +0,0 @@
+-using Cohesive.Api.Execution.Services;
+-using Cohesive.Execution;
+-using Cohesive.Model;
+-using Cohesive.Storage;
+-
+-namespace Fulfillment.Application;
+-
+-// The pinned SDK exposes this lookup only inside Bind. Share the same exact-contract
+-// lookup and diagnostic codes between our ephemeral binding and durable preparation.
+-public static class RepositoryBindings
+-{
+-    public static Func<ValueContract, IEntityRepository> Resolve(params IEntityRepository[] repositories)
+-    {
+-        var selected = new Dictionary<ValueContract, IEntityRepository>();
+-        foreach (var repository in repositories)
+-        {
+-            ArgumentNullException.ThrowIfNull(repository);
+-            if (!selected.TryAdd(ValueContract.FromShape(repository.EntityDefinition.Shape), repository))
+-                throw Error(ServiceBindingDiagnosticCodes.RepositoryAmbiguous, "Multiple repositories claim the same entity observation.");
+-        }
+-        return observation => selected.TryGetValue(observation, out var repository)
+-            ? repository : throw Error(ServiceBindingDiagnosticCodes.RepositoryMissing, "No repository supplies the required entity observation.");
+-    }
+-
+-    static ServiceBindingValidationException Error(string code, string message) =>
+-        new(new([new(code, DiagnosticSeverity.Error, message, "/bindings/repositories")]));
+-}

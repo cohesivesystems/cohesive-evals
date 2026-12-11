@@ -45,10 +45,10 @@ def qualify_host(folder, arm, pg, output, seed, oracle):
                         invariantReport=f'{arm}-invariants/report.json')
 
 
-def qualify(output):
+def qualify(output, *, typed_host=False):
     """Record offline coverage and restart observations, with each arm in its own PostgreSQL database."""
     with verification_run(output, 'sequence-zero', Mismatch) as pg:
-        cohesive = build(output / 'pair')
+        cohesive = build(output / 'pair', typed_host=typed_host)
         conventional = cohesive.parent / 'conventional'
         overlay(conventional, LIFECYCLE / 'reference/conventional.patch')
         overlay(conventional, ROOT / 'checkpoint/conventional.patch')
@@ -76,4 +76,6 @@ def qualify(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    qualify(parser.parse_args().output.resolve())
+    parser.add_argument('--typed-host', action='store_true', help='Replay step zero with the typed Cohesive SDK overlay.')
+    args = parser.parse_args()
+    qualify(args.output.resolve(), typed_host=args.typed_host)
