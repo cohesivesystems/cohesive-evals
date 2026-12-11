@@ -177,7 +177,7 @@ def checked_session(root, stage, arm, plan, packet, policy, guidance, *, sdk_loo
     folder = root / stage / arm
     seed = plan["arms"][arm]
     native = "cohesive" if arm == "cohesive-mcp" else arm
-    archive = packet.parent / "evidence" / native / "database.dump"
+    archive = HERE.parent / stage / "evidence" / native / "database.dump"
     if sha(archive) != seed["databaseSha256"]:
         raise ValueError(f"Changed database for {stage}/{arm}")
     if arm == "cohesive-mcp" and seed != dict(plan["arms"]["cohesive"], arm=arm):
@@ -201,7 +201,7 @@ def checked_session(root, stage, arm, plan, packet, policy, guidance, *, sdk_loo
     return session
 
 
-def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "ranked")):
+def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "ranked"), sdk_lookup=False):
     """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
     pins = read_json(root / "inputs.json")
     if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (policy.name, policy.limit, 2700):
@@ -212,12 +212,14 @@ def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "r
     rows = []
     for stage in stages:
         plan = pins["stages"][stage]
-        packet = HERE.parent / stage / "task.md"
+        packet = root / f"{stage}-task.md"
+        if not packet.is_file():
+            packet = HERE.parent / stage / "task.md"
         if sha(packet) != plan["packetSha256"]:
             raise ValueError(f"Changed request for {stage}")
         for arm in ARMS:
             folder = root / stage / arm
-            session = checked_session(root, stage, arm, plan, packet, policy, guidance or root)
+            session = checked_session(root, stage, arm, plan, packet, policy, guidance or root, sdk_lookup=sdk_lookup and arm == "cohesive-mcp")
             counts = measurements(folder, arm, session, policy)
             retained = read_json(folder / "offline.json")
             submitted = submitted_result(folder)
