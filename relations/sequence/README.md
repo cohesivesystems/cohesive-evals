@@ -214,7 +214,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 1,011,524–1,043,390 | 2,401,873–2,411,784 | 2,393,457–2,399,768 |
+| Conventional C#, current | 965,127–1,016,292 | 2,459,068–2,466,982 | 2,397,660–2,439,065 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -222,15 +222,41 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Batch and assembly reuse](https://github.com/cohesivesystems/cohesive-evals/blob/1f2b6b81ab89d09db3dcc6d72fb6dd595b8082d0/relations/sequence/evidence/mapping-benchmark.json) | 2,395–2,694 | 13,531–14,000 | 15,520–16,536 |
 | [Compiled projection](https://github.com/cohesivesystems/cohesive-evals/blob/d1c9723e325d3f485b7b9264127f86146f8d4b9c/relations/sequence/evidence/mapping-benchmark.json) | 2,510–2,567 | 14,092–15,004 | 15,733–17,503 |
 | [Reused evidence indexes](https://github.com/cohesivesystems/cohesive-evals/blob/dd9bd6884d25ba1eb46429c8347652cb818aaa61/relations/sequence/evidence/mapping-benchmark.json) | 2,426–2,584 | 15,713–17,258 | 18,685–19,427 |
-| Cohesive, direct mapping | 26,461–26,500 | 96,831–99,876 | 99,565–105,031 |
+| [Direct mapping via nested observations](https://github.com/cohesivesystems/cohesive-evals/blob/b2d8030693d7f5d16901e1fe124b8391a0d972dd/relations/sequence/evidence/mapping-benchmark.json) | 26,461–26,500 | 96,831–99,876 | 99,565–105,031 |
+| Cohesive, compiled typed construction | 32,406–32,433 | 243,322–256,947 | 295,811–302,139 |
 
-With five warm-up samples, direct mapping averaged 102,298 rows/s at 512 loads,
-5.4 times the preceding Cohesive reference. Conventional averaged 2.40 million
-rows/s, or 23.4 times the throughput of direct mapping.
+With five warm-up samples the typed mapper averaged 298,975 rows/s at
+512 loads. Conventional C# averaged 2,418,363 rows/s (8.1× the throughput).
 
-### Cost of requesting evidence
+### Compiled DTO construction
 
-A [matched diagnostic](evidence/mapping-deferred-evidence.json) used 40 warm-up
+The [matched comparison](evidence/mapping-typed-construction.json) ran three fresh Release
+processes per implementation, rotating each through all three launch positions. Each process
+warmed up for 40 samples at each input size, then timed nine samples. The table shows the
+range of process medians. Allocation is the mean of the three process medians in KiB per
+512-load call and includes the whole in-memory application mapping operation. Both Cohesive
+versions used byte-identical application C#. A separate probe verified typed construction
+for the Load Search plan and direct mapping for every input size.
+
+| Mapper | 1 load, rows/s | 64 loads, rows/s | 512 loads, rows/s | ms per 512 loads | KiB per 512 loads |
+|---|---:|---:|---:|---:|---:|
+| Conventional C# | 1,041,798–1,094,017 | 2,309,344–2,519,065 | 2,401,642–2,505,199 | 0.204–0.213 | 295 |
+| Previous Cohesive, nested observations | 23,151–24,134 | 188,103–195,187 | 235,211–249,619 | 2.051–2.177 | 2,650 |
+| Current Cohesive, typed construction | 70,869–76,992 | 522,649–552,990 | 624,311–651,210 | 0.786–0.820 | 1,202 |
+
+At 512 loads, typed construction improved warm throughput by 2.63× and reduced
+whole-call allocations by 54.6%. Conventional delivered 3.9× the throughput of
+the new mapper. These inputs exercise optional equipment and ordered stops with an unset
+region. The timed interval excludes database access, HTTP and detailed evidence requests.
+
+The SDK compiles the field assignments and scalar checks for complete supported parent and child DTOs.
+It verifies the entire batch before invoking constructors. Source snapshots, lookup indexes, child sorting
+and application ordering still run. Custom JSON converters and unsupported output shapes retain their
+existing materialization path. [SDK revision](https://github.com/cohesivesystems/cohesive/commit/5e32033ac367a4c44e02426f3848827a03455138)
+
+### Earlier measurement of deferred evidence
+
+On SDK `c46bce67`, a [matched diagnostic](evidence/mapping-deferred-evidence.json) used 40 warm-up
 samples at each size in two fresh Release processes per mode, reversing the
 order on the second pass. It used the same SDK package, input, oracle and
 application result checks. The artifact includes the exact service diffs and
@@ -253,10 +279,9 @@ time back to the canonical range. At one load the fixed cost of calling the SDK
 still dominates. These timings cover in-memory mapping. They exclude database
 I/O, HTTP, model tokens and agent time.
 
-The SDK compiles indexed lookups, the optional region filter and nested projection
-for eligible plans. It snapshots typed inputs as validated observations, constructs
-the nested values, checks their shape and materializes the DTOs. Those operations
-still run when callers request rows alone. Detailed evidence uses the same frozen
+That SDK compiled indexed lookups, the optional region filter and nested projection
+for eligible plans. It captured typed inputs as validated observations, constructed
+the nested values, checked their shape and materialized the DTOs. Detailed evidence uses the same frozen
 inputs and evaluation ID. Custom gap policies and instrumented executions use the
 canonical path. [SDK implementation](https://github.com/cohesivesystems/cohesive/commit/c46bce67ee1b036316124fbaedff6edc63993a0b)
 
@@ -274,9 +299,7 @@ are outside the instrumented region.
 | Materialize typed DTOs and create the mapping result | 0.536–0.541 | 556 |
 
 Projection, validation and DTO conversion together consumed about 68% of
-the measured SDK time. A compiler that projects directly into typed DTOs
-while enforcing the same shape constraints could target those two stages.
-Input snapshotting and application ordering would still have a cost.
+the measured time on that SDK revision. This result motivated the typed construction comparison above.
 
 ### Earlier warm-up measurements
 

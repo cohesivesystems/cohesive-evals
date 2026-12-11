@@ -1,0 +1,953 @@
+{
+  "purpose": "Compare whole-service elapsed time and current-thread allocations on preloaded Load Search inputs. Rotate three fresh Release processes per mode through every launch position. Source checks and SDK selection probes run outside the timed interval.",
+  "previousSdk": "c46bce67ee1b036316124fbaedff6edc63993a0b",
+  "currentSdk": "5e32033ac367a4c44e02426f3848827a03455138",
+  "previousQualificationSha256": "7ab3e62ab200f224ab2b87db6cb832224f0122e1bb58d7edefe680956ab5d4f9",
+  "currentQualificationSha256": "ccbe931193c5a35aa3f3c7e2e3199a236875ada37a9617c32e4722050e2a1472",
+  "variants": {
+    "conventional": {
+      "condition": "conventional",
+      "applicationCSharp": {
+        "src/LoadSearch.Application/Contracts.cs": "1ff366842d33ee3638135760236d2d7041ac177850f655605abc681e833e2fa6",
+        "src/LoadSearch.Application/DatabaseLoadEditor.cs": "93a3fae87435af172e2044c8a4d213a05a0ec6bf5169dbbf0eb8809011f02682",
+        "src/LoadSearch.Application/DatabaseLoadSearch.cs": "367373bf4a8e127b140cf9298492aa40debb2181c5bd90294a14920b0207903b",
+        "src/LoadSearch.Application/LoadEditMapping.cs": "718bb2472a6d56f9d9afb4172165466e082bc80c3a563eb0d2175ac5f30fd41f",
+        "src/LoadSearch.Application/LoadSearchService.cs": "0489489d4d53ea173e339f7731723ef6e6b9081f3383d03fccbc73a86df34569"
+      },
+      "runnerSha256": "ee38c783e6580901f4b124e7c34770e9513848e9cf6adaa5189437ef65cde520"
+    },
+    "previous": {
+      "condition": "cohesive",
+      "applicationCSharp": {
+        "src/LoadSearch.Application/Contracts.cs": "1ff366842d33ee3638135760236d2d7041ac177850f655605abc681e833e2fa6",
+        "src/LoadSearch.Application/DatabaseLoadEditor.cs": "93a3fae87435af172e2044c8a4d213a05a0ec6bf5169dbbf0eb8809011f02682",
+        "src/LoadSearch.Application/DatabaseLoadSearch.cs": "367373bf4a8e127b140cf9298492aa40debb2181c5bd90294a14920b0207903b",
+        "src/LoadSearch.Application/LoadEditMapping.cs": "12ea350de7a3a487af464c66c34c246a7c9a0ae48d057a5093a4c0b15a8d356b",
+        "src/LoadSearch.Application/LoadSearchRelation.cs": "38d319f43043036b4065f4b7e1aed63bf59060890fffbf433a0d1b9b2f0138d9",
+        "src/LoadSearch.Application/LoadSearchService.cs": "adbab3cf6cf0ceb3dd44d2d00be2cfe19f7e87f2d8558d4a30804c0012dd59aa"
+      },
+      "runnerSha256": "ee38c783e6580901f4b124e7c34770e9513848e9cf6adaa5189437ef65cde520",
+      "relationsAssemblySha256": "98cb76f36b568ea1ffc1225e9bdaf66166f988669470c42f2f520e0d3593d510"
+    },
+    "current": {
+      "condition": "cohesive",
+      "applicationCSharp": {
+        "src/LoadSearch.Application/Contracts.cs": "1ff366842d33ee3638135760236d2d7041ac177850f655605abc681e833e2fa6",
+        "src/LoadSearch.Application/DatabaseLoadEditor.cs": "93a3fae87435af172e2044c8a4d213a05a0ec6bf5169dbbf0eb8809011f02682",
+        "src/LoadSearch.Application/DatabaseLoadSearch.cs": "367373bf4a8e127b140cf9298492aa40debb2181c5bd90294a14920b0207903b",
+        "src/LoadSearch.Application/LoadEditMapping.cs": "12ea350de7a3a487af464c66c34c246a7c9a0ae48d057a5093a4c0b15a8d356b",
+        "src/LoadSearch.Application/LoadSearchRelation.cs": "38d319f43043036b4065f4b7e1aed63bf59060890fffbf433a0d1b9b2f0138d9",
+        "src/LoadSearch.Application/LoadSearchService.cs": "adbab3cf6cf0ceb3dd44d2d00be2cfe19f7e87f2d8558d4a30804c0012dd59aa"
+      },
+      "runnerSha256": "ee38c783e6580901f4b124e7c34770e9513848e9cf6adaa5189437ef65cde520",
+      "relationsAssemblySha256": "d828cb0ba9cec9559c11e2f441d6ed3c30d4b931a91219aafccdfac34b2a3b6e"
+    }
+  },
+  "runs": [
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            582291,
+            486292,
+            473375,
+            462000,
+            468000,
+            463167,
+            472750,
+            463875,
+            464792
+          ],
+          "allocatedBytes": [
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488
+          ],
+          "medianRowsPerSecond": 1094017.094017094,
+          "medianBytesPerCall": 1624.0
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            216584,
+            219250,
+            216834,
+            244459,
+            221708,
+            219041,
+            227417,
+            225708,
+            247542
+          ],
+          "allocatedBytes": [
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624
+          ],
+          "medianRowsPerSecond": 2309343.8216031897,
+          "medianBytesPerCall": 38328.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            426375,
+            427584,
+            429042,
+            422958,
+            450834,
+            591708,
+            406708,
+            392459,
+            404208
+          ],
+          "allocatedBytes": [
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600
+          ],
+          "medianRowsPerSecond": 2401641.747288185,
+          "medianBytesPerCall": 301800.0
+        }
+      ],
+      "mode": "conventional",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            22315375,
+            22629291,
+            21902500,
+            22100000,
+            22147084,
+            22115541,
+            22309584,
+            15129458,
+            13029417
+          ],
+          "allocatedBytes": [
+            15761904,
+            15761904,
+            15761656,
+            15761904,
+            15761904,
+            15761904,
+            15761904,
+            15761904,
+            15761904
+          ],
+          "medianRowsPerSecond": 23151.14063906463,
+          "medianBytesPerCall": 30784.96875
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            2830250,
+            2629792,
+            2651375,
+            2803625,
+            2635208,
+            2625375,
+            2735458,
+            2627792,
+            2808333
+          ],
+          "allocatedBytes": [
+            2852600,
+            2852352,
+            2852352,
+            2852600,
+            2852352,
+            2852352,
+            2852600,
+            2852352,
+            2852352
+          ],
+          "medianRowsPerSecond": 193107.34995992645,
+          "medianBytesPerCall": 356544.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            4372417,
+            3899584,
+            4102250,
+            3906083,
+            4033958,
+            4353250,
+            3875375,
+            4234917,
+            4258292
+          ],
+          "allocatedBytes": [
+            5426960,
+            5427208,
+            5427208,
+            5426960,
+            5427208,
+            5426960,
+            5427208,
+            5427208,
+            5426960
+          ],
+          "medianRowsPerSecond": 249619.1114632214,
+          "medianBytesPerCall": 2713604.0
+        }
+      ],
+      "mode": "previous",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            7032042,
+            7224625,
+            6970292,
+            7252167,
+            7324584,
+            7159375,
+            7252584,
+            7071833,
+            8562125
+          ],
+          "allocatedBytes": [
+            12984568,
+            12984816,
+            12984568,
+            12984816,
+            12984816,
+            12984568,
+            12984816,
+            12984568,
+            12984816
+          ],
+          "medianRowsPerSecond": 70868.7302109106,
+          "medianBytesPerCall": 25360.96875
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            1030500,
+            1126541,
+            979667,
+            974709,
+            979625,
+            975041,
+            965875,
+            1126458,
+            966917
+          ],
+          "allocatedBytes": [
+            1357632,
+            1357880,
+            1357632,
+            1357632,
+            1357632,
+            1357632,
+            1357632,
+            1357880,
+            1357632
+          ],
+          "medianRowsPerSecond": 522648.97282123263,
+          "medianBytesPerCall": 169704.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            1602791,
+            1603000,
+            1823959,
+            1609584,
+            1641541,
+            1640208,
+            1804333,
+            1620375,
+            1652917
+          ],
+          "allocatedBytes": [
+            2461664,
+            2461664,
+            2461912,
+            2461664,
+            2461664,
+            2461664,
+            2461912,
+            2461664,
+            2461664
+          ],
+          "medianRowsPerSecond": 624311.0629871334,
+          "medianBytesPerCall": 1230832.0
+        }
+      ],
+      "mode": "current",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            21498667,
+            21343625,
+            21133584,
+            21321917,
+            21215250,
+            21916083,
+            19651958,
+            13954792,
+            12517208
+          ],
+          "allocatedBytes": [
+            15761904,
+            15761904,
+            15761656,
+            15761904,
+            15761904,
+            15761904,
+            15761904,
+            15761904,
+            15751536
+          ],
+          "medianRowsPerSecond": 24133.583153627696,
+          "medianBytesPerCall": 30784.96875
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            2816333,
+            2623125,
+            2625500,
+            2774000,
+            2607542,
+            2607833,
+            2766084,
+            2565958,
+            2622916
+          ],
+          "allocatedBytes": [
+            2847992,
+            2847744,
+            2847744,
+            2847992,
+            2847744,
+            2847744,
+            2847992,
+            2847744,
+            2847744
+          ],
+          "medianRowsPerSecond": 195187.03836073386,
+          "medianBytesPerCall": 355968.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            4080209,
+            4193250,
+            4493416,
+            4052625,
+            4368625,
+            4353542,
+            4031166,
+            4374625,
+            4669584
+          ],
+          "allocatedBytes": [
+            5427856,
+            5428104,
+            5427856,
+            5428104,
+            5428104,
+            5427856,
+            5428104,
+            5428104,
+            5427856
+          ],
+          "medianRowsPerSecond": 235210.77779885897,
+          "medianBytesPerCall": 2714052.0
+        }
+      ],
+      "mode": "previous",
+      "repetition": 2
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            6825250,
+            6918667,
+            6867583,
+            6693833,
+            6834000,
+            6560500,
+            6771916,
+            6740167,
+            6996958
+          ],
+          "allocatedBytes": [
+            13181176,
+            13181424,
+            13181424,
+            13181176,
+            13181424,
+            13181176,
+            13181424,
+            13181176,
+            13181424
+          ],
+          "medianRowsPerSecond": 75015.56719534083,
+          "medianBytesPerCall": 25744.96875
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            961625,
+            960083,
+            974042,
+            961750,
+            958334,
+            958750,
+            1132500,
+            917666,
+            959583
+          ],
+          "allocatedBytes": [
+            1360704,
+            1360704,
+            1360704,
+            1360704,
+            1360704,
+            1360704,
+            1360952,
+            1360704,
+            1360704
+          ],
+          "medianRowsPerSecond": 533287.2262085674,
+          "medianBytesPerCall": 170088.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            1601917,
+            1972333,
+            1623584,
+            1621500,
+            1639834,
+            2052250,
+            1613167,
+            1676333,
+            1936542
+          ],
+          "allocatedBytes": [
+            2462432,
+            2462432,
+            2462680,
+            2462432,
+            2462432,
+            2462680,
+            2462432,
+            2462432,
+            2462680
+          ],
+          "medianRowsPerSecond": 624453.4507761152,
+          "medianBytesPerCall": 1231216.0
+        }
+      ],
+      "mode": "current",
+      "repetition": 2
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            523167,
+            466625,
+            514334,
+            500000,
+            475125,
+            476667,
+            491458,
+            494625,
+            472750
+          ],
+          "allocatedBytes": [
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488
+          ],
+          "medianRowsPerSecond": 1041798.0783708883,
+          "medianBytesPerCall": 1624.0
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            202542,
+            202375,
+            202458,
+            204833,
+            210875,
+            201333,
+            203250,
+            207083,
+            209917
+          ],
+          "allocatedBytes": [
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624
+          ],
+          "medianRowsPerSecond": 2519065.1906519067,
+          "medianBytesPerCall": 38328.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            387916,
+            387750,
+            389042,
+            398416,
+            408750,
+            550417,
+            413291,
+            413625,
+            430833
+          ],
+          "allocatedBytes": [
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600
+          ],
+          "medianRowsPerSecond": 2505198.7767584096,
+          "medianBytesPerCall": 301800.0
+        }
+      ],
+      "mode": "conventional",
+      "repetition": 2
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            6605375,
+            6838959,
+            6501708,
+            6646167,
+            6650041,
+            6502625,
+            6764625,
+            6734459,
+            6904209
+          ],
+          "allocatedBytes": [
+            13181176,
+            13181424,
+            13181176,
+            13181424,
+            13181424,
+            13181176,
+            13181424,
+            13181176,
+            13181424
+          ],
+          "medianRowsPerSecond": 76992.00651544855,
+          "medianBytesPerCall": 25744.96875
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            1605333,
+            925875,
+            923583,
+            933000,
+            924292,
+            922209,
+            1053208,
+            920708,
+            948750
+          ],
+          "allocatedBytes": [
+            1360952,
+            1360704,
+            1360704,
+            1360704,
+            1360704,
+            1360704,
+            1360952,
+            1360704,
+            1360704
+          ],
+          "medianRowsPerSecond": 552990.414472796,
+          "medianBytesPerCall": 170088.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            1555416,
+            1565125,
+            1883042,
+            1527542,
+            1572458,
+            1755542,
+            1545542,
+            1573958,
+            1597958
+          ],
+          "allocatedBytes": [
+            2462432,
+            2462432,
+            2462680,
+            2462432,
+            2462432,
+            2462680,
+            2462432,
+            2462432,
+            2462432
+          ],
+          "medianRowsPerSecond": 651209.7620413391,
+          "medianBytesPerCall": 1231216.0
+        }
+      ],
+      "mode": "current",
+      "repetition": 3
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            582375,
+            493959,
+            481959,
+            488541,
+            464125,
+            477209,
+            478625,
+            476292,
+            476500
+          ],
+          "allocatedBytes": [
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488,
+            831488
+          ],
+          "medianRowsPerSecond": 1069731.0002611647,
+          "medianBytesPerCall": 1624.0
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            209458,
+            210375,
+            210250,
+            210041,
+            211292,
+            209333,
+            208958,
+            209292,
+            211125
+          ],
+          "allocatedBytes": [
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624,
+            306624
+          ],
+          "medianRowsPerSecond": 2437619.3219419066,
+          "medianBytesPerCall": 38328.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            412542,
+            412125,
+            413000,
+            414417,
+            412625,
+            593708,
+            407959,
+            409875,
+            410041
+          ],
+          "allocatedBytes": [
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600,
+            603600
+          ],
+          "medianRowsPerSecond": 2482171.512233906,
+          "medianBytesPerCall": 301800.0
+        }
+      ],
+      "mode": "conventional",
+      "repetition": 3
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            22429625,
+            22157875,
+            21856916,
+            22047542,
+            21986417,
+            22025125,
+            21813375,
+            15051625,
+            12960584
+          ],
+          "allocatedBytes": [
+            15761904,
+            15761904,
+            15761656,
+            15761904,
+            15761904,
+            15761904,
+            15761904,
+            15761904,
+            15761904
+          ],
+          "medianRowsPerSecond": 23287.104943020047,
+          "medianBytesPerCall": 30784.96875
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            2816083,
+            2721916,
+            2661500,
+            2871917,
+            2698916,
+            2615791,
+            2793583,
+            2650333,
+            2827417
+          ],
+          "allocatedBytes": [
+            2852600,
+            2852352,
+            2852352,
+            2852600,
+            2852352,
+            2852352,
+            2852600,
+            2852352,
+            2852352
+          ],
+          "medianRowsPerSecond": 188102.79229777848,
+          "medianBytesPerCall": 356544.0
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            4557958,
+            4057833,
+            4255458,
+            4146792,
+            4307750,
+            4545875,
+            4077584,
+            4394625,
+            4394333
+          ],
+          "allocatedBytes": [
+            5427856,
+            5428104,
+            5428104,
+            5427856,
+            5428104,
+            5427856,
+            5428104,
+            5428104,
+            5427856
+          ],
+          "medianRowsPerSecond": 237711.10208345423,
+          "medianBytesPerCall": 2714052.0
+        }
+      ],
+      "mode": "previous",
+      "repetition": 3
+    }
+  ],
+  "runnerDiff": [
+    "--- ",
+    "+++ ",
+    "@@ -8,7 +8,7 @@",
+    " ",
+    " static class MappingBenchmark",
+    " {",
+    "-    const int WarmupSamples = 5;",
+    "+    const int WarmupSamples = 40;",
+    "     const int Samples = 9;",
+    " ",
+    "     public static int Run()",
+    "@@ -38,14 +38,17 @@",
+    "             Execute(service, input, iterations);",
+    " ",
+    "         var elapsedTicks = new long[Samples];",
+    "+        var allocatedBytes = new long[Samples];",
+    "         for (var sample = 0; sample < Samples; sample++)",
+    "         {",
+    "+            var bytes = GC.GetAllocatedBytesForCurrentThread();",
+    "             var start = Stopwatch.GetTimestamp();",
+    "             Execute(service, input, iterations);",
+    "             elapsedTicks[sample] = Stopwatch.GetTimestamp() - start;",
+    "+            allocatedBytes[sample] = GC.GetAllocatedBytesForCurrentThread() - bytes;",
+    "         }",
+    "         Verify(service.Execute(input), size);",
+    "-        return new { size, iterations, elapsedTicks };",
+    "+        return new { size, iterations, elapsedTicks, allocatedBytes };",
+    "     }",
+    " ",
+    "     static void Execute(LoadSearchService service, LoadSearchInput input, int iterations)"
+  ]
+}
