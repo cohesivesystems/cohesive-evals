@@ -14,9 +14,26 @@
 
 - Cohesive opened the packaged PostgreSQL guide after two XML searches. It used the existing inventory Release transition and a repeatable-read transaction with serialization retries.
 - MCP requested all three guides, then checked the balance query, cancellation transition and submission process individually. Each returned under 850 text characters. The repeat still used two shell commands returning XML members. Its code used a repeat edge, NoChange and an Applied check before issuing a credit. Both native suites exercised Assurance and Simulation.
-- MCP output fell by 5,509 tokens while input growth rose by 2,876. The agent asked for 100 workspace entries at once. The response contained 35,115 text characters, and the following usage update (22) added 13,542 input tokens. Usage boundaries do not isolate the precise cost of a single tool. A compact identity listing is worth testing next.
+- MCP output fell by 5,509 tokens while input growth rose by 2,876. The agent asked for 100 workspace entries at once. The response contained 35,115 text characters, and the following usage update (22) added 13,542 input tokens. Usage boundaries do not isolate the precise cost of a single tool.
 
 Discovery evidence lists one-based transcript lines. A guide heading in command output counts as exposure. A file listing alone does not. XML counts use returned member tags. Topic and scoped check entries require a completed MCP call. The repeat measures the combined SDK and exporter changes with different author decisions. It does not isolate a token saving from the guides.
+
+## Post-session workspace comparison
+
+Replayed the [recorded MCP request](remainder/cohesive-mcp/events.jsonl.gz) with the original server and
+[compact server](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-3c4931c8) on export
+`46d3b2ad4b4d5b50606e7014098e55637e90c38322b2b084ddb6975d54011775`.
+The original `workspace({"limit":100})` text matched the archive exactly. The second page is an additional check.
+
+| MCP text characters | Original | Compact |
+|---|---:|---:|
+| First 100 definitions | 35,115 | 14,449 |
+| Remaining 29 | 12,008 | 5,191 |
+
+Both servers returned the same ordered IDs and kinds, snapshot, freshness, limitations and pagination.
+The compact listing omits display names, sources and individual fingerprints. Use `resolve` or `inspect` for those.
+The [query admission check](admission.json) produced identical output. The measured reduction is in response
+text only. The original sessions, SDK pins and token charges are unchanged.
 
 ## Fixed before dispatch
 
