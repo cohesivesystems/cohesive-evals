@@ -149,8 +149,10 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
-                 policy=ORIGINAL, author_image=None):
+                 policy=ORIGINAL, author_image=None, sdk_lookup=False):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    if sdk_lookup and arm != "cohesive-mcp":
+        raise ValueError("SDK lookup requires the MCP arm")
     if expiry and not partner:
         raise ValueError("Partner expiry requires the reservation partner")
     if stage:
@@ -228,7 +230,8 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
            packet=packet, databaseSha256=digest, source=manifest,
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
     try:
-        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra, image=image) as (app, container, thread, env, exposed):
+        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra,
+                              image=image, sdk_lookup=sdk_lookup) as (app, container, thread, env, exposed):
             paused = False
             try:
                 with session_services(
@@ -269,6 +272,7 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--author-image", help="Local image ID from the prepared checkpoint")
+    parser.add_argument("--sdk-lookup", action="store_true", help="Require the additional read-only sdk tool")
     parser.add_argument("--warehouse-search", action="store_true")
     parser.add_argument("--cosmos-tool", type=Path)
     parser.add_argument("--reservation-partner", action="store_true")
@@ -285,7 +289,7 @@ if __name__ == "__main__":
     asyncio.run(author(
         args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
         args.template.resolve(), args.base.resolve(),
-        policy=args.policy, author_image=args.author_image,
+        policy=args.policy, author_image=args.author_image, sdk_lookup=args.sdk_lookup,
         cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None,
         stage=args.stage.resolve() if args.stage else None,
         search=args.warehouse_search, partner=args.reservation_partner,
