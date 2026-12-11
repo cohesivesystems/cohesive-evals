@@ -1,0 +1,586 @@
+{
+  "purpose": "Attribute time and current-thread allocations inside direct MapInMemoryAsync for 512 loads. Instrumented diagnostics are separate from the published-package timings.",
+  "sdkCommit": "c46bce67ee1b036316124fbaedff6edc63993a0b",
+  "sdkFile": "src/Cohesive.Relations/Authoring/RootedRelation.cs",
+  "qualificationSha256": "7ab3e62ab200f224ab2b87db6cb832224f0122e1bb58d7edefe680956ab5d4f9",
+  "diagnosticSha256": "c98f71427a6a7bb3b5d906eb419f76b165177f93ecf0113bd5127dfb61f22f82",
+  "method": "Apply instrumentationDiff to sdkFile, build Cohesive.Relations in Release and replace Cohesive.Relations.dll in the matched direct diagnostic runner. Run twice in fresh processes with 40 warm-up samples. The mapper completed synchronously on the direct path. For each 512-load call, subtract adjacent stopwatch and GC.GetAllocatedBytesForCurrentThread readings. The instrumented SDK excludes service prechecks and final application ordering. Meter.Record executes after the final reading.",
+  "instrumentationDiff": [
+    "--- a/RootedRelation.cs",
+    "+++ b/RootedRelation.cs",
+    "@@ -72,7 +72,9 @@",
+    "         CancellationToken cancellationToken = default) where TRoot : notnull",
+    "     {",
+    "         ArgumentNullException.ThrowIfNull(roots);",
+    "+        var p0 = Meter.Mark();",
+    "         var (sources, evaluator) = Bind(configure, maximumRows, cancellationToken, prepareScalarReaders: true);",
+    "+        var p1 = Meter.Mark();",
+    "         var id = new RelationQueryEvaluationId(Guid.NewGuid().ToString(\"N\"));",
+    "         var identityField = evaluator.RequireRootIdentityField(Definition, nameof(configure));",
+    "         var admit = RootedInputAdmission<TRoot>.Prepare(sources.RootShape);",
+    "@@ -97,6 +99,7 @@",
+    "             return evaluator.EvaluateAsync(evaluation, token).AsTask();",
+    "         }",
+    " ",
+    "+        var p2 = Meter.Mark();",
+    "         if (sources.UsesDefaultPlacement",
+    "             && ReferenceEquals(sources.GapPolicy, RelationRequirementGapPolicy.OptionalNull)",
+    "             && !RelationQueryTelemetryRuntime.IsSourceReadEnabled",
+    "@@ -105,13 +108,18 @@",
+    "             && RootedMappingKernel.For(Plan) is { } kernel",
+    "             && kernel.TryMap(snapshot, sources, maximumRows, cancellationToken, out var values))",
+    "         {",
+    "+            var p3 = Meter.Mark();",
+    "             var rows = new TResult[values.Length];",
+    "             for (var i = 0; i < rows.Length; i++)",
+    "             {",
+    "                 cancellationToken.ThrowIfCancellationRequested();",
+    "                 rows[i] = ToDto(values[i]);",
+    "             }",
+    "-            return new(rows, id, () => Evaluate(CancellationToken.None));",
+    "+            var result = new RootedMappingResult<TResult>(rows, id, () => Evaluate(CancellationToken.None));",
+    "+            var p4 = Meter.Mark();",
+    "+            if (snapshot.Count == 512)",
+    "+                Meter.Record(p0, p1, p2, p3, p4);",
+    "+            return result;",
+    "         }",
+    " ",
+    "         var outcome = await Evaluate(cancellationToken).ConfigureAwait(false);",
+    "@@ -223,3 +231,20 @@",
+    "     /// <summary>Canonical output path bound by the typed key declaration.</summary>",
+    "     public FieldPath KeyField { get; }",
+    " }",
+    "+",
+    "+",
+    "+file static class Meter",
+    "+{",
+    "+    static readonly List<long[]> samples = new();",
+    "+    static Meter()",
+    "+    {",
+    "+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>",
+    "+            Console.Error.WriteLine(System.Text.Json.JsonSerializer.Serialize(samples));",
+    "+    }",
+    "+    internal static (long Time, long Bytes) Mark() =>",
+    "+        (System.Diagnostics.Stopwatch.GetTimestamp(), GC.GetAllocatedBytesForCurrentThread());",
+    "+    internal static void Record((long Time, long Bytes) a, (long Time, long Bytes) b,",
+    "+        (long Time, long Bytes) c, (long Time, long Bytes) d, (long Time, long Bytes) e) =>",
+    "+        samples.Add([b.Time-a.Time,c.Time-b.Time,d.Time-c.Time,e.Time-d.Time,",
+    "+            b.Bytes-a.Bytes,c.Bytes-b.Bytes,d.Bytes-c.Bytes,e.Bytes-d.Bytes]);",
+    "+}"
+  ],
+  "instrumentedAssemblySha256": "3a63640d6b0f595b5e9795fea2bb3d481e11a63dfc05f77f8424e7ceb599359d",
+  "columns": [
+    "bindSourcesAndPrepareTicks",
+    "admitAndSortRootsTicks",
+    "indexProjectAndValidateTicks",
+    "materializeDtosAndCreateResultTicks",
+    "bindSourcesAndPrepareBytes",
+    "admitAndSortRootsBytes",
+    "indexProjectAndValidateBytes",
+    "materializeDtosAndCreateResultBytes"
+  ],
+  "runs": [
+    {
+      "process": 1,
+      "oracleReport": {
+        "runtime": ".NET 10.0.13",
+        "operatingSystem": "macOS 27.2.1",
+        "architecture": "Arm64",
+        "processors": 18,
+        "serverGc": false,
+        "stopwatchFrequency": 1000000000,
+        "warmupSamples": 40,
+        "workloads": [
+          {
+            "size": 1,
+            "iterations": 512,
+            "elapsedTicks": [
+              21518666,
+              21198959,
+              21002375,
+              21265875,
+              20732916,
+              20963333,
+              22194167,
+              17745500,
+              13569667
+            ]
+          },
+          {
+            "size": 64,
+            "iterations": 8,
+            "elapsedTicks": [
+              3065958,
+              2907458,
+              2828666,
+              3002042,
+              2827334,
+              2749917,
+              2886750,
+              2799542,
+              3034666
+            ]
+          },
+          {
+            "size": 512,
+            "iterations": 2,
+            "elapsedTicks": [
+              3875500,
+              4053542,
+              4287417,
+              3836917,
+              4047458,
+              4075125,
+              3954541,
+              4210042,
+              4235416
+            ]
+          }
+        ]
+      },
+      "timedCalls": [
+        [
+          384042,
+          172333,
+          694792,
+          538833,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          387125,
+          179166,
+          697959,
+          547333,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          539125,
+          179709,
+          703458,
+          543458,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          395209,
+          180375,
+          716291,
+          522459,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          385709,
+          173500,
+          691291,
+          533834,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          888667,
+          168750,
+          665833,
+          514042,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          373292,
+          181958,
+          690042,
+          543250,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          385959,
+          177791,
+          674459,
+          537250,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          627042,
+          177083,
+          687750,
+          537625,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          383833,
+          172834,
+          688958,
+          510417,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          365750,
+          172250,
+          686250,
+          530500,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          390500,
+          179875,
+          926084,
+          544541,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          387208,
+          187083,
+          699834,
+          543166,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          389125,
+          181708,
+          750834,
+          535333,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          389250,
+          180417,
+          1015166,
+          543459,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          389833,
+          177542,
+          695542,
+          539833,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          393333,
+          182000,
+          693667,
+          538167,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          389500,
+          179083,
+          1042208,
+          536667,
+          491656,
+          207000,
+          1211136,
+          568848
+        ]
+      ],
+      "meanPerCall": [
+        435805.6666666667,
+        177969.83333333334,
+        745578.7777777778,
+        535564.8333333334,
+        491724.8888888889,
+        207000,
+        1211136,
+        568848
+      ]
+    },
+    {
+      "process": 2,
+      "oracleReport": {
+        "runtime": ".NET 10.0.13",
+        "operatingSystem": "macOS 27.2.1",
+        "architecture": "Arm64",
+        "processors": 18,
+        "serverGc": false,
+        "stopwatchFrequency": 1000000000,
+        "warmupSamples": 40,
+        "workloads": [
+          {
+            "size": 1,
+            "iterations": 512,
+            "elapsedTicks": [
+              21951875,
+              21063042,
+              21535417,
+              20989458,
+              21109875,
+              22021709,
+              21521292,
+              21634417,
+              15257375
+            ]
+          },
+          {
+            "size": 64,
+            "iterations": 8,
+            "elapsedTicks": [
+              3191417,
+              2974250,
+              2982292,
+              3203458,
+              2975833,
+              3038833,
+              3715291,
+              3023958,
+              2995000
+            ]
+          },
+          {
+            "size": 512,
+            "iterations": 2,
+            "elapsedTicks": [
+              3860959,
+              4004292,
+              4257500,
+              3890459,
+              4090334,
+              4190375,
+              3944250,
+              4265208,
+              4718500
+            ]
+          }
+        ]
+      },
+      "timedCalls": [
+        [
+          377875,
+          183125,
+          705208,
+          538000,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          393667,
+          178458,
+          699958,
+          545917,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          540916,
+          175292,
+          694500,
+          533833,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          396167,
+          191416,
+          713500,
+          527584,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          369625,
+          170083,
+          684042,
+          517333,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          872458,
+          173667,
+          692791,
+          544042,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          387667,
+          181083,
+          710875,
+          536458,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          409333,
+          180583,
+          706959,
+          539458,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          416750,
+          473041,
+          668084,
+          505791,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          376333,
+          178000,
+          697667,
+          544750,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          392334,
+          180875,
+          713291,
+          538959,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          394666,
+          183542,
+          990250,
+          555708,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          396625,
+          185792,
+          733292,
+          547750,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          384250,
+          204250,
+          712000,
+          535125,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          387750,
+          183416,
+          1072084,
+          540291,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          391959,
+          181791,
+          717209,
+          541916,
+          491904,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          397708,
+          179792,
+          724291,
+          570834,
+          491656,
+          207000,
+          1211136,
+          568848
+        ],
+        [
+          405916,
+          181334,
+          1426666,
+          568667,
+          491656,
+          207000,
+          1211136,
+          568848
+        ]
+      ],
+      "meanPerCall": [
+        427333.27777777775,
+        198085.55555555556,
+        781259.2777777778,
+        540689.7777777778,
+        491724.8888888889,
+        207000,
+        1211136,
+        568848
+      ]
+    }
+  ]
+}

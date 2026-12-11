@@ -260,6 +260,24 @@ still run when callers request rows alone. Detailed evidence uses the same froze
 inputs and evaluation ID. Custom gap policies and instrumented executions use the
 canonical path. [SDK implementation](https://github.com/cohesivesystems/cohesive/commit/c46bce67ee1b036316124fbaedff6edc63993a0b)
 
+A separate [instrumented profile](evidence/mapping-stage-profile.json) split
+the rows-only SDK time for 512 loads across four stages. The table shows
+mean milliseconds and current-thread allocations per call across the timed
+calls in each of two processes. Application prechecks and final ordering
+are outside the instrumented region.
+
+| SDK stage | ms per call | KiB allocated per call |
+|---|---:|---:|
+| Bind related sources and prepare the evaluator | 0.427–0.436 | 480 |
+| Admit and sort the roots | 0.178–0.198 | 202 |
+| Index, project nested observations and validate their output shape | 0.746–0.781 | 1,183 |
+| Materialize typed DTOs and create the mapping result | 0.536–0.541 | 556 |
+
+Projection, validation and DTO conversion together consumed about 68% of
+the measured SDK time. A compiler that projects directly into typed DTOs
+while enforcing the same shape constraints could target those two stages.
+Input snapshotting and application ordering would still have a cost.
+
 ### Earlier warm-up measurements
 
 Earlier [single-load diagnostics](evidence/single-load-warmup.json) showed that
