@@ -1,0 +1,13 @@
+diff --git a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+index b67a710..6e48595 100644
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -28,6 +28,8 @@ public sealed class FulfillmentPostgresMappings
+     /// <param name="schema">Native schema declaration for the mapped entities.</param>
+     public void ConfigureOrderSchema(PostgresEntitySchemaBuilder schema) => schema
+         .ForeignKey(domain.ReservationOrder)
++        .Default(domain.Orders, item => item.CancelledUnits, 0)
++        .Check(domain.Orders, item => item.CancelledUnits, SqlBinaryOperator.GreaterThanOrEqual, 0)
+         .Collation(domain.Orders, item => item.Id, "C")
+         .Collation(domain.Reservations, item => item.Id, "C")
+         .Collation(domain.Reservations, item => item.OrderId, "C")
