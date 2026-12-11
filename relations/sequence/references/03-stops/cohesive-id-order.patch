@@ -1,14 +1,13 @@
 diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index 81d2b9e..0b38794 100644
+index 422b5b0..678a6dd 100644
 --- a/src/LoadSearch.Application/LoadSearchService.cs
 +++ b/src/LoadSearch.Application/LoadSearchService.cs
-@@ -48,8 +48,7 @@
-         var results = mapped.Rows
-             .ToDictionary(static row => row.LoadId, static row => row with
-             {
--                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
--                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
-+                Stops = row.Stops.OrderBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
-             }, StringComparer.Ordinal);
-         return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
-     }
+@@ -30,7 +30,7 @@
+         var roots = input.Loads;
+         var mapped = relation.MapInInputOrderAsync(roots, sources => sources
+             .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)
+-            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops), integerChildOrderField: "sequence")
++            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
+             .AsTask().GetAwaiter().GetResult();
+         if (!mapped.IsSuccessful)
+         {
