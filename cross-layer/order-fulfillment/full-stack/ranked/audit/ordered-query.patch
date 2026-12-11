@@ -1,18 +1,10 @@
 --- a/src/Fulfillment.Application/PickList.cs
 +++ b/src/Fulfillment.Application/PickList.cs
-@@ -36,6 +36,7 @@
-             .GroupBy(d => new { d.OrderId,d.Priority })
-             .Where(g => g.All(d => d.Covered))
+@@ -38,2 +38,3 @@
              .Select(g => new Entry(g.Key.OrderId,g.Key.Priority))
 +            .OrderByDescending(row => row.Priority).ThenBy(row => row.OrderId).Take(50)
              .BuildArrayQuery(new("picking/eligible"), new("EligibleTickets"), location);
-         var reader = Warehouse.Bind(db, authority: "orders").Query(eligible, maximumRows: 120,
-             maximumBytes: 120L * ((1L << 30) + sizeof(int)));
-@@ -52,6 +53,7 @@
-             decimalAggregates: new(PostgresRelationQueryDecimalAggregateGuarantee.SumIntermediateRange,
-                 "int32 rows in the fixture","picking source contract"));
+@@ -54,2 +55,3 @@
          db.ReadTable<Ticket>("picking_orders", t => t.Identity(x => x.Id,text)
 +            .Column(x => x.Priority,new(ordering: PostgresRelationQueryOrderingCapability.Exact))
              .Column(x => x.Location,text).Column(x => x.Status,text).Column(x => x.Remaining,units).Column(x => x.Released,units));
-         db.ReadTable<Line>("picking_lines", t => t.Identity(x => x.Id,text)
-             .Column(x => x.OrderId,text).Column(x => x.Sku,text).Column(x => x.Quantity,units));
