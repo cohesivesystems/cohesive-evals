@@ -214,7 +214,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 971,076–1,070,850 | 2,455,635–2,479,923 | 2,403,756–2,535,174 |
+| Conventional C#, current | 1,010,360–1,072,251 | 2,408,936–2,447,325 | 2,420,089–2,475,421 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -224,11 +224,24 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Reused evidence indexes](https://github.com/cohesivesystems/cohesive-evals/blob/dd9bd6884d25ba1eb46429c8347652cb818aaa61/relations/sequence/evidence/mapping-benchmark.json) | 2,426–2,584 | 15,713–17,258 | 18,685–19,427 |
 | [Direct mapping via nested observations](https://github.com/cohesivesystems/cohesive-evals/blob/b2d8030693d7f5d16901e1fe124b8391a0d972dd/relations/sequence/evidence/mapping-benchmark.json) | 26,461–26,500 | 96,831–99,876 | 99,565–105,031 |
 | [Compiled typed construction](https://github.com/cohesivesystems/cohesive-evals/blob/682637170811f96beb35f2383eaa5cd03a65ab1c/relations/sequence/evidence/mapping-benchmark.json) | 32,406–32,433 | 243,322–256,947 | 295,811–302,139 |
-| Cohesive, compiled integer input | 36,953–37,192 | 329,968–333,451 | 422,551–423,702 |
+| [Compiled integer input](https://github.com/cohesivesystems/cohesive-evals/blob/da06f9153a0c0314ad87b503b367ea97711f7828/relations/sequence/evidence/mapping-benchmark.json) | 36,953–37,192 | 329,968–333,451 | 422,551–423,702 |
+| Cohesive, compiled input validation | 41,077–41,124 | 472,180–479,270 | 661,410–664,845 |
 
-With the standard five warm-up samples, 512 loads took 1.210 ms for Cohesive
-and 0.207 ms for conventional C# (5.8× the throughput), using
-the mean of the two process-median latencies.
+With the standard five warm-up samples, 512 loads took 0.772 ms for Cohesive and 0.209 ms for conventional C#, averaged across two process medians.
+
+### Compiled input-shape validation
+
+The [published SDK](https://github.com/cohesivesystems/cohesive/commit/720fb894c61ea57972f5ef9ebdf956dc68edf309) prepares a validation guard for each complete layout of unconstrained string and integer fields. All four Load Search input layouts qualify. Alternate representations and failed checks use canonical validation. A package probe compared ten scalar admission outcomes with the preceding release and verified direct and deferred mapping for three region selections.
+
+The [warm measurements](evidence/mapping-shape-validation.json) cover the preloaded in-memory service, including relationship resolution and result ordering. Each implementation ran in 18 fresh Release processes, rotating launch position and reversing alternate cycles. Each process took 40 warm-up samples and nine timed samples per size. The table reports mean process medians. Both SDKs ran byte-identical application C#.
+
+| Implementation | 1 load (ms) | 64 loads (ms) | 512 loads (ms) | KiB per 512-load call |
+|---|---:|---:|---:|---:|
+| Previous SDK, compiled integer reader | 0.0100 | 0.074 | 0.474 | 972 |
+| Published SDK, compiled input validation | 0.0103 | 0.069 | 0.426 | 981 |
+| Conventional C# | 0.0009 | 0.026 | 0.202 | 295 |
+
+At 512 loads, mean latency fell 10.1% and measured allocation rose 1.0% from the previous SDK. The published SDK took 2.12× as long as conventional C#, compared with 2.35× for the previous SDK in this run. Per-process medians for the published SDK ranged from 0.397 to 0.515 ms.
 
 ### Published integer input reader
 
