@@ -1,0 +1,38 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index d416d96..4828f46 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -30,6 +30,9 @@ public sealed record Equipment
+ 
+     [JsonPropertyName("number")]
+     public required string Number { get; init; }
++
++    [JsonPropertyName("equipmentType")]
++    public string? EquipmentType { get; init; }
+ }
+ 
+ public sealed record LoadSearchResult
+@@ -42,6 +45,9 @@ public sealed record LoadSearchResult
+ 
+     [JsonPropertyName("equipmentNumber")]
+     public string? EquipmentNumber { get; init; }
++
++    [JsonPropertyName("equipmentType")]
++    public string? EquipmentType { get; init; }
+ }
+ 
+ public sealed record LoadSearchInput(
+diff --git a/src/LoadSearch.Application/LoadSearchRelation.cs b/src/LoadSearch.Application/LoadSearchRelation.cs
+index a6cc87d..0a64c69 100644
+--- a/src/LoadSearch.Application/LoadSearchRelation.cs
++++ b/src/LoadSearch.Application/LoadSearchRelation.cs
+@@ -35,7 +35,8 @@ static class LoadSearchRelation
+             {
+                 LoadId = load.Id,
+                 CustomerName = customer.Name,
+-                EquipmentNumber = unit.Number
++                EquipmentNumber = unit.Number,
++                EquipmentType = unit.EquipmentType
+             },
+             loads.Binding,
+             customers.Binding);

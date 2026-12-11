@@ -89,6 +89,17 @@ while IFS= read -r qualification_case; do
     oracle_exit="notEvaluated"
   fi
 
+  portable_json="null"
+  if [[ "$contract_build" == "passed" ]]; then
+    portable_json="$("${PYTHON:-python3}" "$oracle_root/wire/score.py" "$dotnet_cli" "$oracle_dll" --wire)"
+    jq -e --argjson portable "$portable_json" \
+      '(.behavioralChecks | map({key: .id, value: .status}) | from_entries) == $portable' \
+      "$oracle_report" >/dev/null || {
+        printf '%s: portable behavioral verdict mismatch: %s\n' "$id" "$portable_json" >&2
+        cat "$oracle_report" >&2
+        exit 1
+      }
+  fi
   if [[ -f "$oracle_report" ]]; then
     oracle_json="$(jq -c '.' "$oracle_report")"
   else
@@ -110,12 +121,14 @@ while IFS= read -r qualification_case; do
     --arg contractBuild "$contract_build" \
     --arg visibleTests "$visible_tests" \
     --arg oracleExit "$oracle_exit" \
+    --argjson portable "$portable_json" \
     --argjson artifacts "$artifacts" \
     --argjson oracle "$oracle_json" '
       {
         id: $id,
         condition: $condition,
         artifacts: $artifacts,
+        portableBehavioralChecks: $portable,
         observed: {
           contractBuild: $contractBuild,
           visibleTests: $visibleTests,

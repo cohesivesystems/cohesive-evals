@@ -1,0 +1,572 @@
+{
+  "purpose": "Step-six Load Search, counterbalanced fresh Release processes, identical qualified inputs and output checks. Application diffs below are relative to the qualified service for each condition.",
+  "sdk": "c46bce67ee1b036316124fbaedff6edc63993a0b",
+  "qualificationSha256": "7ab3e62ab200f224ab2b87db6cb832224f0122e1bb58d7edefe680956ab5d4f9",
+  "warmupChange": "WarmupSamples = 40",
+  "variants": {
+    "conventional": {
+      "serviceSha256": "0489489d4d53ea173e339f7731723ef6e6b9081f3383d03fccbc73a86df34569",
+      "runnerSha256": "e796786bdea341be5ec11182708a970c7fad8bc3abbe9b0535dbce1597179f94",
+      "serviceDiff": []
+    },
+    "direct": {
+      "serviceSha256": "a90a9ce88987f4ab1f2c5267dc7346c4b2db34f8e3370edefdf34a2a72fafb26",
+      "runnerSha256": "e796786bdea341be5ec11182708a970c7fad8bc3abbe9b0535dbce1597179f94",
+      "serviceDiff": [
+        "--- ",
+        "+++ ",
+        "@@ -32,6 +32,7 @@",
+        "             .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)",
+        "             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))",
+        "             .AsTask().GetAwaiter().GetResult();",
+        "+        if (!mapped.UsedDirectMapping) throw new InvalidOperationException(\"Timed input required canonical fallback.\");",
+        "         if (!mapped.IsSuccessful)",
+        "         {",
+        "             var outcome = mapped.GetEvaluationAsync().GetAwaiter().GetResult();"
+      ]
+    },
+    "evidence": {
+      "serviceSha256": "e71447d22b5c83a6660a6cf020d2f35f461eaa62ef263301a273c7c7c8c24362",
+      "runnerSha256": "e796786bdea341be5ec11182708a970c7fad8bc3abbe9b0535dbce1597179f94",
+      "serviceDiff": [
+        "--- ",
+        "+++ ",
+        "@@ -32,6 +32,9 @@",
+        "             .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)",
+        "             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))",
+        "             .AsTask().GetAwaiter().GetResult();",
+        "+        if (!mapped.UsedDirectMapping) throw new InvalidOperationException(\"Timed input required canonical fallback.\");",
+        "+        var detailed = mapped.GetEvaluationAsync().GetAwaiter().GetResult();",
+        "+        if (!detailed.IsSuccessful || detailed.Evaluation.Evaluation != mapped.Evaluation) throw new InvalidOperationException(\"Invalid deferred execution.\");",
+        "         if (!mapped.IsSuccessful)",
+        "         {",
+        "             var outcome = mapped.GetEvaluationAsync().GetAwaiter().GetResult();"
+      ]
+    },
+    "canonical": {
+      "serviceSha256": "6518fdc168236eea54aa23dd6702336e757a5c7c35e2da2d66b03310547c32fc",
+      "runnerSha256": "e796786bdea341be5ec11182708a970c7fad8bc3abbe9b0535dbce1597179f94",
+      "serviceDiff": [
+        "--- ",
+        "+++ ",
+        "@@ -28,14 +28,13 @@",
+        " ",
+        "         var relation = LoadSearchRelation.Relation;",
+        "         var roots = input.Loads.Select(load => new SearchLoad(load.Id, load.CustomerId, load.EquipmentId, input.Region));",
+        "-        var mapped = relation.MapInMemoryAsync(roots, sources => sources",
+        "+        var outcome = relation.EvaluateInMemoryAsync(roots, sources => sources",
+        "             .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)",
+        "             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))",
+        "             .AsTask().GetAwaiter().GetResult();",
+        "-        if (!mapped.IsSuccessful)",
+        "+        var execution = outcome.Result ?? throw new InvalidOperationException(\"Acquisition failed.\");",
+        "+        if (!outcome.IsSuccessful)",
+        "         {",
+        "-            var outcome = mapped.GetEvaluationAsync().GetAwaiter().GetResult();",
+        "-            var execution = outcome.Result ?? throw new InvalidOperationException(\"Acquisition failed.\");",
+        "             if (MissingRequiredRelation(input, execution) is { } failure)",
+        "                 return failure;",
+        " ",
+        "@@ -45,7 +44,7 @@",
+        "                     $\"{diagnostic.Code}: {diagnostic.Message}\")));",
+        "         }",
+        " ",
+        "-        var results = mapped.Rows",
+        "+        var results = relation.Materialize(outcome)",
+        "             .ToDictionary(static row => row.LoadId, static row => row with",
+        "             {",
+        "                 Stops = row.Stops.OrderBy(static stop => stop.Sequence)"
+      ]
+    }
+  },
+  "runs": [
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            533167,
+            462667,
+            465875,
+            465583,
+            462333,
+            466417,
+            460416,
+            459834,
+            458792
+          ],
+          "medianRowsPerSecond": 1106627.4447929072
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            209667,
+            214292,
+            215417,
+            215041,
+            215625,
+            215333,
+            218583,
+            221709,
+            214500
+          ],
+          "medianRowsPerSecond": 2377712.658997924
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            410541,
+            409583,
+            410584,
+            406709,
+            408125,
+            547375,
+            414000,
+            412667,
+            412792
+          ],
+          "medianRowsPerSecond": 2494008.534185453
+        }
+      ],
+      "mode": "conventional",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            20989500,
+            20715708,
+            20526625,
+            20722834,
+            21031959,
+            20617417,
+            20743334,
+            20897000,
+            18581125
+          ],
+          "medianRowsPerSecond": 24707.045378059778
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            3458833,
+            3249041,
+            3272083,
+            3400417,
+            3257875,
+            3246125,
+            3429500,
+            3183500,
+            3896333
+          ],
+          "medianRowsPerSecond": 156475.2483356932
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            3737000,
+            3792583,
+            4279458,
+            3790208,
+            3960375,
+            4006750,
+            3737292,
+            4105375,
+            3982875
+          ],
+          "medianRowsPerSecond": 258561.37360729728
+        }
+      ],
+      "mode": "direct",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            57698042,
+            58004917,
+            65467959,
+            65231708,
+            66310583,
+            63185542,
+            61680917,
+            65271500,
+            63312833
+          ],
+          "medianRowsPerSecond": 8086.8281474626165
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            18300292,
+            18337334,
+            17864500,
+            20094042,
+            19963917,
+            18221250,
+            18438708,
+            18537375,
+            21061167
+          ],
+          "medianRowsPerSecond": 27767.672225190614
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            42123041,
+            41925709,
+            44903042,
+            41370292,
+            43211459,
+            43220458,
+            40657334,
+            44379709,
+            45467084
+          ],
+          "medianRowsPerSecond": 23697.417853907686
+        }
+      ],
+      "mode": "evidence",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            57699792,
+            58987542,
+            58224375,
+            57560834,
+            59263667,
+            57845333,
+            57508708,
+            58308750,
+            58207667
+          ],
+          "medianRowsPerSecond": 8796.092102437296
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            19160583,
+            18671459,
+            18916666,
+            18375500,
+            18711792,
+            18515625,
+            18396166,
+            18727375,
+            18814875
+          ],
+          "medianRowsPerSecond": 27362.424721266674
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            42525958,
+            46043333,
+            43297833,
+            42288875,
+            41778500,
+            43168666,
+            46163875,
+            42529625,
+            46100500
+          ],
+          "medianRowsPerSecond": 23720.90905009666
+        }
+      ],
+      "mode": "canonical",
+      "repetition": 1
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            58652458,
+            56969875,
+            57860750,
+            59579667,
+            60071750,
+            59405084,
+            58542042,
+            58301791,
+            57839667
+          ],
+          "medianRowsPerSecond": 8745.851400263762
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            19044875,
+            18589125,
+            18347250,
+            18879000,
+            18561708,
+            18593167,
+            18662083,
+            18718041,
+            18476334
+          ],
+          "medianRowsPerSecond": 27536.99786593645
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            47147959,
+            44049166,
+            48140125,
+            42283750,
+            41927208,
+            41815667,
+            43571000,
+            45115791,
+            42917667
+          ],
+          "medianRowsPerSecond": 23501.87051020174
+        }
+      ],
+      "mode": "canonical",
+      "repetition": 2
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            56063000,
+            57479667,
+            56956291,
+            56610333,
+            58632792,
+            60309500,
+            59297083,
+            59206000,
+            58931250
+          ],
+          "medianRowsPerSecond": 8732.314845249055
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            17297042,
+            17474500,
+            17346625,
+            17134375,
+            17381875,
+            17074458,
+            17959000,
+            17949458,
+            17997833
+          ],
+          "medianRowsPerSecond": 29455.970659091727
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            41390083,
+            39070500,
+            40186833,
+            40166750,
+            40680833,
+            41604333,
+            42906542,
+            39370708,
+            40983500
+          ],
+          "medianRowsPerSecond": 25171.559294275023
+        }
+      ],
+      "mode": "evidence",
+      "repetition": 2
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            22437083,
+            22427583,
+            22129125,
+            22084291,
+            22196250,
+            22955958,
+            22024208,
+            22165042,
+            22323583
+          ],
+          "medianRowsPerSecond": 23066.95950892606
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            4568750,
+            4363916,
+            4372750,
+            4749291,
+            4293792,
+            4337875,
+            4597333,
+            4014875,
+            4247125
+          ],
+          "medianRowsPerSecond": 117325.81470404105
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            4958625,
+            4077708,
+            4224583,
+            4029750,
+            4437833,
+            4284000,
+            3956750,
+            4295708,
+            4339375
+          ],
+          "medianRowsPerSecond": 239028.94491129785
+        }
+      ],
+      "mode": "direct",
+      "repetition": 2
+    },
+    {
+      "runtime": ".NET 10.0.13",
+      "operatingSystem": "macOS 27.2.1",
+      "architecture": "Arm64",
+      "processors": 18,
+      "serverGc": false,
+      "stopwatchFrequency": 1000000000,
+      "warmupSamples": 40,
+      "workloads": [
+        {
+          "size": 1,
+          "iterations": 512,
+          "elapsedTicks": [
+            620750,
+            717666,
+            711875,
+            562667,
+            742209,
+            684417,
+            575041,
+            629625,
+            524459
+          ],
+          "medianRowsPerSecond": 813182.449870955
+        },
+        {
+          "size": 64,
+          "iterations": 8,
+          "elapsedTicks": [
+            271042,
+            232334,
+            219084,
+            230042,
+            220041,
+            265417,
+            245459,
+            222459,
+            219500
+          ],
+          "medianRowsPerSecond": 2225680.5279036
+        },
+        {
+          "size": 512,
+          "iterations": 2,
+          "elapsedTicks": [
+            427916,
+            422417,
+            471958,
+            442834,
+            445334,
+            687667,
+            444667,
+            422041,
+            505959
+          ],
+          "medianRowsPerSecond": 2302846.849440143
+        }
+      ],
+      "mode": "conventional",
+      "repetition": 2
+    }
+  ]
+}

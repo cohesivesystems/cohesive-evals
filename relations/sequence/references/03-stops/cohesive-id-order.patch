@@ -1,0 +1,14 @@
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 81d2b9e..0b38794 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -48,8 +48,7 @@
+         var results = mapped.Rows
+             .ToDictionary(static row => row.LoadId, static row => row with
+             {
+-                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
+-                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
++                Stops = row.Stops.OrderBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
+             }, StringComparer.Ordinal);
+         return LoadSearchOutcome.Success([.. input.Loads.Select(load => results[load.Id])]);
+     }

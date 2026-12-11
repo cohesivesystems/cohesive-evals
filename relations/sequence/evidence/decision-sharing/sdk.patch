@@ -1,0 +1,181 @@
+--- a/src/Cohesive.Relations/Diagnostics/RelationRequirementGapAnalyzer.cs
++++ b/src/Cohesive.Relations/Diagnostics/RelationRequirementGapAnalyzer.cs
+@@ -1323,9 +1323,10 @@
+             return gapDependencies[input] = new(normalized, impacts, requiredFields);
+         }
+ 
+-        ImmutableArray<RelationRequirementGapDecision> ProjectPolicy(ImmutableArray<RelationRequirementGap> normalizedGaps)
+-        {
+-            List<RelationRequirementGapDecision> decisions = [];
++        ImmutableArray<DecisionEntry> ProjectPolicy(ImmutableArray<RelationRequirementGap> normalizedGaps)
++        {
++            List<DecisionEntry> decisions = [];
++            Dictionary<RelationQueryDependencyImpact, RelationRequirementGapDecision> templates = new(ReferenceEqualityComparer.Instance);
+             var resolver = new RelationQueryShapeResolver(
+                 [.. plan.Provenance.ShapeDocuments.Select(static document => document.Graph)]);
+             foreach (var gap in normalizedGaps)
+@@ -1370,14 +1371,16 @@
+                         severity = DiagnosticSeverity.Error;
+                     }
+ 
+-                    decisions.Add(new(
+-                        gap.Id,
+-                        impact,
+-                        disposition,
+-                        reporting,
+-                        severity,
+-                        policy.Id,
+-                        policy.Source));
++                    var policyId = policy.Id;
++                    var source = policy.Source;
++                    if (!templates.TryGetValue(impact, out var template) || !Equals(template.Disposition, disposition)
++                        || template.Reporting != reporting || template.Severity != severity
++                        || template.Policy != policyId || template.Source != source)
++                    {
++                        template = new(default, impact, disposition, reporting, severity, policyId, source);
++                        templates[impact] = template;
++                    }
++                    decisions.Add(new(gap.Id, template));
+                     if (reporting == RelationRequirementGapReportingKind.Report)
+                     {
+                         AddDiagnostic(
+--- a/src/Cohesive.Relations/Diagnostics/RelationRequirementGapPolicy.cs
++++ b/src/Cohesive.Relations/Diagnostics/RelationRequirementGapPolicy.cs
+@@ -296,6 +296,14 @@
+     public RelationRequirementGapPolicySource Source { get; }
+ }
+ 
++internal readonly record struct DecisionEntry(RelationRequirementGapId Gap, RelationRequirementGapDecision Template)
++{
++    public RelationQueryDependencyImpact Impact => Template.Impact;
++    public RelationRequirementGapDisposition Disposition => Template.Disposition;
++    public RelationRequirementGapDecision Expand() => new(Gap, Impact, Disposition, Template.Reporting,
++        Template.Severity, Template.Policy, Template.Source);
++}
++
+ /// <summary>Immutable result of runtime evidence validation and relation requirement gap analysis.</summary>
+ public sealed class RelationRequirementGapAnalysisResult
+ {
+@@ -303,13 +311,13 @@
+         bool isEvidenceValid,
+         bool isConclusive,
+         ImmutableArray<RelationRequirementGap> gaps,
+-        ImmutableArray<RelationRequirementGapDecision> decisions,
++        ImmutableArray<DecisionEntry> decisions,
+         ImmutableArray<RelationRuntimeDiagnostic> diagnostics)
+     {
+         IsEvidenceValid = isEvidenceValid;
+         IsConclusive = isConclusive;
+         Gaps = gaps;
+-        Decisions = decisions;
++        Entries = decisions;
+         Diagnostics = diagnostics;
+     }
+ 
+@@ -331,7 +339,17 @@
+     public ImmutableArray<RelationRequirementGap> Gaps { get; }
+ 
+     /// <summary>Per-impact policy decisions in deterministic gap/output/effect order.</summary>
+-    public ImmutableArray<RelationRequirementGapDecision> Decisions { get; }
++    public ImmutableArray<RelationRequirementGapDecision> Decisions
++    {
++        get
++        {
++            if (expanded.IsDefault)
++                ImmutableInterlocked.InterlockedInitialize(ref expanded, Entries.Select(d => d.Expand()).ToImmutableArray());
++            return expanded;
++        }
++    }
++    ImmutableArray<RelationRequirementGapDecision> expanded;
++    internal ImmutableArray<DecisionEntry> Entries { get; }
+ 
+     /// <summary>Evidence, policy, and reported requirement-gap diagnostics in deterministic order.</summary>
+     public ImmutableArray<RelationRuntimeDiagnostic> Diagnostics { get; }
+--- a/src/Cohesive.Relations/Execution/RelationQueryInMemoryInterpreter.cs
++++ b/src/Cohesive.Relations/Execution/RelationQueryInMemoryInterpreter.cs
+@@ -337,7 +337,7 @@
+                 var failed = executionDiagnostics.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+                 var incompleteOutputs = relation?.State == RelationQueryExecutionOutputState.Incomplete
+                     || queryResults.Any(static result => result.State == RelationQueryExecutionOutputState.Incomplete);
+-                var hasUnresolved = effectiveGapAnalysis.Decisions.Any(static decision => decision.Disposition.Kind == RelationRequirementGapDispositionKind.Unresolved);
++                var hasUnresolved = effectiveGapAnalysis.Entries.Any(static decision => decision.Disposition.Kind == RelationRequirementGapDispositionKind.Unresolved);
+                 var status = failed
+                     ? RelationQueryExecutionStatus.Failed
+                     : !gapAnalysis.IsConclusive
+@@ -1496,7 +1496,7 @@
+                     gap.Input.Id == input.Id && activeGaps.Contains(gap.Id)).ToArray();
+             var gapIds = gaps.Select(static gap => gap.Id).ToHashSet();
+             var isDispositioned = gapIds.Count != 0
+-                && gapAnalysis.Decisions
++                && gapAnalysis.Entries
+                     .Where(decision => gapIds.Contains(decision.Gap))
+                     .All(static decision =>
+                         decision.Disposition.Kind != RelationRequirementGapDispositionKind.Unresolved);
+@@ -1795,11 +1795,11 @@
+             }
+         }
+ 
+-        IEnumerable<RelationRequirementGapDecision> DecisionsForRow(RelationQueryRuntimeRow row)
++        IEnumerable<DecisionEntry> DecisionsForRow(RelationQueryRuntimeRow row)
+         {
+             // Null scopes apply to all rows. Canonical provenance contains each occurrence once.
+             // Restore analysis order when a row combines decisions from several occurrences.
+-            var decisions = gapAnalysis.Decisions;
++            var decisions = gapAnalysis.Entries;
+             // A direct scan costs fewer probes for small decision sets or wide aggregate rows.
+             if (decisions.Length <= row.Provenance.Length + 1)
+             {
+@@ -1826,7 +1826,7 @@
+         }
+ 
+         HashSet<RelationQueryOutputId>? PolicyOutputs(ImmutableArray<RelationQueryOutputReference> outputs) =>
+-            gapAnalysis.Decisions.IsEmpty ? null : outputs.Select(static output => output.Id).ToHashSet();
++            gapAnalysis.Entries.IsEmpty ? null : outputs.Select(static output => output.Id).ToHashSet();
+ 
+         PolicyApplication ApplyPolicy(
+             ObservationValue value,
+@@ -1965,7 +1965,7 @@
+             bool anyRowSuppressed)
+         {
+             var outputIds = outputs.Select(static output => output.Id).ToHashSet();
+-            var relevant = gapAnalysis.Decisions
++            var relevant = gapAnalysis.Entries
+                 .Where(decision => activeGaps.Contains(decision.Gap)
+                     && outputIds.Contains(decision.Impact.Output.Id))
+                 .ToArray();
+@@ -2578,7 +2578,7 @@
+             }
+ 
+             var gapIds = gaps.Select(static gap => gap.Id).ToHashSet();
+-            var decisions = gapAnalysis.Decisions
++            var decisions = gapAnalysis.Entries
+                 .Where(decision => gapIds.Contains(decision.Gap)
+                     && decision.Impact.Traces.SelectMany(static trace => trace.Steps)
+                         .Any(step => step.ExpressionSite == site.Analysis.Site.Id))
+@@ -2623,7 +2623,7 @@
+             ImmutableArray<RelationQueryOutputReference> outputs)
+         {
+             var outputIds = outputs.Select(static output => output.Id).ToHashSet();
+-            return gapAnalysis.Decisions.Any(decision =>
++            return gapAnalysis.Entries.Any(decision =>
+                 activeGaps.Contains(decision.Gap)
+                 && outputIds.Contains(decision.Impact.Output.Id)
+                 && decision.Impact.Output.Field is null
+@@ -2667,7 +2667,7 @@
+             foreach (var gap in gaps)
+             {
+                 activeGaps.Add(gap.Id);
+-                var decisions = gapAnalysis.Decisions
++                var decisions = gapAnalysis.Entries
+                     .Where(decision => decision.Gap == gap.Id)
+                     .ToArray();
+                 if (decisions.Any(static decision =>
+@@ -2763,7 +2763,7 @@
+                 gapAnalysis.IsEvidenceValid,
+                 gapAnalysis.IsConclusive,
+                 [.. gapAnalysis.Gaps.Where(gap => activeGaps.Contains(gap.Id))],
+-                [.. gapAnalysis.Decisions.Where(decision => activeGaps.Contains(decision.Gap))],
++                [.. gapAnalysis.Entries.Where(decision => activeGaps.Contains(decision.Gap))],
+                 [.. gapAnalysis.Diagnostics.Where(diagnostic =>
+                     diagnostic.Gap is null || activeGaps.Contains(diagnostic.Gap.Value))]);
+ 
