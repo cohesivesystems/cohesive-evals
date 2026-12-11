@@ -254,6 +254,12 @@ It verifies the entire batch before invoking constructors. Source snapshots, loo
 and application ordering still run. Custom JSON converters and unsupported output shapes retain their
 existing materialization path. [SDK revision](https://github.com/cohesivesystems/cohesive/commit/5e32033ac367a4c44e02426f3848827a03455138)
 
+A [stage profile and integer-reader experiment](evidence/stop-input-projection/README.md)
+traced the largest remaining cost to binding stops. Compiling the integer
+`Stop.Sequence` input let the SDK use its existing validated scalar snapshot path.
+In the isolated prototype, warm time per 512 loads fell from 0.817 to 0.485 ms
+against its same-build control. Conventional took 0.202 ms in the same comparison.
+
 #### First call in a fresh process
 
 For one-off calls, the [cold benchmark](evidence/mapping-first-call.json) times a
