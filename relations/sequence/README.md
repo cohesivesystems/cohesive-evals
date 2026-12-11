@@ -213,19 +213,24 @@ All indexed revisions have byte-identical application C# at every checkpoint.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 1,014,364–1,062,333 | 2,420,335–2,432,778 | 2,427,259–2,509,804 |
+| Conventional C#, current | 977,799–1,031,911 | 2,388,806–2,450,734 | 2,399,762–2,436,164 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
 | [Indexed decisions](https://github.com/cohesivesystems/cohesive-evals/blob/ac0e9858d2355b4e24f83102b85cfeb4b8feafd0/relations/sequence/evidence/mapping-benchmark.json) | 2,261–2,427 | 11,795–12,930 | 13,052–13,343 |
-| Cohesive, current | 2,395–2,694 | 13,531–14,000 | 15,520–16,536 |
+| [Batch and assembly reuse](https://github.com/cohesivesystems/cohesive-evals/blob/1f2b6b81ab89d09db3dcc6d72fb6dd595b8082d0/relations/sequence/evidence/mapping-benchmark.json) | 2,395–2,694 | 13,531–14,000 | 15,520–16,536 |
+| Cohesive, compiled projection | 2,510–2,567 | 14,092–15,004 | 15,733–17,503 |
 
-The current SDK indexes earlier relationship outcomes by owner, shares
-dependency information across matching gaps and validates nested mappings once
-per batch. Comparing the means of process medians with the indexed decisions
-revision, throughput rose 8.5% at one load, 11.3% at 64 and 21.4% at 512.
-The single-load ranges overlap. At 512 loads conventional C# still processed
-about 154 times as many rows per second. These measurements describe one host.
+The [current SDK](https://github.com/cohesivesystems/cohesive/commit/b26a551e7822d72311f6c8a647991ceb15dc0949)
+compiles the six direct field reads in the final projection once per plan.
+The same executor still resolves relationships, checks evidence and applies
+gap policies. Unsupported expressions and unavailable reads use the interpreter.
+
+Compared with the preceding SDK revision, the mean of the two process medians
+changed by −0.2% at one load, +5.7% at 64 and +3.7% at 512. The ranges overlap
+at one and 512 loads. Conventional C# still processed about 146 times as many
+rows per second at 512 loads. Two processes on one host give a limited estimate
+of the effect, especially with the standard five warm-up samples.
 
 ### Warm-up sensitivity
 
@@ -238,6 +243,6 @@ reversed the launch order. These measurements stay separate from the standard ru
 
 | Loads per call | Previous rows/s | Current rows/s | Change in mean of process medians |
 |---:|---:|---:|---:|
-| 1 | 7,312–7,620 | 8,112–8,175 | +9.1% |
-| 64 | 17,756–18,562 | 22,127–22,338 | +22.4% |
-| 512 | 14,601–14,797 | 18,094–18,259 | +23.7% |
+| 1 | 8,122–8,188 | 8,519–8,526 | +4.5% |
+| 64 | 22,166–22,259 | 25,027–25,269 | +13.2% |
+| 512 | 18,182–18,281 | 20,319–20,326 | +11.5% |
