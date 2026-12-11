@@ -25,6 +25,17 @@ Report full typed adoption only when the submitted execution path expresses all 
 
 ## Preparation and dispatch
 
+The controller is the host-side Codex CLI. It is separate from the Linux execution server and the model used to maintain this repository. Preparation checks the CLI against all three frozen growth-08 dispatches before creating workspaces. If your normal CLI differs, use a separate installation for this shell only. Keep the same shell for preparation and all three turns.
+
+```sh
+set -eu
+controller=$(mktemp -d)
+npm install --prefix "$controller" --no-audit --no-fund @openai/codex@0.169.0
+export PATH="$controller/node_modules/.bin:$PATH"
+codex --version
+docker version
+```
+
 Use the [budget-02 ready tree and Linux execution server](../budget-02/REPRODUCE.md#rebuild-the-workspaces) and [pinned author image](../environment-01/REPRODUCE.md) on a Docker host. Set READY and BINARY to the corresponding absolute paths. Run from the repository root. Preparation fails closed on mismatched releases, starting files, dumps, isolation, example or HTTP checks. Keep the preparation output outside the repository.
 
 ```sh
@@ -51,6 +62,21 @@ done
 ```
 
 Freeze and reconstruct submissions according to the [isolated grading procedure](../budget-02/REPRODUCE.md#replay-a-frozen-submission). Retain the 15 ranked observations, 310 cancellation observations, 3,452 offline comparisons and each author's own test results. Use the original remainder dumps from READY for cancellation. Report setup, build and behavioral failures separately. Keep model usage, stop reason and adoption evidence for incomplete submissions.
+
+## Supplemental exclusions for [#104](https://github.com/cohesivesystems/cohesive-evals/issues/104)
+
+The original 15 observations check the cancelled order’s ledger. That order has no warehouse ticket in the original fixture. On a fresh restore, give it the highest priority and enough physical stock to expose a stale ticket. Check the whole page after full shipment, partial shipment, stock deletion, ticket correction, unpacking and restart. A separate eligible order stays visible throughout.
+
+After the partial shipment, the two-line ticket exceeds the one unit remaining. Removing the second SKU’s stock row must keep the order off the page. An inner join that loses the second line can incorrectly make the total match. Only removing that line from the ticket should bring the order back.
+
+Run this supplement for each reconstructed arm using its original ranked archive and the same migration arguments as its primary grade. From the repository root, set WORK to the reconstructed application and pass the same resolved migration arguments in "$@". Use a separate output directory for each cohort.
+
+```sh
+python3.13 "$d/../ranked/qualify.py" "$WORK" "$root/evidence/$arm" \
+  "$out/$arm-exclusions.json" --exclusions "$@"
+```
+
+Report these seven observations separately. Keep the original grade and comparison unchanged. No live supplemental results have been collected.
 
 ## Offline preparation evidence
 

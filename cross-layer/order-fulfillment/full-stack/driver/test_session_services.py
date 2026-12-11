@@ -43,6 +43,17 @@ class SessionServicesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "launch options"):
             driver.check_server(launch, pins)
 
+    def test_ranked_controller_matches_frozen_dispatches(self):
+        """A host CLI upgrade must fail before cold preparation, even with a pinned execution server."""
+        from growth import check_ranked_controller, prepare_ranked_sdk, ranked_sdk_trial
+
+        trial, _ = ranked_sdk_trial()
+        with patch("growth.subprocess.check_output", return_value="codex-cli 0.169.0\n"):
+            check_ranked_controller(trial)
+        with patch("growth.subprocess.check_output", return_value="codex-cli 0.177.1\n"):
+            with self.assertRaisesRegex(ValueError, "requires codex-cli 0.169.0.*found codex-cli 0.177.1"):
+                prepare_ranked_sdk(self.root, self.root, self.root, self.root, self.root)
+
     def test_pinned_dispatch_rejects_drift_before_inference(self):
         """Reject changes to the model packet or execution binary before opening a controller."""
         arm = "conventional"

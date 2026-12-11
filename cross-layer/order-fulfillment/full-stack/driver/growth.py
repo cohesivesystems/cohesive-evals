@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 
 from author_database import carried_database
 from author_environment import TESTS, TEMPLATE, add_tests, smoke
@@ -214,10 +215,22 @@ def verify_ranked_sdk_inputs(ready, trial, pins):
             raise ValueError(f"Changed ranked inputs for {arm}")
 
 
+def check_ranked_controller(trial):
+    """Reject a changed host CLI before preparing workspaces or consuming any author turn."""
+    parent = read_json(trial.root / "inputs.json")
+    actual = subprocess.check_output(["codex", "--version"], text=True).strip()
+    for arm in ARMS:
+        path = trial.root / "ranked" / arm / "dispatch.json"
+        expected = read_json(checked(path, parent["dispatchSha256"][arm]))["controller"]
+        if actual != expected:
+            raise ValueError(f"Ranked trial requires {expected} on PATH, found {actual}")
+
+
 def prepare_ranked_sdk(source, feed, server_feed, binary, out):
     """Require cold isolation, original HTTP observations and the unchanged discovery treatment."""
     trial, pins = ranked_sdk_trial()
     parent = read_json(trial.root / "inputs.json")
+    check_ranked_controller(trial)
     checked(binary, pins["execServer"])
     checked(trial.root / "ranked-task.md", parent["taskSha256"])
     server = read_json(server_feed / "dependency-manifest.json")
