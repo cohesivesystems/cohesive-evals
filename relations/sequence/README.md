@@ -209,7 +209,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 985,089–1,040,562 | 2,391,127–2,479,923 | 2,350,424–2,552,025 |
+| Conventional C#, current | 1,046,322–1,052,234 | 2,452,695–2,491,981 | 2,462,278–2,562,139 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -224,7 +224,27 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Opt-in result ordering](https://github.com/cohesivesystems/cohesive-evals/blob/819e673a5442d5e85d23232eb78685c20c9ca802/relations/sequence/evidence/mapping-benchmark.json) | 39,365–39,942 | 516,780–518,875 | 794,723–795,907 |
 | [Compiled field reads](https://github.com/cohesivesystems/cohesive-evals/blob/cdfb4f150296d1067a7a09595ed3d6fc9bb1ecb2/relations/sequence/evidence/mapping-benchmark.json) | 40,705–40,775 | 580,636–584,308 | 890,886–901,772 |
 | [Bound child index](https://github.com/cohesivesystems/cohesive-evals/blob/93b41341a7b99ab887e22c0ffd80e7228d45d233/relations/sequence/evidence/mapping-benchmark.json) | 39,405–39,874 | 577,471–583,338 | 883,235–896,837 |
-| Cohesive, pre-sized root collections | 41,883–42,266 | 582,287–594,283 | 912,148–919,623 |
+| [Pre-sized root collections](https://github.com/cohesivesystems/cohesive-evals/blob/2ce34483d3e7c6ed0ab644c75775f240df1a0623/relations/sequence/evidence/mapping-benchmark.json) | 41,883–42,266 | 582,287–594,283 | 912,148–919,623 |
+| Cohesive, compiled DTO scalar checks | 42,525–43,072 | 676,875–700,650 | 1,070,617–1,117,446 |
+
+### Compiled DTO scalar checks
+
+The [prepared DTO validator](https://github.com/cohesivesystems/cohesive/commit/dd90c20983d7e85d94ca18d5c8a6f9c231cf5be0) compiles scalar kind and nullability checks per output field. It checks signed 32-bit bounds and well-formed UTF-16 for string fields before DTO construction. The previous and updated SDKs ran byte-identical Load Search application sources, including the reference validation and empty-stop pass.
+
+The [warm benchmark](evidence/mapping-scalar-checks-results.json) rotated the two SDKs and conventional C# through 18 fresh Release processes each. The table gives means of process medians, with 40 warm-up samples followed by nine timed samples for each input size. The [four-stop fixture](evidence/mapping-scalar-checks-stress.json) used nine fresh processes per implementation. Both runs checked the result contents before and after timing.
+
+| Implementation | 1 load (ms) | 64 loads (ms) | 512 loads (ms) | KiB per 512 loads | Four-stop fixture, 512 loads (ms) |
+|---|---:|---:|---:|---:|---:|
+| Previous SDK, pre-sized root collections | 0.0102 | 0.051 | 0.264 | 599.1 | 0.291 |
+| Published SDK, compiled DTO scalar checks | 0.0104 | 0.049 | 0.248 | 599.2 | 0.279 |
+| Conventional C# | 0.0009 | 0.026 | 0.205 | 294.7 | 0.237 |
+
+At 512 loads the new SDK took 1.21× as long as conventional C#, compared with 1.29× for the previous SDK in this run. Mean latency fell by 16.1 µs (6.1%). Both SDK versions allocated about 599 KiB per search.
+Across the 18 paired rounds the new SDK was faster in 13. Median process times were 0.262 ms for the previous SDK and 0.237 ms for the new SDK.
+
+With four stops on every other load, the published SDK was faster in 6 of nine paired rounds. A paired bootstrap across process rounds (10,000 resamples) gives approximate 95% intervals for microseconds saved per search of -11.4 to +42.5 on the standard fixture and -5.2 to +30.5 on the four-stop fixture.
+
+In a [longer warmup check](evidence/mapping-scalar-checks-steady.json), the previous SDK averaged 159.6 µs per search, the published SDK 145.2 µs, and conventional C# 58.5 µs. The published SDK was faster in 12 of 12 paired processes. This check interleaves the implementations in one process after 1,920 warmup calls per implementation.
 
 ### Pre-sized root collections
 
