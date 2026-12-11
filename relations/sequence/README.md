@@ -214,7 +214,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 965,127–1,016,292 | 2,459,068–2,466,982 | 2,397,660–2,439,065 |
+| Conventional C#, current | 971,076–1,070,850 | 2,455,635–2,479,923 | 2,403,756–2,535,174 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -223,12 +223,44 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Compiled projection](https://github.com/cohesivesystems/cohesive-evals/blob/d1c9723e325d3f485b7b9264127f86146f8d4b9c/relations/sequence/evidence/mapping-benchmark.json) | 2,510–2,567 | 14,092–15,004 | 15,733–17,503 |
 | [Reused evidence indexes](https://github.com/cohesivesystems/cohesive-evals/blob/dd9bd6884d25ba1eb46429c8347652cb818aaa61/relations/sequence/evidence/mapping-benchmark.json) | 2,426–2,584 | 15,713–17,258 | 18,685–19,427 |
 | [Direct mapping via nested observations](https://github.com/cohesivesystems/cohesive-evals/blob/b2d8030693d7f5d16901e1fe124b8391a0d972dd/relations/sequence/evidence/mapping-benchmark.json) | 26,461–26,500 | 96,831–99,876 | 99,565–105,031 |
-| Cohesive, compiled typed construction | 32,406–32,433 | 243,322–256,947 | 295,811–302,139 |
+| [Compiled typed construction](https://github.com/cohesivesystems/cohesive-evals/blob/682637170811f96beb35f2383eaa5cd03a65ab1c/relations/sequence/evidence/mapping-benchmark.json) | 32,406–32,433 | 243,322–256,947 | 295,811–302,139 |
+| Cohesive, compiled integer input | 36,953–37,192 | 329,968–333,451 | 422,551–423,702 |
 
-With five warm-up samples the typed mapper averaged 298,975 rows/s at
-512 loads. Conventional C# averaged 2,418,363 rows/s (8.1× the throughput).
+With the standard five warm-up samples, 512 loads took 1.210 ms for Cohesive
+and 0.207 ms for conventional C# (5.8× the throughput), using
+the mean of the two process-median latencies.
+
+### Published integer input reader
+
+The [published SDK](https://github.com/cohesivesystems/cohesive/commit/df538c1cb4b0c8d598839dcd1600a98ad63eff63) reads
+non-nullable CLR `int` properties directly into the validated scalar slots as signed 64-bit
+observation values. Load Search uses this path for `Stop.Sequence`. A package-level
+probe compared five signed boundary values with canonical observations and verified
+direct and deferred results for three region selections after replacing a source stop.
+
+The [warm benchmark](evidence/mapping-int-input.json) rotated each implementation through
+three launch positions in fresh Release processes. Each process warmed up for 40 samples
+and timed nine samples per size. The warm columns give the range of the three process medians.
+Allocation is the mean of the process medians for the full service call. The
+[first-call benchmark](evidence/mapping-int-first-call.json) timed one call in each fresh
+process after input creation, including lazy initialization and JIT on the execution path.
+
+| Implementation | Warm ms, 1 load | Warm ms, 64 loads | Warm ms, 512 loads | KiB per 512 loads | First call median ms, 512 loads |
+|---|---:|---:|---:|---:|---:|
+| Previous Cohesive SDK | 0.0139–0.0169 | 0.119–0.139 | 0.794–0.942 | 1,202 | 374.25 |
+| Published integer reader | 0.0096–0.0119 | 0.068–0.081 | 0.462–0.512 | 974 | 374.71 |
+| Conventional C# | 0.0009–0.0010 | 0.025–0.026 | 0.197–0.207 | 295 | 2.13 |
+
+At 512 loads the published reader reduced mean warm call time by 43.7%
+and allocated 19.0% fewer bytes than the preceding
+SDK with byte-identical application C#. Conventional delivered 2.36× the warm
+throughput of the new SDK. Each timed call maps preloaded data with an unset region,
+optional equipment and ordered stops. Database and HTTP operations and requests for
+detailed evidence are outside the timed interval.
 
 ### Compiled DTO construction
+
+These earlier measurements compare the typed DTO compiler at `5e32033a` with the preceding nested-observation mapper.
 
 The [matched comparison](evidence/mapping-typed-construction.json) ran three fresh Release
 processes per implementation, rotating each through all three launch positions. Each process
@@ -242,7 +274,7 @@ for the Load Search plan and direct mapping for every input size.
 |---|---:|---:|---:|---:|---:|
 | Conventional C# | 1,041,798–1,094,017 | 2,309,344–2,519,065 | 2,401,642–2,505,199 | 0.204–0.213 | 295 |
 | Previous Cohesive, nested observations | 23,151–24,134 | 188,103–195,187 | 235,211–249,619 | 2.051–2.177 | 2,650 |
-| Current Cohesive, typed construction | 70,869–76,992 | 522,649–552,990 | 624,311–651,210 | 0.786–0.820 | 1,202 |
+| Cohesive, typed construction at `5e32033a` | 70,869–76,992 | 522,649–552,990 | 624,311–651,210 | 0.786–0.820 | 1,202 |
 
 At 512 loads, typed construction improved warm throughput by 2.63× and reduced
 whole-call allocations by 54.6%. Conventional delivered 3.9× the throughput of
@@ -272,7 +304,7 @@ stops after stopping the timer. Raw first-call ticks and allocations are retaine
 |---|---:|---:|---:|
 | Conventional C# | 1.89 | 1.91 | 2.11 |
 | Previous Cohesive | 359.5 | 360.9 | 366.5 |
-| Current Cohesive | 368.6 | 371.6 | 362.6 |
+| Cohesive at `5e32033a` | 368.6 | 371.6 | 362.6 |
 
 At 512 loads, the previous and current SDK first-call ranges overlap. Most of the
 new mapper’s measured benefit appears on repeated calls. The cold measurement

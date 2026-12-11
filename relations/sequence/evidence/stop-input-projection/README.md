@@ -38,7 +38,7 @@ The [prototype](int32.patch) compiled a non-nullable CLR `int` property into the
 existing `ObservationValue.FromInt64` representation with exact widening. Both
 the generic and compiled paths use that integer representation. The existing
 slot validator, snapshot ownership, identity checks, fallback and deferred
-evaluation remained in use. The SDK pin for the sequence is the published build.
+evaluation remained in use. This experiment used the preceding SDK pin. The [published-reader benchmark](../../README.md#published-integer-input-reader) reports measurements after adoption.
 
 | Whole service, 512 loads | Mean ms/call | Range of process medians, ms | Mean KiB/call |
 |---|---:|---:|---:|
