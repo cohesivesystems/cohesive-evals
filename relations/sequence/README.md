@@ -208,18 +208,34 @@ ticks from two fresh processes per condition, with the launch order reversed
 on the second repetition. It measures the in-memory search mapper including
 relationship resolution and DTO assembly. The run validates identical outputs
 before and after timing each input size. The table shows the range of the
-two process medians in rows per second. The [prior run](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json)
-used the manual adapter at step 6.
+two process medians in rows per second. Earlier runs used the
+[manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json)
+and [indexed traversal without reuse](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json).
+The two indexed revisions have identical application C# at every checkpoint.
 
-| Loads per call | Conventional, current | Cohesive, prior | Cohesive, current |
-|---:|---:|---:|---:|
-| 1 | 1,052,686–1,089,941 | 5,002–5,125 | 503–526 |
-| 64 | 2,503,667–2,575,556 | 4,840–4,877 | 3,460–3,848 |
-| 512 | 2,420,569–2,511,084 | 747–749 | 637–684 |
+| Loads per call | Conventional, current | Cohesive, manual | Indexed before reuse | Indexed with reuse |
+|---:|---:|---:|---:|---:|
+| 1 | 979,123–994,416 | 5,002–5,125 | 503–526 | 2,387–2,523 |
+| 64 | 2,413,671–2,446,834 | 4,840–4,877 | 3,460–3,848 | 3,929–3,941 |
+| 512 | 2,376,333–2,401,878 | 747–749 | 637–684 | 643.7–644.1 |
 
-The shorter reference lost throughput at all three sizes. The largest relative
-loss was for single loads, where throughput fell about 90%. A preliminary run
-overlapped other checks and showed the same direction. The recorded run was
-repeated separately. These measurements compare complete implementations on
-one host. Profiling is needed to separate per-call setup from traversal,
-validation and materialization costs.
+The SDK reuses the default placement and physical plan across calls with the
+same request, limits and identity conventions. Each call still builds its own
+indexes. Comparing the means of the two process medians, single-load throughput
+rose 4.8× and throughput at 64 loads rose 7.7%. At 512 loads the ranges overlap
+and the mean fell 2.6%. All three sizes remain slower than the manual adapter.
+These are descriptive measurements on one host.
+
+### Single-load warm-up sensitivity
+
+Elapsed times declined across the nine measured samples in both optimized
+processes. A [separate diagnostic](evidence/single-load-warmup.json) used the
+same Release mapper and output checks with two changes in a temporary copy of
+[MappingBenchmark.cs](../oracle/load-search-mapping/src/LoadSearch.Oracle/MappingBenchmark.cs).
+It measured size 1 alone and increased warm-up from 5 to 40 samples of 512 calls.
+The manual and optimized versions each ran twice in opposite order, with a
+single process for the previous indexed version between those pairs.
+
+The medians were 13,749–13,811 rows/s for the manual adapter, 524 for indexed
+traversal before reuse and 7,728–7,784 with reuse. The gap depends on warm-up
+duration. Keep these diagnostic samples separate from the standard results.
