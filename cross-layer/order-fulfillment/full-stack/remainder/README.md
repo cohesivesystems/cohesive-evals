@@ -63,3 +63,5 @@ python3.13 rollback.py "$conventional" conventional "$out/conventional-second.js
 ```
 
 Omit `--second-write` to repeat the deferred-commit fault. The evaluator builds the stale writer separately from the candidate application.
+
+The [additive schema qualification](additive-schema/README.md) tests the cancellation counter on a fresh database, the archived pre-cancellation order, repeat deployment and drift.
