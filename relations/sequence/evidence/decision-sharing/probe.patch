@@ -1,0 +1,101 @@
+--- a/workspace/src/LoadSearch.Application/LoadSearchService.cs
++++ b/workspace/src/LoadSearch.Application/LoadSearchService.cs
+@@ -42,6 +42,8 @@
+             .WithRequirementGapPolicy(GapPolicy)
+             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
+             .AsTask().GetAwaiter().GetResult();
++        AppContext.SetData("execution-snapshot", outcome.PhysicalExecution);
++        AppContext.SetData("application-policy", GapPolicy);
+         var execution = outcome.Result ?? throw new InvalidOperationException("Acquisition failed.");
+         if (execution.Status != RelationQueryExecutionStatus.Succeeded)
+         {
+--- a/oracle/MappingBenchmark.cs
++++ b/oracle/MappingBenchmark.cs
+@@ -1,3 +1,7 @@
++using Cohesive.Model;
++using Cohesive.Relations.Acquisition;
++using Cohesive.Relations.Diagnostics;
++using Cohesive.Relations.Execution;
+ using System.Diagnostics;
+ using System.Runtime;
+ using System.Runtime.InteropServices;
+@@ -14,19 +18,68 @@
+     public static int Run()
+     {
+         var service = new LoadSearchService();
+-        var workloads = new[] { 1, 64, 512 }.Select(size => Measure(service, size)).ToArray();
+-        Console.WriteLine(JsonSerializer.Serialize(new
++        Verify(service.Execute(CreateInput(512)), 512);
++        var snapshot = (RelationQueryPhysicalExecutionResult)AppContext.GetData("execution-snapshot")!;
++        var original = snapshot.Evidence!;
++        var plan = snapshot.Request.Plan;
++        var evidence = new RelationQueryRuntimeEvidence(new("policy-profile"), plan, original.Completeness,
++            original.Sources, original.Fields, original.Traversals, original.Parameters, original.Capabilities,
++            original.ConversionFailures, original.CollectionOccurrences);
++        var app = (IRelationRequirementGapPolicy)AppContext.GetData("application-policy")!;
++        var selected = Environment.GetEnvironmentVariable("PROBE_POLICY")!;
++        var distinct = new RelationRequirementGapPolicy(new("probe/different-output"), RelationRequirementGapPolicySource.Explicit,
++            (gap, impact) => impact.Output.Field?.Path.ToString() == "slot_2"
++                ? new(new(RelationRequirementGapDispositionKind.SubstituteDefault,
++                    ObservationValue.FromString(gap.Occurrence?.ObservationIdentity ?? "unknown")), RelationRequirementGapReportingKind.Suppress)
++                : app.Decide(gap, impact));
++        var policy = selected == "default" ? RelationRequirementGapPolicy.Conventional : selected == "custom" ? distinct : app;
++        var count = 0;
++        var counted = new RelationRequirementGapPolicy(policy.Id, policy.Source, (gap, impact) =>
+         {
+-            runtime = RuntimeInformation.FrameworkDescription,
+-            operatingSystem = RuntimeInformation.OSDescription,
+-            architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+-            processors = Environment.ProcessorCount,
+-            serverGc = GCSettings.IsServerGC,
+-            stopwatchFrequency = Stopwatch.Frequency,
+-            warmupSamples = WarmupSamples,
+-            workloads
+-        }));
++            count++;
++            return policy.Decide(gap, impact);
++        });
++        var interpreter = new RelationQueryInMemoryInterpreter();
++        foreach (var feature in new[] { "UseCompiledProjection", "ReuseValidatedEvidence" })
++            typeof(RelationQueryInMemoryInterpreter).GetProperty(feature, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(interpreter,true);
++        var initial = RelationRequirementGapAnalyzer.Analyze(plan, evidence, counted);
++        var decisionCount = initial.Decisions.Length;
++        if (count != decisionCount) throw new Exception("Incorrect policy callback count");
++        var example = initial.Gaps[0];
++        var trace = initial.Decisions.Where(d => d.Gap==example.Id).Select(d => new {
++            field=d.Impact.Output.Field?.Path.ToString(), effect=d.Impact.Effect.ToString(),
++            required=d.Impact.Requirement.ToString(), disposition=d.Disposition.Kind.ToString(),
++            severity=d.Severity.ToString(), reporting=d.Reporting.ToString() }).ToArray();
++        var request = new RelationQueryExecutionRequest(plan, evidence, policy);
++        var reference = interpreter.Execute(request);
++        var payload = new {
++            status=reference.Status, analyzed=initial.Decisions, active=reference.RequirementGapAnalysis.Decisions,
++            reference.Diagnostics, rows=reference.Relation?.Rows.Select(r => new {r.Value,r.Identity,r.Root,r.InputOccurrences,r.UnresolvedGaps}) };
++        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
++        var read = Environment.GetEnvironmentVariable("PROBE_READ") == "1";
++        void RunCall()
++        {
++            var result = interpreter.Execute(request);
++            if (result.Status != reference.Status || result.Relation?.Rows.Length != reference.Relation?.Rows.Length) throw new Exception("Unexpected execution result");
++            if (read) GC.KeepAlive(result.RequirementGapAnalysis.Decisions);
++        }
++        for (int i=0;i<50;i++) RunCall();
++        var times=new long[24]; var allocated=new long[times.Length];
++        for (int i=0;i<times.Length;i++)
++        {
++            var before=GC.GetAllocatedBytesForCurrentThread();
++            var start=Stopwatch.GetTimestamp();
++            RunCall();
++            times[i]=Stopwatch.GetTimestamp()-start;
++            allocated[i]=GC.GetAllocatedBytesForCurrentThread()-before;
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new {selected,read,digest,status=reference.Status.ToString(),rows=reference.Relation?.Rows.Length,
++            gaps=initial.Gaps.Length,activeGaps=reference.RequirementGapAnalysis.Gaps.Length,
++            activeDecisions=reference.RequirementGapAnalysis.Decisions.Length,decisionCount,callbackCount=count,
++            root=example.Occurrence?.ObservationIdentity,cause=example.Cause.ToString(),input=example.Input.Id.Value,trace,
++            frequency=Stopwatch.Frequency,times,allocated}));
+         return 0;
++
+     }
+ 
+     static object Measure(LoadSearchService service, int size)
