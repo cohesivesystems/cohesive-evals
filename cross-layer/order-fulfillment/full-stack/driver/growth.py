@@ -310,6 +310,56 @@ def server_report(*, sdk_lookup=False):
                 evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
 
 
+def ranked_lookup_report():
+    """Audit three unchanged ranked dispatches and identify receipt of the published MCP example."""
+    root = INTEGRATED.root.with_name("growth-06")
+    pins = read_json(root / "inputs.json")
+    baseline = INTEGRATED.root / "inputs.json"
+    previous = read_json(baseline)
+    if (pins["parentInputsSha256"] != sha(baseline) or pins["applicationSdk"] != previous["sdk"]
+            or (pins["tokenPolicy"], pins["limit"], pins["wallSeconds"]) != (GROWTH.name, GROWTH.limit, 2700)):
+        raise ValueError("Different ranked checkpoint or budget")
+    launch = read_json(root / "launch.json")
+    if (launch["packageSha256"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
+            or not launch["matchedPriorOptions"] or launch["verifiedFiles"] <= 0):
+        raise ValueError("Unverified MCP deployment")
+    before = {r["arm"]: r for r in read_json(INTEGRATED.root / "report.json")["sessions"] if r["task"] == "ranked"}
+    rows = []
+    for arm in ARMS:
+        folder = root / "ranked" / arm
+        dispatch = folder / "dispatch.json"
+        if not sha(dispatch) == pins["dispatchSha256"][arm] == sha(INTEGRATED.root / "ranked" / arm / dispatch.name):
+            raise ValueError(f"Changed dispatch for {arm}")
+        session = checked_session(root, "ranked", arm, previous["stages"]["ranked"],
+                                  HERE.parent / "ranked/task.md", GROWTH, BASE)
+        counts = measurements(folder, arm, session, GROWTH)
+        if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
+            raise ValueError("Changed MCP tool inventory")
+        calls = []
+        for event in trace_events(folder / "events.jsonl.gz"):
+            if event["method"] != "item/completed":
+                continue
+            item = event["params"]["item"]
+            if item["type"] != "mcpToolCall":
+                continue
+            call = dict(tool=item["tool"], status=item["status"])
+            if item["tool"] == "learn":
+                call["topic"] = item["arguments"].get("topic")
+                content = ((item.get("result") or {}).get("structuredContent") or {}).get("content", "")
+                call["receivedExample"] = hashlib.sha256(content.encode()).hexdigest() == pins["responseSha256"]
+            calls.append(call)
+        if len(calls) != counts["mcp"]:
+            raise ValueError("Inconsistent MCP call count")
+        output = session["usage"]["outputTokens"]
+        rows.append(dict(arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"], **counts,
+                         inputGrowth=counts["charged"] - output, output=output, previousCharge=before[arm]["charged"],
+                         calls=calls, grade=grade_summary(folder / "grade.json"),
+                         retainedCancellation=grade_summary(folder / "cancellation.json"),
+                         offline=read_json(folder / "offline.json"), submittedTests=submitted_result(folder),
+                         evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()}))
+    return dict(inputsSha256=sha(root / "inputs.json"), launchSha256=sha(root / "launch.json"), sessions=rows)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     trials = parser.add_mutually_exclusive_group()
@@ -320,13 +370,15 @@ if __name__ == "__main__":
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report"):
+    for name in ("compact-report", "sdk-report", "ranked-lookup-report"):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
+    elif args.action == "ranked-lookup-report":
+        dump(args.output, ranked_lookup_report())
     elif args.action in ("compact-report", "sdk-report"):
         dump(args.output, server_report(sdk_lookup=args.action == "sdk-report"))
     else:
