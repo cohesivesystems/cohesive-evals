@@ -208,39 +208,36 @@ ticks from two fresh processes per condition, with the launch order reversed
 on the second repetition. It measures the in-memory search mapper including
 relationship resolution and DTO assembly. The run validates identical outputs
 before and after timing each input size. The table shows the range of the
-two process medians in rows per second. Compare the
-[manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json),
-[indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json)
-and [plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json)
-with the current SDK. The last three Cohesive revisions have identical
-application C# at every checkpoint.
+two process medians in rows per second. Each revision uses the same workload.
+All indexed revisions have byte-identical application C# at every checkpoint.
 
-| Loads per call | Conventional, current | Cohesive, manual | Indexed traversal | With plan reuse | With plan reuse and indexed decisions |
-|---:|---:|---:|---:|---:|---:|
-| 1 | 910,425–995,060 | 5,002–5,125 | 503–526 | 2,387–2,523 | 2,261–2,427 |
-| 64 | 2,319,807–2,368,079 | 4,840–4,877 | 3,460–3,848 | 3,929–3,941 | 11,795–12,930 |
-| 512 | 2,302,635–2,417,232 | 747–749 | 637–684 | 643.7–644.1 | 13,052–13,343 |
+| Implementation | 1 load | 64 loads | 512 loads |
+|---|---:|---:|---:|
+| Conventional C#, current | 1,014,364–1,062,333 | 2,420,335–2,432,778 | 2,427,259–2,509,804 |
+| Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
+| [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
+| [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
+| [Indexed decisions](https://github.com/cohesivesystems/cohesive-evals/blob/ac0e9858d2355b4e24f83102b85cfeb4b8feafd0/relations/sequence/evidence/mapping-benchmark.json) | 2,261–2,427 | 11,795–12,930 | 13,052–13,343 |
+| Cohesive, current | 2,395–2,694 | 13,531–14,000 | 15,520–16,536 |
 
-The interpreter previously scanned every missing-data decision for every
-output row. It now looks up decisions by occurrence, includes global decisions
-and restores the original order. Small decision sets still use a direct scan.
-Comparing the means of the two process medians with the plan reuse revision,
-throughput rose 3.14× at 64 loads and 20.5× at 512. Single-load throughput
-fell 4.5% with overlapping ranges. Conventional C# remains faster across all
-three sizes. These are descriptive measurements on one host.
+The current SDK indexes earlier relationship outcomes by owner, shares
+dependency information across matching gaps and validates nested mappings once
+per batch. Comparing the means of process medians with the indexed decisions
+revision, throughput rose 8.5% at one load, 11.3% at 64 and 21.4% at 512.
+The single-load ranges overlap. At 512 loads conventional C# still processed
+about 154 times as many rows per second. These measurements describe one host.
 
-### Single-load warm-up sensitivity
+### Warm-up sensitivity
 
-Single-load sample times declined during the standard run. A
-[separate diagnostic](evidence/single-load-warmup.json) used the same Release
-mapper and output checks with two changes in a temporary copy of
-[MappingBenchmark.cs](../oracle/load-search-mapping/src/LoadSearch.Oracle/MappingBenchmark.cs).
-It measured size 1 alone and increased warm-up from 5 to 40 samples of 512 calls.
-The earlier comparison yielded 13,749–13,811 rows/s for the manual adapter,
-524 for indexed traversal before reuse and 7,728–7,784 with plan reuse.
+Earlier [single-load diagnostics](evidence/single-load-warmup.json) showed that
+timings can change substantially with warm-up. The [matched comparison](evidence/mapping-warmup.json)
+uses the previous and current Cohesive packages in fresh Release processes. The
+only change to the temporary copy of [MappingBenchmark.cs](../oracle/load-search-mapping/src/LoadSearch.Oracle/MappingBenchmark.cs)
+was increasing warm-up from 5 to 40 samples at each size. The second repetition
+reversed the launch order. These measurements stay separate from the standard run.
 
-The last four diagnostic processes compare the SDK before and after decision
-indexing in opposite launch orders. With the longer warm-up, the previous
-revision reached 7,726–7,775 rows/s and the current revision reached
-7,822–7,824 rows/s (+0.9% on average). The direction of the single-load change
-depends on warm-up. These samples are separate from the standard benchmark.
+| Loads per call | Previous rows/s | Current rows/s | Change in mean of process medians |
+|---:|---:|---:|---:|
+| 1 | 7,312–7,620 | 8,112–8,175 | +9.1% |
+| 64 | 17,756–18,562 | 22,127–22,338 | +22.4% |
+| 512 | 14,601–14,797 | 18,094–18,259 | +23.7% |
