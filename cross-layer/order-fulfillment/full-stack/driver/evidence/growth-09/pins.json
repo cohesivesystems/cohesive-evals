@@ -1,0 +1,62 @@
+{
+  "parent": "growth-08",
+  "parentInputsSha256": "cf257dfcc0bfe6aedbe39aeb03ac9d691cac4e7626941f1657babd851f4eeeae",
+  "sdk": {
+    "sourceRevision": "1271e64a0b2e7587b3f81edd36d992dd0868a217",
+    "tag": "eval-sdk-1271e64a",
+    "manifestSha256": "21b0a0ceb519778b37f754a2659f6bc3e7e94622e47a93b587135d303e4c3086",
+    "toolsSha256": "93897052c4e58e6e75dd32c806cb2066021adbbd3e90d4eddbd7db4ca4099d02"
+  },
+  "dispatchSha256": {
+    "conventional": "3fe5e8682b8f43e607233fbe2b4100e8b38ee69c6527935fc1c37648d026230f",
+    "cohesive": "96d9affb703a18d33180213263d1231c87afbb0679f3292e410ef7409ce87a61",
+    "cohesive-mcp": "73a21ea9c87939ac276da558d8499def79abda24335d612b14f2b3cc7b9d7ad4"
+  },
+  "exporter": {
+    "Fulfillment.Development.csproj": "f91b54b5ddd88936933891f8df8f65c35e672d196561615fad25b33b80d7f4f5",
+    "Program.cs": "12cc15d2b0838235410bd82512a2df96a8a1e47fdde3e6ec2f3efafd8ae06e37",
+    "packages.lock.json": "4cc340422e496af69adf42cb7d3499e4502767087903c1c8699f3f27ead0faa6"
+  },
+  "execServer": "f8fa755640761ebe3d235b3c0e2f71fabbce008194595e7ec3f5a1126ebcf93d",
+  "serverTreeSha256": "c4879d4d33c9a905a0fe5c9c70edb592e4564becca11fd8baa03c7d474cfc944",
+  "containerOptions": [
+    "docker",
+    "run",
+    "--rm",
+    "-i",
+    "--network",
+    "none",
+    "--read-only",
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--tmpfs",
+    "/tmp",
+    "-v",
+    "/tool:ro",
+    "-v",
+    "/work/artifacts:ro",
+    "-v",
+    "/work/src:ro",
+    "-v",
+    "/work/packages:ro",
+    "-v",
+    "/work/global.json:ro",
+    "-v",
+    "/work/Directory.Build.props:ro",
+    "-v",
+    "/work/NuGet.config:ro",
+    "-v",
+    "/work/Development:ro",
+    "-v",
+    "/work/dependency-manifest.json:ro",
+    "-v",
+    "/work/DEVELOPMENT.md:ro",
+    "mcr.microsoft.com/dotnet/aspnet@sha256:f1126d438ccc359f51cc6d4701a8deae513856cf10f5fe645d29ea6403dcac6b",
+    "dotnet",
+    "/tool/Cohesive.Adapters.Mcp.Development.dll",
+    "/work",
+    "artifacts/development.json"
+  ]
+}

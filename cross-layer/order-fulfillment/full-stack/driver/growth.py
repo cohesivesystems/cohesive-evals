@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import dataclass
 import hashlib
+import json
 from pathlib import Path
 import shutil
 
@@ -113,7 +114,7 @@ def discovery_evidence(events):
     return result
 
 
-def prepare(source, feed, out, trial=ORIGINAL):
+def prepare(source, feed, out, trial=ORIGINAL, *, server_feed=None):
     """Validate the prior sources, upgrade both native arms together and admit each cold workspace."""
     prior = read_json(BASE / "inputs.json")
     image = read_json(HERE / "evidence/environment-01/environment.json")["image"]
@@ -166,8 +167,8 @@ def prepare(source, feed, out, trial=ORIGINAL):
         if entry["arms"]["cohesive-mcp"] != dict(entry["arms"]["cohesive"], arm="cohesive-mcp"):
             raise ValueError("Different native inputs")
     verify_dependencies(plan, trial.stages)
-    prepare_tools(out / "remainder/cohesive/work", source / "tools/cohesive-mcp", feed, out / "tools",
-                  manifest_hash=trial.manifest, tools_hash=trial.tools)
+    prepare_tools(out / trial.stages[0] / "cohesive/work", source / "tools/cohesive-mcp", feed, out / "tools",
+                  manifest_hash=trial.manifest, tools_hash=trial.tools, server_feed=server_feed)
     if trial.exporter_patch:
         apply_patch(out / "tools/cohesive-mcp", trial.exporter_patch)
     plan["exporter"] = files(out / "tools/cohesive-mcp/Development")
@@ -175,6 +176,58 @@ def prepare(source, feed, out, trial=ORIGINAL):
     if trial != ORIGINAL:
         match_checkpoints(plan, trial)
     dump(out / "inputs.json", plan)
+
+
+def ranked_sdk_trial():
+    """Reuse the neutral packet and the published replay SDK without copying a solution."""
+    neutral = ROOT.with_name("growth-08")
+    pins = read_json(ROOT.with_name("growth-09") / "pins.json")
+    checked(neutral / "inputs.json", pins["parentInputsSha256"])
+    sdk = read_json(neutral / "typed-replay/manifest.json")["sdk"]
+    if pins["parent"] != neutral.name or pins["sdk"] != sdk:
+        raise ValueError("Unexpected ranked trial parent or SDK")
+    trial = Trial(neutral, sdk["sourceRevision"], sdk["manifestSha256"], sdk["toolsSha256"],
+                  ("ranked",), REPEAT.exporter_patch)
+    return trial, pins
+
+
+def verify_ranked_sdk_inputs(ready, trial, pins):
+    """Check staged bytes against the original dispatches and the preregistered dependency change."""
+    parent = read_json(trial.root / "inputs.json")
+    checked(ready / "ranked/task.md", parent["taskSha256"])
+    checked(ready / "tools/host-only/server/Cohesive.Adapters.Mcp.Development.dll", parent["serverDll"])
+    if files(ready / "tools/cohesive-mcp/Development") != pins["exporter"]:
+        raise ValueError("Changed semantic exporter")
+    for arm in ARMS:
+        prior = trial.root / "ranked" / arm / "dispatch.json"
+        dispatch = read_json(checked(prior, parent["dispatchSha256"][arm]))
+        seed = ready / "ranked/evidence" / arm
+        checked(seed / "database.dump", dispatch["databaseSha256"])
+        # Preserve every instruction and setting, including arm-specific refresh guidance.
+        # The expected hashes were frozen before dispatch, independently of the new build.
+        source = files(ready / "ranked" / arm / "work")
+        if arm == "conventional" and source != dispatch["source"]:
+            raise ValueError("Changed conventional control")
+        dispatch["source"] = source
+        encoded = (json.dumps(dispatch, indent=2) + "\n").encode()
+        if hashlib.sha256(encoded).hexdigest() != pins["dispatchSha256"][arm]:
+            raise ValueError(f"Changed ranked inputs for {arm}")
+
+
+def prepare_ranked_sdk(source, feed, server_feed, binary, out):
+    """Require cold isolation, original HTTP observations and the unchanged discovery treatment."""
+    trial, pins = ranked_sdk_trial()
+    parent = read_json(trial.root / "inputs.json")
+    checked(binary, pins["execServer"])
+    checked(trial.root / "ranked-task.md", parent["taskSha256"])
+    server = read_json(server_feed / "dependency-manifest.json")
+    if server["sourceRevision"] != parent["serverRevision"]:
+        raise ValueError("Different MCP release")
+    package = f"Cohesive.Adapters.Mcp.Development.{server['packageVersion']}.nupkg"
+    checked(server_feed / package, parent["serverPackage"])
+    prepare(source, feed, out, trial, server_feed=server_feed)
+    verify_ranked_sdk_inputs(out, trial, pins)
+    verify_starts(out, trial)
 
 
 def verify_starts(ready, trial=ORIGINAL):
@@ -396,12 +449,18 @@ if __name__ == "__main__":
     build = commands.add_parser("prepare")
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
+    ranked = commands.add_parser("prepare-ranked-sdk", help="Qualify the neutral task on the typed stock SDK")
+    for name in ("source", "feed", "server_feed", "binary", "out"):
+        ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
     for name in ("compact-report", "sdk-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
-    if args.action == "prepare":
+    if args.action == "prepare-ranked-sdk":
+        prepare_ranked_sdk(args.source.resolve(), args.feed.resolve(), args.server_feed.resolve(),
+                           args.binary.resolve(), args.out.resolve())
+    elif args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
     elif args.action in RANKED_REPORTS:
