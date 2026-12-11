@@ -14,19 +14,21 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 
 ## Application size
 
-[Per-file counts](evidence/application-loc.json) compare the previous PR revision
-`b9270ac` with the sequence using [Cohesive #635](https://github.com/cohesivesystems/cohesive/pull/646).
-The baseline is the prepared step 1 input. Each later row counts the completed reference.
+[Per-file counts](evidence/application-loc.json) compare the original sequence
+(`b9270ac`), the forward-only SDK update (`8c8163f`) and the inverse traversal
+update in [SDK PR #646](https://github.com/cohesivesystems/cohesive/pull/646).
+The baseline is the prepared step 1 input. Later rows count each completed reference.
+Savings are relative to the original Cohesive application.
 
-| Checkpoint | Conventional | Previous Cohesive | Updated Cohesive | Lines removed |
-|---|---:|---:|---:|---:|
-| Baseline | 105 | 363 | 187 | 176 |
-| Optional equipment | 106 | 385 | 205 | 180 |
-| EquipmentType | 111 | 389 | 210 | 179 |
-| Ordered stops | 128 | 422 | 422 | 0 |
-| Customer region | 203 | 508 | 508 | 0 |
-| HTTP pagination | 203 | 508 | 508 | 0 |
-| Dispatch notes | 236 | 542 | 542 | 0 |
+| Checkpoint | Conventional | Original Cohesive | Forward only | Forward and inverse | Lines saved |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 105 | 363 | 187 | 187 | 176 |
+| Optional equipment | 106 | 385 | 205 | 205 | 180 |
+| EquipmentType | 111 | 389 | 210 | 210 | 179 |
+| Ordered stops | 128 | 422 | 422 | 220 | 202 |
+| Customer region | 203 | 508 | 508 | 304 | 204 |
+| HTTP pagination | 203 | 508 | 508 | 304 | 204 |
+| Dispatch notes | 236 | 542 | 542 | 338 | 204 |
 
 At baseline, binding customer and equipment collections removes the 160-line evidence
 factory. The prepared mapping also replaces explicit compilation. The compiled plan
@@ -35,10 +37,11 @@ equivalence tests, including all six public probe scenarios. The previous baseli
 could reuse occurrence IDs for repeated references and raise REL3004. Indexed lookup
 preserves separate occurrences for each owner.
 
-Step 3 needs an inverse one-to-many relationship and nested assembly. The reference
-solution reintroduces the manual evidence adapter at that point. This costs 212 net
-application lines over step 2. The step 3–6 application sources match the previous
-references byte for byte. The initial saving therefore does not carry through the sequence.
+Step 3 now binds stops by parent with `BindChildren`. The SDK assembles each
+load's stop collection and the application sorts by sequence and ID. This adds
+10 lines over step 2, down from 212 when the application rebuilt the evidence
+adapter. The final reference uses 37.6% fewer lines than the original Cohesive
+version and still has 102 more lines than conventional C#.
 
 To reproduce, run the campaign replay below and prepare both step 1 inputs separately.
 Run `cloc --by-file --skip-uniqueness --include-ext=cs --json src` with cloc 2.08 inside
@@ -204,8 +207,19 @@ The [Release benchmark](evidence/mapping-benchmark.json) retains raw elapsed
 ticks from two fresh processes per condition, with the launch order reversed
 on the second repetition. It measures the in-memory search mapper including
 relationship resolution and DTO assembly. The run validates identical outputs
-before and after timing each input size. For 64 loads per call, the two
-process medians were 2.33–2.35 million rows/s for conventional C# and
-4.84–4.88 thousand rows/s for the current Cohesive reference. These are
-measurements of the pinned step 6 implementations on one host. This workload still
-uses the nested manual adapter and cannot estimate the speed of the indexed step 1–2 path.
+before and after timing each input size. The table shows the range of the
+two process medians in rows per second. The [prior run](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json)
+used the manual adapter at step 6.
+
+| Loads per call | Conventional, current | Cohesive, prior | Cohesive, current |
+|---:|---:|---:|---:|
+| 1 | 1,052,686–1,089,941 | 5,002–5,125 | 503–526 |
+| 64 | 2,503,667–2,575,556 | 4,840–4,877 | 3,460–3,848 |
+| 512 | 2,420,569–2,511,084 | 747–749 | 637–684 |
+
+The shorter reference lost throughput at all three sizes. The largest relative
+loss was for single loads, where throughput fell about 90%. A preliminary run
+overlapped other checks and showed the same direction. The recorded run was
+repeated separately. These measurements compare complete implementations on
+one host. Profiling is needed to separate per-call setup from traversal,
+validation and materialization costs.

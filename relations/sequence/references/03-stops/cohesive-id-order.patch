@@ -1,9 +1,9 @@
 diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index 30fe64a..e44643a 100644
+index ceeecd5..5811276 100644
 --- a/src/LoadSearch.Application/LoadSearchService.cs
 +++ b/src/LoadSearch.Application/LoadSearchService.cs
-@@ -56,8 +56,7 @@ public sealed class LoadSearchService : ILoadSearchService
-                 ?? throw new InvalidOperationException("A load search row cannot be null."))
+@@ -57,8 +57,7 @@ public sealed class LoadSearchService : ILoadSearchService
+         var results = relation.Materialize(outcome)
              .ToDictionary(static row => row.LoadId, static row => row with
              {
 -                Stops = row.Stops.OrderBy(static stop => stop.Sequence)
