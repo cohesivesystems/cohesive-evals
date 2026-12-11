@@ -209,7 +209,7 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 1,008,867–1,011,276 | 2,291,248–2,394,862 | 2,271,769–2,386,718 |
+| Conventional C#, current | 985,089–1,040,562 | 2,391,127–2,479,923 | 2,350,424–2,552,025 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -223,7 +223,25 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Compiled input validation](https://github.com/cohesivesystems/cohesive-evals/blob/12e449d32852706c9266b986b0d3c3c436901c83/relations/sequence/evidence/mapping-benchmark.json) | 41,077–41,124 | 472,180–479,270 | 661,410–664,845 |
 | [Opt-in result ordering](https://github.com/cohesivesystems/cohesive-evals/blob/819e673a5442d5e85d23232eb78685c20c9ca802/relations/sequence/evidence/mapping-benchmark.json) | 39,365–39,942 | 516,780–518,875 | 794,723–795,907 |
 | [Compiled field reads](https://github.com/cohesivesystems/cohesive-evals/blob/cdfb4f150296d1067a7a09595ed3d6fc9bb1ecb2/relations/sequence/evidence/mapping-benchmark.json) | 40,705–40,775 | 580,636–584,308 | 890,886–901,772 |
-| Cohesive, bound child index | 39,405–39,874 | 577,471–583,338 | 883,235–896,837 |
+| [Bound child index](https://github.com/cohesivesystems/cohesive-evals/blob/93b41341a7b99ab887e22c0ffd80e7228d45d233/relations/sequence/evidence/mapping-benchmark.json) | 39,405–39,874 | 577,471–583,338 | 883,235–896,837 |
+| Cohesive, pre-sized root collections | 41,883–42,266 | 582,287–594,283 | 912,148–919,623 |
+
+### Pre-sized root collections
+
+The [SDK](https://github.com/cohesivesystems/cohesive/commit/ab682e79dbf725a58db2068f9a3f4098fbed5251) pre-sizes the root snapshot and the ordinal identity set when the count is available without enumeration. The capacity is capped by the configured row limit. Iterators with unknown size grow both collections as rows arrive. The previous and updated SDKs ran byte-identical Load Search application sources, including the reference validation and empty-stop pass.
+
+The [warm benchmark](evidence/mapping-root-capacity-results.json) rotated the two SDKs and conventional C# through 18 fresh Release processes each. The table gives means of process medians, with 40 warm-up samples followed by nine timed samples for each input size. The [four-stop fixture](evidence/mapping-root-capacity-stress.json) used nine fresh processes per implementation. Both runs checked the result contents before and after timing.
+
+| Implementation | 1 load (ms) | 64 loads (ms) | 512 loads (ms) | KiB per 512 loads | Four-stop fixture, 512 loads (ms) |
+|---|---:|---:|---:|---:|---:|
+| Previous SDK, bound child index | 0.0098 | 0.051 | 0.266 | 630.6 | 0.317 |
+| Published SDK, pre-sized root collections | 0.0096 | 0.051 | 0.266 | 599.2 | 0.303 |
+| Conventional C# | 0.0009 | 0.026 | 0.199 | 294.7 | 0.234 |
+
+At 512 loads the new SDK took 1.34× as long as conventional C#, compared with 1.33× for the previous SDK in this run. Its mean latency changed by +0.2% and its allocation by -5.0%.
+Across the 18 paired rounds the new SDK was faster in 8. Median process times were 0.264 ms for the previous SDK and 0.266 ms for the new SDK.
+
+Pre-sizing saved 31.5 KiB per search on the standard fixture and 31.5 KiB on the four-stop fixture. With four stops on every other load, the published SDK was faster in 6 of nine paired rounds. A paired bootstrap across process rounds (10,000 resamples) gives approximate 95% intervals for microseconds saved per search of -9.6 to +8.4 on the standard fixture and -5.0 to +34.1 on the four-stop fixture.
 
 ### Bound child index
 
