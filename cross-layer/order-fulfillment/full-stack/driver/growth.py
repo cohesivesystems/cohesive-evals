@@ -423,34 +423,75 @@ def ranked_lookup_report(cohort, predecessor):
         expected["packet"] = GROWTH.prompt(packet.read_text()) + expected["packet"][len(old_prompt):]
         if read_json(dispatch) != expected:
             raise ValueError(f"Changed dispatch for {arm}")
-        session = checked_session(root, "ranked", arm, previous["stages"]["ranked"],
-                                  packet, GROWTH, BASE)
-        counts = measurements(folder, arm, session, GROWTH)
-        if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
-            raise ValueError("Changed MCP tool inventory")
-        calls = []
-        for event in trace_events(folder / "events.jsonl.gz"):
-            if event["method"] != "item/completed":
-                continue
-            item = event["params"]["item"]
-            if item["type"] != "mcpToolCall":
-                continue
-            call = dict(tool=item["tool"], status=item["status"])
-            if item["tool"] == "learn":
-                call["topic"] = item["arguments"].get("topic")
-                content = ((item.get("result") or {}).get("structuredContent") or {}).get("content", "")
-                call["receivedExample"] = hashlib.sha256(content.encode()).hexdigest() == pins["responseSha256"]
-            calls.append(call)
-        if len(calls) != counts["mcp"]:
-            raise ValueError("Inconsistent MCP call count")
-        output = session["usage"]["outputTokens"]
-        rows.append(dict(arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"], **counts,
-                         inputGrowth=counts["charged"] - output, output=output, previousCharge=before[arm]["charged"],
-                         calls=calls, grade=grade_summary(folder / "grade.json"),
-                         retainedCancellation=grade_summary(folder / "cancellation.json"),
-                         offline=read_json(folder / "offline.json"), submittedTests=submitted_result(folder),
-                         evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()}))
+        rows.append(ranked_measurements(root, arm, previous["stages"]["ranked"], packet, pins,
+                                        before[arm]["charged"]))
     return dict(inputsSha256=sha(root / "inputs.json"), launchSha256=sha(root / "launch.json"), sessions=rows)
+
+
+def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
+    """Reconcile a frozen dispatch with its trace, tool responses, independent grades and prior charge."""
+    folder = root / "ranked" / arm
+    session = checked_session(root, "ranked", arm, plan, packet, GROWTH, BASE)
+    counts = measurements(folder, arm, session, GROWTH)
+    if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
+        raise ValueError("Changed MCP tool inventory")
+    calls = []
+    for event in trace_events(folder / "events.jsonl.gz"):
+        if event["method"] != "item/completed":
+            continue
+        item = event["params"]["item"]
+        if item["type"] != "mcpToolCall":
+            continue
+        call = dict(tool=item["tool"], status=item["status"])
+        if item["tool"] == "learn":
+            call["topic"] = item["arguments"].get("topic")
+            content = ((item.get("result") or {}).get("structuredContent") or {}).get("content", "")
+            call["receivedExample"] = hashlib.sha256(content.encode()).hexdigest() == pins["responseSha256"]
+        calls.append(call)
+    if len(calls) != counts["mcp"]:
+        raise ValueError("Inconsistent MCP call count")
+    output = session["usage"]["outputTokens"]
+    return dict(
+        arm=arm, stop=session["stop"], seconds=session["elapsedSeconds"], **counts,
+        inputGrowth=counts["charged"] - output, output=output, previousCharge=previous_charge,
+        calls=calls, grade=grade_summary(folder / "grade.json"),
+        retainedCancellation=grade_summary(folder / "cancellation.json"),
+        offline=read_json(folder / "offline.json"), submittedTests=submitted_result(folder),
+        evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()},
+    )
+
+
+def ranked_sdk_report():
+    """Compare the typed SDK trial with the original neutral sessions under their pinned dispatches."""
+    trial, pins = ranked_sdk_trial()
+    root = trial.root.with_name("growth-09")
+    parent = read_json(trial.root / "inputs.json")
+    inputs = read_json(root / "inputs.json")
+    match_checkpoints(inputs, trial)
+    verify_dependencies(inputs, trial.stages)
+    if (inputs["sdk"], inputs["manifest"], inputs["tools"]) != (trial.sdk, trial.manifest, trial.tools):
+        raise ValueError("Unexpected ranked SDK release")
+    if inputs["server"] != parent["serverDll"] or inputs["exporter"] != pins["exporter"]:
+        raise ValueError("Unexpected semantic server or exporter")
+    packet = checked(trial.root / "ranked-task.md", parent["taskSha256"])
+    before = ranked_lookup_report("growth-08", "growth-07")
+    if before != read_json(trial.root / "report.json"):
+        raise ValueError("Original neutral report did not reproduce")
+    plan = inputs["stages"]["ranked"]
+    if set(inputs["stages"]) != {"ranked"} or plan["example"] != "Offline checks passed.":
+        raise ValueError("Missing ranked starter qualification")
+    rows = []
+    for previous in before["sessions"]:
+        arm = previous["arm"]
+        folder = root / "ranked" / arm
+        checked(folder / "dispatch.json", pins["dispatchSha256"][arm])
+        row = ranked_measurements(root, arm, plan, packet, parent, previous["charged"])
+        # The additional scenario starts from its own restore and never changes the primary grade.
+        row["exclusions"] = grade_summary(folder / "exclusions.json")
+        row["previousExclusions"] = grade_summary(root / "previous-exclusions" / f"{arm}.json")
+        rows.append(row)
+    return dict(inputsSha256=sha(root / "inputs.json"), pinsSha256=sha(root / "pins.json"),
+                previousReportSha256=sha(trial.root / "report.json"), sessions=rows)
 
 
 if __name__ == "__main__":
@@ -466,7 +507,7 @@ if __name__ == "__main__":
     for name in ("source", "feed", "server_feed", "binary", "out"):
         ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report", *RANKED_REPORTS):
+    for name in ("compact-report", "sdk-report", "ranked-sdk-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -476,6 +517,8 @@ if __name__ == "__main__":
     elif args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
+    elif args.action == "ranked-sdk-report":
+        dump(args.output, ranked_sdk_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
