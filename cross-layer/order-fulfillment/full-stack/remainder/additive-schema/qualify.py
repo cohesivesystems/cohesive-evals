@@ -63,7 +63,8 @@ def qualify(work):
         with carried_database(host, archive / "database.dump", digest) as db:
             before = row(db)
             equal("v1/no-counter", "cancelled_units" in before, False)
-            equal("v1/order-stock-versions", versions(db), [4, 0])
+            initial_versions = versions(db)
+            equal("v1/order-stock-versions", initial_versions, [4, 0])
             admission(host, db, "orders", "v1", "postgres.schema.columnMismatch")
             equal("v1/validation-preserves-order", row(db), before)
             query(db, "orders", migration)
@@ -85,8 +86,12 @@ def qualify(work):
             equal("redeploy/all-fields", row(db), cancelled)
             with serve(host):
                 equal("duplicate/http", http(host, "cancel-remainder"), (200, balance(final)))
-                equal("duplicate/stock", get(host, "/inventory/widget")[1]["available"], final.available)
-            equal("duplicate/versions", versions(db), [5, 1])
+                stock = get(host, "/inventory/widget")[1]["available"]
+                equal("duplicate/stock", stock, final.available)
+            final_order = row(db)
+            equal("duplicate/all-fields", final_order, cancelled)
+            final_versions = versions(db)
+            equal("duplicate/versions", final_versions, [5, 1])
             query(db, "orders", "CREATE DATABASE fresh")
             fresh = CONNECTION.replace("Database=orders", "Database=fresh")
             command(host, "sh", "-ec", 'printf "%s" "$1" > /tmp/seed.json', "sh", json.dumps(
@@ -99,8 +104,8 @@ def qualify(work):
             drift = qualify_drift(host, db, migration)
     return dict(kind="passed", databaseSha256=digest, applicationLockSha256=hashlib.sha256(
         (work / "src/Fulfillment.Application/packages.lock.json").read_bytes()).hexdigest(),
-        legacyOrder=before, upgradedOrder=upgraded, afterRedeployAndDuplicate=cancelled,
-        stockAfterDuplicate=final.available, versionsBefore=[4, 0], versionsAfter=[5, 1],
+        legacyOrder=before, upgradedOrder=upgraded, afterRedeployAndDuplicate=final_order,
+        stockAfterDuplicate=stock, versionsBefore=initial_versions, versionsAfter=final_versions,
         freshCounter=int(fresh_counter), drift=drift)
 
 
