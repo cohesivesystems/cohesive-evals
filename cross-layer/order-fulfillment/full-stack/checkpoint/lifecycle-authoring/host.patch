@@ -1,0 +1,138 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -1,3 +1,4 @@
++using static Fulfillment.Application.OrderStatus;
+ using System.Text.Json.Serialization;
+ using Cohesive.Transitions.Authoring;
+ using Cohesive.Transitions.Model;
+@@ -25,8 +26,7 @@
+     public FulfillmentDomain() : base(revision: "6")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+-            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
++        DiscoverHandles(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding));
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+         OrderTransitions = new(Orders, lifecycle);
+@@ -43,11 +43,11 @@
+     public ReservationTransitions ReservationTransitions { get; }
+ 
+     /// <summary>Canonical order state authority.</summary>
+-    public DomainEntity<Order> Orders { get; }
++    public DomainEntity<Order> Orders { get; private set; } = null!;
+     /// <summary>Canonical inventory state authority.</summary>
+-    public DomainEntity<InventoryItem> Inventory { get; }
++    public DomainEntity<InventoryItem> Inventory { get; private set; } = null!;
+     /// <summary>Canonical reservation state authority.</summary>
+-    public DomainEntity<Reservation> Reservations { get; }
++    public DomainEntity<Reservation> Reservations { get; private set; } = null!;
+     /// <summary>Reservation-to-order semantic reference, reusable by queries and later processes.</summary>
+     public RelationQueryExpressionRelationship<Reservation, Order> ReservationOrder { get; }
+     /// <summary>Reservation-to-inventory semantic reference.</summary>
+@@ -142,28 +142,22 @@
+     public OrderLifecycle()
+     {
+         var machine = Machine.Define("order.lifecycle", "1");
+-        var draft = machine.State(nameof(OrderStatus.Draft)).Initial();
+-        var submitted = machine.State(nameof(OrderStatus.Submitted));
+-        var packed = machine.State(nameof(OrderStatus.Packed));
+-        var cancelled = machine.State(nameof(OrderStatus.Cancelled));
+-        var shipped = machine.State(nameof(OrderStatus.Shipped)).Final();
+-        ChangeHold = machine.Edge("change-hold").From(packed).To(packed);
++        var states = machine.EnumStates(OrderStatus.Draft, finals: [OrderStatus.Shipped]);
++        ChangeHold = machine.Edge("change-hold").From(states[Packed]).To(states[Packed]);
+         Ship = machine.Action("ship");
+-        Ship.Edge().From(packed).To(shipped).When((Order order, ShipQuantity input) => input.Quantity == order.Remaining);
+-        Ship.Edge("partial").From(packed).To(packed).When((Order order, ShipQuantity input) => input.Quantity < order.Remaining);
+-        Submit = machine.Edge("submit").From(draft).To(submitted);
++        Ship.Edge().From(states[Packed]).To(states[Shipped]).When((Order order, ShipQuantity input) => input.Quantity == order.Remaining);
++        Ship.Edge("partial").From(states[Packed]).To(states[Packed]).When((Order order, ShipQuantity input) => input.Quantity < order.Remaining);
++        Submit = machine.Edge("submit").From(states[Draft]).To(states[Submitted]);
+         Cancel = machine.Action("cancel");
+-        Cancel.Edge().From(draft).To(cancelled);
+-        Cancel.Edge("cancel-again").From(cancelled).To(cancelled);
++        Cancel.Edge().From(states[Draft]).To(states[Cancelled]);
++        Cancel.Edge("cancel-again").From(states[Cancelled]).To(states[Cancelled]);
+         Pack = machine.Action("pack");
+-        Pack.Edge().From(submitted).To(packed);
+-        Pack.Edge("pack-again").From(packed).To(packed);
++        Pack.Edge().From(states[Submitted]).To(states[Packed]);
++        Pack.Edge("pack-again").From(states[Packed]).To(states[Packed]);
+         Unpack = machine.Action("unpack");
+-        Unpack.Edge().From(packed).To(submitted);
+-        Unpack.Edge("unpack-again").From(submitted).To(submitted);
+-        Binding = new MachineDiscriminatorBinding<Order, OrderStatus>(machine.Build(), order => order.Status)
+-            .Map(shipped, OrderStatus.Shipped).Map(draft, OrderStatus.Draft).Map(submitted, OrderStatus.Submitted)
+-            .Map(packed, OrderStatus.Packed).Map(cancelled, OrderStatus.Cancelled);
++        Unpack.Edge().From(states[Packed]).To(states[Submitted]);
++        Unpack.Edge("unpack-again").From(states[Submitted]).To(states[Submitted]);
++        Binding = states.Bind((Order order) => order.Status);
+     }
+ }
+ 
+@@ -180,9 +174,8 @@
+ 
+     public OrderTransitions(DomainEntity<Order> orders, OrderLifecycle lifecycle)
+     {
+-        Cancel = orders.Transition<CancellationOutcome>(new("example/order/cancel"), new("3"), t => t
+-            .Move(lifecycle.Cancel, (_, _) => CancellationOutcome.NotCancellable)
+-            .Return(CancellationOutcome.Cancelled));
++        Cancel = orders.OnAction(lifecycle.Cancel, (_, _) => CancellationOutcome.NotCancellable,
++            CancellationOutcome.Cancelled, revision: new("3"));
+         ChangeHold = orders.Transition<HoldSetting, bool>(new("example/order/change-hold"), new("1"), t => t
+             .Move(lifecycle.ChangeHold, (_, _) => false)
+             .Set(new("hold/set"), order => order.ShippingHold, (_, input) => input.Held)
+@@ -193,10 +186,8 @@
+             .Move(lifecycle.Ship, (_, _) => false)
+             .Set(new("ship/remaining"), order => order.Remaining, (order, input) => order.Remaining - input.Quantity)
+             .Return(true));
+-        Pack = orders.Transition<bool>(new("example/order/pack"), new("3"), t => t
+-            .Move(lifecycle.Pack, (_, _) => false).Return(true));
+-        Unpack = orders.Transition<bool>(new("example/order/unpack"), new("3"), t => t
+-            .Move(lifecycle.Unpack, (_, _) => false).Return(true));
++        Pack = orders.OnAction(lifecycle.Pack, (_, _) => false, true, revision: new("3"));
++        Unpack = orders.OnAction(lifecycle.Unpack, (_, _) => false, true, revision: new("3"));
+         Submit = orders.Transition<SubmitOrderResult>(new("example/order/submit"), new("7"), t => t
+             .Requires(order => order.Status != OrderStatus.Cancelled, order => new SubmitOrderResult(order.Status, SubmissionOutcome.OrderCancelled, FulfillmentOutcome.OrderCancelled))
+             .Move(lifecycle.Submit, (order, _) => new SubmitOrderResult(order.Status, SubmissionOutcome.NotDraft, FulfillmentOutcome.OrderRejected))
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -112,28 +112,23 @@
+         var commands = app.MapGroup("").AddEndpointFilter(RetryConcurrentOrderCommand);
+         commands.MapEntityApi<Order>(domain.Orders.Definition, orders, "local", bindings =>
+         {
++            var lifecycle = bindings.Group("/orders/{id}",
++                state => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())),
++                code => TypedResults.Conflict(new ErrorResponse(code)));
+             foreach (var (name, path, held) in new[] { ("Hold", "hold", true), ("Release", "release", false) })
+-                bindings.Transition(name, "/orders/{id}/" + path, domain.OrderTransitions.ChangeHold)
++                lifecycle.Transition(name, path, domain.OrderTransitions.ChangeHold)
+                     .Input(_ => new HoldSetting(held))
+                     .OnApplied((order, _) => TypedResults.Ok(ShippingState.From(order)))
+                     .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("NotPacked")));
+-            bindings.Transition("Cancel", "/orders/{id}/cancel", domain.OrderTransitions.Cancel)
+-            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+-            .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotCancellable")));
+-            bindings.Transition("Pack", "/orders/{id}/pack", domain.OrderTransitions.Pack)
+-            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+-            .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotPackable")));
+-            bindings.Transition("Unpack", "/orders/{id}/unpack", domain.OrderTransitions.Unpack)
+-            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+-            .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("OrderNotUnpackable")));
+-            bindings.Transition("Submit", "/orders/{id}/submit", domain.OrderTransitions.Submit)
+-            .OnApplied((state, _) => TypedResults.Ok(new OrderSummary(state.Id, state.Status.ToString())))
+-            .OnRejected(result => TypedResults.Conflict(new ErrorResponse(result.Outcome switch
++            lifecycle.Command("Cancel", "cancel", domain.OrderTransitions.Cancel, "OrderNotCancellable");
++            lifecycle.Command("Pack", "pack", domain.OrderTransitions.Pack, "OrderNotPackable");
++            lifecycle.Command("Unpack", "unpack", domain.OrderTransitions.Unpack, "OrderNotUnpackable");
++            lifecycle.Command("Submit", "submit", domain.OrderTransitions.Submit, result => result.Outcome switch
+             {
+                 SubmissionOutcome.OrderCancelled => "OrderCancelled",
+                 SubmissionOutcome.NotDraft => "OrderNotDraft",
+                 _ => throw new InvalidOperationException("Unexpected submission rejection.")
+-            })));
++            });
+         });
+     }
+ 

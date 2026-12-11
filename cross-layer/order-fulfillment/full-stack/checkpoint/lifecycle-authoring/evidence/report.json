@@ -1,0 +1,79 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "conventional": {
+      "assertions": [
+        "retained-offline-sequences",
+        "pack",
+        "hold",
+        "ship-held",
+        "restart-held",
+        "release",
+        "ship-one",
+        "ship-final-two"
+      ],
+      "lifecycleRoutes": [
+        "Draft-submit",
+        "Draft-cancel",
+        "Draft-pack",
+        "Draft-unpack",
+        "Submitted-submit",
+        "Submitted-cancel",
+        "Submitted-pack",
+        "Submitted-unpack",
+        "Packed-submit",
+        "Packed-cancel",
+        "Packed-pack",
+        "Packed-unpack",
+        "Cancelled-submit",
+        "Cancelled-cancel",
+        "Cancelled-pack",
+        "Cancelled-unpack",
+        "missing-submit",
+        "missing-cancel",
+        "missing-pack",
+        "missing-unpack"
+      ],
+      "paths": 130,
+      "invariantReport": "conventional-invariants/report.json"
+    },
+    "cohesive": {
+      "assertions": [
+        "retained-offline-sequences",
+        "pack",
+        "hold",
+        "ship-held",
+        "restart-held",
+        "release",
+        "ship-one",
+        "ship-final-two"
+      ],
+      "lifecycleRoutes": [
+        "Draft-submit",
+        "Draft-cancel",
+        "Draft-pack",
+        "Draft-unpack",
+        "Submitted-submit",
+        "Submitted-cancel",
+        "Submitted-pack",
+        "Submitted-unpack",
+        "Packed-submit",
+        "Packed-cancel",
+        "Packed-pack",
+        "Packed-unpack",
+        "Cancelled-submit",
+        "Cancelled-cancel",
+        "Cancelled-pack",
+        "Cancelled-unpack",
+        "missing-submit",
+        "missing-cancel",
+        "missing-pack",
+        "missing-unpack"
+      ],
+      "paths": 130,
+      "invariantReport": "cohesive-invariants/report.json"
+    }
+  }
+}

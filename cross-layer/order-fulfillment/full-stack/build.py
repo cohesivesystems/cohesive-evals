@@ -18,15 +18,25 @@ def overlay(folder, patch):
     subprocess.run(['git', 'apply', str(patch)], cwd=folder, check=True)
 
 
-def build(output, evolved=False, *, relock=False, shippable=False, typed_host=False):
+CHECKPOINT_PATCHES = {
+    'typed-host': ('typed-host',),
+    'lifecycle-authoring': ('typed-host', 'lifecycle-authoring'),
+}
+
+
+def build(output, evolved=False, *, relock=False, shippable=False, typed_host=False, replay=None):
     """Build the selected checkpoint from pinned packages and locks, failing on any mismatched overlay."""
-    if typed_host and evolved:
-        raise ValueError("The typed host replay is pinned to step zero.")
+    if typed_host:
+        if replay is not None:
+            raise ValueError("Choose one checkpoint replay.")
+        replay = 'typed-host'
+    if replay is not None and (replay not in CHECKPOINT_PATCHES or evolved):
+        raise ValueError(f"Unknown or incompatible step-zero replay: {replay}")
     if shippable and not evolved:
         raise ValueError("Shippable quantity requires the partial-release checkpoint.")
     stage = ROOT / 'partial-release' if evolved else LIFECYCLE / 'replay'
-    if typed_host:
-        stage = ROOT / 'checkpoint/typed-host'
+    if replay:
+        stage = ROOT / 'checkpoint' / replay
     if shippable:
         stage = ROOT / 'shippable'
     shipping['fixtures'](output, stage=stage, relock=relock)
@@ -35,8 +45,8 @@ def build(output, evolved=False, *, relock=False, shippable=False, typed_host=Fa
     overlay(folder, ROOT / 'checkpoint/host.patch')
     # The inherited manifest describes the Packed fixture. Publish the SDK actually restored to the verifier.
     shutil.copyfile(stage / 'sdk/dependency-manifest.json', folder / 'dependency-manifest.json')
-    if typed_host:
-        overlay(folder, stage / 'host.patch')
+    for delta in CHECKPOINT_PATCHES.get(replay, ()):
+        overlay(folder, ROOT / 'checkpoint' / delta / 'host.patch')
     if evolved:
         overlay(folder, ROOT / 'partial-release/host.patch')
         for name in ['Cases.cs', 'Adapter.cs']:
