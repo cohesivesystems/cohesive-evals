@@ -310,25 +310,27 @@ def server_report(*, sdk_lookup=False):
                 evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
 
 
-def ranked_lookup_report():
+def ranked_lookup_report(*, expanded=False):
     """Audit three unchanged ranked dispatches and identify receipt of the published MCP example."""
-    root = INTEGRATED.root.with_name("growth-06")
+    parent = INTEGRATED.root.with_name("growth-06") if expanded else INTEGRATED.root
+    root = INTEGRATED.root.with_name("growth-07" if expanded else "growth-06")
     pins = read_json(root / "inputs.json")
     baseline = INTEGRATED.root / "inputs.json"
     previous = read_json(baseline)
-    if (pins["parentInputsSha256"] != sha(baseline) or pins["applicationSdk"] != previous["sdk"]
+    if (pins["parent"] != parent.name or pins["parentInputsSha256"] != sha(parent / "inputs.json")
+            or pins["applicationSdk"] != previous["sdk"]
             or (pins["tokenPolicy"], pins["limit"], pins["wallSeconds"]) != (GROWTH.name, GROWTH.limit, 2700)):
         raise ValueError("Different ranked checkpoint or budget")
     launch = read_json(root / "launch.json")
     if (launch["packageSha256"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
             or not launch["matchedPriorOptions"] or launch["verifiedFiles"] <= 0):
         raise ValueError("Unverified MCP deployment")
-    before = {r["arm"]: r for r in read_json(INTEGRATED.root / "report.json")["sessions"] if r["task"] == "ranked"}
+    before = {r["arm"]: r for r in read_json(parent / "report.json")["sessions"] if r.get("task", "ranked") == "ranked"}
     rows = []
     for arm in ARMS:
         folder = root / "ranked" / arm
         dispatch = folder / "dispatch.json"
-        if not sha(dispatch) == pins["dispatchSha256"][arm] == sha(INTEGRATED.root / "ranked" / arm / dispatch.name):
+        if not sha(dispatch) == pins["dispatchSha256"][arm] == sha(parent / "ranked" / arm / dispatch.name):
             raise ValueError(f"Changed dispatch for {arm}")
         session = checked_session(root, "ranked", arm, previous["stages"]["ranked"],
                                   HERE.parent / "ranked/task.md", GROWTH, BASE)
@@ -370,15 +372,15 @@ if __name__ == "__main__":
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report", "ranked-lookup-report"):
+    for name in ("compact-report", "sdk-report", "ranked-lookup-report", "ranked-grouped-report"):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
-    elif args.action == "ranked-lookup-report":
-        dump(args.output, ranked_lookup_report())
+    elif args.action in ("ranked-lookup-report", "ranked-grouped-report"):
+        dump(args.output, ranked_lookup_report(expanded=args.action == "ranked-grouped-report"))
     elif args.action in ("compact-report", "sdk-report"):
         dump(args.output, server_report(sdk_lookup=args.action == "sdk-report"))
     else:
