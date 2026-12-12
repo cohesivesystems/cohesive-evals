@@ -1,6 +1,5 @@
 """Qualify local payment decisions against private processor and reservation ledgers across actual process death."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -9,16 +8,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "partner-reservation"))
 from verify_partner import (WrongObservation, app, carried_database, command, compiled_host, equal, fault, ledger,
-                            post, request, reviews, serve, sql, vendor, warehouse_search, within)
-
-
-def race(host, route, amount):
-    """Send four independent concurrent HTTP admissions, with no client-side serialization."""
-    def send(_):
-        """Return one complete response from a racing requester."""
-        return post(host,route,{"amountMinor":amount})
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        equal("concurrent-acceptance",[(202,None)]*4,list(pool.map(send,range(4))))
+                            post, race, request, reviews, serve, sql, vendor, warehouse_search, within)
 
 
 def exercise(host, inventory, processor, key):
@@ -42,7 +32,7 @@ def exercise(host, inventory, processor, key):
         equal("reservation-required",409,post(host,second+"/payment-authorization",money)[0])
         equal("no-early-charge",[],ledger(processor,payment=True))
         fault(processor,True)
-        race(host,route,1200)
+        race(host, route, {"amountMinor": 1200})
         first = within("processor-commit",lambda:ledger(processor,payment=True),lambda rows:len(rows)==1)[0]
         equal("processor-intent",[key,1200,"USD"],first[1:4])
         equal("approved-by-provider",True,not first[5] and isinstance(first[4],str) and bool(first[4]))
@@ -54,17 +44,17 @@ def exercise(host, inventory, processor, key):
     declined = dict(state="Declined",reference=None,revision=1)
     with serve(host):
         within("approved-after-loss",lambda:app(host,route),lambda observed:observed==(200,approved))
-        race(host,route,1200)
+        race(host, route, {"amountMinor": 1200})
         equal("post-completion-conflict",409,post(host,route,{"amountMinor":1201})[0])
         equal("reservation-ledger-unchanged",inv,ledger(inventory))
         equal("partner-order",(200,dict(state="Reserved",reference=original[4],revision=1)),app(host,"/orders/"+key+"/partner-reservation"))
         equal("second-reserve",202,post(host,second+"/partner-reservation",{"sku":"partner-widget","quantity":1})[0])
         within("second-eligible",lambda:app(host,second+"/partner-reservation"),lambda reply:reply[0]==200 and reply[1]["state"]=="Reserved")
         before_decline = ledger(inventory)
-        race(host,second+"/payment-authorization",50001)
+        race(host, second+"/payment-authorization", {"amountMinor": 50001})
         within("terminal-decline",lambda:app(host,second+"/payment-authorization"),lambda observed:observed==(200,declined))
     with serve(host):
-        race(host,second+"/payment-authorization",50001)
+        race(host, second+"/payment-authorization", {"amountMinor": 50001})
         equal("retained-decline",(200,declined),app(host,second+"/payment-authorization"))
         equal("retained-approval",(200,approved),app(host,route))
         rows=ledger(processor,payment=True)

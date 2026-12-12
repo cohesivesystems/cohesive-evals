@@ -1,5 +1,6 @@
 """Independently grade partner commitment and local recovery against the external SQLite ledger."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import subprocess
 import sys
@@ -36,7 +37,14 @@ def within(label, observe, predicate):
         time.sleep(.04)
 
 
-def exercise(host, node):
+def race(host, route, body):
+    """Submit four independent clients' identical intents and require empty acknowledgments."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        replies = list(pool.map(post, [host] * 4, [route] * 4, [body] * 4))
+    equal("concurrent-acceptance", [(202, None)] * 4, replies)
+
+
+def exercise(host, node, *, concurrent=False):
     """Lose the provider reply, kill fulfillment, then reconcile exact provider and order facts."""
     intent = dict(sku="partner-widget", quantity=2)
     pending = dict(state="Pending", reference=None, revision=0)
@@ -54,7 +62,10 @@ def exercise(host, node):
         equal("unknown-order", 404, post(host, "/orders/never-created/partner-reservation", intent)[0])
         equal("clean-provider", [], ledger(node))
         fault(node, True)
-        equal("accepted", (202, None), post(host, route, intent))
+        if concurrent:
+            race(host, route, intent)
+        else:
+            equal("accepted", (202, None), post(host, route, intent))
         external = within("external-commit", lambda: ledger(node), lambda rows: len(rows) == 1)
         equal("external-payload", [order_id, intent["sku"], 2], external[0][1:4])
         equal("pending", (200, pending), app(host, route))

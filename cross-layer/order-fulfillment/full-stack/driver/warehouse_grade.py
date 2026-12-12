@@ -10,16 +10,30 @@ import sys
 from author_database import POSTGRES_ENV, carried_database
 from grade_release import DLL, command, compiled_host, serve
 from warehouse_search import warehouse_search
+from reservation_partner import ledger, vendor
 from cohesive_evals.evidence import read_json, sha
 
 ROOT = Path(__file__).resolve().parent.parent
 STAGES = ("historical", "search-cutover", "reassignment")
 
 
-def scenario(stage, commit_fault):
+INTEGRATIONS = ("partner-reservation", "payment")
+
+
+def scenario(stage, commit_fault, fuzz):
     """Load one existing oracle per process. The historical and search graders both use the module name verify."""
     sys.path.insert(0, str(ROOT / stage))
-    if commit_fault:
+    if stage == "partner-reservation":
+        if fuzz:
+            from fuzz_partner import exercise
+        else:
+            from verify_partner import exercise
+    elif stage == "payment":
+        if fuzz:
+            from fuzz_payment import exercise
+        else:
+            from verify_payment import exercise
+    elif commit_fault:
         from commit_fault import exercise
     elif stage == "reassignment":
         from verify_moves import exercise
@@ -43,9 +57,28 @@ def confirm_cutover(host, output, documents):
         equal("restore-active", (200, {"state": "Active"}), app(host, "/warehouse-publications"))
 
 
+def verify_handoff(host, output, result, documents, items):
+    """Require a cold restore to preserve the reservation, its provider, reviews and published pages."""
+    from verify_partner import app, equal, request, reviews
+
+    pg = output / "database.dump"
+    es = output / "search.tar.gz"
+    with (carried_database(host, pg, sha(pg)), warehouse_search(host, archive=es, digest=sha(es)),
+          vendor(host, initial=output / "provider-ledger.json") as node, serve(host)):
+        equal("retained-provider", [[result["orderId"], result["reference"]]],
+              [[row[1], row[4]] for row in ledger(node)])
+        equal("retained-order", (200, dict(state="Reserved", reference=result["reference"], revision=1)),
+              app(host, "/orders/" + result["orderId"] + "/partner-reservation"))
+        equal("retained-reviews", items, reviews(host))
+        for site, before in documents.items():
+            after = request(host, "/warehouse-pick-pages/_doc/" + site)[1]
+            equal("restored-" + site, (before["_source"], before["_version"]), (after["_source"], after["_version"]))
+            equal("restored-read-" + site, (200, before["_source"]["items"]), app(host, "/locations/" + site + "/pick-list"))
+
+
 def grade(args):
     """Apply the declared migration to the input fixture, never the author's private test database."""
-    exercise = scenario(args.stage, args.commit_fault)
+    exercise = scenario(args.stage, args.commit_fault, args.fuzz)
     from qualify import sql
 
     seed = read_json(args.archive / "checkpoint.json")
@@ -59,19 +92,41 @@ def grade(args):
                 args.carry / "database.dump" if args.carry else None))
             if args.stage == "search-cutover":
                 stack.enter_context(warehouse_search(host, final_dump=args.carry / "search.tar.gz" if args.carry else None))
-            elif args.stage == "reassignment":
+            elif args.stage == "reassignment" or args.stage in INTEGRATIONS:
                 stack.enter_context(warehouse_search(host, archive=args.archive / "search.tar.gz",
-                                                    digest=seed["searchSha256"]))
+                                                    digest=seed["searchSha256"],
+                                                    final_dump=args.carry / "search.tar.gz" if args.carry else None))
             for script in args.sql:
                 sql(pg, (args.work / script).read_text())
             if args.migration_arg:
                 command(host, "dotnet", DLL, *args.migration_arg)
-            result = exercise(host, pg)
+            if args.stage == "partner-reservation":
+                book = args.carry / "provider-ledger.json" if args.carry else None
+                inventory = stack.enter_context(vendor(host, book))
+                result = exercise(host, inventory, 112) if args.fuzz else exercise(host, inventory, concurrent=True)
+                if args.carry:
+                    from verify_partner import request, reviews
+
+                    documents = {k: request(host, "/warehouse-pick-pages/_doc/" + k)[1] for k in ("A", "B", "H")}
+                    with serve(host):
+                        items = reviews(host)
+            elif args.stage == "payment":
+                book = args.archive / "provider-ledger.json"
+                if sha(book) != seed["providerSha256"]:
+                    raise ValueError("Changed reservation ledger")
+                inventory = stack.enter_context(vendor(host, initial=book))
+                processor = stack.enter_context(vendor(host, payment=True))
+                key = [] if args.fuzz else [seed["reservedOrderId"]]
+                result = exercise(host, inventory, processor, *key)
+            else:
+                result = exercise(host, pg)
             if args.stage == "search-cutover" and args.carry:
                 sys.path.insert(0, str(ROOT / "reassignment"))
                 from checkpoint import pages
 
                 documents = pages(host)
+        if args.stage == "partner-reservation" and args.carry:
+            verify_handoff(host, args.carry, result, documents, items)
         if args.stage == "search-cutover" and args.carry:
             confirm_cutover(host, args.carry, documents)
             result["restoredVersions"] = {site: value["version"] for site, value in documents.items()}
@@ -81,14 +136,19 @@ def grade(args):
 def main():
     """Write a named behavioral failure independently of build, migration or environment failures."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=STAGES)
+    parser.add_argument("stage", choices=STAGES + INTEGRATIONS)
     for name in ("work", "archive", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--carry", type=Path, help="New directory for the next stage's independently graded stores")
     parser.add_argument("--sql", action="append", default=[], help="Reviewed migration relative to the work tree")
     parser.add_argument("--migration-arg", action="append")
     parser.add_argument("--commit-fault", action="store_true", help="Supplementary import rollback and retry check")
+    parser.add_argument("--fuzz", action="store_true", help="Separate deterministic provider workload")
     args = parser.parse_args()
+    if args.fuzz and (args.carry or args.stage not in INTEGRATIONS):
+        parser.error("Wire fuzzing needs a separate integration restore")
+    if args.carry and args.stage in ("payment", "reassignment"):
+        parser.error("No handoff for this stage")
     if args.commit_fault and (args.stage != "historical" or args.carry):
         parser.error("The import fault check requires a separate restore and cannot produce a checkpoint")
     if args.carry:
