@@ -18,6 +18,10 @@ The application diff counts C# and SQL under `src/` from `git apply --numstat`, 
 
 The optional [PostgreSQL request adapter](https://github.com/cohesivesystems/cohesive/pull/667) was in both native feeds. Neither submission used it. The trace does not establish that the MCP author considered it. One limitation matters here. Staff can request a refund before the capture reference exists. A single immutable refund request cannot yet be constructed. Something durable must remember that intent, recover the capture and then bind the refund to its receipt. A useful next comparison is a typed process that coordinates both requests, with the same two crash points.
 
+## Post-session replay
+
+The [atomic refund replay](atomic-replay/README.md) uses the published SDK to bind the refund route to a generated process. It replaces hand-written transaction handling for this command. The worker and capture flow remain application code. All six checks matched the frozen MCP submission.
+
 ## Qualification
 
 All three passed the double crash with a single linked capture and refund, 16 concurrent submissions, and the original three reviews intact. The separate wire check collected on four fresh orders, refunded two and repeated 64 commands across four restarts. Each submitted test suite passed. Reapplying the parent payment fault test to the final apps reproduced its original grade, and each offline lifecycle check matched 3,452 observations.
