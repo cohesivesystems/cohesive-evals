@@ -1,6 +1,6 @@
 # Isolated lifecycle authoring driver
 
-The [60,000 growth-token rehearsal](evidence/growth-01/README.md) runs both tasks with cache-independent accounting and a shared SDK example.
+The [cancellation repeat](evidence/growth-02/README.md) compares SDK and MCP discovery against the original trial. The [60,000 growth-token rehearsal](evidence/growth-01/README.md) runs both tasks with cache-independent accounting and a shared SDK example.
 
 See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation and ranked picking](evidence/budget-02/README.md) for the six fixed-SDK runs. The [transcript analysis](evidence/transcripts/README.md) breaks down token use, tool calls and progress across 75 sessions. The [shared environment pilot](evidence/environment-01/README.md) tests an offline test project and common shell utilities. The [SDK discovery pilot](evidence/discovery-01/README.md) varies access to a [compiling offline example](COHESIVE-EXAMPLE.md) in that environment.
 

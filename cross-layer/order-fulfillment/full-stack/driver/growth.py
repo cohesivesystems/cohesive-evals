@@ -1,41 +1,118 @@
 """Prepare independent growth-budget turns from the pinned cancellation and picking checkpoints."""
 
 import argparse
+from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 import shutil
 
 from author_database import carried_database
 from author_environment import TESTS, TEMPLATE, add_tests, smoke
 from budget import GROWTH, uncached
-from calibration import HERE, followup, verify_dependencies
-from calibration_checkpoints import ARMS, STAGES, prepare_tools
-from cohesive_evals.evidence import dump, read_json, sha
+from calibration import (HERE, checked_session, followup, grade_summary, measurements,
+                         submitted_result, verify_dependencies)
+from calibration_checkpoints import ARMS, STAGES, apply_patch, prepare_tools
+from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import check
 from grade import get
 from grade_release import compiled_host, serve
 from isolation import inspect_inputs
 from participant import files
 from sdk_release import checked, upgrade
+from transcripts import intervals
 
 ROOT = HERE / "evidence/growth-01"
 BASE = HERE / "evidence/budget-02"
-GUIDE = ROOT / "COHESIVE-EXAMPLE.md"
-SDK = "138e358888c95d322a95c2b4c50429fca1c16102"
-MANIFEST = "1590cee931ed65ab7f36823576f80aec804814636eb4a30fb16c62dd7864114b"
-TOOLS = "d7ffc5dab23af820ab2e5c0e4a558f81f8a9423ef68aabed4b55f5976f1bd2e6"
 
 
-def prepare(source, feed, out):
+@dataclass(frozen=True)
+class Trial:
+    """Immutable SDK and task selection for a growth rehearsal."""
+
+    root: Path
+    sdk: str
+    manifest: str
+    tools: str
+    stages: tuple[str, ...] = STAGES
+    exporter_patch: Path | None = None
+
+
+ORIGINAL = Trial(ROOT, "138e358888c95d322a95c2b4c50429fca1c16102",
+                 "1590cee931ed65ab7f36823576f80aec804814636eb4a30fb16c62dd7864114b",
+                 "d7ffc5dab23af820ab2e5c0e4a558f81f8a9423ef68aabed4b55f5976f1bd2e6")
+REPEAT = Trial(ROOT.with_name("growth-02"), "d819b591851589ed39690b035981e9df55c00b48",
+               "4cdea771a0d9906bcc05db2a193431b3865b0410e6f074569a690f16919dd923",
+               "cdbcb682d130ab221432d15f06dd5bafa5d3486d5b25474d49ae633fa5272bc6",
+               ("remainder",), ROOT.with_name("growth-02") / "export.patch")
+
+
+def example(trial):
+    """Use the same admitted example, changing only its two package version pins."""
+    return (ROOT / "COHESIVE-EXAMPLE.md").read_text().replace(ORIGINAL.sdk[:8], trial.sdk[:8])
+
+
+def match_repeat(pins):
+    """Reject a changed fixture, ordinary source, package set or control arm before dispatch and audit."""
+    original = read_json(ROOT / "inputs.json")
+    for key in ("image", "policy", "limit", "wallSeconds", "execServer"):
+        if pins[key] != original[key]:
+            raise ValueError(f"Changed trial setting: {key}")
+    prior = original["stages"]["remainder"]
+    current = pins["stages"]["remainder"]
+    if (current["packetSha256"] != prior["packetSha256"]
+            or current["arms"]["conventional"] != prior["arms"]["conventional"]):
+        raise ValueError("Task or conventional control changed")
+    for arm in ("cohesive", "cohesive-mcp"):
+        old = prior["arms"][arm]
+        new = current["arms"][arm]
+        expected = {name.replace(ORIGINAL.sdk[:8], REPEAT.sdk[:8]): digest for name, digest in old["source"].items()}
+        if new["databaseSha256"] != old["databaseSha256"] or new["source"].keys() != expected.keys():
+            raise ValueError(f"Changed fixture or file set for {arm}")
+        for name, digest in expected.items():
+            # Only SDK packages, version pins, lockfiles and the example's package references can change.
+            if name.startswith("packages/Cohesive.") or name.endswith("packages.lock.json"):
+                continue
+            if name in ("COHESIVE-EXAMPLE.md", "src/Fulfillment.Application/Fulfillment.Application.csproj"):
+                continue
+            if new["source"][name] != digest:
+                raise ValueError(f"Unexpected source change for {arm}: {name}")
+
+
+def discovery_evidence(events):
+    """Count observed topic responses and XML lookups without assigning individual tool token costs."""
+    headings = ("# Atomic changes across mapped PostgreSQL rows", "# Machine-bound transitions and retries",
+                "# Discover and export typed queries")
+    result = dict(mcpTopics=[], scopedChecks=[], packageGuides=[], xmlSearches=[])
+    for line, event in enumerate(events, 1):
+        if event["method"] != "item/completed":
+            continue
+        item = event["params"]["item"]
+        if item["type"] == "commandExecution":
+            output = item.get("aggregatedOutput") or ""
+            if any(heading in output for heading in headings):
+                result["packageGuides"].append(line)
+            if "<member name=" in output:
+                result["xmlSearches"].append(line)
+        elif item["type"] == "mcpToolCall" and item["status"] == "completed":
+            args = item["arguments"]
+            if item["tool"] == "learn" and args.get("topic"):
+                result["mcpTopics"].append(dict(line=line, topic=args["topic"]))
+            if item["tool"] == "check" and args.get("id"):
+                result["scopedChecks"].append(dict(line=line, id=args["id"]))
+    return result
+
+
+def prepare(source, feed, out, trial=ORIGINAL):
     """Validate the prior sources, upgrade both native arms together and admit each cold workspace."""
     prior = read_json(BASE / "inputs.json")
     image = read_json(HERE / "evidence/environment-01/environment.json")["image"]
-    manifest = checked(feed / "dependency-manifest.json", MANIFEST)
-    if read_json(manifest)["sourceRevision"] != SDK:
+    manifest = checked(feed / "dependency-manifest.json", trial.manifest)
+    if read_json(manifest)["sourceRevision"] != trial.sdk:
         raise ValueError("Unexpected SDK revision")
-    plan = dict(sdk=SDK, manifest=MANIFEST, tools=TOOLS, execServer=prior["execServer"],
+    plan = dict(sdk=trial.sdk, manifest=trial.manifest, tools=trial.tools, execServer=prior["execServer"],
                 policy=GROWTH.name, limit=GROWTH.limit, wallSeconds=2700, image=image, stages={})
     out.mkdir(parents=True, exist_ok=False)
-    for stage in STAGES:
+    for stage in trial.stages:
         old = prior["stages"][stage]
         root = out / stage
         root.mkdir()
@@ -57,31 +134,39 @@ def prepare(source, feed, out):
                 if any(p.is_symlink() for p in work.rglob("*")) or files(work) != parent["source"]:
                     raise ValueError(f"Unexpected parent at {stage}/{arm}")
                 if arm == "cohesive":
-                    upgrade(work, feed, prior["sdk"][:8], MANIFEST)
-                    shutil.copyfile(GUIDE, work / GUIDE.name)
+                    project = work / "src/Fulfillment.Application/Fulfillment.Application.csproj"
+                    expected = project.read_bytes().replace(prior["sdk"][:8].encode(), trial.sdk[:8].encode())
+                    upgrade(work, feed, prior["sdk"][:8], trial.manifest)
+                    if project.read_bytes() != expected:
+                        raise ValueError("SDK upgrade changed the project beyond package versions")
+                    (work / "COHESIVE-EXAMPLE.md").write_text(example(trial))
                 add_tests(work)
             observed = files(work)
             isolation = inspect_inputs(work.parent, "work", observed, image=image)
             smoke(work, image, archive, digest)
             if arm == "cohesive":
-                entry["example"] = check(work, image, GUIDE)
+                entry["example"] = check(work, image, work / "COHESIVE-EXAMPLE.md")
             record = dict(arm=arm, databaseSha256=digest, source=observed, authorImage=image, isolation=isolation)
             dump(seed / "checkpoint.json", record)
             entry["arms"][arm] = record
             print(stage, arm, "ready", flush=True)
         if entry["arms"]["cohesive-mcp"] != dict(entry["arms"]["cohesive"], arm="cohesive-mcp"):
             raise ValueError("Different native inputs")
-    verify_dependencies(plan)
+    verify_dependencies(plan, trial.stages)
     prepare_tools(out / "remainder/cohesive/work", source / "tools/cohesive-mcp", feed, out / "tools",
-                  manifest_hash=MANIFEST, tools_hash=TOOLS)
+                  manifest_hash=trial.manifest, tools_hash=trial.tools)
+    if trial.exporter_patch:
+        apply_patch(out / "tools/cohesive-mcp", trial.exporter_patch)
     plan["exporter"] = files(out / "tools/cohesive-mcp/Development")
     plan["server"] = sha(out / "tools/host-only/server/Cohesive.Adapters.Mcp.Development.dll")
+    if trial == REPEAT:
+        match_repeat(plan)
     dump(out / "inputs.json", plan)
 
 
-def verify_starts(ready):
-    """Compare HTTP state on fresh restores with the four independently saved starting observations."""
-    for stage in STAGES:
+def verify_starts(ready, trial=ORIGINAL):
+    """Compare HTTP state on fresh restores with the independently saved starting observations."""
+    for stage in trial.stages:
         for arm in ("conventional", "cohesive"):
             root = ready / stage
             seed = root / "evidence" / arm
@@ -97,11 +182,11 @@ def verify_starts(ready):
                         raise ValueError(f"Unexpected starting behavior at {stage}/{arm}")
 
 
-def report():
+def report(trial=ORIGINAL):
     """Recompute both meters and validate the SDK, example and reference fixture for every arm."""
-    pins = read_json(ROOT / "inputs.json")
+    pins = read_json(trial.root / "inputs.json")
     previous = read_json(BASE / "inputs.json")
-    if (pins["sdk"], pins["manifest"], pins["tools"]) != (SDK, MANIFEST, TOOLS):
+    if (pins["sdk"], pins["manifest"], pins["tools"]) != (trial.sdk, trial.manifest, trial.tools):
         raise ValueError("Unexpected SDK or host tools")
     if pins["execServer"] != previous["execServer"]:
         raise ValueError("Unexpected execution server")
@@ -111,8 +196,8 @@ def report():
         if entry["example"] != "Offline checks passed.":
             raise ValueError(f"Unverified guide at {stage}")
         for arm, seed in entry["arms"].items():
-            guide = None if arm == "conventional" else sha(GUIDE)
-            if seed["authorImage"] != pins["image"] or seed["source"].get(GUIDE.name) != guide:
+            guide = None if arm == "conventional" else hashlib.sha256(example(trial).encode()).hexdigest()
+            if seed["authorImage"] != pins["image"] or seed["source"].get("COHESIVE-EXAMPLE.md") != guide:
                 raise ValueError(f"Image or guide drift at {stage}/{arm}")
             for name in ("Fulfillment.Tests.csproj", "Program.cs", "README.md"):
                 if seed["source"][str(TESTS / name)] != sha(TEMPLATE / name):
@@ -121,26 +206,113 @@ def report():
                 expected = previous["stages"][stage]["arms"][arm]["observed"]
                 if read_json(ROOT / f"{stage}-{arm}-start.json") != expected:
                     raise ValueError(f"Starting observation drift at {stage}/{arm}")
-    result = followup(ROOT, policy=GROWTH, guidance=BASE)
+    if trial == REPEAT:
+        match_repeat(pins)
+    result = followup(trial.root, policy=GROWTH, guidance=BASE, stages=trial.stages)
     for row in result["sessions"]:
         row["uncachedPlusOutput"] = uncached(row["usage"])
         if row["task"] == "remainder":
-            folder = ROOT / row["task"] / row["arm"]
-            row["eligibilityChecks"] = len(read_json(folder / "eligibility.json")["checks"])
+            folder = trial.root / row["task"] / row["arm"]
+            if trial == REPEAT:
+                row["discovery"] = discovery_evidence(trace_events(folder / "events.jsonl.gz"))
+                row["inputGrowth"] = row["charged"] - row["usage"]["outputTokens"]
+            eligibility = read_json(folder / "eligibility.json")
+            if eligibility.get("kind") == "assertion":
+                # The control stops on its first failure. The secondary run records structured values.
+                failure = read_json(folder / "eligibility-recheck.json")
+                observed = (failure["assertion"], failure["actual"], failure["expected"])
+                if failure["kind"] != "behavioral" or eligibility["detail"] != str(observed):
+                    raise ValueError("Mismatched eligibility reproduction")
+                row["eligibilityFailure"] = failure
+            else:
+                row["eligibilityChecks"] = len(eligibility["checks"])
             row["rollback"] = read_json(folder / "rollback.json")
     return result
 
 
+def mcp_calls(events):
+    """Pair MCP sizes with the following usage update without assigning token cost to a tool."""
+    rows = intervals(events, {})
+    calls = []
+    for index, row in enumerate(rows):
+        for item in row["actions"]:
+            if item["type"] != "mcpToolCall":
+                continue
+            call = {key: item[key] for key in ("line", "tool", "limit", "characters", "failed", "snapshotFollowup")}
+            call["update"] = row["update"]
+            if item["tool"] == "sdk":
+                lookup = events[item["line"] - 1]["params"]["item"]
+                call["query"] = lookup["arguments"].get("query")
+                if not item["failed"]:
+                    payload = lookup["result"]["structuredContent"]
+                    call["serverVersion"] = payload["serverVersion"]
+                    call["matches"] = payload["result"]["total"]
+            if item["tool"] == "workspace" and index + 1 < len(rows):
+                call["nextInputGrowth"] = rows[index + 1]["inputGrowth"]
+            calls.append(call)
+    return calls
+
+
+def server_report(*, sdk_lookup=False):
+    """Check a server-only trial against the original dispatch and compare with its predecessor."""
+    compact = REPEAT.root.with_name("growth-03")
+    root = REPEAT.root.with_name("growth-04") if sdk_lookup else compact
+    pins = read_json(root / "inputs.json")
+    parent = REPEAT.root / "inputs.json"
+    stage, arm = "remainder", "cohesive-mcp"
+    if (pins["parentSha256"] != sha(parent) or pins["parent"] != REPEAT.root.name
+            or (pins["task"], pins["arm"]) != (stage, arm) or pins["applicationSdk"] != REPEAT.sdk
+            or (pins["policy"], pins["limit"], pins["wallSeconds"]) != (GROWTH.name, GROWTH.limit, 2700)):
+        raise ValueError("Changed parent, task or authoring conditions")
+    plan = read_json(parent)["stages"][stage]
+    folder = root / stage / arm
+    previous = (compact if sdk_lookup else REPEAT.root) / stage / arm
+    if pins.get("additionalTool") != ("sdk" if sdk_lookup else None):
+        raise ValueError("Wrong tool inventory for this trial")
+    launch = read_json(root / "launch-audit.json")
+    if (launch["serverPackage"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
+            or not launch["sameContainerOptions"] or launch["verifiedServerFiles"] <= 0):
+        raise ValueError("Launched MCP server differs from the pinned package")
+    if not sha(folder / "dispatch.json") == sha(previous / "dispatch.json") == launch["dispatchSha256"]:
+        raise ValueError("Dispatch differs from the original MCP session")
+    session = checked_session(root, stage, arm, plan, HERE.parent / stage / "task.md", GROWTH, BASE,
+                              sdk_lookup=sdk_lookup)
+    counts = measurements(folder, arm, session, GROWTH)
+    events = list(trace_events(folder / "events.jsonl.gz"))
+    calls = mcp_calls(events)
+    # A completed lookup with zero matches is different from a failed tool call.
+    version = "0.1.0-eval." + pins["serverRevision"][:8]
+    if any(call.get("serverVersion", version) != version for call in calls):
+        raise ValueError("SDK lookup answered from a different server version")
+    if len(calls) != counts["mcp"]:
+        raise ValueError("Missing MCP calls")
+    return dict(inputsSha256=sha(root / "inputs.json"), launchSha256=sha(root / "launch-audit.json"),
+                stop=session["stop"], seconds=session["elapsedSeconds"],
+                **counts, inputGrowth=counts["charged"] - session["usage"]["outputTokens"],
+                output=session["usage"]["outputTokens"], calls=calls, discovery=discovery_evidence(events),
+                previousCalls=mcp_calls(list(trace_events(previous / "events.jsonl.gz"))),
+                submittedTests=submitted_result(folder), grade=grade_summary(folder / "grade.json"),
+                eligibility=read_json(folder / "eligibility.json"), rollback=read_json(folder / "rollback.json"),
+                offline=read_json(folder / "offline.json"),
+                evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repeat", action="store_true", help="Use the cancellation-only discovery trial")
     commands = parser.add_subparsers(dest="action", required=True)
     build = commands.add_parser("prepare")
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
+    for name in ("compact-report", "sdk-report"):
+        commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
+    trial = REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
-        prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve())
-        verify_starts(args.out.resolve())
+        prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
+        verify_starts(args.out.resolve(), trial)
+    elif args.action in ("compact-report", "sdk-report"):
+        dump(args.output, server_report(sdk_lookup=args.action == "sdk-report"))
     else:
-        dump(args.output, report())
+        dump(args.output, report(trial))

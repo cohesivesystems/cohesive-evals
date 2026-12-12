@@ -53,3 +53,42 @@ class DiscoveryTests(unittest.TestCase):
         actual = report()
         self.assertEqual(8, len(actual["sessions"]))
         self.assertEqual(json.loads((PILOT / "report.json").read_bytes()), actual)
+
+
+class CancellationDiscoveryTests(unittest.TestCase):
+    """Check that a repeat preserves the author task and counts only observed discovery evidence."""
+
+    def test_matched_inputs(self):
+        """An SDK upgrade cannot silently change the application, fixture or control arm."""
+        from growth import REPEAT, match_repeat
+
+        pins = json.loads((REPEAT.root / "inputs.json").read_bytes())
+        match_repeat(pins)
+        arms = pins["stages"]["remainder"]["arms"]
+        for arm in arms.values():
+            source = arm["source"]
+            old = source["CONTRACT.md"]
+            source["CONTRACT.md"] = "changed"
+            with self.assertRaises(ValueError):
+                match_repeat(pins)
+            source["CONTRACT.md"] = old
+
+    def test_guide_evidence(self):
+        """Listing a file or failing a topic lookup does not establish that guidance was returned."""
+        from growth import discovery_evidence
+
+        def event(kind, **details):
+            """Represent a completed command or MCP request in the controller log."""
+            return dict(method="item/completed", params=dict(item=dict(type=kind, **details)))
+
+        events = [
+            event("commandExecution", aggregatedOutput="postgres-transactions.md"),
+            event("commandExecution", aggregatedOutput="# Atomic changes across mapped PostgreSQL rows"),
+            event("mcpToolCall", status="failed", tool="learn", arguments={"topic": "wrong"}),
+            event("mcpToolCall", status="completed", tool="learn", arguments={"topic": "machine-replay"}),
+            event("mcpToolCall", status="completed", tool="check", arguments={"id": "example"}),
+        ]
+        evidence = discovery_evidence(events)
+        self.assertEqual(evidence["packageGuides"], [2])
+        self.assertEqual(evidence["mcpTopics"], [dict(line=4, topic="machine-replay")])
+        self.assertEqual(evidence["scopedChecks"], [dict(line=5, id="example")])

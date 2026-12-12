@@ -30,11 +30,54 @@ async Task<JsonElement> Call(string name, Dictionary<string,object?>? args = nul
 
 var names = (await client.ListToolsAsync(cancellationToken: token)).Select(t => t.Name).Order().ToArray();
 string[] expectedTools = ["check","compare","compatibility","impact","inspect","learn","references","resolve","workspace"];
+var sdkLookup = args.Length == 4 && args[2] == "--sdk-query";
+if (sdkLookup) expectedTools = [.. expectedTools.Append("sdk").Order()];
 if (!names.SequenceEqual(expectedTools)) throw new Exception("Unexpected tool manifest");
 await Call("learn");
 var baseline = await Call("workspace");
 var snapshot = baseline.GetProperty("snapshotId").GetString();
 if (baseline.GetProperty("changedInputs").GetArrayLength() != 0) throw new Exception("Stale checkpoint");
+if (sdkLookup)
+{
+    foreach (var (name, fragment) in new[]
+    {
+        ("PostgresLocalTransition.ApplyAsync", "ActivationId invocation"),
+        ("PostgresTransitionResult.Kind", "TransitionDecisionKind Kind"),
+        ("TransitionOutcomeDisposition", "DomainRejected"),
+        ("TransitionAssurance.Prepare", "TransitionProbe"),
+        ("Simulation.Define", "PocoGenerationDefinition")
+    })
+    {
+        var lookup = await Call("sdk", new() { ["query"] = name });
+        var items = lookup.GetProperty("result").GetProperty("items");
+        if (!items.EnumerateArray().Any(item => item.GetProperty("signature").GetString()!.Contains(fragment)))
+            throw new Exception($"SDK lookup failed for {name}");
+    }
+}
+if (sdkLookup || (args.Length == 4 && args[2] == "--query"))
+{
+    var query = args[3];
+    var examples = new Dictionary<string, int>();
+    foreach (var topic in new[] { "postgres-transactions", "machine-replay", "query-export" })
+    {
+        var lesson = await Call("learn", new() { ["topic"] = topic });
+        var content = lesson.GetProperty("content").GetString()!;
+        if (content.Length is 0 or > 2400) throw new Exception($"Unexpected guidance for {topic}");
+        examples.Add(topic, content.Length);
+    }
+    var candidates = await Call("resolve", new() { ["query"] = query, ["expectedSnapshot"] = snapshot });
+    var subject = candidates.GetProperty("result").GetProperty("items").EnumerateArray()
+        .Single(item => item.GetProperty("id").GetString() == query);
+    var target = new Dictionary<string, object?> { ["id"] = query, ["expectedSnapshot"] = snapshot };
+    await Call("inspect", target);
+    var page = (await Call("check", target)).GetProperty("result");
+    var check = page.GetProperty("items").EnumerateArray().Single();
+    if (page.GetProperty("total").GetInt32() != 1 || check.GetProperty("id").GetString() != query
+        || !check.GetProperty("isValid").GetBoolean() || !check.GetProperty("domainValidationAvailable").GetBoolean())
+        throw new Exception($"Query validation failed for {query}");
+    Console.WriteLine(JsonSerializer.Serialize(new { snapshot, subject, check, examples, calls }));
+    return;
+}
 if (args.Length == 3)
 {
     var id = args[2];

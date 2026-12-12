@@ -1,0 +1,262 @@
+{
+  "inputsSha256": "f813a7d126cf32f974b5b357684e3bb9dbe178929846fbb753d449f21c6c2062",
+  "launchSha256": "8bf360febe4be9ce99c4d258aeb86dc5064a05e7065af7a752927159f0b833a1",
+  "stop": "completed",
+  "seconds": 374.407,
+  "charged": 55065,
+  "overrun": 0,
+  "updates": 39,
+  "firstCrossing": null,
+  "otherPolicyFirstCrossing": 29,
+  "shell": 33,
+  "mcp": 8,
+  "edits": 6,
+  "inputGrowth": 39667,
+  "output": 15398,
+  "calls": [
+    {
+      "line": 14,
+      "tool": "learn",
+      "limit": null,
+      "characters": 1135,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 6
+    },
+    {
+      "line": 15,
+      "tool": "learn",
+      "limit": null,
+      "characters": 1893,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 6
+    },
+    {
+      "line": 16,
+      "tool": "learn",
+      "limit": null,
+      "characters": 1593,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 6
+    },
+    {
+      "line": 71,
+      "tool": "workspace",
+      "limit": 100,
+      "characters": 14330,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 28,
+      "nextInputGrowth": 4988
+    },
+    {
+      "line": 73,
+      "tool": "check",
+      "limit": null,
+      "characters": 835,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 29
+    },
+    {
+      "line": 74,
+      "tool": "check",
+      "limit": null,
+      "characters": 823,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 29
+    },
+    {
+      "line": 75,
+      "tool": "check",
+      "limit": null,
+      "characters": 834,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 29
+    },
+    {
+      "line": 76,
+      "tool": "check",
+      "limit": null,
+      "characters": 836,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 29
+    }
+  ],
+  "discovery": {
+    "mcpTopics": [
+      {
+        "line": 14,
+        "topic": "query-export"
+      },
+      {
+        "line": 15,
+        "topic": "postgres-transactions"
+      },
+      {
+        "line": 16,
+        "topic": "machine-replay"
+      }
+    ],
+    "scopedChecks": [
+      {
+        "line": 73,
+        "id": "example/order/cancel-remainder"
+      },
+      {
+        "line": 74,
+        "id": "fulfillment/submit"
+      },
+      {
+        "line": 75,
+        "id": "fulfillment/restock-cancelled"
+      },
+      {
+        "line": 76,
+        "id": "fulfillment/reservation-balance"
+      }
+    ],
+    "packageGuides": [],
+    "xmlSearches": []
+  },
+  "previousCalls": [
+    {
+      "line": 16,
+      "tool": "learn",
+      "limit": null,
+      "characters": 1893,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 7
+    },
+    {
+      "line": 19,
+      "tool": "learn",
+      "limit": null,
+      "characters": 1135,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 8
+    },
+    {
+      "line": 20,
+      "tool": "learn",
+      "limit": null,
+      "characters": 1593,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 8
+    },
+    {
+      "line": 52,
+      "tool": "workspace",
+      "limit": 100,
+      "characters": 35115,
+      "failed": false,
+      "snapshotFollowup": false,
+      "update": 21,
+      "nextInputGrowth": 13542
+    },
+    {
+      "line": 54,
+      "tool": "check",
+      "limit": null,
+      "characters": 836,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 22
+    },
+    {
+      "line": 55,
+      "tool": "check",
+      "limit": null,
+      "characters": 835,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 22
+    },
+    {
+      "line": 56,
+      "tool": "check",
+      "limit": null,
+      "characters": 823,
+      "failed": false,
+      "snapshotFollowup": true,
+      "update": 22
+    }
+  ],
+  "submittedTests": "passed",
+  "grade": {
+    "kind": "passed",
+    "checks": 310
+  },
+  "eligibility": {
+    "checks": [
+      "missing-balance",
+      "unpack",
+      "complete-shipment",
+      "zero/cancel",
+      "zero/unchanged",
+      "zero/balance",
+      "two/cancel",
+      "two/unchanged",
+      "two/balance",
+      "unpacked/cancel",
+      "unpacked/unchanged",
+      "unpacked/balance",
+      "unpacked/ledger",
+      "finished/cancel",
+      "finished/unchanged",
+      "finished/balance",
+      "finished/ledger",
+      "stock-preserved"
+    ]
+  },
+  "rollback": {
+    "injected": "deferred stock credit rejection at commit",
+    "responseStatus": 500,
+    "afterRestart": {
+      "id": "legacy",
+      "status": "Packed",
+      "shipped": 1,
+      "cancelled": 0,
+      "outstanding": 2
+    },
+    "availableAfterRestart": 7,
+    "afterRetryAndDuplicate": {
+      "id": "legacy",
+      "status": "Cancelled",
+      "shipped": 1,
+      "cancelled": 2,
+      "outstanding": 0
+    },
+    "availableAfterRetryAndDuplicate": 9
+  },
+  "offline": {
+    "arm": "cohesive-mcp",
+    "states": 26,
+    "edges": 468,
+    "fuzzSeeds": 64,
+    "actionsPerSeed": 32,
+    "compared": 3452
+  },
+  "evidence": {
+    "checkpoint.json": "c7d95da085a49728e6a0fdee84c8c7f8ce947f2f9190c3e818f4ad23b13d35dd",
+    "database.dump": "8284b960eb35999c4a4ed944e520e71c0ce459e56945ecef0ca9fd9e9d7559d7",
+    "dispatch.json": "708b0b96e4d8c3f662c7d8b838cfcf89e8ea18584206cd0ad723233f5aa2e911",
+    "eligibility.json": "fa45f4c62d5a7237c74622b9cec30be1db44995b50903561d92c5c3a57d927c5",
+    "events.jsonl.gz": "6d2ec8521bb706d9da72d30d4b12cfbbc6e76b8d4b96ac2c6d4646e8c72451e6",
+    "grade.json": "9b19110fb08352c27983ca8743d976485bcadb6060e7112014cee7529d57e58b",
+    "migration-args.json": "f914314660b2f84ffdb5245e8ddf7a2520120450952ca82a402129589877d5c6",
+    "offline.json": "fe772c02ebffcb6d0dff78c5b67aa3117442f45386c952de535d8a257746bb51",
+    "rollback.json": "a2339a39a1bcf0bc7fab877ffebcd9ff15d7f9990c3a7c15d1db3042a3e30d91",
+    "session.json": "de50ae072b14c594a32d221e8934b47ec3c8cb7e10bcbd96fe2a96794092fb31",
+    "submission.patch": "7a6a6b0f1bbcbda96406b903df34d1cbe54b885d28a1c2bc505c91ed203442a1",
+    "submitted-tests.json": "6f6c3656f181bf0d7a81fa7ec8da1200ad28a34a91e2d680f2c48524ddb48a9c"
+  }
+}
