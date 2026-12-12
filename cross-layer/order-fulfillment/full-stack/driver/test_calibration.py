@@ -79,6 +79,19 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "semantic controls"):
             check_catalog_update(first, second, inputs, pins, "wrong digest")
 
+    def test_projection_control_binds_both_packages(self):
+        """A control validated by another server or release cannot qualify the joint upgrade."""
+        from growth import checked_ranked_upgrade, check_projection_control
+
+        root = HERE / "evidence/growth-17"
+        prior = HERE / "evidence/growth-16"
+        pins, _, _ = checked_ranked_upgrade(root, prior, joint_release=True)
+        check_projection_control(root, prior, pins)
+        with self.assertRaisesRegex(ValueError, "bundled server"):
+            check_projection_control(root, prior, pins | dict(serverDll="other"))
+        with self.assertRaisesRegex(ValueError, "shared assembly"):
+            check_projection_control(root, prior, pins | dict(serverRevision="other"))
+
     def test_archived_prefixes(self):
         """The same 66 development sessions ended before the candidate threshold."""
         self.assertEqual(history(), dict(sessions=66, minCharged=9777, medianCharged=22530,

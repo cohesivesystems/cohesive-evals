@@ -679,11 +679,8 @@ def check_lookup_probe(probe, inputs):
         raise ValueError("Missing related method in preflight")
 
 
-def ranked_widening_report(*, integrated=True):
-    """Reconcile the upgraded SDK and lookup session with the previous neutral dispatch."""
-    development = ROOT.with_name("growth-15")
-    root = ROOT.with_name("growth-16") if integrated else development
-    prior = ROOT.with_name("growth-14")
+def checked_ranked_upgrade(root, prior, *, joint_release=False):
+    """Check the previous trace, new dependency pins, fixed dispatch and lookup controls."""
     pins = read_json(root / "pins.json")
     baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
     checked(prior / "report.json", pins["parentReportSha256"])
@@ -693,12 +690,25 @@ def ranked_widening_report(*, integrated=True):
                "parentPinsSha256", "parentReportSha256", "probeSha256"}
     expected = baseline | {key: pins[key] for key in changed}
     expected.update(parent=prior.name, exporter=inputs["exporter"], dispatchSha256=dispatch)
+    if joint_release:
+        expected["parentInputsSha256"] = sha(prior / "inputs.json")
+        if pins["serverRevision"] != inputs["sdk"]:
+            raise ValueError("MCP and SDK revisions differ")
     if pins != expected or any(pins[key] == baseline[key] for key in ("sdk", "serverDll")):
         raise ValueError("Expected the SDK and lookup upgrades with fixed author settings")
 
     # Neither control is an author call or a scored submission.
     probe = read_json(checked(root / "lookup-probe.json", pins["probeSha256"]))
     check_lookup_probe(probe, inputs)
+    return pins, inputs, probe
+
+
+def ranked_widening_report(*, integrated=True):
+    """Reconcile the upgraded SDK and lookup session with the previous neutral dispatch."""
+    development = ROOT.with_name("growth-15")
+    root = ROOT.with_name("growth-16") if integrated else development
+    prior = ROOT.with_name("growth-14")
+    pins, inputs, probe = checked_ranked_upgrade(root, prior)
     if (probe["oldSourceEdit"] != "rejected" or probe["lockEdit"] != "rejected"
             or probe["newSourceEdit"] != ["src/Fulfillment.Application/Program.cs"]):
         raise ValueError("Unexpected SDK lookup freshness behavior")
@@ -717,12 +727,7 @@ def ranked_widening_report(*, integrated=True):
         if ranked_widening_report(integrated=False) != read_json(development / "report.json"):
             raise ValueError("Development session did not reproduce")
         check_catalog_update(development, root, inputs, pins, report["castCheckSha256"])
-        folder = root / "ranked/cohesive-mcp"
-        frozen = read_json(folder / "semantic-validation.json")
-        if (frozen["submissionSha256"] != sha(folder / "submission.patch")
-                or frozen["serverSha256"] != pins["serverDll"]
-                or frozen["result"]["id"] != "fulfillment/pick-list"):
-            raise ValueError("Semantic validation did not use the frozen query and pinned server")
+        check_frozen_query(root, pins)
         report.update(developmentReportSha256=sha(development / "report.json"),
                       semanticCheckSha256=sha(root / "semantic-check.json"))
     return report
@@ -744,6 +749,56 @@ def check_catalog_update(development, root, inputs, pins, cast_digest):
         raise ValueError("Expected the earlier server to reject integer widening")
     if not new["domainValidationAvailable"] or not new["isValid"] or new["diagnostics"]["total"]:
         raise ValueError("The integrated server must validate the widened query")
+
+
+def check_frozen_query(root, pins):
+    """Tie an exported pick-list check to the submitted patch and host-only tool."""
+    folder = root / "ranked/cohesive-mcp"
+    frozen = read_json(folder / "semantic-validation.json")
+    if (frozen["submissionSha256"] != sha(folder / "submission.patch")
+            or frozen["serverSha256"] != pins["serverDll"]
+            or frozen["result"]["id"] != "fulfillment/pick-list"):
+        raise ValueError("Semantic validation did not use the frozen query and pinned server")
+
+
+def check_projection_control(root, prior, pins):
+    """Verify the unscored query on the old and new releases separately from author behavior."""
+    packages = read_json(root / "package-check.json")
+    required = {"Cohesive.dll", "Cohesive.Relations.dll", "Cohesive.Semantics.dll"}
+    if (packages["revision"] != pins["serverRevision"]
+            or packages["manifestSha256"] != pins["sdk"]["manifestSha256"]
+            or not required.issubset(packages["sharedAssemblies"])):
+        raise ValueError("Missing shared assembly checks for the pinned release")
+
+    control = read_json(root / "control.json")
+    original = prior / "ranked/cohesive-mcp"
+    checked(original / "submission.patch", control["parentSubmissionSha256"])
+    checked(root / "control.patch", control["deltaSha256"])
+    if (control["before"]["kind"] != "setup-error"
+            or "Only group keys" not in control["before"]["error"]
+            or control["after"] != read_json(original / "grade.json")):
+        raise ValueError("Unexpected grouped projection setup or ranked evidence")
+    result = control["validation"]
+    if (control["serverSha256"] != pins["serverDll"] or result["id"] != "fulfillment/pick-list"
+            or not result["domainValidationAvailable"] or not result["isValid"] or result["diagnostics"]["total"]):
+        raise ValueError("The bundled server must validate the grouped projection")
+
+
+def ranked_projection_report():
+    """Compare the joint release with #178 without requiring the author to use the new API."""
+    root = ROOT.with_name("growth-17")
+    prior = ROOT.with_name("growth-16")
+    pins, inputs, probe = checked_ranked_upgrade(root, prior, joint_release=True)
+    if (probe["oldSourceEdit"] != probe["newSourceEdit"]
+            or probe["newSourceEdit"] != ["src/Fulfillment.Application/Program.cs"]
+            or probe["lockEdit"] != "rejected"):
+        raise ValueError("SDK lookup freshness changed between trials")
+    check_projection_control(root, prior, pins)
+    if (root / "ranked/cohesive-mcp/semantic-validation.json").is_file():
+        check_frozen_query(root, pins)
+    report = single_mcp_report(root, prior, inputs, pins, ranked_widening_report())
+    return dict(inputsSha256=sha(root / "inputs.json"), controlSha256=sha(root / "control.json"),
+                packageCheckSha256=sha(root / "package-check.json"), **report)
 
 
 def single_mcp_report(root, prior, inputs, pins, before):
@@ -782,7 +837,7 @@ if __name__ == "__main__":
     for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report",
                  "ranked-sums-report", "ranked-index-report", "ranked-mappings-report",
                  "ranked-related-report", "ranked-widening-report", "ranked-widening-development-report",
-                 *RANKED_REPORTS):
+                 "ranked-projection-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -808,6 +863,8 @@ if __name__ == "__main__":
         dump(args.output, ranked_widening_report(integrated=False))
     elif args.action == "ranked-widening-report":
         dump(args.output, ranked_widening_report())
+    elif args.action == "ranked-projection-report":
+        dump(args.output, ranked_projection_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
