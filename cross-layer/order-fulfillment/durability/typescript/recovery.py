@@ -73,13 +73,22 @@ def ledger(db, arm=None):
                  FROM {prefix}reservations))"""))
 
 
-def barrier(host, db, point, marker, record):
+class UnobservedBoundary(RuntimeError):
+    """The external observer could not establish that the requested crash point was reached."""
+
+
+def barrier(host, db, point, marker, record, *, external=False):
     """Confirm the crash hook and the corresponding committed business state before killing."""
     def reached():
         """Check the marker without relying on any candidate log text."""
         return command(host, "test", "-f", marker, check=False).returncode == 0
 
-    protocol.wait_until(reached, 30, point)
+    try:
+        protocol.wait_until(reached, 30, point)
+    except AssertionError as error:
+        if external:
+            raise UnobservedBoundary(f"Observer did not reach {point}") from error
+        raise
     state = ledger(db, record.get("dotnet"))
     record["barrier"] = state
     # A separate poller may legally start work while the admission handler is
@@ -132,7 +141,7 @@ def verify_completion(client, db, request, original, record):
     kill(host)
 
 
-def scenario(host, db, record, *, base=NODE):
+def scenario(host, db, record, *, base=NODE, instrumented=None):
     """Recover a single intent, retrying only a dropped admission, then test another restart."""
     point = record["point"]
     marker = "/tmp/marker-" + point
@@ -140,22 +149,26 @@ def scenario(host, db, record, *, base=NODE):
     request = intent("a", 3)
     hook = "FAIL" if point == "terminal-failure" else "CRASH"
     boundary = "before-reserve" if hook == "FAIL" else point
-    runtime = replace(base, program=("env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}",
-                                     *base.program)) if point != "none" else base
+    # The hidden host only injects faults. Control and recovery use the production entry point.
+    runtime = base
+    if point != "none":
+        initial = instrumented or base
+        runtime = replace(initial, program=(
+            "env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}", *initial.program))
     interrupted = point not in ("none", "terminal-failure")
     with serve(host, runtime=runtime):
         if point in ("before-admission-commit", "after-admission-commit"):
             with ThreadPoolExecutor() as pool:
                 pending = pool.submit(client.post, request)
                 try:
-                    barrier(host, db, point, marker, record)
+                    barrier(host, db, point, marker, record, external=instrumented is not None)
                 finally:
                     kill(host)
                 original = protocol.acknowledged_receipt(pending)
         else:
             original = receipt(client.post(request))
             if point != "none":
-                barrier(host, db, point, marker, record)
+                barrier(host, db, point, marker, record, external=instrumented is not None)
             if interrupted:
                 kill(host)
             else:
@@ -176,6 +189,7 @@ def capacity(host, record, *, base=NODE):
     with serve(host, runtime=base):
         with ThreadPoolExecutor(max_workers=5) as pool:
             replies = list(pool.map(client.post, [request_for(0)] * 5))
+        record["initialStatuses"] = [status for status, _ in replies]
         first = receipt(replies[0])
         expect(replies, [(202, first)] * 5, "concurrent duplicates")
         # Keep assertions outside the container and avoid starting 999 Docker clients.
@@ -193,6 +207,8 @@ def capacity(host, record, *, base=NODE):
             expect(len(lines), len(requests), "batch size")
             for line in lines:
                 body, status = line.rsplit("\t", 1)
+                if status != "202":
+                    record.update(failedAt=len(identities) + 1, responseBody=body[:300])
                 saved = receipt((int(status), json.loads(body) if body else None))
                 identities.add(saved["operationId"])
         expect(len(identities), CAPACITY, "distinct identities")

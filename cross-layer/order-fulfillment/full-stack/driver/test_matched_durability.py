@@ -10,7 +10,10 @@ import zipfile
 from unittest.mock import patch
 
 from author_typescript import Meter, token_updates
-from matched_durability import ARMS, DOTNET_ARMS, DURABLE, PILOT, POLICY, ROOT, dotnet_inputs, files, packet, read_json, sha
+from matched_durability import (
+    ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
+    files, observer_packet, packet, prepare_observer, read_json, replay_observer, sha,
+)
 
 sys.path.insert(0, str(PILOT))
 import recovery
@@ -115,6 +118,122 @@ class MatchedTests(unittest.TestCase):
             case, = report["cases"]
             self.assertEqual(case["point"], point)
             self.assertTrue(case["passed"])
+
+    def test_observer_trial(self):
+        """Reconstruct the startup-only change and ensure no hidden observer entered author inputs."""
+        folder = DURABLE / "observer-01"
+        run = folder / "run"
+        prior = read_json(DURABLE / "retention-01/run/dispatch.json")
+        trial = read_json(run / "dispatch.json")
+        prior["source"].update(read_json(folder / "source.json"))
+        prompt = POLICY.prompt(packet("cohesive"))
+        self.assertTrue(prior["packet"].startswith(prompt))
+        prior["packet"] = POLICY.prompt(observer_packet()) + prior["packet"][len(prompt):]
+        self.assertEqual(prior, trial)
+        self.assertIn("PostgreSQL may store admission, results", trial["packet"])
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            with patch("matched_durability.stage_packages"):
+                dotnet_inputs("cohesive", work, retention=True)
+            subprocess.run(["git", "apply", str(folder / "entry.patch")], cwd=work, check=True)
+            self.assertEqual(files(work), {k: v for k, v in trial["source"].items()
+                                           if not k.startswith(("packages/", "docs/"))})
+            self.check_submission(run, work)
+
+    def test_hidden_host(self):
+        """Require the same pilot observer on both runs with physical evidence for each interruption."""
+        folder = DURABLE / "observer-01"
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = prepare_observer(Path(tmp))
+        inputs = read_json(DURABLE / "retention-01/guided/build-manifest.json")["inputs"]
+        self.assertEqual(expected, {k: v for k, v in inputs.items() if k.startswith("tests/Fulfillment.TestHost/")})
+        source = read_json(folder / "run/dispatch.json")["source"]
+        source.update(read_json(folder / "guided-source.json"))
+        guided = {k: v for k, v in source.items() if v and k.startswith("src/")}
+        expected_source = {k: v for k, v in inputs.items() if k.startswith("src/")}
+        program = "src/Fulfillment.Application/Program.cs"
+        self.assertEqual(set(guided), set(expected_source))
+        self.assertEqual([k for k in guided if guided[k] != expected_source[k]], [program])
+        for name in ("guided.json", "run/grade.json"):
+            grade = read_json(folder / name)
+            self.assertEqual(grade["observer"], expected)
+            self.assertRegex(grade["applicationSha256"], "^[a-f0-9]{64}$")
+            self.assertEqual([case["point"] for case in grade["cases"]], [*recovery.protocol.POINTS, "capacity"])
+            for case in grade["cases"]:
+                if case["point"] not in ("none", "capacity") and case["kind"] == "passed":
+                    self.assertIn("barrier", case)
+
+    def test_core_replay(self):
+        """Reconstruct the core upgrade and confirm that neither application source nor hooks change."""
+        folder = DURABLE / "observer-01/replay"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = prepare_observer(root / "original")
+            updated = prepare_observer(root / "updated", core_replay=True)
+            self.assertEqual([key for key in updated if original[key] != updated[key]],
+                             ["tests/Fulfillment.TestHost/packages.lock.json"])
+            work = root / "work"
+            with patch("matched_durability.stage_packages"):
+                dotnet_inputs("cohesive", work, retention=True)
+            baseline = files(work)
+
+            def verify_overlay(candidate, image, **kwargs):
+                """Check changed paths in the disposable tree before its removal."""
+                changed = {key for key, digest in files(candidate).items() if baseline.get(key) != digest}
+                package, = folder.glob("*.nupkg")
+                self.assertEqual(sha(package), "71456bd4849186bbde14544b53024a2c3f43bb6f39136ec9f4d33f0a342d3335")
+                self.assertEqual(changed, {f"packages/{package.name}", "src/Fulfillment.Application/packages.lock.json",
+                                           "src/Fulfillment.Application/Fulfillment.Application.csproj"})
+
+            with patch("matched_durability.dotnet_grade", side_effect=verify_overlay):
+                replay_observer(work, root, core_replay=True)
+            self.assertEqual(files(work), baseline)
+        for name in ("author", "guided"):
+            grade = read_json(folder / f"{name}.json")
+            self.assertEqual(grade["observer"], updated)
+            self.assertEqual([case["point"] for case in grade["cases"]], [*recovery.protocol.POINTS, "capacity"])
+            self.assertTrue(all(case["kind"] == "passed" for case in grade["cases"]))
+
+    def test_duplicate_repeats(self):
+        """Verify that both dependency pins exercised five concurrent requests on both applications."""
+        folder = DURABLE / "observer-01"
+        for path in (folder, folder / "replay"):
+            attempts = read_json(path / "capacity-repeats.json")
+            self.assertEqual([run["application"] for run in attempts], ["guided", "author", "guided"])
+            for run in attempts:
+                case, = run["grade"]["cases"]
+                self.assertEqual(len(case["initialStatuses"]), 5)
+                if path == folder:
+                    self.assertIn(500, case["initialStatuses"])
+                    self.assertEqual(case["kind"], "behavior")
+                else:
+                    self.assertEqual(case["initialStatuses"], [202] * 5)
+                    self.assertEqual(case["distinct"], 1000)
+                    self.assertEqual(case["kind"], "passed")
+
+    def test_external_restart(self):
+        """Only the first interrupted launch can run the separate observer assembly."""
+        receipt = dict(operationId="x", resultUrl="/fulfillment/results/x")
+        completion = [200, {"status": "Submitted"}]
+        evidence = dict(point="after-submit", receipt=receipt, completion=completion, physical={})
+        with (patch.object(recovery, "serve") as serve, patch.object(recovery, "Client") as client,
+              patch.object(recovery, "barrier"), patch.object(recovery, "kill"),
+              patch.object(recovery, "verify_completion"), patch.object(recovery, "ledger", return_value={}),
+              patch.object(recovery, "get", return_value=completion)):
+            client.return_value.post.return_value = (202, receipt)
+            recovery.scenario("host", "db", evidence, base=DOTNET, instrumented=OBSERVER_RUNTIME)
+        initial, recovered, repeated = [call.kwargs["runtime"] for call in serve.call_args_list]
+        self.assertEqual(initial.program[-2:], OBSERVER_RUNTIME.program)
+        self.assertEqual(recovered, DOTNET)
+        self.assertEqual(repeated, DOTNET)
+
+    def test_unobserved_boundary(self):
+        """Missing observer evidence is distinct from a participant failing its own hook contract."""
+        with patch.object(recovery.protocol, "wait_until", side_effect=AssertionError("deadline")):
+            with self.assertRaises(recovery.UnobservedBoundary):
+                recovery.barrier("host", "db", "after-submit", "marker", {}, external=True)
+            with self.assertRaises(AssertionError):
+                recovery.barrier("host", "db", "after-submit", "marker", {})
 
     def test_successive(self):
         """The second operation must retain the first reservation and consume the remaining stock."""

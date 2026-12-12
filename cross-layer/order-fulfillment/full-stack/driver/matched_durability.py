@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 from author_database import carried_database, seed_for
@@ -52,10 +53,12 @@ def dotnet_inputs(arm, work, *, retention=False):
         '</packageSources></configuration>\n')
 
 
-def dotnet_stage(arm, output, *, retention=False):
+def dotnet_stage(arm, output, *, retention=False, observer=False):
     """Require a cold locked build and export a blank database for the original G0 seed CLI."""
     work = output / "trees" / arm / "work"
     dotnet_inputs(arm, work, retention=retention)
+    if observer:
+        subprocess.run(["git", "apply", str(DURABLE / "observer-01/entry.patch")], cwd=work, check=True)
     stage = output / "stage"
     folder = stage / "evidence" / arm
     folder.mkdir(parents=True)
@@ -70,7 +73,7 @@ def dotnet_stage(arm, output, *, retention=False):
     return stage
 
 
-def expose_guides(output, *, retention=False):
+def expose_guides(output, *, retention=False, observer=False):
     """Expose all pinned Cohesive package READMEs, rejecting any drift in the original inputs."""
     work = output / "trees/cohesive/work"
     seed = output / "stage/evidence/cohesive"
@@ -82,6 +85,8 @@ def expose_guides(output, *, retention=False):
         previous, = (key for key in expected if key.startswith("packages/Cohesive.Adapters.DurableTask."))
         del expected[previous]
         expected.update(read_json(RETENTION / "source.json"))
+    if observer:
+        expected.update(read_json(DURABLE / "observer-01/source.json"))
     if files(work) != expected or sha(original) != baseline["databaseSha256"]:
         raise ValueError("The discovery trial requires the original matched inputs")
     docs = work / "docs"
@@ -91,6 +96,22 @@ def expose_guides(output, *, retention=False):
             (docs / (package.stem + ".md")).write_bytes(archive.read("README.md"))
     shutil.copyfile(original, seed / "database.dump")
     record(seed / "checkpoint.json", dict(source=files(work), databaseSha256=sha(original), schedulerImage=SCHEDULER))
+
+
+def observer_packet():
+    """Replace participant hooks with the hidden native observer's integration contract."""
+    source = packet("cohesive")
+    start = source.index("Place post-effect hooks")
+    source = source[:start] + source[source.index("Use the installed locked packages."):]
+    return source[:source.index("Implement evaluator hooks.")] + """The evaluator supplies crash and failure injection outside your application. Do not implement hooks.
+Keep FulfillmentApp.Run and its optional configureHost callback, called once after service registration
+and before Build. The evaluator decorates the registered IAsyncProcessReferenceHost and observes the
+local Durable Task scheduler worker. Preserve the existing business transition IDs and outcome types.
+It can interrupt scheduler admission before and after commit, first activity dispatch, committed
+business effects and native terminal completion. It can also fail the first reserve before its effect.
+Your tests should run against the ordinary application without evaluator code.
+
+""" + source[source.index("Add tests and explain"):]
 
 
 def packet(arm):
@@ -108,13 +129,77 @@ existing Fulfillment.Application entry point. The offline feed contains the appl
 """ + source[source.index("The prescribed engine"):]
 
 
-def dotnet_grade(work, image, *, tests, arm, stage):
+CORE_REPLAY = DURABLE / "observer-01/replay"
+OBSERVER_PROJECT = Path("tests/Fulfillment.TestHost")
+OBSERVER_RUNTIME = replace(DOTNET, program=(
+    "dotnet", f"{OBSERVER_PROJECT}/bin/Debug/net10.0/Fulfillment.TestHost.dll"))
+
+
+def prepare_observer(root, *, core_replay=False):
+    """Recreate the pilot observer with the updated test host lock and return its source hashes."""
+    original = DURABLE / "pilot/cohesive/overlay" / OBSERVER_PROJECT
+    target = root / OBSERVER_PROJECT
+    target.mkdir(parents=True)
+    for name in ("EffectHooks.cs", "SchedulerHooks.cs", "Program.cs", "Fulfillment.TestHost.csproj", "packages.lock.json"):
+        shutil.copyfile(original / name, target / name)
+    subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
+                    str(RETENTION / "guided.patch")], cwd=root, check=True)
+    if core_replay:
+        subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
+                        str(CORE_REPLAY / "core.patch")], cwd=root, check=True)
+    return files(root)
+
+
+def install_observer(host, *, core_replay=False):
+    """Build the hidden host after a successful production build. Distinguish incompatible bindings."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        hashes = prepare_observer(root, core_replay=core_replay)
+        command(host, "mkdir", "-p", "tests")
+        command(host, "mkdir", str(OBSERVER_PROJECT))
+        for name in hashes:
+            # Stream through the unprivileged process into its writable tmpfs.
+            subprocess.run(["docker", "exec", "-i", "-w", "/tmp/work", host, "sh", "-ec",
+                            'cat > "$1"', "observer", name], input=(root / name).read_bytes(), check=True)
+    build = command(host, "dotnet", "build", str(OBSERVER_PROJECT), "-m:1", "-p:RestoreLockedMode=true",
+                    "--no-dependencies", check=False)
+    if build.returncode:
+        return dict(kind="unsupported", detail=(build.stdout + build.stderr)[-2400:], observer=hashes)
+    production = DOTNET.program[1]
+    linked = OBSERVER_PROJECT / "bin/Debug/net10.0/Fulfillment.Application.dll"
+    digests = command(host, "sha256sum", production, str(linked)).stdout.splitlines()
+    original, observed = (line.split()[0] for line in digests)
+    if original != observed:
+        return dict(kind="setup", detail="Observer linked a different application", observer=hashes)
+    return dict(observer=hashes, applicationSha256=original)
+
+
+def replay_observer(work, stage, *, core_replay=False, capacity_only=False):
+    """Regrade a frozen application in a disposable tree, optionally pinning the duplicate replay fix."""
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Path(tmp) / "candidate"
+        shutil.copytree(work, candidate)
+        if core_replay:
+            subprocess.run(["git", "apply", "--include=src/*", str(CORE_REPLAY / "core.patch")],
+                           cwd=candidate, check=True)
+            package, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
+            shutil.copyfile(package, candidate / "packages" / package.name)
+        return dotnet_grade(candidate, SDK, tests=False, arm="cohesive", stage=stage, observer=not capacity_only,
+                            capacity_only=capacity_only, core_replay=core_replay)
+
+
+def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False):
     """Use the shared crash oracle on clean PostgreSQL and scheduler instances for every case."""
     import recovery
 
     folder = stage / "evidence" / arm
     digest = read_json(folder / "checkpoint.json")["databaseSha256"]
     env = dict(ConnectionStrings__Scheduler="Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None")
+    if core_replay:
+        # Only modify the temporary grading tree. The archived submission and author inputs stay pinned.
+        subprocess.run(["git", "apply", "--include=src/*", str(CORE_REPLAY / "core.patch")], cwd=work, check=True)
+        package, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
+        shutil.copyfile(package, work / "packages" / package.name)
     records = []
     with compiled_host(work, image=image, environment=env) as (host, build):
         if build.returncode:
@@ -129,7 +214,11 @@ def dotnet_grade(work, image, *, tests, arm, stage):
                                  "/tmp/work/" + DOTNET.program[1], check=False, timeout=300)
                 return dict(kind="passed" if not result.returncode else "failed", exitCode=result.returncode,
                             output=(result.stdout + result.stderr)[-4000:])
-        for point in [*recovery.protocol.POINTS, "capacity"]:
+        evidence = install_observer(host, core_replay=core_replay) if observer else {}
+        if "kind" in evidence:
+            return evidence
+        points = ["capacity"] if capacity_only else [*recovery.protocol.POINTS, "capacity"]
+        for point in points:
             observation = dict(dotnet=arm, point=point)
             with (carried_database(host, folder / "database.dump", digest) as db,
                   durable_task_scheduler(SCHEDULER, participant=host)):
@@ -146,8 +235,11 @@ def dotnet_grade(work, image, *, tests, arm, stage):
                     if point == "capacity":
                         recovery.capacity(host, observation, base=DOTNET)
                     else:
-                        recovery.scenario(host, db, observation, base=DOTNET)
+                        recovery.scenario(host, db, observation, base=DOTNET,
+                                          instrumented=OBSERVER_RUNTIME if observer else None)
                     observation["kind"] = "passed"
+                except recovery.UnobservedBoundary as error:
+                    return dict(kind="unsupported", point=point, cases=records, detail=str(error), **evidence)
                 except AssertionError as error:
                     observation.update(kind="behavior", detail=str(error))
                 except RuntimeError as error:
@@ -158,23 +250,24 @@ def dotnet_grade(work, image, *, tests, arm, stage):
                     return dict(kind="setup", point=point, cases=records, detail=str(error)[:500])
             print(point, observation["kind"], observation.get("detail", ""), flush=True)
             records.append(observation)
-    return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records)
+    return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records, **evidence)
 
 
-def evaluate(arm, output, destination, temporal_image, binary):
+def evaluate(arm, output, destination, temporal_image, binary, *, observer=False):
     """Reconstruct and meter the frozen turn, keeping test outcomes separate from protocol grades."""
     sys.path.insert(0, str(PILOT))
     from recovery import grade
 
     stage = output / "stage"
     dispatch = read_json(output / "session/dispatch.json")
-    if (not dispatch["packet"].startswith(POLICY.prompt(packet(arm))) or dispatch["tokens"] != POLICY.limit
+    expected = observer_packet() if observer else packet(arm)
+    if (not dispatch["packet"].startswith(POLICY.prompt(expected)) or dispatch["tokens"] != POLICY.limit
             or dispatch.get("temporalImage") != temporal_image):
         raise ValueError("Wrong task or budget")
     if arm in ARMS and sha(binary) != dispatch["execServerSha256"]:
         raise ValueError("Exec server differs from dispatch")
     dotnet = arm in DOTNET_ARMS
-    grader = (partial(dotnet_grade, arm=arm, stage=stage) if dotnet else
+    grader = (partial(dotnet_grade, arm=arm, stage=stage, observer=observer) if dotnet else
               partial(grade, temporal_image=temporal_image, native=True))
     assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY, sdk=SDK if dotnet else None)
 
@@ -188,6 +281,7 @@ def main():
     parser.add_argument("--temporal-image")
     parser.add_argument("--package-guides", action="store_true", help="Cohesive guide discovery diagnostic")
     parser.add_argument("--service-retention", action="store_true", help="Replay with the bounded service adapter")
+    parser.add_argument("--observer", action="store_true", help="Use evaluator-owned native crash injection")
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
     arm = args.arm
@@ -198,6 +292,8 @@ def main():
         parser.error("Package guide replay requires the matched Cohesive fixture")
     if args.service_retention and not args.package_guides:
         parser.error("Service retention replay requires --package-guides")
+    if args.observer and not args.service_retention:
+        parser.error("Native observer requires the bounded adapter trial")
     if args.grade_to:
         if arm == "cohesive":
             source = read_json(output / "stage/evidence/cohesive/checkpoint.json")["source"]
@@ -206,16 +302,16 @@ def main():
                 parser.error("Use the original adapter option for grading")
             if any(name.startswith("docs/") for name in source) != args.package_guides:
                 parser.error("Use the same package guide option for grading and authoring")
-        evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary)
+        evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary, observer=args.observer)
         return
     if arm in ARMS:
         stage, image = stage_inputs(arm, output, args.temporal_image)
     else:
-        stage = dotnet_stage(arm, output, retention=args.service_retention)
+        stage = dotnet_stage(arm, output, retention=args.service_retention, observer=args.observer)
         if args.package_guides:
-            expose_guides(output, retention=args.service_retention)
+            expose_guides(output, retention=args.service_retention, observer=args.observer)
         image = None
-    (stage / "task.md").write_text(packet(arm))
+    (stage / "task.md").write_text(observer_packet() if args.observer else packet(arm))
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
                        None, None, stage=stage, policy=POLICY, node_image=image))
 

@@ -61,3 +61,5 @@ python3.13 -m unittest test_matched_durability
 ```
 
 For the guided check, materialize the [pilot](../pilot#reproduce) through step 2. Apply [adapter.patch](adapter.patch) and [guided.patch](guided.patch) at the materialized root. Replace the old Durable Task adapter in packages with the archived one. Follow pilot steps 3 and 4 and the capacity portion of step 5. Compare the input hashes with [the recorded build](guided/build-manifest.json).
+
+The [evaluator-owned observer trial](../observer-01) follows up with a fresh author, an optional startup callback and a hidden test host.
