@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only && python3 tests/verify-warehouse-publication.py"
+    ],
+    "exitCode": 0
+  }
+]
