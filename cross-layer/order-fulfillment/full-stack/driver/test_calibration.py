@@ -45,6 +45,21 @@ class ReplayTests(unittest.TestCase):
             checked_session(HERE / "evidence/growth-03", "remainder", "cohesive-mcp", plan,
                             HERE.parent / "remainder/task.md", GROWTH, BASE, pinned_tools=tools)
 
+    def test_lookup_pages_and_related_versions(self):
+        """Do not credit suggestions as exact hits or trust a sibling from another SDK version."""
+        from growth import lookup_measurement
+
+        item = dict(arguments=dict(symbol="ReadTable", limit=1), status="completed")
+        page = dict(items=[dict(version="v")], related=[dict(version="v", signature="Bindings.ReadTables()")])
+        observed = lookup_measurement(item, dict(result=page), "v")
+        self.assertEqual(observed["resultCount"], 1)
+        self.assertEqual(observed["related"], ["Bindings.ReadTables()"])
+        self.assertEqual(lookup_measurement(item, dict(result=dict(items=[])), "v")["resultCount"], 0)
+        self.assertIsNone(lookup_measurement(item | dict(status="failed"), {}, "v")["resultCount"])
+        page["related"][0]["version"] = "stale"
+        with self.assertRaisesRegex(ValueError, "pinned SDK"):
+            lookup_measurement(item, dict(result=page), "v")
+
     def test_archived_prefixes(self):
         """The same 66 development sessions ended before the candidate threshold."""
         self.assertEqual(history(), dict(sessions=66, minCharged=9777, medianCharged=22530,

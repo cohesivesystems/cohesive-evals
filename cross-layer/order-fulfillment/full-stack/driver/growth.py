@@ -445,6 +445,24 @@ def received_index(content, expected):
     return bool(entries)
 
 
+def lookup_measurement(item, content, version):
+    """Keep failed calls, empty pages and related signatures separate. Reject unpinned results."""
+    args = item["arguments"]
+    observed = dict(symbol=args.get("symbol"), requestedLimit=args.get("limit"), resultCount=None)
+    if item["status"] != "completed" or content.get("result") is None:
+        return observed
+    result = content["result"]
+    items = result["items"]
+    related = result.get("related", [])
+    if any(entry["version"] != version for entry in items + related):
+        raise ValueError("Lookup did not return the pinned SDK")
+    observed.update(resultCount=len(items), versions=sorted({entry["version"] for entry in items}))
+    # Older servers returned only the exact page. Preserve their recorded report format.
+    if "related" in result:
+        observed["related"] = [entry["signature"] for entry in related]
+    return observed
+
+
 def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
     """Reconcile a frozen dispatch with its trace, tool responses, independent grades and prior charge."""
     folder = root / "ranked" / arm
@@ -476,16 +494,8 @@ def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
                 entries = content["result"]["authoringCapabilities"]
                 call["exportedCounts"] = {entry["kind"]: entry["exportedCount"] for entry in entries}
         elif item["tool"] == "lookup":
-            call["symbol"] = item["arguments"].get("symbol")
-            call["requestedLimit"] = item["arguments"].get("limit")
-            call["resultCount"] = None
-            if item["status"] == "completed" and content.get("result") is not None:
-                items = content["result"]["items"]
-                call["resultCount"] = len(items)
-                call["versions"] = sorted({entry["version"] for entry in items})
-                version = "0.1.0-eval." + pins["sdk"]["sourceRevision"][:8]
-                if items and call["versions"] != [version]:
-                    raise ValueError("Lookup did not return the pinned SDK")
+            version = "0.1.0-eval." + pins["sdk"]["sourceRevision"][:8]
+            call.update(lookup_measurement(item, content, version))
         calls.append(call)
     if len(calls) != counts["mcp"]:
         raise ValueError("Inconsistent MCP call count")
@@ -635,6 +645,33 @@ def ranked_mappings_report():
     return dict(inputsSha256=sha(root / "inputs.json"), **report)
 
 
+def ranked_related_report():
+    """Check the new lookup schema and compare the exact same dispatch with the prior MCP session."""
+    root = ROOT.with_name("growth-14")
+    prior = ROOT.with_name("growth-13")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    inputs = read_json(checked(prior / "inputs.json", pins["parentInputsSha256"]))
+    checked(prior / "report.json", pins["parentReportSha256"])
+    changed = {"parentPinsSha256", "parentInputsSha256", "parentReportSha256", "probeSha256",
+               "serverRevision", "serverDll", "serverPackage", "serverTreeSha256"}
+    expected = baseline | {key: pins[key] for key in changed}
+    expected["parent"] = prior.name
+    if pins != expected or pins["serverDll"] == inputs["server"]:
+        raise ValueError("Expected only a lookup server change")
+    probe = read_json(checked(root / "lookup-probe.json", pins["probeSha256"]))
+    limit = probe["properties"]["limit"]
+    if (limit["minimum"], limit["maximum"], limit["default"]) != (1, 10, 6):
+        raise ValueError("Unexpected lookup page bounds")
+    version = "0.1.0-eval." + inputs["sdk"][:8]
+    example = lookup_measurement(dict(arguments=dict(symbol=probe["symbol"]), status="completed"), probe, version)
+    if example["symbol"] != "ReadTable" or example["resultCount"] != 2 or not any(
+        "PostgresPersistenceBindings.ReadTables(" in name for name in example["related"]
+    ):
+        raise ValueError("Missing related method in preflight")
+    return single_mcp_report(root, prior, inputs, pins, ranked_mappings_report())
+
+
 def single_mcp_report(root, prior, inputs, pins, before):
     """Check the prior report, fixed dispatch, actual guide exposure and independent grades."""
     arm = "cohesive-mcp"
@@ -669,7 +706,8 @@ if __name__ == "__main__":
         ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
     for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report",
-                 "ranked-sums-report", "ranked-index-report", "ranked-mappings-report", *RANKED_REPORTS):
+                 "ranked-sums-report", "ranked-index-report", "ranked-mappings-report",
+                 "ranked-related-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -689,6 +727,8 @@ if __name__ == "__main__":
         dump(args.output, ranked_index_report())
     elif args.action == "ranked-mappings-report":
         dump(args.output, ranked_mappings_report())
+    elif args.action == "ranked-related-report":
+        dump(args.output, ranked_related_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
