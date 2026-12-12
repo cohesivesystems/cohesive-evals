@@ -122,6 +122,12 @@ def audit(arm):
         raise ValueError("Incomplete recovery evidence")
     if wire["kind"] == "passed" and wire != dict(kind="passed", seed=192, replays=64, restarts=4, captures=4, refunds=2):
         raise ValueError("Incomplete replay evidence")
+    prior = read_json(run / "retained-payment.json")
+    if prior["kind"] == "passed" and prior != read_json(PAYMENT / arm / "session/grade.json"):
+        raise ValueError("The earlier payment check changed")
+    lifecycle = read_json(run / "retained-offline.json")
+    if lifecycle != read_json(PAYMENT / arm / "session/retained-offline.json"):
+        raise ValueError("The earlier lifecycle workload changed")
     tests = read_json(run / "submitted-tests.json")
     submitted = "missing"
     if tests:
@@ -130,7 +136,7 @@ def audit(arm):
                 mcp=counts["mcp"], shell=counts["shell"], stop=session["stop"], seconds=session["elapsedSeconds"],
                 grade=main["kind"], assertion=main.get("assertion"), wire=wire["kind"],
                 wireAssertion=wire.get("assertion"), submitted=submitted,
-                lifecycle=read_json(run / "retained-offline.json")["compared"], patch=sha(run / "submission.patch"))
+                payment=prior["kind"], lifecycle=lifecycle["compared"], patch=sha(run / "submission.patch"))
 
 
 if __name__ == "__main__":

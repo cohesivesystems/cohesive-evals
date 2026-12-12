@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Results and frozen submissions](../driver/evidence/settlement-01/README.md)
+
 Continue the three original [payment applications](../driver/evidence/integrations-01/README.md). Neither the discovery repeat nor the maintainer's adapter edit is a parent. The conventional application is unchanged. Both native applications get the same [SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-requests-b096bceb) and lock changes only. The optional PostgreSQL adapter is available in their feed. The MCP arm gets the matching server. The [task](task.md) leaves orchestration, storage and libraries open.
 
 Run the original payment crash check on each upgraded application. Preserve the two resulting orders, decisions and linked reservations, PostgreSQL database and Elasticsearch archive. Require the same grade as the parent and cold-restore each set. An unchanged starter must fail refund-before-capture with 404 instead of 409.
@@ -11,3 +13,49 @@ One fresh session per arm, in conventional, code-only, MCP order. Keep the paren
 3. On a separate restore exercise four new orders, two direct refunds and 64 seeded repeats over four restarts. Run submitted checks and the retained offline lifecycle suite separately.
 
 Record each failure at its named assertion. Build or environment failures carry no behavioral verdict. Compare how each application handles durable intent and recovery. Three different inherited applications and one trial per arm cannot establish a causal ranking.
+
+## Reproduce
+
+From the repository root, use Python 3.13. The first command set checks lineage, dispatch pins, recorded results and the meter. It does not start a participant.
+
+```sh
+f=cross-layer/order-fulfillment/full-stack
+d="$f/driver"
+export PYTHONPATH="$PWD:$PWD/$d:$PWD/$f/remainder:$PWD/$f/ranked"
+python3.13 "$f/settlement/audit.py" /tmp/settlement.json
+diff -u "$d/evidence/settlement-01/report.json" /tmp/settlement.json
+```
+
+Follow the [payment rebuild](../driver/evidence/integrations-01/REPRODUCE.md) to create `parents` containing `payment/{arm}`. Download the [SDK release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-requests-b096bceb) into `packages` and use a new directory for `output`. Reconstruction checks each upgraded source tree before applying its submission. The MCP tree is verified against the tool archive. The recorded SDK-only patches carry the project and lockfile changes.
+
+```sh
+python3.13 "$f/settlement/audit.py" /tmp/rebuilt.json --rebuild "$parents" "$packages" "$output"
+```
+
+With the original Docker images available, run the following for each arm. Each grade uses a new restore of the same input. The payment ledger keeps the processor's original decisions. The session's database and ledgers are author scratch data.
+
+```sh
+arm=conventional  # or cohesive, cohesive-mcp
+case_dir="$d/evidence/settlement-01/settlement/$arm"
+python3.13 - "$d" "$output/$arm" "$case_dir" <<'PY'
+"""Run both private fault and replay checks against a reconstructed application."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+driver, work, case = map(Path, sys.argv[1:])
+args = json.loads((case / "session/migration-args.json").read_text())
+results = Path(tempfile.mkdtemp())
+for name, options in (("grade", []), ("wire", ["--fuzz"])):
+    report = results / f"{name}.json"
+    subprocess.run([sys.executable, driver / "warehouse_grade.py", "settlement", work,
+                    case / "input", report, *args, *options], check=True)
+    print(name, report.read_text())
+PY
+```
+
+The earlier payment fault check uses the original payment input with its reservation ledger and an empty processor. Apply the payment and settlement migrations once per distinct command before running [the payment exercise](../payment/verify_payment.py). The [offline lifecycle suite](../remainder/offline_release.py) uses each final application. Submitted test commands and exit codes are recorded separately.
+
+Build [SettlementSimulation.cs](SettlementSimulation.cs) as a .NET 10 console program with the native arm's offline feed, a framework reference to Microsoft.AspNetCore.App and Cohesive.Simulation.Assurance at 0.1.0-eval.b096bceb. The independent model starts with one approved order. It distinguishes intent, acknowledged commands, committed effects, volatile replies and local receipts. Exhaustive exploration checks safety and a recovery path from each reachable state given eventual availability and dispatch. This bounded check cannot establish liveness or prove the implementations correct.
