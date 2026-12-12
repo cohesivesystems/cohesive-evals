@@ -2,6 +2,8 @@
 
 The fresh [MCP submission](ranked/cohesive-mcp/submission.patch#L81) used a typed relation for the stock lookup and missing-row rule. It moved aggregation into the application. [#169](https://github.com/cohesivesystems/cohesive-evals/pull/169) used a [SQL view](../growth-09/ranked/cohesive-mcp/submission.patch#L150) for all four decisions. Neither session expressed the full eligibility check as a typed relation.
 
+The [post-session typed replay](typed-replay/README.md) moved both groupings into PostgreSQL with SDK `c59c6ab5`. On the initial location A request, the reader returned 104 eligible orders instead of 208 lines. All original grades and token charges are preserved.
+
 | Decision | #169 MCP | Fresh MCP |
 |---|---|---|
 | Match stock at the assigned location | SQL left join | Composite read identity and typed left join on location and SKU |
