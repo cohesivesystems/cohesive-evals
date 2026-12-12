@@ -46,36 +46,47 @@ REPEAT = Trial(ROOT.with_name("growth-02"), "d819b591851589ed39690b035981e9df55c
                ("remainder",), ROOT.with_name("growth-02") / "export.patch")
 
 
+INTEGRATED = Trial(ROOT.with_name("growth-05"), "c9dccdfb0292ab3e6c659df1fc62336bb5a13c60",
+                   "dccb22ca96addca0c84f4d9d7cd529e130733ca3f010343149e242716c113835",
+                   "75fcf7443b5982b1f214e7821a870c6d6419602cca228b65588a4f653f2060af",
+                   exporter_patch=REPEAT.exporter_patch)
+
+
 def example(trial):
     """Use the same admitted example, changing only its two package version pins."""
     return (ROOT / "COHESIVE-EXAMPLE.md").read_text().replace(ORIGINAL.sdk[:8], trial.sdk[:8])
 
 
-def match_repeat(pins):
-    """Reject a changed fixture, ordinary source, package set or control arm before dispatch and audit."""
+def match_checkpoints(pins, trial):
+    """Check a follow-up against #153, allowing SDK upgrades and explicitly archived task packets."""
     original = read_json(ROOT / "inputs.json")
-    for key in ("image", "policy", "limit", "wallSeconds", "execServer"):
+    for key in ("execServer", "image", "policy", "limit", "wallSeconds"):
         if pins[key] != original[key]:
             raise ValueError(f"Changed trial setting: {key}")
-    prior = original["stages"]["remainder"]
-    current = pins["stages"]["remainder"]
-    if (current["packetSha256"] != prior["packetSha256"]
-            or current["arms"]["conventional"] != prior["arms"]["conventional"]):
-        raise ValueError("Task or conventional control changed")
-    for arm in ("cohesive", "cohesive-mcp"):
-        old = prior["arms"][arm]
-        new = current["arms"][arm]
-        expected = {name.replace(ORIGINAL.sdk[:8], REPEAT.sdk[:8]): digest for name, digest in old["source"].items()}
-        if new["databaseSha256"] != old["databaseSha256"] or new["source"].keys() != expected.keys():
-            raise ValueError(f"Changed fixture or file set for {arm}")
-        for name, digest in expected.items():
-            # Only SDK packages, version pins, lockfiles and the example's package references can change.
-            if name.startswith("packages/Cohesive.") or name.endswith("packages.lock.json"):
-                continue
-            if name in ("COHESIVE-EXAMPLE.md", "src/Fulfillment.Application/Fulfillment.Application.csproj"):
-                continue
-            if new["source"][name] != digest:
-                raise ValueError(f"Unexpected source change for {arm}: {name}")
+    for stage in trial.stages:
+        old = original["stages"][stage]
+        new = pins["stages"][stage]
+        packet = trial.root / f"{stage}-task.md"
+        expected_packet = sha(packet) if packet.is_file() else old["packetSha256"]
+        if new["packetSha256"] != expected_packet:
+            raise ValueError(f"Changed task packet for {stage}")
+        if new["arms"]["conventional"] != old["arms"]["conventional"]:
+            raise ValueError(f"Changed conventional checkpoint for {stage}")
+        for arm in ("cohesive", "cohesive-mcp"):
+            prior, current = old["arms"][arm], new["arms"][arm]
+            if prior["databaseSha256"] != current["databaseSha256"]:
+                raise ValueError(f"Changed starting database for {stage}/{arm}")
+            expected = {name.replace(ORIGINAL.sdk[:8], trial.sdk[:8]): digest
+                        for name, digest in prior["source"].items()}
+            if expected.keys() != current["source"].keys():
+                raise ValueError(f"Changed file inventory for {stage}/{arm}")
+            for name, digest in expected.items():
+                if name.startswith("packages/Cohesive.") or name.endswith("packages.lock.json"):
+                    continue
+                if name in ("COHESIVE-EXAMPLE.md", "src/Fulfillment.Application/Fulfillment.Application.csproj"):
+                    continue
+                if current["source"][name] != digest:
+                    raise ValueError(f"Changed authored source for {stage}/{arm}: {name}")
 
 
 def discovery_evidence(events):
@@ -116,8 +127,10 @@ def prepare(source, feed, out, trial=ORIGINAL):
         old = prior["stages"][stage]
         root = out / stage
         root.mkdir()
-        shutil.copyfile(checked(source / stage / "task.md", old["packetSha256"]), root / "task.md")
-        entry = dict(packetSha256=old["packetSha256"], arms={})
+        original_task = checked(source / stage / "task.md", old["packetSha256"])
+        task = trial.root / f"{stage}-task.md"
+        shutil.copyfile(task if task.exists() else original_task, root / "task.md")
+        entry = dict(packetSha256=sha(root / "task.md"), arms={})
         plan["stages"][stage] = entry
         for arm in ARMS:
             work = root / arm / "work"
@@ -159,8 +172,8 @@ def prepare(source, feed, out, trial=ORIGINAL):
         apply_patch(out / "tools/cohesive-mcp", trial.exporter_patch)
     plan["exporter"] = files(out / "tools/cohesive-mcp/Development")
     plan["server"] = sha(out / "tools/host-only/server/Cohesive.Adapters.Mcp.Development.dll")
-    if trial == REPEAT:
-        match_repeat(plan)
+    if trial != ORIGINAL:
+        match_checkpoints(plan, trial)
     dump(out / "inputs.json", plan)
 
 
@@ -206,8 +219,8 @@ def report(trial=ORIGINAL):
                 expected = previous["stages"][stage]["arms"][arm]["observed"]
                 if read_json(ROOT / f"{stage}-{arm}-start.json") != expected:
                     raise ValueError(f"Starting observation drift at {stage}/{arm}")
-    if trial == REPEAT:
-        match_repeat(pins)
+    if trial != ORIGINAL:
+        match_checkpoints(pins, trial)
     result = followup(trial.root, policy=GROWTH, guidance=BASE, stages=trial.stages)
     for row in result["sessions"]:
         row["uncachedPlusOutput"] = uncached(row["usage"])
@@ -299,7 +312,9 @@ def server_report(*, sdk_lookup=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repeat", action="store_true", help="Use the cancellation-only discovery trial")
+    trials = parser.add_mutually_exclusive_group()
+    trials.add_argument("--integrated", action="store_true", help="Run both tasks using the integrated SDK")
+    trials.add_argument("--repeat", action="store_true", help="Use the cancellation-only discovery trial")
     commands = parser.add_subparsers(dest="action", required=True)
     build = commands.add_parser("prepare")
     for name in ("source", "feed", "out"):
@@ -308,7 +323,7 @@ if __name__ == "__main__":
     for name in ("compact-report", "sdk-report"):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
-    trial = REPEAT if args.repeat else ORIGINAL
+    trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
     if args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)

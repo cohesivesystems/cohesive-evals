@@ -177,7 +177,7 @@ def checked_session(root, stage, arm, plan, packet, policy, guidance, *, sdk_loo
     folder = root / stage / arm
     seed = plan["arms"][arm]
     native = "cohesive" if arm == "cohesive-mcp" else arm
-    archive = packet.parent / "evidence" / native / "database.dump"
+    archive = HERE.parent / stage / "evidence" / native / "database.dump"
     if sha(archive) != seed["databaseSha256"]:
         raise ValueError(f"Changed database for {stage}/{arm}")
     if arm == "cohesive-mcp" and seed != dict(plan["arms"]["cohesive"], arm=arm):
@@ -212,7 +212,9 @@ def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "r
     rows = []
     for stage in stages:
         plan = pins["stages"][stage]
-        packet = HERE.parent / stage / "task.md"
+        packet = root / f"{stage}-task.md"
+        if not packet.is_file():
+            packet = HERE.parent / stage / "task.md"
         if sha(packet) != plan["packetSha256"]:
             raise ValueError(f"Changed request for {stage}")
         for arm in ARMS:
