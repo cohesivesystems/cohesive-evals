@@ -50,8 +50,10 @@ async function execute(db: pg.Pool, operationId: string, input: Request) {
     return row.order_id === orderId && row.sku === sku && row.quantity === quantity &&
       order.rows[0].status === "Submitted" ? "ReservedAndSubmitted" : "ReservationConflict";
   }
-  if (!(await db.query("SELECT 1 FROM inventory WHERE sku=$1", [sku])).rowCount) return "InventoryMissing";
+  const stock = await db.query("SELECT max_per_order FROM inventory WHERE sku=$1", [sku]);
+  if (!stock.rowCount) return "InventoryMissing";
   if (quantity <= 0) return "InvalidQuantity";
+  if (quantity > stock.rows[0].max_per_order) return "QuantityLimitExceeded";
   const debited = await step(db, operationId + "/debit", input,
     "UPDATE inventory SET available=available-$2 WHERE sku=$1 AND available >= $2", [sku, quantity]);
   if (!debited) return "InsufficientStock";

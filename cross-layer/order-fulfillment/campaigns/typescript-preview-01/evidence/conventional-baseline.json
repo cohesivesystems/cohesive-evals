@@ -523,27 +523,418 @@
         "steps": 450
       },
       "packing": [
-        "packed-Draft-submit",
-        "packed-Draft-cancel",
-        "packed-Draft-pack",
-        "packed-Draft-unpack",
-        "packed-Submitted-submit",
-        "packed-Submitted-cancel",
-        "packed-Submitted-pack",
-        "packed-Submitted-unpack",
-        "packed-Packed-submit",
-        "packed-Packed-cancel",
-        "packed-Packed-pack",
-        "packed-Packed-unpack",
-        "packed-Cancelled-submit",
-        "packed-Cancelled-cancel",
-        "packed-Cancelled-pack",
-        "packed-Cancelled-unpack",
+        "routes-Draft-submit",
+        "routes-Draft-cancel",
+        "routes-Draft-pack",
+        "routes-Draft-unpack",
+        "routes-Submitted-submit",
+        "routes-Submitted-cancel",
+        "routes-Submitted-pack",
+        "routes-Submitted-unpack",
+        "routes-Packed-submit",
+        "routes-Packed-cancel",
+        "routes-Packed-pack",
+        "routes-Packed-unpack",
+        "routes-Cancelled-submit",
+        "routes-Cancelled-cancel",
+        "routes-Cancelled-pack",
+        "routes-Cancelled-unpack",
         "missing-submit",
         "missing-cancel",
         "missing-pack",
         "missing-unpack"
-      ]
+      ],
+      "evolution": {
+        "e1": {
+          "visible": [
+            {
+              "check": "limit default",
+              "status": 200,
+              "body": {
+                "sku": "limit-visible",
+                "available": 5,
+                "maxPerOrder": 2147483647
+              }
+            },
+            {
+              "check": "configure limit",
+              "status": 200,
+              "body": {
+                "sku": "limit-visible",
+                "available": 5,
+                "maxPerOrder": 2
+              }
+            },
+            {
+              "check": "visible-over",
+              "status": 200,
+              "body": {
+                "status": "Rejected",
+                "outcome": "QuantityLimitExceeded"
+              }
+            },
+            {
+              "check": "visible-at",
+              "status": 200,
+              "body": {
+                "status": "Submitted",
+                "outcome": "ReservedAndSubmitted"
+              }
+            },
+            {
+              "check": "rejection preserves stock",
+              "status": 200,
+              "body": {
+                "sku": "limit-visible",
+                "available": 3,
+                "maxPerOrder": 2
+              }
+            }
+          ],
+          "commands": 118,
+          "finalFacts": {
+            "orders": [
+              {
+                "id": "e1-0",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-1",
+                "status": "Submitted"
+              },
+              {
+                "id": "e1-2",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-3",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-4",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-5",
+                "status": "Submitted"
+              },
+              {
+                "id": "e1-6",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-7",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-8",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-9",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-10",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-11",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-12",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-13",
+                "status": "Submitted"
+              },
+              {
+                "id": "e1-14",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-15",
+                "status": "Submitted"
+              },
+              {
+                "id": "e1-16",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-17",
+                "status": "Draft"
+              },
+              {
+                "id": "e1-18",
+                "status": "Submitted"
+              },
+              {
+                "id": "e1-19",
+                "status": "Submitted"
+              }
+            ],
+            "inventory": [
+              {
+                "sku": "e1-stock",
+                "available": 6,
+                "maxPerOrder": 1
+              },
+              {
+                "sku": "e1-other",
+                "available": 6,
+                "maxPerOrder": 2
+              },
+              {
+                "sku": "e1-sentinel",
+                "available": 13,
+                "maxPerOrder": 4
+              },
+              {
+                "sku": "e1-max",
+                "available": 0,
+                "maxPerOrder": 2147483647
+              }
+            ],
+            "reservations": [
+              {
+                "id": "e1-1",
+                "orderId": "e1-1",
+                "sku": "e1-stock",
+                "quantity": 2
+              },
+              {
+                "id": "e1-18",
+                "orderId": "e1-18",
+                "sku": "e1-max",
+                "quantity": 2147483647
+              },
+              {
+                "id": "e1-15",
+                "orderId": "e1-15",
+                "sku": "e1-stock",
+                "quantity": 2
+              },
+              {
+                "id": "e1-5",
+                "orderId": "e1-5",
+                "sku": "e1-stock",
+                "quantity": 2
+              },
+              {
+                "id": "e1-13",
+                "orderId": "e1-13",
+                "sku": "e1-other",
+                "quantity": 1
+              }
+            ]
+          },
+          "cleanRestartVerified": true
+        },
+        "e2": {
+          "visible": [
+            {
+              "check": "cancel draft",
+              "status": 200,
+              "body": {
+                "id": "cancel-visible",
+                "status": "Cancelled"
+              }
+            },
+            {
+              "check": "cancel again",
+              "status": 200,
+              "body": {
+                "id": "cancel-visible",
+                "status": "Cancelled"
+              }
+            },
+            {
+              "check": "submit cancelled",
+              "status": 409,
+              "body": {
+                "code": "OrderCancelled"
+              }
+            },
+            {
+              "check": "cancel-visible-request",
+              "status": 200,
+              "body": {
+                "status": "Rejected",
+                "outcome": "OrderCancelled"
+              }
+            },
+            {
+              "check": "cancel preserves stock",
+              "status": 200,
+              "body": {
+                "sku": "cancel-visible",
+                "available": 5,
+                "maxPerOrder": 2147483647
+              }
+            }
+          ],
+          "commands": 92,
+          "finalFacts": {
+            "orders": [
+              {
+                "id": "e2-0",
+                "status": "Cancelled"
+              },
+              {
+                "id": "e2-1",
+                "status": "Cancelled"
+              },
+              {
+                "id": "e2-2",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-3",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-4",
+                "status": "Draft"
+              },
+              {
+                "id": "e2-5",
+                "status": "Cancelled"
+              },
+              {
+                "id": "e2-6",
+                "status": "Cancelled"
+              },
+              {
+                "id": "e2-7",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-8",
+                "status": "Draft"
+              },
+              {
+                "id": "e2-9",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-10",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-11",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-12",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-13",
+                "status": "Cancelled"
+              },
+              {
+                "id": "e2-14",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-15",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-16",
+                "status": "Submitted"
+              },
+              {
+                "id": "e2-17",
+                "status": "Draft"
+              },
+              {
+                "id": "e2-18",
+                "status": "Cancelled"
+              },
+              {
+                "id": "e2-19",
+                "status": "Submitted"
+              }
+            ],
+            "inventory": [
+              {
+                "maxPerOrder": 2147483647,
+                "sku": "e2-stock",
+                "available": 10
+              },
+              {
+                "maxPerOrder": 2,
+                "sku": "e2-other",
+                "available": 1
+              },
+              {
+                "maxPerOrder": 4,
+                "sku": "e2-sentinel",
+                "available": 13
+              },
+              {
+                "maxPerOrder": 2147483647,
+                "sku": "e2-max",
+                "available": 2147483647
+              }
+            ],
+            "reservations": [
+              {
+                "id": "e2-2",
+                "orderId": "e2-2",
+                "sku": "e2-stock",
+                "quantity": 2
+              },
+              {
+                "id": "e2-9",
+                "orderId": "e2-9",
+                "sku": "e2-other",
+                "quantity": 2
+              },
+              {
+                "id": "e2-7",
+                "orderId": "e2-7",
+                "sku": "e2-other",
+                "quantity": 2
+              },
+              {
+                "id": "e2-12",
+                "orderId": "e2-12",
+                "sku": "e2-other",
+                "quantity": 2
+              }
+            ]
+          },
+          "cleanRestartVerified": true
+        },
+        "packed": {
+          "visible": [
+            {
+              "check": "pack",
+              "status": 200,
+              "body": {
+                "id": "packing-example",
+                "status": "Packed"
+              }
+            },
+            {
+              "check": "unpack",
+              "status": 200,
+              "body": {
+                "id": "packing-example",
+                "status": "Submitted"
+              }
+            }
+          ],
+          "tableCells": 16,
+          "serializableRaces": 2,
+          "commands": 29,
+          "cleanRestartVerified": true
+        }
+      }
     }
   }
 }

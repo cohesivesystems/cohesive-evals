@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
@@ -21,7 +22,17 @@ export function registerCatalog(app: FastifyInstance, db: pg.Pool) {
     return order.rows[0] ?? reply.code(404).send();
   });
   app.get<Path>("/inventory/:id", async (req, reply) => {
-    const item = await db.query("SELECT sku,available FROM inventory WHERE sku=$1", [req.params.id]);
+    const item = await db.query(`SELECT sku,available,max_per_order AS "maxPerOrder" FROM inventory WHERE sku=$1`, [req.params.id]);
+    return item.rows[0] ?? reply.code(404).send();
+  });
+  const limit = z.object({ maxPerOrder: z.int32().positive() });
+  app.put<Path>("/inventory/:id/quantity-limit", async (req, reply) => {
+    const input = limit.safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ code: "InvalidRequest" });
+    const item = await db.query(
+      `UPDATE inventory SET max_per_order=$2 WHERE sku=$1
+       RETURNING sku,available,max_per_order AS "maxPerOrder"`,
+      [req.params.id, input.data.maxPerOrder]);
     return item.rows[0] ?? reply.code(404).send();
   });
   for (const endpoint of ["details", "availability"]) {

@@ -1,3 +1,4 @@
+import { parseBody } from "./input.js";
 import { registerCatalog } from "./catalog.js";
 import { registerFulfillment } from "./fulfillment.js";
 import { seed } from "./seed.js";
@@ -14,7 +15,20 @@ if (process.argv[2] === "--seed") {
   process.exit(0);
 }
 
-// Bodyless commands can arrive with an explicit JSON media type.
+app.removeContentTypeParser("application/json");
+app.addContentTypeParser("application/json", { parseAs: "string" }, (req, text, done) => {
+  // These transitions take no input, even when a client sends a body.
+  if (req.routeOptions.url === "/orders/:id/:action" &&
+      ["cancel", "submit", "pack", "unpack", "hold", "release"].includes((req.params as { action: string }).action))
+    return done(null, undefined);
+  let body: unknown;
+  try {
+    body = parseBody(text.toString());
+  } catch {
+    return done(Object.assign(new Error("Invalid JSON"), { statusCode: 400 }));
+  }
+  done(null, body);
+});
 app.addHook("onRequest", async req => {
   if (req.headers["content-length"] === "0") delete req.headers["content-type"];
 });

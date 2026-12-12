@@ -1,4 +1,4 @@
-"""Run shared G0 checks and persisted lifecycle paths against the trusted TypeScript baseline."""
+"""Run shared fulfillment checks through packing and persisted lifecycle paths against the trusted TypeScript baseline."""
 import argparse
 import json
 import os
@@ -16,6 +16,9 @@ sys.path.insert(0, str(ROOT.parents[1]))
 from cohesive_evals.errors import AdapterError
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, host, run, wait
+
+sys.path.insert(0, str(ROOT / "evolution"))
+import harness
 
 STACK = "conventional-typescript"
 
@@ -61,16 +64,16 @@ def lifecycle(client, paths, oracle):
 def packing_routes(client, packing):
     """Check each independent table cell and the post-command status of its seeded order."""
     checks = []
-    for state, actions in packing["TABLE"].items():
+    for state, actions in packing.TABLE.items():
         for action in actions:
-            key = f"packed-{state}-{action}"
-            expected, status = packing["decision"](key, state, action)
+            key = f"routes-{state}-{action}"
+            expected, status = packing.decision(key, state, action)
             observed = client.request("POST", f"/orders/{key}/{action}")
             persisted = client.request("GET", f"/orders/{key}")
             if observed != expected or persisted != (200, {"id": key, "status": status}):
                 raise ObservationFailure(key, (observed, persisted, expected, status))
             checks.append(key)
-    for action in packing["TABLE"]["Draft"]:
+    for action in packing.TABLE["Draft"]:
         observed = client.request_bytes("POST", f"/orders/missing/{action}")
         if observed != (404, b""):
             raise ObservationFailure(f"missing-{action}", observed)
@@ -80,15 +83,23 @@ def packing_routes(client, packing):
 
 def verify(output):
     """Seed a disposable PostgreSQL database and record independent checks on a local build."""
-    suite = runpy.run_path(str(ROOT / "conditions/conventional/tests/contract_tests.py"))
+    suite = harness.load("baseline_http", ROOT / "conditions/conventional/tests/contract_tests.py")
+    client = suite.Client
+    # Preserve the G0 assertions after checking the neutral limit on older inventory views.
+    suite.Client = harness.consumer_client(client, "packed")
+    profiles = harness.selected_profiles("packed")
     oracle = runpy.run_path(str(ROOT / "lifecycle-sequences/grade.py"))
-    sys.path.insert(0, str(ROOT / "evolution"))
-    packing = runpy.run_path(str(ROOT / "evolution/packed/packing_checks.py"))
     paths = oracle["coverage"]()
     extra = invariants.fixture()
-    seed = {key: values + extra[key] for key, values in suite["SEED"].items()}
+    seed = {key: values + extra[key] for key, values in suite.SEED.items()}
     seed["orders"].extend(dict(id=f"path-{i}", status="Submitted", remaining=3) for i in range(len(paths)))
-    seed["orders"].extend(packing["fixture"]()["orders"])
+    for profile in profiles:
+        for data in (profile["checks"].fixture(), profile["visible"].SEED):
+            for key, rows in data.items():
+                seed[key].extend(rows)
+    packing = profiles[-1]["checks"].TABLE
+    seed["orders"].extend(dict(id=f"routes-{state}-{action}", status=state)
+                          for state, actions in packing.items() for action in actions)
     with verification_run(output, "ts-orders", ObservationFailure) as pg, tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / STACK
         shutil.copytree(ROOT / "conditions" / STACK, folder, ignore=shutil.ignore_patterns("node_modules", "dist"))
@@ -109,20 +120,42 @@ def verify(output):
         command = ["node", "dist/server.js"]
         run(*command, "--seed", str(seed_path), cwd=folder, env=dict(env, FULFILLMENT_SETUP="1"))
         url = f"http://127.0.0.1:{port}"
+        results = {}
+        checkers = {}
         with host(command, folder, output, env) as process:
             wait(process, lambda: listening(port), "Node readiness")
             phase = "HTTP contract"
             try:
-                observations = suite["exercise"](url)
+                observations = suite.exercise(url)
                 phase = "inventory invariants"
-                sequences = invariants.exercise(suite["Client"], url, lambda seed_id: invariants.observe(
+                sequences = invariants.exercise(suite.Client, url, lambda seed_id: invariants.observe(
                     capture, pg.container, "conventional", seed_id), output)
+                for profile in profiles:
+                    phase = profile["name"]
+                    consumer = harness.consumer_client(client, "packed", phase)
+                    visible = profile["visible"].exercise(consumer, url)
+                    checker = profile["checks"].Checks(
+                        consumer, url,
+                        lambda name=phase: harness.observe(pg.container, "conventional", name, "packed"),
+                        output,
+                    )
+                    checkers[phase] = checker
+                    results[phase] = dict(visible=visible, **checker.run())
             except AssertionError as error:
-                raise ObservationFailure(phase, error) from error
-            routes = packing_routes(suite["Client"](url), packing)
-            history = lifecycle(suite["Client"](url), paths, oracle)
+                raise ObservationFailure(getattr(error, "assertion", phase), error) from error
+            routes = packing_routes(client(url), profiles[-1]["checks"])
+            history = lifecycle(client(url), paths, oracle)
+        # Reuse the same endpoint and persisted database, without carrying host-local receipts.
+        with host(command, folder, output, env) as process:
+            wait(process, lambda: listening(port), "Node restart")
+            for name, checker in checkers.items():
+                try:
+                    checker.after_restart()
+                except AssertionError as error:
+                    raise ObservationFailure(getattr(error, "assertion", name), error) from error
+                results[name].update(commands=len(checker.trace), cleanRestartVerified=True)
         pg.report({STACK: dict(node=capture("node", "--version"), observations=observations,
-                               invariants=sequences, lifecycle=history, packing=routes)})
+                               invariants=sequences, lifecycle=history, packing=routes, evolution=results)})
 
 
 if __name__ == "__main__":

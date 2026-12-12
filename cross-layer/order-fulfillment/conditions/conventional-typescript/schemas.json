@@ -26,7 +26,10 @@
         "status": {
           "enum": [
             "Draft",
-            "Submitted"
+            "Submitted",
+            "Packed",
+            "Cancelled",
+            "Shipped"
           ]
         }
       },
@@ -47,11 +50,17 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2147483647
+        },
+        "maxPerOrder": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
         }
       },
       "required": [
         "sku",
-        "available"
+        "available",
+        "maxPerOrder"
       ]
     },
     "Reservation": {
@@ -195,7 +204,9 @@
                 "ReservationConflict",
                 "InventoryMissing",
                 "InvalidQuantity",
+                "QuantityLimitExceeded",
                 "InsufficientStock",
+                "OrderCancelled",
                 "OrderRejected"
               ]
             }
@@ -231,7 +242,10 @@
         "status": {
           "enum": [
             "Draft",
-            "Submitted"
+            "Submitted",
+            "Packed",
+            "Cancelled",
+            "Shipped"
           ]
         },
         "reservations": {
@@ -266,6 +280,19 @@
         "code"
       ],
       "additionalProperties": false
+    },
+    "QuantityLimit": {
+      "type": "object",
+      "properties": {
+        "maxPerOrder": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "maxPerOrder"
+      ]
     }
   },
   "$comment": "Details and availability responses are limited to 1,000,000 serialized UTF-8 bytes; see CONTRACT.md for escaping and HTTP 422 behavior."

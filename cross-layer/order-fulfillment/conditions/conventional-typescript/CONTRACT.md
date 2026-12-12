@@ -15,8 +15,8 @@ example.
 | GET /orders/{id} | 200 {id,status}, or 404. |
 | GET /orders/{id}/details | 200 {id,status,reservations}, or 404. Each reservation is {id,sku,quantity,availableStock}. |
 | GET /orders/{id}/availability | 200 array of {reservationId,sku,quantity,availableStock}, or 404 for an unknown order. |
-| GET /inventory/{sku} | 200 {sku,available}, or 404. |
-| POST /orders/{id}/submit | Draft becomes Submitted and returns 200 {id,status}; non-Draft returns 409 {code: "OrderNotDraft"}; unknown order returns 404. |
+| GET /inventory/{sku} | 200 {sku,available,maxPerOrder}, or 404. |
+| POST /orders/{id}/submit | Draft becomes Submitted and returns 200 {id,status}; Cancelled returns 409 {code: "OrderCancelled"}; other non-Draft returns 409 {code: "OrderNotDraft"}; unknown order returns 404. |
 | POST /fulfillment | Body {requestId,orderId,sku,quantity}; 202 {operationId,resultUrl} on admission. |
 | GET /fulfillment/results/{operationId} | 202 while pending, 200 {status,outcome} after domain completion, 500 {code: "ExecutionFailed"} after execution failure, or 404 for an unknown operation. |
 
@@ -53,9 +53,10 @@ For a new request, the first applicable rule wins:
    ReservationConflict without writes.
 3. Unknown SKU: InventoryMissing.
 4. Nonpositive quantity: InvalidQuantity.
-5. Insufficient stock: InsufficientStock.
-6. Non-Draft order: OrderRejected.
-7. Otherwise decrement stock, submit the order, and create one reservation with
+5. Quantity above maxPerOrder: QuantityLimitExceeded.
+6. Insufficient stock: InsufficientStock.
+7. Cancelled order: OrderCancelled. Other non-Draft order: OrderRejected.
+8. Otherwise decrement stock, submit the order, and create one reservation with
    ID equal to the order ID: ReservedAndSubmitted.
 
 ReservedAndSubmitted returns {status: "Submitted", outcome: "ReservedAndSubmitted"}.
@@ -75,7 +76,54 @@ and crash recovery are outside this application's declared guarantees.
 
 Inventory and preexisting records can be provisioned before the host starts with
 --seed FILE and FULFILLMENT_SETUP=1, against a dedicated empty database. The file
-is {orders:[{id,status}],inventory:[{sku,available}],reservations:[{id,orderId,sku,quantity}]}.
-Orders may be Draft or Submitted. Quantities must be positive; referenced orders
+is {orders:[{id,status}],inventory:[{sku,available,maxPerOrder?}],reservations:[{id,orderId,sku,quantity}]}.
+Orders may be Draft, Submitted, Packed or Cancelled. Quantities must be positive; referenced orders
 and SKUs must exist. There is no seed/reset HTTP route. Failed setup requires a
 fresh database; setup is not an application transaction guarantee.
+
+## Per-order quantity limit
+
+Inventory has persistent `maxPerOrder`, initially 2147483647. Inventory reads
+and inventory-command responses include this positive signed 32-bit integer.
+
+| Request | Success | Failure |
+|---|---|---|
+| PUT /inventory/{sku}/quantity-limit with `{maxPerOrder}` | 200 inventory view; changes only the limit | 400 invalid body/value; otherwise 404 unknown SKU |
+
+The body must be an object with a required, non-null `maxPerOrder` JSON number
+whose value is an integer from 1 through 2147483647. Numeric strings, booleans,
+fractional values and out-of-range numbers are rejected. Integral forms such as
+`1.0` and `1e0` have the same meaning as `1`. Property names are case-sensitive;
+extra properties are ignored and cannot select identity or authorization.
+Malformed/missing bodies and invalid values return 400 **before** SKU lookup,
+including for an unknown SKU. Error prose/body for 400/404 is unspecified.
+Repeated valid updates succeed. Failed updates write nothing.
+
+For new fulfillment, insert `QuantityLimitExceeded` when quantity exceeds the
+limit, after `InvalidQuantity` and before `InsufficientStock`. Return
+`{status:"Rejected",outcome:"QuantityLimitExceeded"}` with HTTP 200 at completion.
+Direct submission does not use inventory limits. Completed-request replay and
+existing-reservation precedence are unchanged. Domain rejection leaves no new
+reservation or net stock change; compensation, when used, is exempt from the
+limit. Limits on unrelated SKUs remain unchanged.
+
+## Cancellation
+
+Add persistent terminal status `Cancelled` to order summary/details.
+
+| Request | Current status | Response |
+|---|---|---|
+| POST /orders/{id}/cancel | Draft | 200 summary, now Cancelled |
+| same | Cancelled | 200 unchanged summary |
+| same | Any other existing status | 409 `{code:"OrderNotCancellable"}`, unchanged |
+| same | Unknown order | 404 |
+
+No request body is required or read; an optional body is ignored. Cancellation
+changes only order status. Inventory, reservations and unrelated orders remain
+unchanged. Cancelled cannot be submitted or reopened.
+
+Direct submit of Cancelled returns 409 `{code:"OrderCancelled"}`. Fulfillment
+returns HTTP 200 `{status:"Rejected",outcome:"OrderCancelled"}` at the lifecycle
+decision, after all existing inventory rules; other non-Draft states retain their
+specified outcomes. Completed rejection has no new reservation or net stock
+change. Completed-request replay remains unchanged after cancellation.

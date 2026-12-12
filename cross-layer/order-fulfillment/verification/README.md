@@ -75,7 +75,13 @@ The lifecycle oracle supplies every path, each on its own three-unit order.
 After each HTTP command the verifier reads the stored state, verifies the
 actual order ID and maps that ID to the offline oracle's single-order identity.
 
+The verifier also runs the shared evolution profiles for quantity limits, cancellation
+and packing. The original G0 consumer checks that new inventory fields have their
+neutral values before projecting them out. The evolution checks see the full
+responses. They compare persisted facts after each command and repeat checks
+after a clean host restart without reseeding. Two packing races admit either
+legal serial ordering. Local trace files preserve the observed winners.
+
 The [baseline report](../campaigns/typescript-preview-01/evidence/conventional-baseline.json)
-records this scope. It does not cover the quantity-limit evolution, crash recovery,
-or model authoring. The separate [shipping replay](../campaigns/typescript-preview-01)
+records this scope. Crash recovery and model authoring are outside this run. The separate [shipping replay](../campaigns/typescript-preview-01)
 uses disconnected Node containers and the inherited .NET database snapshot.
