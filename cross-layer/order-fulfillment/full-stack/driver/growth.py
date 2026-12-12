@@ -3,8 +3,10 @@
 import argparse
 from dataclasses import dataclass
 import hashlib
+import json
 from pathlib import Path
 import shutil
+import subprocess
 
 from author_database import carried_database
 from author_environment import TESTS, TEMPLATE, add_tests, smoke
@@ -113,7 +115,7 @@ def discovery_evidence(events):
     return result
 
 
-def prepare(source, feed, out, trial=ORIGINAL):
+def prepare(source, feed, out, trial=ORIGINAL, *, server_feed=None):
     """Validate the prior sources, upgrade both native arms together and admit each cold workspace."""
     prior = read_json(BASE / "inputs.json")
     image = read_json(HERE / "evidence/environment-01/environment.json")["image"]
@@ -166,8 +168,8 @@ def prepare(source, feed, out, trial=ORIGINAL):
         if entry["arms"]["cohesive-mcp"] != dict(entry["arms"]["cohesive"], arm="cohesive-mcp"):
             raise ValueError("Different native inputs")
     verify_dependencies(plan, trial.stages)
-    prepare_tools(out / "remainder/cohesive/work", source / "tools/cohesive-mcp", feed, out / "tools",
-                  manifest_hash=trial.manifest, tools_hash=trial.tools)
+    prepare_tools(out / trial.stages[0] / "cohesive/work", source / "tools/cohesive-mcp", feed, out / "tools",
+                  manifest_hash=trial.manifest, tools_hash=trial.tools, server_feed=server_feed)
     if trial.exporter_patch:
         apply_patch(out / "tools/cohesive-mcp", trial.exporter_patch)
     plan["exporter"] = files(out / "tools/cohesive-mcp/Development")
@@ -175,6 +177,70 @@ def prepare(source, feed, out, trial=ORIGINAL):
     if trial != ORIGINAL:
         match_checkpoints(plan, trial)
     dump(out / "inputs.json", plan)
+
+
+def ranked_sdk_trial():
+    """Reuse the neutral packet and the published replay SDK without copying a solution."""
+    neutral = ROOT.with_name("growth-08")
+    pins = read_json(ROOT.with_name("growth-09") / "pins.json")
+    checked(neutral / "inputs.json", pins["parentInputsSha256"])
+    sdk = read_json(neutral / "typed-replay/manifest.json")["sdk"]
+    if pins["parent"] != neutral.name or pins["sdk"] != sdk:
+        raise ValueError("Unexpected ranked trial parent or SDK")
+    trial = Trial(neutral, sdk["sourceRevision"], sdk["manifestSha256"], sdk["toolsSha256"],
+                  ("ranked",), REPEAT.exporter_patch)
+    return trial, pins
+
+
+def verify_ranked_sdk_inputs(ready, trial, pins):
+    """Check staged bytes against the original dispatches and the preregistered dependency change."""
+    parent = read_json(trial.root / "inputs.json")
+    checked(ready / "ranked/task.md", parent["taskSha256"])
+    checked(ready / "tools/host-only/server/Cohesive.Adapters.Mcp.Development.dll", parent["serverDll"])
+    if files(ready / "tools/cohesive-mcp/Development") != pins["exporter"]:
+        raise ValueError("Changed semantic exporter")
+    for arm in ARMS:
+        prior = trial.root / "ranked" / arm / "dispatch.json"
+        dispatch = read_json(checked(prior, parent["dispatchSha256"][arm]))
+        seed = ready / "ranked/evidence" / arm
+        checked(seed / "database.dump", dispatch["databaseSha256"])
+        # Preserve every instruction and setting, including arm-specific refresh guidance.
+        # The expected hashes were frozen before dispatch, independently of the new build.
+        source = files(ready / "ranked" / arm / "work")
+        if arm == "conventional" and source != dispatch["source"]:
+            raise ValueError("Changed conventional control")
+        dispatch["source"] = source
+        encoded = (json.dumps(dispatch, indent=2) + "\n").encode()
+        if hashlib.sha256(encoded).hexdigest() != pins["dispatchSha256"][arm]:
+            raise ValueError(f"Changed ranked inputs for {arm}")
+
+
+def check_ranked_controller(trial):
+    """Reject a changed host CLI before preparing workspaces or consuming any author turn."""
+    parent = read_json(trial.root / "inputs.json")
+    actual = subprocess.check_output(["codex", "--version"], text=True).strip()
+    for arm in ARMS:
+        path = trial.root / "ranked" / arm / "dispatch.json"
+        expected = read_json(checked(path, parent["dispatchSha256"][arm]))["controller"]
+        if actual != expected:
+            raise ValueError(f"Ranked trial requires {expected} on PATH, found {actual}")
+
+
+def prepare_ranked_sdk(source, feed, server_feed, binary, out):
+    """Require cold isolation, original HTTP observations and the unchanged discovery treatment."""
+    trial, pins = ranked_sdk_trial()
+    parent = read_json(trial.root / "inputs.json")
+    check_ranked_controller(trial)
+    checked(binary, pins["execServer"])
+    checked(trial.root / "ranked-task.md", parent["taskSha256"])
+    server = read_json(server_feed / "dependency-manifest.json")
+    if server["sourceRevision"] != parent["serverRevision"]:
+        raise ValueError("Different MCP release")
+    package = f"Cohesive.Adapters.Mcp.Development.{server['packageVersion']}.nupkg"
+    checked(server_feed / package, parent["serverPackage"])
+    prepare(source, feed, out, trial, server_feed=server_feed)
+    verify_ranked_sdk_inputs(out, trial, pins)
+    verify_starts(out, trial)
 
 
 def verify_starts(ready, trial=ORIGINAL):
@@ -310,10 +376,17 @@ def server_report(*, sdk_lookup=False):
                 evidence={p.name: sha(p) for p in sorted(folder.iterdir()) if p.is_file()})
 
 
-def ranked_lookup_report(*, expanded=False):
-    """Audit three unchanged ranked dispatches and identify receipt of the published MCP example."""
-    parent = INTEGRATED.root.with_name("growth-06") if expanded else INTEGRATED.root
-    root = INTEGRATED.root.with_name("growth-07" if expanded else "growth-06")
+RANKED_REPORTS = {
+    "ranked-lookup-report": ("growth-06", "growth-05"),
+    "ranked-grouped-report": ("growth-07", "growth-06"),
+    "ranked-neutral-report": ("growth-08", "growth-07"),
+}
+
+
+def ranked_lookup_report(cohort, predecessor):
+    """Check each ranked dispatch against its pinned predecessor and audit the frozen results."""
+    root = INTEGRATED.root.with_name(cohort)
+    parent = INTEGRATED.root.with_name(predecessor)
     pins = read_json(root / "inputs.json")
     baseline = INTEGRATED.root / "inputs.json"
     previous = read_json(baseline)
@@ -325,15 +398,33 @@ def ranked_lookup_report(*, expanded=False):
     if (launch["packageSha256"] != pins["serverPackage"] or launch["serverDll"] != pins["serverDll"]
             or not launch["matchedPriorOptions"] or launch["verifiedFiles"] <= 0):
         raise ValueError("Unverified MCP deployment")
+    original = HERE.parent / "ranked/task.md"
+    packet = root / "ranked-task.md" if cohort == "growth-08" else original
+    parent_pins = read_json(parent / "inputs.json")
+    if packet != original:
+        # A wording trial keeps the published server, complete example and all other settings fixed.
+        expected = parent_pins | dict(parent=parent.name, parentInputsSha256=sha(parent / "inputs.json"),
+            dispatchSha256=pins["dispatchSha256"], taskSha256=sha(packet), previousTaskSha256=sha(original))
+        if pins != expected or launch != read_json(parent / "launch.json"):
+            raise ValueError("Neutral trial changed a non-task setting")
     before = {r["arm"]: r for r in read_json(parent / "report.json")["sessions"] if r.get("task", "ranked") == "ranked"}
     rows = []
     for arm in ARMS:
         folder = root / "ranked" / arm
         dispatch = folder / "dispatch.json"
-        if not sha(dispatch) == pins["dispatchSha256"][arm] == sha(parent / "ranked" / arm / dispatch.name):
+        prior_dispatch = parent / "ranked" / arm / dispatch.name
+        prior_hash = parent_pins["dispatchSha256"][arm] if packet != original else pins["dispatchSha256"][arm]
+        if sha(dispatch) != pins["dispatchSha256"][arm] or sha(prior_dispatch) != prior_hash:
+            raise ValueError(f"Unpinned dispatch for {arm}")
+        expected = read_json(prior_dispatch)
+        old_prompt = GROWTH.prompt(original.read_text())
+        if not expected["packet"].startswith(old_prompt):
+            raise ValueError(f"Unexpected prior task for {arm}")
+        expected["packet"] = GROWTH.prompt(packet.read_text()) + expected["packet"][len(old_prompt):]
+        if read_json(dispatch) != expected:
             raise ValueError(f"Changed dispatch for {arm}")
         session = checked_session(root, "ranked", arm, previous["stages"]["ranked"],
-                                  HERE.parent / "ranked/task.md", GROWTH, BASE)
+                                  packet, GROWTH, BASE)
         counts = measurements(folder, arm, session, GROWTH)
         if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
             raise ValueError("Changed MCP tool inventory")
@@ -371,16 +462,22 @@ if __name__ == "__main__":
     build = commands.add_parser("prepare")
     for name in ("source", "feed", "out"):
         build.add_argument(name, type=Path)
+    ranked = commands.add_parser("prepare-ranked-sdk", help="Qualify the neutral task on the typed stock SDK")
+    for name in ("source", "feed", "server_feed", "binary", "out"):
+        ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report", "ranked-lookup-report", "ranked-grouped-report"):
+    for name in ("compact-report", "sdk-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
-    if args.action == "prepare":
+    if args.action == "prepare-ranked-sdk":
+        prepare_ranked_sdk(args.source.resolve(), args.feed.resolve(), args.server_feed.resolve(),
+                           args.binary.resolve(), args.out.resolve())
+    elif args.action == "prepare":
         prepare(args.source.resolve(), args.feed.resolve(), args.out.resolve(), trial)
         verify_starts(args.out.resolve(), trial)
-    elif args.action in ("ranked-lookup-report", "ranked-grouped-report"):
-        dump(args.output, ranked_lookup_report(expanded=args.action == "ranked-grouped-report"))
+    elif args.action in RANKED_REPORTS:
+        dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
         dump(args.output, server_report(sdk_lookup=args.action == "sdk-report"))
     else:
