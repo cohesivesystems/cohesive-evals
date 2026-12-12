@@ -1,0 +1,31 @@
+--- a/tests/recovery.test.js
++++ b/tests/recovery.test.js
+@@ -15,5 +15,5 @@
+ const pgConfigured = ["PGHOST", "PGPORT", "PGUSER", "PGDATABASE"].every(key => process.env[key]);
+
+-async function until(check, message, timeout = 15_000) {
++async function until(check, message, timeout = 60_000) {
+   const deadline = Date.now() + timeout;
+   do {
+@@ -52,13 +52,9 @@
+ test("the API resumes and retains PostgreSQL-backed fulfillment across SIGKILL", {
+   skip: pgConfigured ? false : "requires PostgreSQL connection variables and CREATEDB",
+-  timeout: 240_000
++  timeout: 900_000
+ }, async t => {
+   const admin = new pg.Pool();
+   const database = "fulfillment_test_" + randomUUID().replaceAll("-", "");
+   await admin.query("CREATE DATABASE " + database);
+-  t.after(async () => {
+-    await admin.query("DROP DATABASE " + database + " WITH (FORCE)");
+-    await admin.end();
+-  });
+   const db = new pg.Pool({ database });
+   const dir = await mkdtemp(join(tmpdir(), "fulfillment-test-"));
+@@ -70,4 +66,6 @@
+     if (host) await kill(host);
+     await db.end();
++    await admin.query("DROP DATABASE " + database + " WITH (FORCE)");
++    await admin.end();
+     await rm(dir, { recursive: true, force: true });
+   });

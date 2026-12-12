@@ -62,13 +62,15 @@ def kill(host):
     command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
 
 
-def ledger(db):
+def ledger(db, arm=None):
     """Read committed facts from a separate connection, including every reservation."""
-    return json.loads(scalar(db, """SELECT json_build_object(
-        'available', (SELECT available FROM inventory WHERE sku='stock'),
-        'status', (SELECT status FROM orders WHERE id='a'),
+    prefix = "cohesive_" if arm == "cohesive" else ""
+    order_id = "order_id" if prefix else "id"
+    return json.loads(scalar(db, f"""SELECT json_build_object(
+        'available', (SELECT available FROM {prefix}inventory WHERE sku='stock'),
+        'status', (SELECT status FROM {prefix}orders WHERE {order_id}='a'),
         'rows', (SELECT coalesce(json_agg(json_build_array(order_id,sku,quantity) ORDER BY order_id),'[]')
-                 FROM reservations))"""))
+                 FROM {prefix}reservations))"""))
 
 
 def barrier(host, db, point, marker, record):
@@ -78,7 +80,7 @@ def barrier(host, db, point, marker, record):
         return command(host, "test", "-f", marker, check=False).returncode == 0
 
     protocol.wait_until(reached, 30, point)
-    state = ledger(db)
+    state = ledger(db, record.get("dotnet"))
     record["barrier"] = state
     # A separate poller may legally start work while the admission handler is
     # blocked after COMMIT. Its progress is observational at this boundary.
@@ -111,10 +113,11 @@ def verify_completion(client, db, request, original, record):
     stock = 5 if terminal or reject else 2
     rows = [] if terminal or reject else [["a", "stock", 3]]
     status = "Draft" if terminal else "Submitted"
-    expect(get(host, "/inventory/stock"), (200, dict(sku="stock", available=stock, maxPerOrder=2147483647)), "stock")
+    limit = {} if record.get("dotnet") else dict(maxPerOrder=2147483647)
+    expect(get(host, "/inventory/stock"), (200, dict(sku="stock", available=stock, **limit)), "stock")
     expect(get(host, "/orders/a/details"), (200, dict(id="a", status=status, reservations=[] if not rows else
            [dict(id="a", sku="stock", quantity=3, availableStock=2)])), "details")
-    expect(ledger(db), dict(status=status, available=stock, rows=rows), "recovered ledger")
+    expect(ledger(db, record.get("dotnet")), dict(status=status, available=stock, rows=rows), "recovered ledger")
     if not reject:
         for key, count, outcome in (("b", stock, "ReservedAndSubmitted"), ("c", 1, "InsufficientStock")):
             next_id = receipt(client.post(intent(key, count)))
@@ -122,14 +125,14 @@ def verify_completion(client, db, request, original, record):
                    outcome=outcome)), "follow-up " + key)
         rows.append(["b", "stock", stock])
         stock = 0
-    record["physical"] = ledger(db)
+    record["physical"] = ledger(db, record.get("dotnet"))
     expect(record["physical"], dict(status=status, available=stock, rows=rows), "final ledger")
-    expect(get(host, "/inventory/untouched"), (200, dict(sku="untouched", available=9, maxPerOrder=2147483647)), "unrelated stock")
+    expect(get(host, "/inventory/untouched"), (200, dict(sku="untouched", available=9, **limit)), "unrelated stock")
     expect(get(host, "/orders/untouched"), (200, dict(id="untouched", status="Draft")), "unrelated order")
     kill(host)
 
 
-def scenario(host, db, record):
+def scenario(host, db, record, *, base=NODE):
     """Recover a single intent, retrying only a dropped admission, then test another restart."""
     point = record["point"]
     marker = "/tmp/marker-" + point
@@ -137,8 +140,8 @@ def scenario(host, db, record):
     request = intent("a", 3)
     hook = "FAIL" if point == "terminal-failure" else "CRASH"
     boundary = "before-reserve" if hook == "FAIL" else point
-    runtime = replace(NODE, program=("env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}",
-                                     *NODE.program)) if point != "none" else NODE
+    runtime = replace(base, program=("env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}",
+                                     *base.program)) if point != "none" else base
     interrupted = point not in ("none", "terminal-failure")
     with serve(host, runtime=runtime):
         if point in ("before-admission-commit", "after-admission-commit"):
@@ -158,48 +161,45 @@ def scenario(host, db, record):
             else:
                 verify_completion(client, db, request, original, record)
     if interrupted:
-        with serve(host, runtime=NODE):
+        with serve(host, runtime=base):
             verify_completion(client, db, request, original, record)
-    with serve(host, runtime=NODE):
+    with serve(host, runtime=base):
         saved = record["receipt"]
         expect(client.post(request), (202, saved), "restart identity")
         expect(get(host, saved["resultUrl"]), record["completion"], "restart result")
-        expect(ledger(db), record["physical"], "restart ledger")
+        expect(ledger(db, record.get("dotnet")), record["physical"], "restart ledger")
 
 
-def capacity(host, record):
+def capacity(host, record, *, base=NODE):
     """Batch loopback admissions in one process and reuse the independent overflow oracle."""
     client = Client(host)
-    with serve(host, runtime=NODE):
+    with serve(host, runtime=base):
         with ThreadPoolExecutor(max_workers=5) as pool:
             replies = list(pool.map(client.post, [request_for(0)] * 5))
         first = receipt(replies[0])
         expect(replies, [(202, first)] * 5, "concurrent duplicates")
         # Keep assertions outside the container and avoid starting 999 Docker clients.
-        batch = """
-        for (const input of JSON.parse(process.argv[1])) {
-          const r = await fetch("http://127.0.0.1:5088/fulfillment", {
-            method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(input), signal: AbortSignal.timeout(5000)
-          });
-          console.log(JSON.stringify([r.status, await r.text()]));
-        }
-        """
         identities = {first["operationId"]}
-        for start in range(1, CAPACITY, 100):
-            requests = [request_for(i) for i in range(start, min(start + 100, CAPACITY))]
-            raw = command(host, "node", "--input-type=module", "-e", batch, json.dumps(requests))
-            lines = raw.stdout.splitlines()
+        for start in range(1, CAPACITY, 50):
+            requests = [request_for(i) for i in range(start, min(start + 50, CAPACITY))]
+            args = ["curl"]
+            for payload in requests:
+                if len(args) > 1:
+                    args.append("--next")
+                args.extend(["-sS", "--max-time", "5", "-w", "\t%{http_code}\n",
+                             "-H", "Content-Type: application/json", "-d", json.dumps(payload),
+                             "http://127.0.0.1:5088/fulfillment"])
+            lines = command(host, *args).stdout.splitlines()
             expect(len(lines), len(requests), "batch size")
             for line in lines:
-                status, body = json.loads(line)
-                saved = receipt((status, json.loads(body) if body else None))
+                body, status = line.rsplit("\t", 1)
+                saved = receipt((int(status), json.loads(body) if body else None))
                 identities.add(saved["operationId"])
         expect(len(identities), CAPACITY, "distinct identities")
         record.update(distinct=len(identities), concurrentDuplicates=len(replies))
         at_capacity(client, (202, first), "fill")
         kill(host)
-    with serve(host, runtime=NODE):
+    with serve(host, runtime=base):
         at_capacity(client, (202, first), "restart")
 
 
@@ -266,3 +266,43 @@ def grade(work, image, *, tests=False, temporal_image=None, native=False):
             records.append(record)
             print(point, record["kind"], record.get("detail", ""), flush=True)
     return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records)
+
+
+def successive(host, db):
+    """Interrupt two orders on one store and separately time marker arrival and result recovery."""
+    import time
+
+    client = Client(host)
+    sql(db, """INSERT INTO orders(id,status) VALUES ('a','Draft'),('b','Draft');
+        INSERT INTO inventory(sku,available) VALUES ('stock',5);""")
+    evidence = []
+    rows = []
+    for key, quantity, point in (("a", 3, "after-reserve"), ("b", 2, "after-submit")):
+        marker = "/tmp/series-" + point
+        runtime = replace(NODE, program=("env", f"EVAL_CRASH_POINT={point}", f"EVAL_CRASH_MARKER={marker}",
+                                         *NODE.program))
+        with serve(host, runtime=runtime):
+            saved = receipt(client.post(intent(key, quantity)))
+            started = time.monotonic()
+            protocol.wait_until(lambda: command(host, "test", "-f", marker, check=False).returncode == 0, 90, point)
+            marker_seconds = round(time.monotonic() - started, 3)
+            before = ledger(db)
+            expect(before, dict(status="Draft" if key == "a" else "Submitted",
+                                available=2 if key == "a" else 0, rows=rows), "series barrier")
+            expect(get(host, "/orders/" + key), (200, dict(id=key, status="Draft" if key == "a" else "Submitted")),
+                   "interrupted order")
+            kill(host)
+        with serve(host, runtime=NODE):
+            started = time.monotonic()
+            final = result(host, saved["resultUrl"])
+            seconds = round(time.monotonic() - started, 3)
+            expect(final, (200, dict(status="Submitted", outcome="ReservedAndSubmitted")), "series recovery")
+            rows.append([key, "stock", quantity])
+            after = ledger(db)
+            expect(after, dict(status="Submitted", available=2 if key == "a" else 0, rows=rows), "series ledger")
+            for prior in evidence:
+                expect(get(host, prior["receipt"]["resultUrl"]), final, "retained earlier result")
+            evidence.append(dict(point=point, receipt=saved, markerSeconds=marker_seconds,
+                                 recoverySeconds=seconds, before=before, after=after, result=final))
+            kill(host)
+    return dict(cases=evidence)

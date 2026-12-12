@@ -20,7 +20,7 @@ All three new sessions reached the token cutoff. The controller stops on the fir
 | Effect | 63,601 | 3,601 | 139.3 | No | No |
 | Alchemy | 60,836 | 836 | 259.9 | Yes | No |
 
-**Open discrepancy** ([#182](https://github.com/cohesivesystems/cohesive-evals/issues/182)). Temporal's [npm suite](conventional-typescript/run/tests.json) passed 14/14. Effect's [three inherited tests](effect/run/tests.json) passed with no additional recovery tests. Alchemy's [initial npm run](alchemy/run/tests.json) hit the harness's 120-second suite timeout. The [same frozen patch on a fresh restore](alchemy/run/tests-retry.json) with a 300-second suite limit failed. The retained log tail includes missing crash markers, 10 units available where 7 were expected, and HTTP 200 instead of 500 in the terminal failure case. The submitted suite reuses one test database across crashes and waits 15 seconds for markers. The independent verifier isolates cases and allows 30 seconds for a marker. The cause is unresolved. The per-request recovery window remains 120 seconds.
+**Original discrepancy** ([#182](https://github.com/cohesivesystems/cohesive-evals/issues/182)). Temporal's [npm suite](conventional-typescript/run/tests.json) passed 14/14. Effect's [three inherited tests](effect/run/tests.json) passed with no additional recovery tests. Alchemy's [initial npm run](alchemy/run/tests.json) hit the harness's 120-second suite timeout. The [same frozen patch on a fresh restore](alchemy/run/tests-retry.json) with a 300-second suite limit failed. The retained log tail includes missing crash markers, 10 units available where 7 were expected, and HTTP 200 instead of 500 in the terminal failure case. The submitted suite reuses one test database across crashes and waits 15 seconds for markers. The independent verifier isolates cases and allows 30 seconds for a marker. See the follow-up below for the controlled reruns. The per-request recovery window remains 120 seconds.
 
 The no-crash controls showed three Temporal executions of `fulfillOrder`. The two Cluster databases each showed three `OrderFulfillment` runs and ten activity messages. Each [Temporal](conventional-typescript/lock-probe.json), [Effect](effect/lock-probe.json) and [Alchemy](alchemy/lock-probe.json) external probe retained both result URLs and completed the interrupted reservation exactly once in the final ledger.
 
@@ -81,3 +81,7 @@ For a hook-free replay on the reconstructed submissions, from the order-fulfillm
 ```sh
 PYTHONPATH=../.. python3.13 durability/typescript/probe.py /tmp/native-control --native durability/typescript/native --temporal-image "$image"
 ```
+
+## Follow-up on the Alchemy suite
+
+The [successive-crash investigation](../successive) reproduced the original failure. With longer test waits and the pool closed before database removal, the same application passed the submitted scenarios. The original grade above is preserved.

@@ -93,6 +93,7 @@ def main():
     parser.add_argument("output", type=Path)
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--native", type=Path, help="Replay a native scheduler campaign")
+    parser.add_argument("--successive", action="store_true", help="Interrupt two orders on a shared database")
     parser.add_argument("--arm", choices=ARMS, help="Probe just one condition")
     parser.add_argument("--temporal-image", help="Pinned Temporal service for a native conventional run")
     sources.add_argument("--submissions", type=Path, help="Replay archived G0 submissions instead of starting hosts")
@@ -120,9 +121,13 @@ def main():
                 with carried_database(host, *seed_for("conventional")) as db, temporal_service(host, scheduler):
                     if args.submissions or args.native:
                         command(host, *NODE.program, "--migrate")
-                    observation = probe(host, db)
+                    if args.successive:
+                        from recovery import successive
+                        observation = successive(host, db)
+                    else:
+                        observation = probe(host, db)
                 record(output / f"{arm}.json", dict(image=image, arm=arm, **metadata, **observation))
-                print(arm, observation["originalResult"], observation["afterRestart"], flush=True)
+                print(arm, observation, flush=True)
 
 
 if __name__ == "__main__":
