@@ -88,7 +88,7 @@ def audit_events(source, target):
             audit.write(json.dumps(dict(method=method, params=observed)) + "\n")
 
 
-def assess(arm, output, destination, *, stage=None, grader=grade):
+def assess(arm, output, destination, *, stage=None, grader=grade, policy=CALIBRATION, sdk=None):
     """Freeze only source changes, reapply them and grade the exact reconstructed submission."""
     source = output / "trees" / arm / "work" if stage else output / "inputs" / arm
     session = output / "session"
@@ -112,7 +112,8 @@ def assess(arm, output, destination, *, stage=None, grader=grade):
             shutil.copyfile(session / filename, clean / filename)
         audit_events(session / "events.jsonl", clean / "events.jsonl")
         work = clean / "work"
-        shutil.copytree(session / "work", work, symlinks=True, ignore=shutil.ignore_patterns("dist", "node_modules"))
+        ignore = shutil.ignore_patterns("bin", "obj") if sdk else shutil.ignore_patterns("dist", "node_modules")
+        shutil.copytree(session / "work", work, symlinks=True, ignore=ignore)
         record(clean / "grade.json", dict(kind="pending"))
         frozen = Path(tmp) / "evidence"
         freeze(source, clean, frozen, context_lines=2)
@@ -126,7 +127,7 @@ def assess(arm, output, destination, *, stage=None, grader=grade):
         if files(replay) != files(work):
             raise ValueError("Patch replay differs from the submitted sources")
         saved = read_json(frozen / "session.json")
-        meter = Meter(CALIBRATION)
+        meter = Meter(policy)
         for update in token_updates(frozen / "events.jsonl.gz"):
             meter.update(*update)
         if saved["stop"] not in ("completed", "token-budget", "wall-budget"):
@@ -135,7 +136,7 @@ def assess(arm, output, destination, *, stage=None, grader=grade):
             raise ValueError("Saved usage differs from replay of the controller events")
         for filename, tests in (("grade.json", False), ("tests.json", True)):
             try:
-                result = grader(replay, dispatch["authorImage"], tests=tests)
+                result = grader(replay, sdk or dispatch["authorImage"], tests=tests)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 result = dict(kind="setup", detail=str(error))
             record(frozen / filename, result)
