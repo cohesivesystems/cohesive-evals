@@ -1,0 +1,44 @@
+--- a/src/Fulfillment.Application/PickList.cs
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -10,9 +10,6 @@
+     sealed record Ticket(string Id, string Location, int Priority, string Status, bool Held, decimal Remaining, decimal Released);
+     sealed record Line(string Id, string OrderId, string Sku, decimal Quantity);
+     sealed record Stock(string Id, string Location, string Sku, decimal Units);
+-    sealed record Demand(string OrderId, int Priority, string Location, decimal Remaining, string Sku, decimal Units);
+-    sealed record Coverage(string OrderId, int Priority, bool Covered);
+-    sealed record Quantity(string OrderId, decimal Required);
+
+     public static void MapPickList(this WebApplication app)
+     {
+@@ -22,19 +19,19 @@
+         var tickets = query.Source<Ticket>().Where(t => t.Location == location.Value && t.Status == "Packed"
+             && t.Remaining > 0m && (!t.Held || t.Released >= t.Remaining));
+         var lines = query.Source<Line>();
+-        var totals = lines.Aggregate<Quantity>(g => g.Group(t => t.OrderId, l => l.OrderId).Sum(t => t.Required,l => l.Quantity));
+-        var complete = tickets.Join(totals,(t,q) => t.Id == q.OrderId && t.Remaining == q.Required).Left;
+-        var demand = complete.Join(lines, (t, l) => t.Id == l.OrderId)
+-            .Select((t,l) => new Demand(t.Id, t.Priority, t.Location, t.Remaining, l.Sku, l.Quantity))
+-            .Aggregate<Demand>(g => g.Group(d => d.OrderId, l => l.OrderId)
+-                .Group(d => d.Priority, l => l.Priority).Group(d => d.Location, l => l.Location)
+-                .Group(d => d.Remaining, l => l.Remaining).Group(d => d.Sku, l => l.Sku)
+-                .Sum(d => d.Units, l => l.Units));
+-        var eligible = demand.LeftJoin(query.Source<Stock>(), (d,s) =>
++        var totals = lines.GroupBy(line => line.OrderId)
++            .Select(g => new { OrderId = g.Key, Required = g.Sum(line => line.Quantity) });
++        var demand = lines.GroupBy(line => new { line.OrderId, line.Sku })
++            .Select(g => new { g.Key.OrderId, g.Key.Sku, Units = g.Sum(line => line.Quantity) });
++
++        var complete = tickets.Join(totals, (t, q) => t.Id == q.OrderId && t.Remaining == q.Required).Left;
++        var ticketDemand = complete.Join(demand, (t, d) => t.Id == d.OrderId)
++            .Select((t, d) => new { d.OrderId, t.Priority, t.Location, d.Sku, d.Units });
++        var eligible = ticketDemand.LeftJoin(query.Source<Stock>(), (d, s) =>
+                 d.Location == s.Location && d.Sku == s.Sku && d.Units <= s.Units)
+-            .Select((d,s) => new Coverage(d.OrderId, d.Priority, d.Sku == s.Sku))
+-            .GroupBy(d => new { d.OrderId,d.Priority })
+-            .Where(g => g.All(d => d.Covered))
++            .Select((d, s) => new { d.OrderId, d.Priority, Covered = d.Sku == s.Sku })
++            .GroupBy(row => new { row.OrderId, row.Priority })
++            .Where(g => g.All(row => row.Covered))
+             .Select(g => new Entry(g.Key.OrderId,g.Key.Priority))
+             .BuildArrayQuery(new("picking/eligible"), new("EligibleTickets"), location);
+         var reader = Warehouse.Bind(db, authority: "orders").Query(eligible, maximumRows: 120,

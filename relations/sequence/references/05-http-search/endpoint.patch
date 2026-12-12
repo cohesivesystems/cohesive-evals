@@ -1,0 +1,47 @@
+diff --git a/tools/LoadSearch.Api/Program.cs b/tools/LoadSearch.Api/Program.cs
+index 3112c26..f489620 100644
+--- a/tools/LoadSearch.Api/Program.cs
++++ b/tools/LoadSearch.Api/Program.cs
+@@ -1,4 +1,6 @@
++using System.Globalization;
+ using LoadSearch.Application;
++using Microsoft.Extensions.Primitives;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ builder.Services.AddSingleton(new DatabaseLoadSearch(
+@@ -7,7 +9,35 @@ builder.Services.AddSingleton(new DatabaseLoadSearch(
+ 
+ var app = builder.Build();
+ app.MapGet("/health", () => Results.Ok(new { status = "ready" }));
++app.MapGet("/loads", Search);
+ app.Run();
+ 
++static IResult Search(HttpRequest request, DatabaseLoadSearch search)
++{
++    if (!TryReadNumber(request.Query["offset"], 0, 0, int.MaxValue, out var offset))
++        return InvalidQuery();
++    if (!TryReadNumber(request.Query["pageSize"], 20, 1, 100, out var pageSize))
++        return InvalidQuery();
++
++    var region = request.Query["region"];
++    if (region.Count > 1)
++        return InvalidQuery();
++
++    var outcome = search.Search(region.Count == 0 ? null : region[0]);
++    return outcome.Succeeded
++        ? Results.Ok(outcome.Results.Skip(offset).Take(pageSize))
++        : Results.UnprocessableEntity(outcome.Failure);
++}
++
++static IResult InvalidQuery() => Results.BadRequest(new { code = "invalid-query" });
++
++static bool TryReadNumber(StringValues values, int fallback, int min, int max, out int number)
++{
++    number = fallback;
++    return values.Count == 0 || (values.Count == 1
++        && int.TryParse(values[0], NumberStyles.None, CultureInfo.InvariantCulture, out number)
++        && number >= min && number <= max);
++}
++
+ string RequiredPath(string key) =>
+     builder.Configuration[key] ?? throw new InvalidOperationException($"Missing setting '{key}'.");

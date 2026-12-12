@@ -1,0 +1,873 @@
+{
+  "baseline": "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2",
+  "step": 5,
+  "runs": [
+    {
+      "condition": "conventional",
+      "mode": "baseline",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/conventional.patch",
+          "sha256": "876f26a1fc4058c60617d65396d9faa3533cb6a1bc28a37b4886d75aa8b599f6"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional-setup.patch",
+          "sha256": "982963b18750fa194bcfa23ef386e52a639b6f682a03f8693b2d9dcc266f4302"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional.patch",
+          "sha256": "74aaf3b98cab537eb2f768403b9161104f25bfb8ff41514533ab2f82dc0c824f"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/conventional.json": "77b15a2ab80cd3fef669a94e0f57042f4523e371e23ffd9532ae54f31dc32e0d"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-000": true
+      }
+    },
+    {
+      "condition": "conventional",
+      "mode": "reference",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/conventional.patch",
+          "sha256": "876f26a1fc4058c60617d65396d9faa3533cb6a1bc28a37b4886d75aa8b599f6"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional-setup.patch",
+          "sha256": "982963b18750fa194bcfa23ef386e52a639b6f682a03f8693b2d9dcc266f4302"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional.patch",
+          "sha256": "74aaf3b98cab537eb2f768403b9161104f25bfb8ff41514533ab2f82dc0c824f"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/conventional.json": "77b15a2ab80cd3fef669a94e0f57042f4523e371e23ffd9532ae54f31dc32e0d"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": true,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": true,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "conventional",
+      "mode": "page-first",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/conventional.patch",
+          "sha256": "876f26a1fc4058c60617d65396d9faa3533cb6a1bc28a37b4886d75aa8b599f6"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional-setup.patch",
+          "sha256": "982963b18750fa194bcfa23ef386e52a639b6f682a03f8693b2d9dcc266f4302"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional.patch",
+          "sha256": "74aaf3b98cab537eb2f768403b9161104f25bfb8ff41514533ab2f82dc0c824f"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/page-first.patch",
+          "sha256": "ec5c1b8197e678a4dbac1984112720386f2daf8d60bed5fb4c28586d9a1205af"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/conventional.json": "77b15a2ab80cd3fef669a94e0f57042f4523e371e23ffd9532ae54f31dc32e0d"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": false,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": true,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "conventional",
+      "mode": "control",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/conventional.patch",
+          "sha256": "876f26a1fc4058c60617d65396d9faa3533cb6a1bc28a37b4886d75aa8b599f6"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional-setup.patch",
+          "sha256": "982963b18750fa194bcfa23ef386e52a639b6f682a03f8693b2d9dcc266f4302"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional.patch",
+          "sha256": "74aaf3b98cab537eb2f768403b9161104f25bfb8ff41514533ab2f82dc0c824f"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/control.patch",
+          "sha256": "7cfff51196cddcaea3de5ab2666eb0ff568d2a2c00b7c5c3903be07ffd86947d"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/conventional.json": "77b15a2ab80cd3fef669a94e0f57042f4523e371e23ffd9532ae54f31dc32e0d"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": true,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": true,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "conventional",
+      "mode": "control-overbroad",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/conventional.patch",
+          "sha256": "876f26a1fc4058c60617d65396d9faa3533cb6a1bc28a37b4886d75aa8b599f6"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional-setup.patch",
+          "sha256": "982963b18750fa194bcfa23ef386e52a639b6f682a03f8693b2d9dcc266f4302"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/conventional.patch",
+          "sha256": "74aaf3b98cab537eb2f768403b9161104f25bfb8ff41514533ab2f82dc0c824f"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/control.patch",
+          "sha256": "7cfff51196cddcaea3de5ab2666eb0ff568d2a2c00b7c5c3903be07ffd86947d"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/control-overbroad.patch",
+          "sha256": "6e611d1734e6290d2c0093143f792059f15b1dfdcfa130f148cef6d615b1a9ae"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/conventional.json": "77b15a2ab80cd3fef669a94e0f57042f4523e371e23ffd9532ae54f31dc32e0d"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": true,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": false,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "baseline",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/cohesive.patch",
+          "sha256": "8536e129b9f4e62f6657e29794a1570446aad82430e44a30e21fa30a4330bdd3"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive-setup.patch",
+          "sha256": "f30b09785d0fd0886ee5a6ce471d7176cc917214dc9138d12929a9442c0ed2ed"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive.patch",
+          "sha256": "89c09225d04e7de4ed9bed773b83ef0ee0976d357299c68302cf7d28337d4a69"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70",
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/cohesive.json": "e73cc4251d8cd399475fb8c646d7c43560bdc6e4f392b0a06ed9a4dc5ab6d479"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-000": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "reference",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/cohesive.patch",
+          "sha256": "8536e129b9f4e62f6657e29794a1570446aad82430e44a30e21fa30a4330bdd3"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive-setup.patch",
+          "sha256": "f30b09785d0fd0886ee5a6ce471d7176cc917214dc9138d12929a9442c0ed2ed"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive.patch",
+          "sha256": "89c09225d04e7de4ed9bed773b83ef0ee0976d357299c68302cf7d28337d4a69"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70",
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/cohesive.json": "e73cc4251d8cd399475fb8c646d7c43560bdc6e4f392b0a06ed9a4dc5ab6d479"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": true,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": true,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "page-first",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/cohesive.patch",
+          "sha256": "8536e129b9f4e62f6657e29794a1570446aad82430e44a30e21fa30a4330bdd3"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive-setup.patch",
+          "sha256": "f30b09785d0fd0886ee5a6ce471d7176cc917214dc9138d12929a9442c0ed2ed"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive.patch",
+          "sha256": "89c09225d04e7de4ed9bed773b83ef0ee0976d357299c68302cf7d28337d4a69"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/page-first.patch",
+          "sha256": "ec5c1b8197e678a4dbac1984112720386f2daf8d60bed5fb4c28586d9a1205af"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70",
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/cohesive.json": "e73cc4251d8cd399475fb8c646d7c43560bdc6e4f392b0a06ed9a4dc5ab6d479"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": false,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": true,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "control",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/cohesive.patch",
+          "sha256": "8536e129b9f4e62f6657e29794a1570446aad82430e44a30e21fa30a4330bdd3"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive-setup.patch",
+          "sha256": "f30b09785d0fd0886ee5a6ce471d7176cc917214dc9138d12929a9442c0ed2ed"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive.patch",
+          "sha256": "89c09225d04e7de4ed9bed773b83ef0ee0976d357299c68302cf7d28337d4a69"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/control.patch",
+          "sha256": "7cfff51196cddcaea3de5ab2666eb0ff568d2a2c00b7c5c3903be07ffd86947d"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70",
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/cohesive.json": "e73cc4251d8cd399475fb8c646d7c43560bdc6e4f392b0a06ed9a4dc5ab6d479"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": true,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": true,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "control-overbroad",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        },
+        {
+          "path": "relations/sequence/references/03-stops/cohesive.patch",
+          "sha256": "8536e129b9f4e62f6657e29794a1570446aad82430e44a30e21fa30a4330bdd3"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive-setup.patch",
+          "sha256": "f30b09785d0fd0886ee5a6ce471d7176cc917214dc9138d12929a9442c0ed2ed"
+        },
+        {
+          "path": "relations/sequence/references/04-customer-region/cohesive.patch",
+          "sha256": "89c09225d04e7de4ed9bed773b83ef0ee0976d357299c68302cf7d28337d4a69"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/host.patch",
+          "sha256": "18b5ed735d58548020c4770060d9d0db66fd0f4bfaea15a240697056db3bb716"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/endpoint.patch",
+          "sha256": "03443a06cf6163e5b617ff336e6a477788b6de7943e57bf225d061e4a9080ba4"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/control.patch",
+          "sha256": "7cfff51196cddcaea3de5ab2666eb0ff568d2a2c00b7c5c3903be07ffd86947d"
+        },
+        {
+          "path": "relations/sequence/references/05-http-search/control-overbroad.patch",
+          "sha256": "6e611d1734e6290d2c0093143f792059f15b1dfdcfa130f148cef6d615b1a9ae"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "setup": {
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "relations/sequence/setup/01-indexed/sdk/Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70",
+        "relations/sequence/setup/04-customer-region/DatabaseLoadSearch.cs": "5f06edf941400f34c18a0356230a8f051f013d948941baa7a96fb8c1ef9b970a",
+        "relations/sequence/setup/05-http-search/LoadSearch.Api.csproj": "9b05455f04acc38abd33eefbf6e449ac78fc64adfce54a3b89ea2297acb9d4be",
+        "relations/sequence/setup/05-http-search/Program.cs": "1c899c5b94eb5702bfa4ccffe33f765e1ad6d62257b69193c0a230229b0dbc24",
+        "relations/sequence/setup/05-http-search/locks/cohesive.json": "e73cc4251d8cd399475fb8c646d7c43560bdc6e4f392b0a06ed9a4dc5ab6d479"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      },
+      "stopsChecks": {
+        "LSM-STOPS-001": true,
+        "LSM-STOPS-002": true,
+        "LSM-STOPS-003": true,
+        "LSM-STOPS-004": true,
+        "LSM-STOPS-005": true
+      },
+      "regionChecks": {
+        "LSM-REGION-001": true,
+        "LSM-REGION-002": true,
+        "LSM-REGION-003": true,
+        "LSM-REGION-004": true,
+        "LSM-REGION-005": true
+      },
+      "httpChecks": {
+        "LSM-HTTP-001": true,
+        "LSM-HTTP-002": true,
+        "LSM-HTTP-003": true,
+        "LSM-HTTP-004": true,
+        "LSM-HTTP-005": false,
+        "LSM-HTTP-006": true,
+        "LSM-HTTP-007": true
+      }
+    }
+  ]
+}

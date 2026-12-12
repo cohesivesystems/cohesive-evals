@@ -1,0 +1,22 @@
+diff --git a/tools/LoadSearch.Api/Program.cs b/tools/LoadSearch.Api/Program.cs
+index f489620..d3ff296 100644
+--- a/tools/LoadSearch.Api/Program.cs
++++ b/tools/LoadSearch.Api/Program.cs
+@@ -17,7 +17,7 @@ static IResult Search(HttpRequest request, DatabaseLoadSearch search)
+     if (!TryReadNumber(request.Query["offset"], 0, 0, int.MaxValue, out var offset))
+         return InvalidQuery();
+     if (!TryReadNumber(request.Query["pageSize"], 20, 1, 100, out var pageSize))
+-        return InvalidQuery();
++        return InvalidQuery("invalid-page-size");
+ 
+     var region = request.Query["region"];
+     if (region.Count > 1)
+@@ -29,7 +29,7 @@ static IResult Search(HttpRequest request, DatabaseLoadSearch search)
+         : Results.UnprocessableEntity(outcome.Failure);
+ }
+ 
+-static IResult InvalidQuery() => Results.BadRequest(new { code = "invalid-query" });
++static IResult InvalidQuery(string code = "invalid-query") => Results.BadRequest(new { code });
+ 
+ static bool TryReadNumber(StringValues values, int fallback, int min, int max, out int number)
+ {

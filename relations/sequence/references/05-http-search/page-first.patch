@@ -1,0 +1,20 @@
+diff --git a/tools/LoadSearch.Api/Program.cs b/tools/LoadSearch.Api/Program.cs
+index f489620..808c824 100644
+--- a/tools/LoadSearch.Api/Program.cs
++++ b/tools/LoadSearch.Api/Program.cs
+@@ -24,9 +24,12 @@ static IResult Search(HttpRequest request, DatabaseLoadSearch search)
+         return InvalidQuery();
+ 
+     var outcome = search.Search(region.Count == 0 ? null : region[0]);
+-    return outcome.Succeeded
+-        ? Results.Ok(outcome.Results.Skip(offset).Take(pageSize))
+-        : Results.UnprocessableEntity(outcome.Failure);
++    if (!outcome.Succeeded)
++        return Results.UnprocessableEntity(outcome.Failure);
++    var matching = outcome.Results.Select(row => row.LoadId).ToHashSet(StringComparer.Ordinal);
++    var page = search.Search().Results.Skip(offset).Take(pageSize)
++        .Where(row => matching.Contains(row.LoadId));
++    return Results.Ok(page);
+ }
+ 
+ static IResult InvalidQuery() => Results.BadRequest(new { code = "invalid-query" });

@@ -1,0 +1,205 @@
+{
+  "baseline": "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2",
+  "step": 2,
+  "runs": [
+    {
+      "condition": "conventional",
+      "mode": "baseline",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      }
+    },
+    {
+      "condition": "conventional",
+      "mode": "reference",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      }
+    },
+    {
+      "condition": "conventional",
+      "mode": "always-null",
+      "packages": {},
+      "patches": [
+        {
+          "path": "relations/oracle/load-search-mapping/qualification/patches/conventional/LSM-QUAL-GOOD-CONV.patch",
+          "sha256": "104ab5b697306662e27e4e09d039bbebadc72219b7e67bea2aea5c999871a793"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional.patch",
+          "sha256": "d6f27b924152b24c6fdd472710b3448442b2c894da2140dd4350d316a28a40e7"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/conventional-always-null.patch",
+          "sha256": "cfcc1615251e90b003819b8ff846ad7f0d7f8bc60a35ccbe7128c00c84cb8b05"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": false,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "baseline",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "reference",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": true,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      }
+    },
+    {
+      "condition": "cohesive",
+      "mode": "always-null",
+      "packages": {
+        "Cohesive.0.1.0-eval.720fb894.nupkg": "e70ec52ae8691c890555b95e329c0f9f2141c21e708ba6254f6fbd46bda2c4cd",
+        "Cohesive.Relations.0.1.0-eval.720fb894.nupkg": "5eb189eb5f0910435eea7567c5a37c8f1c23402e69b9dc8309ef693845c89b70"
+      },
+      "patches": [
+        {
+          "path": "relations/sequence/setup/01-indexed/cohesive.patch",
+          "sha256": "ec181f9bb953c4f044ba4ae95a4e6522c840b425ea7772121b7c96410dfef124"
+        },
+        {
+          "path": "relations/sequence/references/01-equipment-optional/cohesive.patch",
+          "sha256": "7a88fe7dd7700f4adcebd7bca3ae9aaddb07225e611fff1e8ab861aa0f0406e2"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive.patch",
+          "sha256": "c408822e3926c6eed05979bbc4897ce76a8751aa0a524bda6657f2b24e7c642a"
+        },
+        {
+          "path": "relations/sequence/references/02-equipment-type/cohesive-always-null.patch",
+          "sha256": "cebe3d3481b55857e0aa261c819036bde5ec997aa161fac96f8357cff0888806"
+        }
+      ],
+      "earlierObligations": {
+        "REL-EVAL-001": "passed",
+        "REL-EVAL-002": "passed",
+        "REL-EVAL-003": "passed",
+        "REL-EVAL-004": "passed",
+        "REL-EVAL-005": "passed",
+        "REL-EVAL-006": "passed",
+        "REL-EVAL-007": "passed",
+        "REL-EVAL-008": "passed"
+      },
+      "equipmentTypeChecks": {
+        "LSM-TYPE-001": false,
+        "LSM-TYPE-002": true,
+        "LSM-TYPE-003": true,
+        "LSM-TYPE-004": true,
+        "LSM-TYPE-005": true
+      }
+    }
+  ]
+}

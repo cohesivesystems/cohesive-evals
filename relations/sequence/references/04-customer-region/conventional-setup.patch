@@ -1,0 +1,223 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index 774a3a6..53f9dd4 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -21,6 +21,9 @@ public sealed record Customer
+ 
+     [JsonPropertyName("name")]
+     public required string Name { get; init; }
++
++    [JsonPropertyName("region")]
++    public string? Region { get; init; }
+ }
+ 
+ public sealed record Equipment
+diff --git a/src/LoadSearch.Application/LoadSearch.Application.csproj b/src/LoadSearch.Application/LoadSearch.Application.csproj
+index 514cdd3..74f9eb0 100644
+--- a/src/LoadSearch.Application/LoadSearch.Application.csproj
++++ b/src/LoadSearch.Application/LoadSearch.Application.csproj
+@@ -3,4 +3,7 @@
+     <AssemblyName>LoadSearch.Application</AssemblyName>
+     <RootNamespace>LoadSearch.Application</RootNamespace>
+   </PropertyGroup>
++  <ItemGroup>
++    <PackageReference Include="Microsoft.Data.Sqlite" Version="[10.0.11]" />
++  </ItemGroup>
+ </Project>
+diff --git a/src/LoadSearch.Application/packages.lock.json b/src/LoadSearch.Application/packages.lock.json
+index 4a91a8c..50fa699 100644
+--- a/src/LoadSearch.Application/packages.lock.json
++++ b/src/LoadSearch.Application/packages.lock.json
+@@ -1,6 +1,53 @@
+ {
+   "version": 1,
+   "dependencies": {
+-    "net10.0": {}
++    "net10.0": {
++      "Microsoft.Data.Sqlite": {
++        "type": "Direct",
++        "requested": "[10.0.11, 10.0.11]",
++        "resolved": "10.0.11",
++        "contentHash": "7je7UELzm131GiLYc4PpZvfKXIgIyzPM+v+tjcd/nbnuWRfgcONYKzDTqJlURxwVCFsVnlpmq6y6yn4qvR8QXQ==",
++        "dependencies": {
++          "Microsoft.Data.Sqlite.Core": "10.0.11",
++          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.12",
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
++      "Microsoft.Data.Sqlite.Core": {
++        "type": "Transitive",
++        "resolved": "10.0.11",
++        "contentHash": "hubA20AGenQ4Sx0ElWaPpB8DISjXpdx463+1zOGRslsT0e/t/06ITv+pHsop8CcJ0d8PZLfgnT7juCDVD79Dkw==",
++        "dependencies": {
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
++      "SQLitePCLRaw.bundle_e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "mAgscpQMLw5/nfA1Q5oJVAT29yROUo1ifZGbbTpx/lwZpSxMUGoYbKfmvdm8oXER+RzxqBmmQzeBEVKfeHv2nw==",
++        "dependencies": {
++          "SQLitePCLRaw.lib.e_sqlite3": "2.1.12",
++          "SQLitePCLRaw.provider.e_sqlite3": "2.1.12"
++        }
++      },
++      "SQLitePCLRaw.core": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "ETpNw9DY3ckWLgRRAeCHj+GKOuPi61aeczkXhgHexUvqoZBAYg8RYESE2J7O1M7+o6QbdSEZwrw9bfqztUVWXg=="
++      },
++      "SQLitePCLRaw.lib.e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "fWi8Dbknuhgg72fWinIdjXVaqO1hHL4YBBwVLnr7e1c9TAZwJ0QE38j9syW1hwx6HaqEVTwI+O07WPdZn8Rp0w=="
++      },
++      "SQLitePCLRaw.provider.e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "W3oH4XIfCzFrgUSDKHhN6N+dgzA5YHOR2VxX8GB6Qy7CyrJJgxPEG8NirgYWlPQC5P2jz2knSsexWu4tDUL33g==",
++        "dependencies": {
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      }
++    }
+   }
+ }
+\ No newline at end of file
+diff --git a/tests/LoadSearch.Application.Tests/packages.lock.json b/tests/LoadSearch.Application.Tests/packages.lock.json
+index 320b032..d4eba89 100644
+--- a/tests/LoadSearch.Application.Tests/packages.lock.json
++++ b/tests/LoadSearch.Application.Tests/packages.lock.json
+@@ -34,6 +34,24 @@
+         "resolved": "17.14.1",
+         "contentHash": "pmTrhfFIoplzFVbhVwUquT+77CbGH+h4/3mBpdmIlYtBi9nAB+kKI6dN3A/nV4DFi3wLLx/BlHIPK+MkbQ6Tpg=="
+       },
++      "Microsoft.Data.Sqlite": {
++        "type": "Transitive",
++        "resolved": "10.0.11",
++        "contentHash": "7je7UELzm131GiLYc4PpZvfKXIgIyzPM+v+tjcd/nbnuWRfgcONYKzDTqJlURxwVCFsVnlpmq6y6yn4qvR8QXQ==",
++        "dependencies": {
++          "Microsoft.Data.Sqlite.Core": "10.0.11",
++          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.12",
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
++      "Microsoft.Data.Sqlite.Core": {
++        "type": "Transitive",
++        "resolved": "10.0.11",
++        "contentHash": "hubA20AGenQ4Sx0ElWaPpB8DISjXpdx463+1zOGRslsT0e/t/06ITv+pHsop8CcJ0d8PZLfgnT7juCDVD79Dkw==",
++        "dependencies": {
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
+       "Microsoft.TestPlatform.ObjectModel": {
+         "type": "Transitive",
+         "resolved": "17.14.1",
+@@ -53,6 +71,33 @@
+         "resolved": "13.0.3",
+         "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+       },
++      "SQLitePCLRaw.bundle_e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "mAgscpQMLw5/nfA1Q5oJVAT29yROUo1ifZGbbTpx/lwZpSxMUGoYbKfmvdm8oXER+RzxqBmmQzeBEVKfeHv2nw==",
++        "dependencies": {
++          "SQLitePCLRaw.lib.e_sqlite3": "2.1.12",
++          "SQLitePCLRaw.provider.e_sqlite3": "2.1.12"
++        }
++      },
++      "SQLitePCLRaw.core": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "ETpNw9DY3ckWLgRRAeCHj+GKOuPi61aeczkXhgHexUvqoZBAYg8RYESE2J7O1M7+o6QbdSEZwrw9bfqztUVWXg=="
++      },
++      "SQLitePCLRaw.lib.e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "fWi8Dbknuhgg72fWinIdjXVaqO1hHL4YBBwVLnr7e1c9TAZwJ0QE38j9syW1hwx6HaqEVTwI+O07WPdZn8Rp0w=="
++      },
++      "SQLitePCLRaw.provider.e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "W3oH4XIfCzFrgUSDKHhN6N+dgzA5YHOR2VxX8GB6Qy7CyrJJgxPEG8NirgYWlPQC5P2jz2knSsexWu4tDUL33g==",
++        "dependencies": {
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
+       "xunit.abstractions": {
+         "type": "Transitive",
+         "resolved": "2.0.3",
+@@ -94,7 +139,10 @@
+         }
+       },
+       "loadsearch.application": {
+-        "type": "Project"
++        "type": "Project",
++        "dependencies": {
++          "Microsoft.Data.Sqlite": "[10.0.11, 10.0.11]"
++        }
+       }
+     }
+   }
+diff --git a/tools/LoadSearch.Probe/packages.lock.json b/tools/LoadSearch.Probe/packages.lock.json
+index fe8fb41..5f1a1c7 100644
+--- a/tools/LoadSearch.Probe/packages.lock.json
++++ b/tools/LoadSearch.Probe/packages.lock.json
+@@ -2,8 +2,56 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
++      "Microsoft.Data.Sqlite": {
++        "type": "Transitive",
++        "resolved": "10.0.11",
++        "contentHash": "7je7UELzm131GiLYc4PpZvfKXIgIyzPM+v+tjcd/nbnuWRfgcONYKzDTqJlURxwVCFsVnlpmq6y6yn4qvR8QXQ==",
++        "dependencies": {
++          "Microsoft.Data.Sqlite.Core": "10.0.11",
++          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.12",
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
++      "Microsoft.Data.Sqlite.Core": {
++        "type": "Transitive",
++        "resolved": "10.0.11",
++        "contentHash": "hubA20AGenQ4Sx0ElWaPpB8DISjXpdx463+1zOGRslsT0e/t/06ITv+pHsop8CcJ0d8PZLfgnT7juCDVD79Dkw==",
++        "dependencies": {
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
++      "SQLitePCLRaw.bundle_e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "mAgscpQMLw5/nfA1Q5oJVAT29yROUo1ifZGbbTpx/lwZpSxMUGoYbKfmvdm8oXER+RzxqBmmQzeBEVKfeHv2nw==",
++        "dependencies": {
++          "SQLitePCLRaw.lib.e_sqlite3": "2.1.12",
++          "SQLitePCLRaw.provider.e_sqlite3": "2.1.12"
++        }
++      },
++      "SQLitePCLRaw.core": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "ETpNw9DY3ckWLgRRAeCHj+GKOuPi61aeczkXhgHexUvqoZBAYg8RYESE2J7O1M7+o6QbdSEZwrw9bfqztUVWXg=="
++      },
++      "SQLitePCLRaw.lib.e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "fWi8Dbknuhgg72fWinIdjXVaqO1hHL4YBBwVLnr7e1c9TAZwJ0QE38j9syW1hwx6HaqEVTwI+O07WPdZn8Rp0w=="
++      },
++      "SQLitePCLRaw.provider.e_sqlite3": {
++        "type": "Transitive",
++        "resolved": "2.1.12",
++        "contentHash": "W3oH4XIfCzFrgUSDKHhN6N+dgzA5YHOR2VxX8GB6Qy7CyrJJgxPEG8NirgYWlPQC5P2jz2knSsexWu4tDUL33g==",
++        "dependencies": {
++          "SQLitePCLRaw.core": "2.1.12"
++        }
++      },
+       "loadsearch.application": {
+-        "type": "Project"
++        "type": "Project",
++        "dependencies": {
++          "Microsoft.Data.Sqlite": "[10.0.11, 10.0.11]"
++        }
+       }
+     }
+   }

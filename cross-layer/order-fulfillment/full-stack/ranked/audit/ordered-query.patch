@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/PickList.cs
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -38,2 +38,3 @@
+             .Select(g => new Entry(g.Key.OrderId,g.Key.Priority))
++            .OrderByDescending(row => row.Priority).ThenBy(row => row.OrderId).Take(50)
+             .BuildArrayQuery(new("picking/eligible"), new("EligibleTickets"), location);
+@@ -54,2 +55,3 @@
+         db.ReadTable<Ticket>("picking_orders", t => t.Identity(x => x.Id,text)
++            .Column(x => x.Priority,new(ordering: PostgresRelationQueryOrderingCapability.Exact))
+             .Column(x => x.Location,text).Column(x => x.Status,text).Column(x => x.Remaining,units).Column(x => x.Released,units));

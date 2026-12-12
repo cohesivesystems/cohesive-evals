@@ -1,4 +1,4 @@
-"""Shared PostgreSQL lifecycle and failure reports for portable-validation probes."""
+"""PostgreSQL fixtures, execution-plan capture and failure reports for evaluation probes."""
 
 from __future__ import annotations
 from contextlib import contextmanager
@@ -125,3 +125,17 @@ def verification_run(output, prefix, behavioral_failure, *, server_args=()):
     except Exception as error:
         session.failure(error, behavioral=False)
         raise
+
+
+def executed_select_plans(container, source):
+    """Read auto_explain JSON for SELECTs mentioning a given source from this container's log."""
+    log = subprocess.check_output(["docker", "logs", container], stderr=subprocess.STDOUT,
+                                  text=True, timeout=30)
+    plans = []
+    decoder = json.JSONDecoder()
+    for chunk in log.split("plan:\n")[1:]:
+        record, _ = decoder.raw_decode(chunk.lstrip())
+        query = record["Query Text"].lstrip()
+        if query.startswith("SELECT") and source in query:
+            plans.append(record)
+    return plans

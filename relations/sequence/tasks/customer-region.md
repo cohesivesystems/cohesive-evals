@@ -1,0 +1,3 @@
+# Filter Load Search by customer region
+
+Implement the optional `region` argument to `DatabaseLoadSearch.Search`. Load and stop records and equipment are read from the operations database. Customer records and their current region are read from the separate customer database. With a region filter, return loads whose customer has that exact case-sensitive region. Apply the existing required-relationship semantics before filtering and preserve each matching load, its order, and its projection. Without a region filter, preserve the existing results. A customer's region edit must take effect on the next search on the same service instance.

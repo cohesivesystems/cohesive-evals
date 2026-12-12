@@ -2,10 +2,10 @@
 import asyncio
 from contextlib import contextmanager
 import json
-import subprocess
 from time import monotonic
 
 import aiohttp
+from cohesive_evals.postgres import executed_select_plans
 from fixture import NET, docker, port
 
 
@@ -29,22 +29,9 @@ def instrumented_host(app):
         docker('rm', '-f', name)
 
 
-def executed_plans(pg):
-    """Decode auto_explain JSON records from PostgreSQL's container log, including stderr."""
-    log = subprocess.run(['docker', 'logs', pg], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, check=True, timeout=30).stdout
-    decoder = json.JSONDecoder()
-    plans = []
-    for chunk in log.split('plan:\n')[1:]:
-        record, _ = decoder.raw_decode(chunk.lstrip())
-        if 'pick_orders' in record['Query Text'] and record['Query Text'].lstrip().startswith('SELECT'):
-            plans.append(record)
-    return plans
-
-
 async def capture(pg, base, client):
     """Issue one real GET and require one new matching analyzed command from that request."""
-    before = len(executed_plans(pg))
+    before = len(executed_select_plans(pg, 'pick_orders'))
     async with client.get(base + '/locations/L00/pick-list') as response:
         response.raise_for_status()
         rows = await response.json()
@@ -52,7 +39,7 @@ async def capture(pg, base, client):
         raise AssertionError(f'Expected a full diagnostic page, observed {len(rows)} rows')
     deadline = monotonic() + 5
     while monotonic() < deadline:
-        observed = executed_plans(pg)[before:]
+        observed = executed_select_plans(pg, 'pick_orders')[before:]
         if observed:
             plan, = observed
             return json.dumps([plan], indent=2)

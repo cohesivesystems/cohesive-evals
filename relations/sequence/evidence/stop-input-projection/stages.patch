@@ -1,0 +1,234 @@
+--- a/sdk/src/Cohesive.Relations/Authoring/RootedRelation.cs
++++ b/sdk/src/Cohesive.Relations/Authoring/RootedRelation.cs
+@@ -72,7 +72,9 @@
+         CancellationToken cancellationToken = default) where TRoot : notnull
+     {
+         ArgumentNullException.ThrowIfNull(roots);
++        BoundaryMeter.Begin();
+         var (sources, evaluator) = Bind(configure, maximumRows, cancellationToken, prepareScalarReaders: true);
++        BoundaryMeter.Mark(3);
+         var id = new RelationQueryEvaluationId(Guid.NewGuid().ToString("N"));
+         var identityField = evaluator.RequireRootIdentityField(Definition, nameof(configure));
+         var admit = RootedInputAdmission<TRoot>.Prepare(sources.RootShape);
+@@ -88,6 +90,7 @@
+                 throw new ArgumentException("Supplied roots cannot repeat an observation identity.", nameof(roots));
+             snapshot.Add((identity, value));
+         }
++        BoundaryMeter.Mark(4);
+         snapshot.Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
+ 
+         Task<RelationQueryEvaluationOutcome> Evaluate(CancellationToken token)
+@@ -97,6 +100,7 @@
+             return evaluator.EvaluateAsync(evaluation, token).AsTask();
+         }
+ 
++        BoundaryMeter.Mark(5);
+         if (sources.UsesDefaultPlacement
+             && ReferenceEquals(sources.GapPolicy, RelationRequirementGapPolicy.OptionalNull)
+             && !RelationQueryTelemetryRuntime.IsSourceReadEnabled
+@@ -105,7 +109,9 @@
+             && RootedMappingKernel<TResult>.For(Plan) is { } kernel
+             && kernel.TryMap(snapshot, sources, maximumRows, cancellationToken, ToDto, out var rows))
+         {
+-            return new(rows, id, () => Evaluate(CancellationToken.None));
++            var result = new RootedMappingResult<TResult>(rows, id, () => Evaluate(CancellationToken.None));
++            BoundaryMeter.Mark(9);
++            return result;
+         }
+ 
+         var outcome = await Evaluate(cancellationToken).ConfigureAwait(false);
+--- a/sdk/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs
++++ b/sdk/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs
+@@ -153,6 +153,7 @@
+     /// <exception cref="InvalidOperationException">The source is already bound or lacks a default string identity.</exception>
+     public RelationQueryInMemorySources BindChildren<T>(IEnumerable<T> rows) where T : notnull
+     {
++        BoundaryMeter.Mark(1);
+         ArgumentNullException.ThrowIfNull(rows);
+         if (!sourceTypes.TryGetValue(typeof(T), out var shape))
+             throw new ArgumentException($"Unknown child type '{typeof(T)}'.", nameof(rows));
+@@ -307,6 +308,7 @@
+ 
+     internal BoundEvaluator Build(RelationQueryCompilationRequest request)
+     {
++        BoundaryMeter.Mark(2);
+         if (sources.Count != plan.InputContract.Sources.Length + plan.InputContract.Traversals.Length - 1)
+             throw new InvalidOperationException("Bind each acquired source before creating the evaluator.");
+         var field = rootIdentityField;
+--- a/sdk/src/Cohesive.Relations/Execution/RootedMappingKernel.cs
++++ b/sdk/src/Cohesive.Relations/Execution/RootedMappingKernel.cs
+@@ -171,6 +171,7 @@
+             list.Add(value);
+         }
+ 
++        BoundaryMeter.Mark(6);
+         // No DTO constructor or setter runs until every root has passed admission.
+         List<StagedRow>? staged = typed is null ? null : new(roots.Count);
+         List<ObservationValue>? portable = typed is null ? new(roots.Count) : null;
+@@ -226,12 +227,14 @@
+             }
+         }
+ 
++        BoundaryMeter.Mark(7);
+         values = new TResult[staged?.Count ?? portable!.Count];
+         for (var i = 0; i < values.Length; i++)
+         {
+             token.ThrowIfCancellationRequested();
+             values[i] = staged is null ? materialize(portable![i]) : typed!.Construct(staged[i].Fields, staged[i].Items);
+         }
++        BoundaryMeter.Mark(8);
+         return true;
+     }
+ 
+--- /dev/null
++++ b/sdk/src/Cohesive.Relations/BoundaryMeter.cs
+@@ -0,0 +1,26 @@
++using System.Diagnostics;
++using System.Text.Json;
++
++internal static class BoundaryMeter
++{
++    // Keep only the last 100 calls (one 512-load pre-check, 80 warm-up calls,
++    // 18 timed calls and one post-check). Marking a boundary allocates nothing.
++    static readonly long[,,] samples = new long[100, 10, 2];
++    static int index = -1;
++    static BoundaryMeter()
++    {
++        AppDomain.CurrentDomain.ProcessExit += (_, _) => {
++            var rows = new List<long[][]>();
++            for (var age = 18; age >= 1; age--) {
++                var row = (index + 100 - age) % 100;
++                rows.Add(Enumerable.Range(0, 10).Select(i => new[] { samples[row,i,0], samples[row,i,1] }).ToArray());
++            }
++            Console.Error.WriteLine("sdk " + JsonSerializer.Serialize(rows));
++        };
++    }
++    public static void Begin() { index = (index + 1) % 100; Mark(0); }
++    public static void Mark(int stage) {
++        samples[index,stage,0] = Stopwatch.GetTimestamp();
++        samples[index,stage,1] = GC.GetAllocatedBytesForCurrentThread();
++    }
++}
+--- a/current/workspace/src/LoadSearch.Application/LoadSearchService.cs
++++ b/current/workspace/src/LoadSearch.Application/LoadSearchService.cs
+@@ -10,6 +10,7 @@
+ {
+     public LoadSearchOutcome Execute(LoadSearchInput input)
+     {
++        BoundaryMeter.Begin();
+         ArgumentNullException.ThrowIfNull(input);
+ 
+         var equipmentIds = input.Equipment
+@@ -28,10 +29,13 @@
+ 
+         var relation = LoadSearchRelation.Relation;
+         var roots = input.Loads.Select(load => new SearchLoad(load.Id, load.CustomerId, load.EquipmentId, input.Region));
++        BoundaryMeter.Mark(1);
+         var mapped = relation.MapInMemoryAsync(roots, sources => sources
+             .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)
+             .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
+             .AsTask().GetAwaiter().GetResult();
++        BoundaryMeter.Mark(2);
++        if (!mapped.UsedDirectMapping) throw new InvalidOperationException("unexpected fallback");
+         if (!mapped.IsSuccessful)
+         {
+             var outcome = mapped.GetEvaluationAsync().GetAwaiter().GetResult();
+@@ -51,8 +55,11 @@
+                 Stops = row.Stops.OrderBy(static stop => stop.Sequence)
+                     .ThenBy(static stop => stop.Id, StringComparer.Ordinal).ToArray()
+             }, StringComparer.Ordinal);
++        BoundaryMeter.Mark(3);
+         var selected = input.Region is null ? input.Loads : input.Loads.Where(load => results.ContainsKey(load.Id));
+-        return LoadSearchOutcome.Success([.. selected.Select(load => results[load.Id])]);
++        var result = LoadSearchOutcome.Success([.. selected.Select(load => results[load.Id])]);
++        BoundaryMeter.Mark(4);
++        return result;
+     }
+ 
+     static LoadSearchOutcome? MissingRequiredRelation(
+--- /dev/null
++++ b/current/workspace/src/LoadSearch.Application/BoundaryMeter.cs
+@@ -0,0 +1,26 @@
++using System.Diagnostics;
++using System.Text.Json;
++
++internal static class BoundaryMeter
++{
++    // Keep only the last 100 calls (one 512-load pre-check, 80 warm-up calls,
++    // 18 timed calls and one post-check). Marking a boundary allocates nothing.
++    static readonly long[,,] samples = new long[100, 5, 2];
++    static int index = -1;
++    static BoundaryMeter()
++    {
++        AppDomain.CurrentDomain.ProcessExit += (_, _) => {
++            var rows = new List<long[][]>();
++            for (var age = 18; age >= 1; age--) {
++                var row = (index + 100 - age) % 100;
++                rows.Add(Enumerable.Range(0, 5).Select(i => new[] { samples[row,i,0], samples[row,i,1] }).ToArray());
++            }
++            Console.Error.WriteLine("app " + JsonSerializer.Serialize(rows));
++        };
++    }
++    public static void Begin() { index = (index + 1) % 100; Mark(0); }
++    public static void Mark(int stage) {
++        samples[index,stage,0] = Stopwatch.GetTimestamp();
++        samples[index,stage,1] = GC.GetAllocatedBytesForCurrentThread();
++    }
++}
+--- a/conventional/workspace/src/LoadSearch.Application/LoadSearchService.cs
++++ b/conventional/workspace/src/LoadSearch.Application/LoadSearchService.cs
+@@ -4,11 +4,13 @@
+ {
+     public LoadSearchOutcome Execute(LoadSearchInput input)
+     {
++        BoundaryMeter.Begin();
+         ArgumentNullException.ThrowIfNull(input);
+ 
+         var customers = input.Customers.ToDictionary(static customer => customer.Id, StringComparer.Ordinal);
+         var equipment = input.Equipment.ToDictionary(static unit => unit.Id, StringComparer.Ordinal);
+         var stops = input.Stops.ToLookup(static stop => stop.LoadId, StringComparer.Ordinal);
++        BoundaryMeter.Mark(1);
+         List<LoadSearchResult> results = new(input.Loads.Count);
+ 
+         foreach (var load in input.Loads)
+@@ -42,7 +44,10 @@
+             });
+         }
+ 
+-        return LoadSearchOutcome.Success(results);
++        BoundaryMeter.Mark(2);
++        var outcome = LoadSearchOutcome.Success(results);
++        BoundaryMeter.Mark(3);
++        return outcome;
+     }
+ }
+ 
+--- /dev/null
++++ b/conventional/workspace/src/LoadSearch.Application/BoundaryMeter.cs
+@@ -0,0 +1,26 @@
++using System.Diagnostics;
++using System.Text.Json;
++
++internal static class BoundaryMeter
++{
++    // Keep only the last 100 calls (one 512-load pre-check, 80 warm-up calls,
++    // 18 timed calls and one post-check). Marking a boundary allocates nothing.
++    static readonly long[,,] samples = new long[100, 4, 2];
++    static int index = -1;
++    static BoundaryMeter()
++    {
++        AppDomain.CurrentDomain.ProcessExit += (_, _) => {
++            var rows = new List<long[][]>();
++            for (var age = 18; age >= 1; age--) {
++                var row = (index + 100 - age) % 100;
++                rows.Add(Enumerable.Range(0, 4).Select(i => new[] { samples[row,i,0], samples[row,i,1] }).ToArray());
++            }
++            Console.Error.WriteLine("app " + JsonSerializer.Serialize(rows));
++        };
++    }
++    public static void Begin() { index = (index + 1) % 100; Mark(0); }
++    public static void Mark(int stage) {
++        samples[index,stage,0] = Stopwatch.GetTimestamp();
++        samples[index,stage,1] = GC.GetAllocatedBytesForCurrentThread();
++    }
++}

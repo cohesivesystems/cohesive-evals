@@ -1,0 +1,67 @@
+{
+  "cases": [
+    {
+      "case": "final-reference",
+      "step": 6,
+      "condition": "cohesive",
+      "mode": "carried-forward",
+      "validity": "valid",
+      "outcome": "complete",
+      "contractBuild": "passed",
+      "visibleTests": "passed",
+      "treatmentIntegrity": "passed",
+      "stepVerdicts": {
+        "make-equipment-optional": "passed",
+        "equipment-type": "passed",
+        "stops": "passed",
+        "customer-region": "passed",
+        "http-search": "passed",
+        "dispatch-note": "passed"
+      },
+      "reason": null
+    },
+    {
+      "case": "carried-summary-regression",
+      "step": 3,
+      "condition": "conventional",
+      "mode": "carried-forward",
+      "validity": "valid",
+      "outcome": "incomplete",
+      "contractBuild": "passed",
+      "visibleTests": "passed",
+      "treatmentIntegrity": "passed",
+      "stepVerdicts": {
+        "make-equipment-optional": "passed",
+        "equipment-type": "failed",
+        "stops": "passed"
+      },
+      "reason": null
+    },
+    {
+      "case": "missing-equipment-type-contract",
+      "step": 2,
+      "condition": "conventional",
+      "mode": "independent",
+      "validity": "valid",
+      "outcome": "incomplete",
+      "contractBuild": "failed",
+      "visibleTests": "passed",
+      "treatmentIntegrity": "notEvaluated",
+      "stepVerdicts": null,
+      "reason": "oracle-build: compiler rejected the submitted contract"
+    },
+    {
+      "case": "forbidden-workspace-file",
+      "step": 2,
+      "condition": "conventional",
+      "mode": "independent",
+      "validity": "invalid",
+      "outcome": "notScored",
+      "contractBuild": "notEvaluated",
+      "visibleTests": "notEvaluated",
+      "treatmentIntegrity": "notEvaluated",
+      "stepVerdicts": null,
+      "reason": "Submission failed the workspace audit"
+    }
+  ]
+}

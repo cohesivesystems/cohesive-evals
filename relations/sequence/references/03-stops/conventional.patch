@@ -1,0 +1,65 @@
+diff --git a/src/LoadSearch.Application/Contracts.cs b/src/LoadSearch.Application/Contracts.cs
+index 4828f46..774a3a6 100644
+--- a/src/LoadSearch.Application/Contracts.cs
++++ b/src/LoadSearch.Application/Contracts.cs
+@@ -35,6 +35,15 @@ public sealed record Equipment
+     public string? EquipmentType { get; init; }
+ }
+ 
++public sealed record Stop(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("loadId")] string LoadId,
++    [property: JsonPropertyName("sequence")] int Sequence);
++
++public sealed record LoadSearchStop(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName("sequence")] int Sequence);
++
+ public sealed record LoadSearchResult
+ {
+     [JsonPropertyName("loadId")]
+@@ -48,12 +57,18 @@ public sealed record LoadSearchResult
+ 
+     [JsonPropertyName("equipmentType")]
+     public string? EquipmentType { get; init; }
++
++    [JsonPropertyName("stops")]
++    public IReadOnlyList<LoadSearchStop> Stops { get; init; } = [];
+ }
+ 
+ public sealed record LoadSearchInput(
+     IReadOnlyList<Load> Loads,
+     IReadOnlyList<Customer> Customers,
+-    IReadOnlyList<Equipment> Equipment);
++    IReadOnlyList<Equipment> Equipment)
++{
++    public IReadOnlyList<Stop> Stops { get; init; } = [];
++}
+ 
+ public sealed record LoadSearchFailure(
+     string Code,
+diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
+index 2d5abec..09172ab 100644
+--- a/src/LoadSearch.Application/LoadSearchService.cs
++++ b/src/LoadSearch.Application/LoadSearchService.cs
+@@ -8,6 +8,7 @@ public sealed class LoadSearchService : ILoadSearchService
+ 
+         var customers = input.Customers.ToDictionary(static customer => customer.Id, StringComparer.Ordinal);
+         var equipment = input.Equipment.ToDictionary(static unit => unit.Id, StringComparer.Ordinal);
++        var stops = input.Stops.ToLookup(static stop => stop.LoadId, StringComparer.Ordinal);
+         List<LoadSearchResult> results = new(input.Loads.Count);
+ 
+         foreach (var load in input.Loads)
+@@ -30,7 +31,11 @@ public sealed class LoadSearchService : ILoadSearchService
+                 LoadId = load.Id,
+                 CustomerName = customer.Name,
+                 EquipmentNumber = unit?.Number,
+-                EquipmentType = unit?.EquipmentType
++                EquipmentType = unit?.EquipmentType,
++                Stops = stops[load.Id].OrderBy(static stop => stop.Sequence)
++                    .ThenBy(static stop => stop.Id, StringComparer.Ordinal)
++                    .Select(static stop => new LoadSearchStop(stop.Id, stop.Sequence))
++                    .ToArray()
+             });
+         }
+ 
