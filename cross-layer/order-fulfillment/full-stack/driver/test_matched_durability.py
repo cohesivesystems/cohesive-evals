@@ -89,3 +89,49 @@ class MatchedTests(unittest.TestCase):
                 else:
                     tags = {message["tag"] for message in engine["messages"]}
                     self.assertTrue({"activity", "run"}.issubset(tags))
+
+
+class DiscoveryTests(unittest.TestCase):
+    """Verify the one-factor diagnostic separately from the five-way rehearsal."""
+
+    def test_guides_only(self):
+        """Require identical dispatch settings, source and database except for package READMEs."""
+        folder = DURABLE / "discovery-01"
+        original = read_json(DURABLE / "matched-01/cohesive/dispatch.json")
+        trial = read_json(folder / "run/dispatch.json")
+        before = original.pop("source")
+        after = trial.pop("source")
+        self.assertEqual(original, trial)
+        self.assertEqual(sha(folder / "empty.dump"), trial["databaseSha256"])
+        self.assertEqual({k: v for k, v in after.items() if not k.startswith("docs/")}, before)
+        expected = {f"docs/{Path(name).stem}.md" for name in before if name.startswith("packages/Cohesive")}
+        self.assertEqual(set(after) - set(before), expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            with patch("matched_durability.stage_packages"):
+                dotnet_inputs("cohesive", work)
+            subprocess.run(["git", "apply", str(folder / "run/submission.patch")], cwd=work, check=True)
+        self.assertEqual(sha(folder / "run/database.dump"), read_json(folder / "run/checkpoint.json")["databaseSha256"])
+
+    def test_discovery_metering(self):
+        """Reconcile each reported pre-edit usage snapshot with projected command events."""
+        from budget import token_update
+        from cohesive_evals.evidence import trace_events
+
+        folder = DURABLE / "discovery-01"
+        observations = read_json(folder / "exposure.json")
+        for name, run in (("matched", DURABLE / "matched-01/cohesive"), ("guides", folder / "run")):
+            with self.subTest(run=name):
+                facts = observations[name]
+                meter = Meter(POLICY)
+                count = 0
+                for event in trace_events(run / "events.jsonl.gz"):
+                    update = token_update(event)
+                    if update:
+                        meter.update(*update)
+                    if event.get("params", {}).get("item", {}).get("type") == "commandExecution":
+                        count += 1
+                        if count == facts["firstApplicationEditCommand"]:
+                            self.assertEqual(meter.summary()["charged"], facts["chargedAtLastUpdateBeforeEdit"])
+                self.assertGreaterEqual(count, facts["firstApplicationEditCommand"])
+                self.assertEqual(meter.summary(), read_json(run / "session.json")["budget"])

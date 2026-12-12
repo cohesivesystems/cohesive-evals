@@ -52,3 +52,7 @@ The five authors all put a public identity and result store in PostgreSQL and us
 * [Alchemy](alchemy/submission.patch) wraps ClusterWorkflowEngine with the Domain sagaEngine adapter. Cluster owns the workflow history and the application publishes a completed exit to the retained result row.
 
 The [earlier shared-store diagnostic](../typescript/successive) applies to the original 60k submissions only. It is independent of the fresh measurements here.
+
+## Cohesive follow-up
+
+The [guide exposure trial](../discovery-01) kept the original Cohesive packet and seed while making the bundled package guides visible. It distinguishes discovery of the HTTP route helpers from ownership of the persistent identity limit and terminal results.

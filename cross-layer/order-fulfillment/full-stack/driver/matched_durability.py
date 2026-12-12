@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import zipfile
 
 from author_database import carried_database, seed_for
 from author_typescript import ARMS, CALIBRATION, ROOT, assess, author, files, read_json, record, sha
@@ -62,6 +63,23 @@ def dotnet_stage(arm, output):
                            stdout=stream, check=True)
     record(folder / "checkpoint.json", dict(source=files(work), databaseSha256=sha(archive), schedulerImage=SCHEDULER))
     return stage
+
+
+def expose_guides(output):
+    """Expose all pinned Cohesive package READMEs, rejecting any drift in the original inputs."""
+    work = output / "trees/cohesive/work"
+    seed = output / "stage/evidence/cohesive"
+    baseline = read_json(DURABLE / "matched-01/cohesive/dispatch.json")
+    original = DURABLE / "discovery-01/empty.dump"
+    if files(work) != baseline["source"] or sha(original) != baseline["databaseSha256"]:
+        raise ValueError("The discovery trial requires the original matched inputs")
+    docs = work / "docs"
+    docs.mkdir()
+    for package in sorted((work / "packages").glob("Cohesive*.nupkg")):
+        with zipfile.ZipFile(package) as archive:
+            (docs / (package.stem + ".md")).write_bytes(archive.read("README.md"))
+    shutil.copyfile(original, seed / "database.dump")
+    record(seed / "checkpoint.json", dict(source=files(work), databaseSha256=sha(original), schedulerImage=SCHEDULER))
 
 
 def packet(arm):
@@ -157,19 +175,26 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--temporal-image")
+    parser.add_argument("--package-guides", action="store_true", help="Cohesive guide discovery diagnostic")
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
     arm = args.arm
     output = args.output.resolve()
     if bool(args.temporal_image) != (arm == "conventional-typescript"):
         parser.error("Only the Temporal condition requires --temporal-image")
+    if args.package_guides and arm != "cohesive":
+        parser.error("Package guide replay requires the matched Cohesive fixture")
     if args.grade_to:
+        if arm == "cohesive" and (output / "trees" / arm / "work/docs").is_dir() != args.package_guides:
+            parser.error("Use the same package guide option for grading and authoring")
         evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary)
         return
     if arm in ARMS:
         stage, image = stage_inputs(arm, output, args.temporal_image)
     else:
         stage = dotnet_stage(arm, output)
+        if args.package_guides:
+            expose_guides(output)
         image = None
     (stage / "task.md").write_text(packet(arm))
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
