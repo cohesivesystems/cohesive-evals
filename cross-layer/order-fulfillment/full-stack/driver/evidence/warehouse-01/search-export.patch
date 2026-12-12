@@ -1,0 +1,11 @@
+--- a/Development/Program.cs
++++ b/Development/Program.cs
+@@ -10,7 +10,7 @@
+ var root = Path.GetFullPath(args[0]);
+ var inputs = SemanticWorkspaceExport.DiscoverInputs(root, ["src", "Development"],
+     ["Directory.Build.props", "global.json", "NuGet.config", "dependency-manifest.json", "DEVELOPMENT.md",
+-     ..Directory.EnumerateFiles(Path.Combine(root, "packages"), "*.nupkg").Select(path => Path.GetRelativePath(root, path))]);
++     ..Directory.EnumerateFiles(Path.Combine(root, "packages"), "Cohesive*.nupkg").Select(path => Path.GetRelativePath(root, path))]);
+ var version = typeof(SemanticWorkspaceExport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+ var output = SemanticWorkspaceExport.WriteDocuments(root, "artifacts/development.json", inputs, version, _ =>
+ {
