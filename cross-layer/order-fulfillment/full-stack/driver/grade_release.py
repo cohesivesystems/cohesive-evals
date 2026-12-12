@@ -23,10 +23,10 @@ DLL = f"{PROJECT}/bin/Debug/net10.0/Fulfillment.Application.dll"
 DOTNET = dotnet(PROJECT, DLL, "http://127.0.0.1:5088")
 
 
-def command(name, *args, check=True):
+def command(name, *args, check=True, timeout=120):
     """Run a bounded command in the candidate container and retain output for classification."""
     return subprocess.run(["docker", "exec", "-w", "/tmp/work", name, *args], text=True,
-                          capture_output=True, check=check, timeout=120)
+                          capture_output=True, check=check, timeout=timeout)
 
 
 @contextmanager

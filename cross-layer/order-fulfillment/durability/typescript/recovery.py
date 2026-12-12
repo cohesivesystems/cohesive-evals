@@ -3,10 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 from probe import NODE, POSTGRES_ENV, carried_database, command, compiled_host, get, result, scalar, seed_for, serve, sql
 from author_typescript import grade as release_grade
+from author_session import temporal_service
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent)]
@@ -201,18 +203,40 @@ def capacity(host, record):
         at_capacity(client, (202, first), "restart")
 
 
-def grade(work, image, *, tests=False):
+def engine_observation(db, scheduler):
+    """Sample real scheduler state independently of the participant's own result table."""
+    if scheduler:
+        raw = subprocess.check_output(["docker", "exec", scheduler, "temporal", "workflow", "list",
+                                       "--output", "json"], timeout=15, text=True)
+        runs = json.loads(raw) or []
+        return dict(engine="Temporal", executions=len(runs),
+                    workflows=sorted({entry["type"]["name"] for entry in runs}))
+    if scalar(db, "SELECT to_regclass('public.cluster_messages') IS NOT NULL") != "t":
+        return dict(engine="Effect Cluster", messages=None)
+    messages = scalar(db, """SELECT coalesce(json_agg(s),'[]') FROM (
+        SELECT entity_type,tag,count(*) FROM cluster_messages
+        GROUP BY entity_type,tag ORDER BY entity_type,tag) s""")
+    return dict(engine="Effect Cluster", messages=json.loads(messages))
+
+
+def grade(work, image, *, tests=False, temporal_image=None, native=False):
     """Run each schedule on a fresh restore and separate candidate failures from harness errors."""
     if tests:
-        return release_grade(work, image, tests=True)
+        # Native suites launch multiple real workers. Bound the suite separately
+        # from the protocol deadline for recovery of one acknowledged request.
+        return release_grade(work, image, tests=True, temporal_image=temporal_image,
+                             test_timeout=300 if native else 120)
     records = []
     env = dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
+    if temporal_image:
+        env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
     with compiled_host(work, image=image, runtime=NODE, environment=env) as (host, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
         for point in [*protocol.POINTS, "capacity"]:
             record = dict(point=point)
-            with carried_database(host, *seed_for("conventional")) as db:
+            with (carried_database(host, *seed_for("conventional")) as db,
+                  temporal_service(host, temporal_image) as scheduler):
                 status = "Submitted" if point == "after-release" else "Draft"
                 sql(db, f"""INSERT INTO orders(id,status) VALUES
                     ('a','{status}'),('b','Draft'),('c','Draft'),('untouched','Draft');
@@ -234,6 +258,11 @@ def grade(work, image, *, tests=False):
                     if not str(error).startswith("Host readiness failed"):
                         raise
                     return dict(kind="startup", point=point, cases=records, detail=str(error))
+                if native and point not in ("capacity", "terminal-failure"):
+                    try:
+                        record["scheduler"] = engine_observation(db, scheduler)
+                    except (ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                        record["observationError"] = str(error)[:300]
             records.append(record)
             print(point, record["kind"], record.get("detail", ""), flush=True)
     return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records)

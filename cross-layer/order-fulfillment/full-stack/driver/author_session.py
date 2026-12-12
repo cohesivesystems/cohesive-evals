@@ -88,6 +88,32 @@ async def observe(app, thread, turn, output, start, policy=ORIGINAL):
 
 
 @contextmanager
+def temporal_service(container, image):
+    """Provide a fresh local scheduler on disconnected loopback for one complete case."""
+    if not image:
+        yield
+        return
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise ValueError("Use a pinned Temporal image ID")
+    name = subprocess.check_output([
+        "docker", "run", "--rm", "-d", "--network", f"container:{container}", image,
+        "temporal", "server", "start-dev", "--headless", "--ip", "127.0.0.1",
+    ], text=True).strip()
+    try:
+        for _ in range(30):
+            health = subprocess.run(["docker", "exec", name, "temporal", "operator", "cluster", "health"],
+                                    capture_output=True, timeout=10)
+            if not health.returncode:
+                break
+            time.sleep(.25)
+        else:
+            raise RuntimeError("Temporal health check failed")
+        yield name
+    finally:
+        subprocess.run(["docker", "stop", "-t", "1", name], check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
 def session_services(container, archive, digest, output, checkpoint, *, search=False,
                      partner=False, expiry=False, payment=False, forecast=False, cosmos_tool=None):
     """Restore the selected fixtures before dispatch and unwind them if any startup step fails."""
@@ -127,6 +153,8 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
             sys.path.insert(0, str(HERE.parent / "shipment-planner"))
             from gateway import gateway
             stack.enter_context(gateway(container, output / "planner-transcript.jsonl"))
+        if checkpoint.get("temporalImage"):
+            stack.enter_context(temporal_service(container, checkpoint["temporalImage"]))
         if checkpoint.get("schedulerImage"):
             sys.path.insert(0, str(HERE.parents[3]))
             from cohesive_evals.runtime import durable_task_scheduler
@@ -211,6 +239,9 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
         extra.extend(arg for key, value in POSTGRES_ENV.items() for arg in ("-e", f"{key}={value}"))
     if payment:
         packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])
+    if checkpoint.get("temporalImage"):
+        extra.extend(["-e", "TEMPORAL_ADDRESS=127.0.0.1:7233"])
+        environment["temporalImage"] = checkpoint["temporalImage"]
     logical = bool(stage and checkpoint.get("logicalReplication"))
     if logical:
         extra += ["-e", "Shippable__PositionKey=" + checkpoint["fixturePositionKey"]]

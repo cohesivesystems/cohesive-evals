@@ -11,6 +11,7 @@ CASE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CASE / "full-stack/driver"))
 sys.path.insert(0, str(CASE / "full-stack/remainder"))
 from author_typescript import ARMS, NODE, POSTGRES_ENV, prepare, record, sha
+from author_session import temporal_service
 from author_database import carried_database, seed_for
 from grade_release import command, compiled_host, serve
 from grade import get
@@ -90,22 +91,34 @@ def main():
     """Keep failed setup distinct from observed behavior in this development control."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--submissions", type=Path, help="Replay archived G0 submissions instead of starting hosts")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--native", type=Path, help="Replay a native scheduler campaign")
+    parser.add_argument("--arm", choices=ARMS, help="Probe just one condition")
+    parser.add_argument("--temporal-image", help="Pinned Temporal service for a native conventional run")
+    sources.add_argument("--submissions", type=Path, help="Replay archived G0 submissions instead of starting hosts")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=False)
-    for arm in ARMS:
+    for arm in ([args.arm] if args.arm else ARMS):
+        scheduler = args.temporal_image if arm == "conventional-typescript" and args.native else None
+        if args.native and arm == "conventional-typescript" and not scheduler:
+            parser.error("Native conventional replay requires --temporal-image")
+        env = dict(POSTGRES_ENV)
+        if scheduler:
+            env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
         with tempfile.TemporaryDirectory() as tmp:
-            roots, image = prepare(arm, Path(tmp) / "stage")
+            packages = args.native / arm if args.native else None
+            roots, image = prepare(arm, Path(tmp) / "stage", packages=packages)
             metadata = {}
-            if args.submissions:
-                metadata["patchSha256"] = sha(args.submissions / arm / "submission.patch")
+            if args.submissions or args.native:
+                submission = packages / "run" if packages else args.submissions / arm
+                metadata["patchSha256"] = sha(submission / "submission.patch")
                 from continue_typescript import restore_patch
-                restore_patch(roots / arm, (args.submissions / arm).resolve())
-            with compiled_host(roots / arm, runtime=NODE, image=image, environment=POSTGRES_ENV) as (host, build):
+                restore_patch(roots / arm, submission.resolve())
+            with compiled_host(roots / arm, runtime=NODE, image=image, environment=env) as (host, build):
                 build.check_returncode()
-                with carried_database(host, *seed_for("conventional")) as db:
-                    if args.submissions:
+                with carried_database(host, *seed_for("conventional")) as db, temporal_service(host, scheduler):
+                    if args.submissions or args.native:
                         command(host, *NODE.program, "--migrate")
                     observation = probe(host, db)
                 record(output / f"{arm}.json", dict(image=image, arm=arm, **metadata, **observation))

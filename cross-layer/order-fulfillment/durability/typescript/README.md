@@ -65,3 +65,5 @@ To repeat the original lock-based control with no model call, run from the order
 ```sh
 PYTHONPATH=../.. python3.13 durability/typescript/probe.py /tmp/recovered-hosts --submissions durability/typescript/gpt-01
 ```
+
+The [native scheduler comparison](native) starts again from the original fixtures with prescribed engine packages. Its results are separate from the PostgreSQL-only pilot.

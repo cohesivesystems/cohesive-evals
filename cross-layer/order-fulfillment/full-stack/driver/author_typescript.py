@@ -11,7 +11,7 @@ from preview_release import CAMPAIGN, NODE, ROOT
 from author_database import POSTGRES_ENV, carried_database, seed_for
 from freeze_session import freeze
 from grade_release import command, compiled_host, exercise
-from author_session import CALIBRATION, author, record
+from author_session import CALIBRATION, author, record, temporal_service
 from participant import files
 from budget import Meter, token_updates
 from cohesive_evals.evidence import read_json, sha
@@ -19,7 +19,7 @@ from cohesive_evals.evidence import read_json, sha
 ARMS = read_json(CAMPAIGN)["conditions"]
 
 
-def prepare(arm, output):
+def prepare(arm, output, *, packages=None):
     """Stage only verified participant inputs and expose locked packages above the writable tree."""
     output.mkdir(parents=True, exist_ok=False)
     roots = output / "inputs"
@@ -29,7 +29,10 @@ def prepare(arm, output):
     shutil.copytree(source, work, ignore=shutil.ignore_patterns("node_modules", "dist"))
     if evidence["kind"] != "passed" or files(work) != evidence["source"]:
         raise ValueError("TypeScript input does not match the qualified preview")
-    record(roots / "inputs.json", {arm: evidence["source"]})
+    if packages:
+        for name in ("package.json", "package-lock.json"):
+            shutil.copyfile(packages / name, work / name)
+    record(roots / "inputs.json", {arm: files(work)})
     # Node and npm resolve parent dependencies without putting a link in the submitted tree.
     dockerfile = (work / "Dockerfile").read_text() + "\nRUN ln -s /opt/preview/node_modules /node_modules\n"
     image = subprocess.check_output(["docker", "build", "-q", "-f", "-", str(work)],
@@ -41,15 +44,17 @@ def prepare(arm, output):
     return roots, image
 
 
-def grade(work, image, *, tests=False):
+def grade(work, image, *, tests=False, temporal_image=None, test_timeout=120):
     """Use a fresh build and original archive for each independent observation."""
     env = dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
+    if temporal_image:
+        env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
     with compiled_host(work, image=image, runtime=NODE, environment=env) as (name, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
-        with carried_database(name, *seed_for("conventional")):
+        with carried_database(name, *seed_for("conventional")), temporal_service(name, temporal_image):
             if tests:
-                result = command(name, "npm", "test", check=False)
+                result = command(name, "npm", "test", check=False, timeout=test_timeout)
                 return dict(kind="passed" if not result.returncode else "failed",
                             exitCode=result.returncode, output=(result.stdout + result.stderr)[-4000:])
             try:
