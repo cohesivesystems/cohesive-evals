@@ -448,7 +448,8 @@ def received_index(content, expected):
 def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
     """Reconcile a frozen dispatch with its trace, tool responses, independent grades and prior charge."""
     folder = root / "ranked" / arm
-    session = checked_session(root, "ranked", arm, plan, packet, GROWTH, BASE)
+    session = checked_session(root, "ranked", arm, plan, packet, GROWTH, BASE,
+                              pinned_tools=pins["tools"] if pins.get("matchedExceptLookup") else None)
     counts = measurements(folder, arm, session, GROWTH)
     if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
         raise ValueError("Changed MCP tool inventory")
@@ -474,6 +475,17 @@ def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
             if call["receivedIndex"]:
                 entries = content["result"]["authoringCapabilities"]
                 call["exportedCounts"] = {entry["kind"]: entry["exportedCount"] for entry in entries}
+        elif item["tool"] == "lookup":
+            call["symbol"] = item["arguments"].get("symbol")
+            call["requestedLimit"] = item["arguments"].get("limit")
+            call["resultCount"] = None
+            if item["status"] == "completed" and content.get("result") is not None:
+                items = content["result"]["items"]
+                call["resultCount"] = len(items)
+                call["versions"] = sorted({entry["version"] for entry in items})
+                version = "0.1.0-eval." + pins["sdk"]["sourceRevision"][:8]
+                if items and call["versions"] != [version]:
+                    raise ValueError("Lookup did not return the pinned SDK")
         calls.append(call)
     if len(calls) != counts["mcp"]:
         raise ValueError("Inconsistent MCP call count")
@@ -541,32 +553,38 @@ def ranked_composite_report():
     return single_mcp_report(root, prior, inputs, pins, ranked_sdk_report())
 
 
-def ranked_sums_report():
-    """Compare the fresh integer SDK turn with the original MCP author, excluding the later replay."""
-    root = ROOT.with_name("growth-11")
-    prior = ROOT.with_name("growth-10")
+def upgraded_dispatch(prior, inputs, sdk, baseline, server):
+    """Validate checkpoint continuity and compute the dispatch hash allowing only SDK source changes."""
     neutral = ROOT.with_name("growth-08")
-    pins = read_json(root / "pins.json")
-    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
-    replay = read_json(checked(prior / "typed-replay/manifest.json", pins["parentInputsSha256"]))
-    inputs = read_json(root / "inputs.json")
-    sdk = replay["sdk"]
     trial = Trial(neutral, sdk["sourceRevision"], sdk["manifestSha256"], sdk["toolsSha256"],
                   ("ranked",), REPEAT.exporter_patch)
     match_checkpoints(inputs, trial)
     verify_dependencies(inputs, trial.stages)
     if (inputs["sdk"], inputs["manifest"], inputs["tools"]) != (trial.sdk, trial.manifest, trial.tools):
-        raise ValueError("Unexpected grouped integer SDK")
-    if inputs["server"] != baseline["serverDll"] or inputs["exporter"]["Program.cs"] != baseline["exporter"]["Program.cs"]:
+        raise ValueError("Unexpected ranked SDK")
+    if inputs["server"] != server or inputs["exporter"]["Program.cs"] != baseline["exporter"]["Program.cs"]:
         raise ValueError("Changed MCP server or exporter source")
     # Only the participant dependency inventory may differ in the author dispatch.
     expected = read_json(prior / "ranked/cohesive-mcp/dispatch.json")
     expected["source"] = inputs["stages"]["ranked"]["arms"]["cohesive-mcp"]["source"]
     encoded = (json.dumps(expected, indent=2) + "\n").encode()
+    return {"cohesive-mcp": hashlib.sha256(encoded).hexdigest()}
+
+
+def ranked_sums_report():
+    """Compare the fresh integer SDK turn with the original MCP author, excluding the later replay."""
+    root = ROOT.with_name("growth-11")
+    prior = ROOT.with_name("growth-10")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    replay = read_json(checked(prior / "typed-replay/manifest.json", pins["parentInputsSha256"]))
+    inputs = read_json(root / "inputs.json")
+    sdk = replay["sdk"]
+    dispatch = upgraded_dispatch(prior, inputs, sdk, baseline, baseline["serverDll"])
     expected_pins = baseline | dict(
         parent=prior.name, parentPinsSha256=sha(prior / "pins.json"),
         parentInputsSha256=sha(prior / "typed-replay/manifest.json"),
-        sdk=sdk, exporter=inputs["exporter"], dispatchSha256={"cohesive-mcp": hashlib.sha256(encoded).hexdigest()})
+        sdk=sdk, exporter=inputs["exporter"], dispatchSha256=dispatch)
     if pins != expected_pins:
         raise ValueError("Changed MCP treatment or participant settings")
     report = single_mcp_report(root, prior, inputs, pins, ranked_composite_report())
@@ -589,6 +607,32 @@ def ranked_index_report():
     if not pins["matchedExceptWorkspaceOutputSchema"] or pins["serverDll"] == inputs["server"]:
         raise ValueError("Expected an upgraded workspace server with the same tool inputs")
     return single_mcp_report(root, prior, inputs, pins, ranked_sums_report())
+
+
+def ranked_mappings_report():
+    """Reconcile the combined mapping and lookup change with the prior workspace index session."""
+    root = ROOT.with_name("growth-13")
+    prior = ROOT.with_name("growth-12")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    checked(prior / "report.json", pins["parentReportSha256"])
+    inputs = read_json(root / "inputs.json")
+    dispatch = upgraded_dispatch(prior, inputs, pins["sdk"], baseline, pins["serverDll"])
+    # Keep the prior topic and index, including their exact version-independent content.
+    baseline.pop("matchedExceptWorkspaceOutputSchema")
+    changed = {"serverRevision", "serverDll", "serverPackage", "serverTreeSha256", "sdk",
+               "parentPinsSha256", "parentReportSha256", "probeSha256"}
+    expected = baseline | {key: pins[key] for key in changed}
+    expected.update(parent=prior.name, exporter=inputs["exporter"], dispatchSha256=dispatch,
+                    matchedExceptLookup=True, tools=sorted([*baseline["tools"], "lookup"]))
+    if pins != expected:
+        raise ValueError("Unexpected change to the ranked lookup treatment")
+    probe = read_json(checked(root / "lookup-probe.json", pins["probeSha256"]))
+    version = "0.1.0-eval." + inputs["sdk"][:8]
+    if not probe or any(example["first"]["version"] != version for example in probe):
+        raise ValueError("Preflight returned a different SDK version")
+    report = single_mcp_report(root, prior, inputs, pins, ranked_index_report())
+    return dict(inputsSha256=sha(root / "inputs.json"), **report)
 
 
 def single_mcp_report(root, prior, inputs, pins, before):
@@ -625,7 +669,7 @@ if __name__ == "__main__":
         ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
     for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report",
-                 "ranked-sums-report", "ranked-index-report", *RANKED_REPORTS):
+                 "ranked-sums-report", "ranked-index-report", "ranked-mappings-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -643,6 +687,8 @@ if __name__ == "__main__":
         dump(args.output, ranked_sums_report())
     elif args.action == "ranked-index-report":
         dump(args.output, ranked_index_report())
+    elif args.action == "ranked-mappings-report":
+        dump(args.output, ranked_mappings_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
