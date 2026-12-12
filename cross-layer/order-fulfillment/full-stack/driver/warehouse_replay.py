@@ -38,6 +38,15 @@ def apply(work, patch, *, relock=False):
     subprocess.run(args, input=data, cwd=work, check=True)
 
 
+def copy_with_provider_sdk(work, target, packages):
+    """Replace the native feed in a new application copy, verifying every package against the published manifest."""
+    manifest = read_json(PROVIDERS / "sdk.json")
+    checked(packages / "dependency-manifest.json", sha(PROVIDERS / "sdk.json"))
+    shutil.copytree(work, target, ignore=shutil.ignore_patterns("Cohesive.*.nupkg"))
+    for package in manifest["packages"]:
+        shutil.copy(checked(packages / package["file"], package["sha256"]), target / "packages")
+
+
 def rebuild_provider(work, output, arm, packages):
     """Fork MCP before its payment patch, or upgrade the completed code-only submission in a copy."""
     folder = PROVIDERS / "payment" / arm
@@ -46,11 +55,7 @@ def rebuild_provider(work, output, arm, packages):
         shutil.copytree(work, target)
         apply(target, folder / "session/submission.patch")
     elif arm == "cohesive":
-        manifest = read_json(PROVIDERS / "sdk.json")
-        checked(packages / "dependency-manifest.json", sha(PROVIDERS / "sdk.json"))
-        shutil.copytree(work, target, ignore=shutil.ignore_patterns("Cohesive.*.nupkg"))
-        for package in manifest["packages"]:
-            shutil.copy(checked(packages / package["file"], package["sha256"]), target / "packages")
+        copy_with_provider_sdk(work, target, packages)
         apply(target, folder / "adapter/submission.patch")
 
 

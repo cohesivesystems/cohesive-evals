@@ -97,8 +97,22 @@ class SessionServicesTests(unittest.TestCase):
                 self.assertTrue(self.database.call_args.kwargs["logical"])
                 self.assertEqual(vendor.call_count, 2)
                 vendor.assert_any_call("host", self.root / "provider-ledger.json", initial=None, expiry=True)
-                vendor.assert_any_call("host", self.root / "payment-ledger.json", payment=True)
+                vendor.assert_any_call("host", self.root / "payment-ledger.json", payment=True, initial=None, settlement=False)
                 forecast.assert_called_once_with("host", self.root / "forecast-ledger.json")
+
+    def test_settlement_requires_verified_payment_history(self):
+        """Restore authorizations only for settlement and reject changed bytes before processor startup."""
+        history = self.root / "payment-ledger.json"
+        history.write_text('[["original"]]')
+        checkpoint = {"paymentSha256": hashlib.sha256(history.read_bytes()).hexdigest()}
+        with patch.object(driver, "vendor") as vendor:
+            with self.services(checkpoint, payment=True):
+                vendor.assert_called_once_with("host", history, payment=True, initial=history, settlement=True)
+            history.write_text("[]")
+            with self.assertRaisesRegex(ValueError, "digest"):
+                with self.services(checkpoint, payment=True):
+                    self.fail("Changed payment ledger was accepted")
+            self.assertEqual(vendor.call_count, 1)
 
     def test_bad_history_prevents_dispatch(self):
         """Do not start any service for an untrusted broker archive or a missing Cosmos fixture."""

@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.extend([str(ROOT / "payment"), str(ROOT / "partner-reservation")])
 from processor import SCHEMA, authorize
+from audit import verify_decisions
 from settlement_processor import MOVES, transfer
 
 
@@ -40,3 +41,17 @@ class ProcessorTests(unittest.TestCase):
         duplicate = transfer(self.db, "captures", "two", self.approval)
         self.assertEqual((201, 201), (first[0], duplicate[0]))
         self.assertNotEqual(first[1], duplicate[1])
+
+    def test_handoff_rejects_wrong_order_or_receipt(self):
+        """Require both handed-off decisions to match their corresponding reservation orders."""
+        seed = dict(reservedOrderId="a", declinedOrderId="b")
+        decisions = [["x", "a", 1200, "USD", "approved", 0], ["y", "b", 50001, "USD", None, 1]]
+        inventory = [["r", "a", "partner-widget", 2, "receipt"], ["s", "b", "partner-widget", 1, "other"]]
+        verify_decisions(seed, decisions, inventory)
+        with self.assertRaises(ValueError):
+            verify_decisions(seed, decisions[::-1], inventory)
+        with self.assertRaises(ValueError):
+            verify_decisions(seed, decisions, inventory[::-1])
+        decisions[1][4] = "spurious"
+        with self.assertRaises(ValueError):
+            verify_decisions(seed, decisions, inventory)
