@@ -1,0 +1,239 @@
+"""Exercise the G0 durability schedule inside the disconnected TypeScript grading host."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+import json
+from pathlib import Path
+import sys
+
+from probe import NODE, POSTGRES_ENV, carried_database, command, compiled_host, get, result, scalar, seed_for, serve, sql
+from author_typescript import grade as release_grade
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent)]
+from durability import verify as protocol
+from durability.pilot.capacity import CAPACITY, at_capacity, expect, request_for
+
+
+class Client:
+    """Send bounded loopback requests from inside Docker, preserving empty overflow bodies."""
+
+    def __init__(self, host):
+        """Bind requests to the isolated candidate container."""
+        self.host = host
+
+    def request_bytes(self, method, route, payload):
+        """Only classify an actual disconnect as ambiguous admission."""
+        reply = command(self.host, "curl", "-sS", "--max-time", "45", "-X", method, "-w", "\n%{http_code}",
+                        "-H", "Content-Type: application/json", "-d", json.dumps(payload),
+                        "http://127.0.0.1:5088" + route, check=False)
+        if reply.returncode in (52, 56) and reply.stdout == "\n000":
+            raise protocol.ConnectionDropped(reply.stderr)
+        reply.check_returncode()
+        body, status = reply.stdout.rsplit("\n", 1)
+        return int(status), body.encode()
+
+    def request(self, method, route, payload):
+        """Return a decoded public reply for the shared pilot assertions."""
+        status, body = self.request_bytes(method, route, payload)
+        return status, json.loads(body) if body else None
+
+    def post(self, payload):
+        """Submit an intent without polling or retrying it."""
+        return self.request("POST", "/fulfillment", payload)
+
+
+def intent(key, quantity):
+    """Return a distinct operation on the common stock bucket."""
+    return dict(requestId="request-" + key, orderId=key, sku="stock", quantity=quantity)
+
+
+def receipt(reply):
+    """Validate public identity before following a result URL."""
+    status, value = reply
+    expect(status, 202, "admission")
+    expect(protocol.suite.valid_receipt(value), True, "valid receipt")
+    return value
+
+
+def kill(host):
+    """Stop the current API and worker together without graceful shutdown."""
+    command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+
+
+def ledger(db):
+    """Read committed facts from a separate connection, including every reservation."""
+    return json.loads(scalar(db, """SELECT json_build_object(
+        'available', (SELECT available FROM inventory WHERE sku='stock'),
+        'status', (SELECT status FROM orders WHERE id='a'),
+        'rows', (SELECT coalesce(json_agg(json_build_array(order_id,sku,quantity) ORDER BY order_id),'[]')
+                 FROM reservations))"""))
+
+
+def barrier(host, db, point, marker, record):
+    """Confirm the crash hook and the corresponding committed business state before killing."""
+    def reached():
+        """Check the marker without relying on any candidate log text."""
+        return command(host, "test", "-f", marker, check=False).returncode == 0
+
+    protocol.wait_until(reached, 30, point)
+    state = ledger(db)
+    record["barrier"] = state
+    # A separate poller may legally start work while the admission handler is
+    # blocked after COMMIT. Its progress is observational at this boundary.
+    if point == "after-admission-commit":
+        return
+    submitted = point in ("after-submit", "after-reservation", "before-result-commit", "after-release")
+    reserved = point in ("after-reservation", "before-result-commit")
+    debit = point in ("after-reserve", "after-submit") or reserved
+    expect(state, dict(status="Submitted" if submitted else "Draft", available=2 if debit else 5,
+                       rows=[["a", "stock", 3]] if reserved else []), "committed facts at " + point)
+
+
+def verify_completion(client, db, request, original, record):
+    """Poll before replay, challenge identity and verify follow-up work and physical conservation."""
+    host = client.host
+    terminal = record["point"] == "terminal-failure"
+    reject = record["point"] == "after-release"
+    expected = (200, dict(status="Submitted", outcome="ReservedAndSubmitted"))
+    if terminal:
+        expected = (500, {"code": "ExecutionFailed"})
+    elif reject:
+        expected = (200, dict(status="Rejected", outcome="OrderRejected"))
+    saved = original if original is not None else receipt(client.post(request))
+    record.update(receipt=saved, acknowledgedBeforeRestart=original is not None)
+    final = result(host, saved["resultUrl"])
+    record["completion"] = final
+    expect(final, expected, "original completion")
+    expect(client.post(request), (202, saved), "identity replay")
+    expect(client.post(dict(request, quantity=4)), (409, {"code": "RequestIdentityConflict"}), "conflict")
+    stock = 5 if terminal or reject else 2
+    rows = [] if terminal or reject else [["a", "stock", 3]]
+    status = "Draft" if terminal else "Submitted"
+    expect(get(host, "/inventory/stock"), (200, dict(sku="stock", available=stock, maxPerOrder=2147483647)), "stock")
+    expect(get(host, "/orders/a/details"), (200, dict(id="a", status=status, reservations=[] if not rows else
+           [dict(id="a", sku="stock", quantity=3, availableStock=2)])), "details")
+    expect(ledger(db), dict(status=status, available=stock, rows=rows), "recovered ledger")
+    if not reject:
+        for key, count, outcome in (("b", stock, "ReservedAndSubmitted"), ("c", 1, "InsufficientStock")):
+            next_id = receipt(client.post(intent(key, count)))
+            expect(result(host, next_id["resultUrl"]), (200, dict(status="Submitted" if key == "b" else "Rejected",
+                   outcome=outcome)), "follow-up " + key)
+        rows.append(["b", "stock", stock])
+        stock = 0
+    record["physical"] = ledger(db)
+    expect(record["physical"], dict(status=status, available=stock, rows=rows), "final ledger")
+    expect(get(host, "/inventory/untouched"), (200, dict(sku="untouched", available=9, maxPerOrder=2147483647)), "unrelated stock")
+    expect(get(host, "/orders/untouched"), (200, dict(id="untouched", status="Draft")), "unrelated order")
+    kill(host)
+
+
+def scenario(host, db, record):
+    """Recover a single intent, retrying only a dropped admission, then test another restart."""
+    point = record["point"]
+    marker = "/tmp/marker-" + point
+    client = Client(host)
+    request = intent("a", 3)
+    hook = "FAIL" if point == "terminal-failure" else "CRASH"
+    boundary = "before-reserve" if hook == "FAIL" else point
+    runtime = replace(NODE, program=("env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}",
+                                     *NODE.program)) if point != "none" else NODE
+    interrupted = point not in ("none", "terminal-failure")
+    with serve(host, runtime=runtime):
+        if point in ("before-admission-commit", "after-admission-commit"):
+            with ThreadPoolExecutor() as pool:
+                pending = pool.submit(client.post, request)
+                try:
+                    barrier(host, db, point, marker, record)
+                finally:
+                    kill(host)
+                original = protocol.acknowledged_receipt(pending)
+        else:
+            original = receipt(client.post(request))
+            if point != "none":
+                barrier(host, db, point, marker, record)
+            if interrupted:
+                kill(host)
+            else:
+                verify_completion(client, db, request, original, record)
+    if interrupted:
+        with serve(host, runtime=NODE):
+            verify_completion(client, db, request, original, record)
+    with serve(host, runtime=NODE):
+        saved = record["receipt"]
+        expect(client.post(request), (202, saved), "restart identity")
+        expect(get(host, saved["resultUrl"]), record["completion"], "restart result")
+        expect(ledger(db), record["physical"], "restart ledger")
+
+
+def capacity(host, record):
+    """Batch loopback admissions in one process and reuse the independent overflow oracle."""
+    client = Client(host)
+    with serve(host, runtime=NODE):
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            replies = list(pool.map(client.post, [request_for(0)] * 5))
+        first = receipt(replies[0])
+        expect(replies, [(202, first)] * 5, "concurrent duplicates")
+        # Keep assertions outside the container and avoid starting 999 Docker clients.
+        batch = """
+        for (const input of JSON.parse(process.argv[1])) {
+          const r = await fetch("http://127.0.0.1:5088/fulfillment", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(input), signal: AbortSignal.timeout(5000)
+          });
+          console.log(JSON.stringify([r.status, await r.text()]));
+        }
+        """
+        identities = {first["operationId"]}
+        for start in range(1, CAPACITY, 100):
+            requests = [request_for(i) for i in range(start, min(start + 100, CAPACITY))]
+            raw = command(host, "node", "--input-type=module", "-e", batch, json.dumps(requests))
+            lines = raw.stdout.splitlines()
+            expect(len(lines), len(requests), "batch size")
+            for line in lines:
+                status, body = json.loads(line)
+                saved = receipt((status, json.loads(body) if body else None))
+                identities.add(saved["operationId"])
+        expect(len(identities), CAPACITY, "distinct identities")
+        record.update(distinct=len(identities), concurrentDuplicates=len(replies))
+        at_capacity(client, (202, first), "fill")
+        kill(host)
+    with serve(host, runtime=NODE):
+        at_capacity(client, (202, first), "restart")
+
+
+def grade(work, image, *, tests=False):
+    """Run each schedule on a fresh restore and separate candidate failures from harness errors."""
+    if tests:
+        return release_grade(work, image, tests=True)
+    records = []
+    env = dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
+    with compiled_host(work, image=image, runtime=NODE, environment=env) as (host, build):
+        if build.returncode:
+            return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
+        for point in [*protocol.POINTS, "capacity"]:
+            record = dict(point=point)
+            with carried_database(host, *seed_for("conventional")) as db:
+                status = "Submitted" if point == "after-release" else "Draft"
+                sql(db, f"""INSERT INTO orders(id,status) VALUES
+                    ('a','{status}'),('b','Draft'),('c','Draft'),('untouched','Draft');
+                    INSERT INTO inventory(sku,available) VALUES ('stock',5),('untouched',9);""")
+                for _ in range(2):
+                    migrated = command(host, *NODE.program, "--migrate", check=False)
+                    if migrated.returncode:
+                        return dict(kind="migration", point=point, cases=records,
+                                    detail=(migrated.stdout + migrated.stderr)[-2400:])
+                try:
+                    if point == "capacity":
+                        capacity(host, record)
+                    else:
+                        scenario(host, db, record)
+                    record["kind"] = "passed"
+                except AssertionError as error:
+                    record.update(kind="behavior", detail=str(error))
+                except RuntimeError as error:
+                    if not str(error).startswith("Host readiness failed"):
+                        raise
+                    return dict(kind="startup", point=point, cases=records, detail=str(error))
+            records.append(record)
+            print(point, record["kind"], record.get("detail", ""), flush=True)
+    return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records)

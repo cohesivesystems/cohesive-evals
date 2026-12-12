@@ -28,3 +28,40 @@ python3.13 durability/typescript/engines.py /tmp/workflow-recovery --temporal te
 ```
 
 The controls record observations even when recovery fails. The workflow probe exits unsuccessfully on failed setup, a missed kill barrier, timeout or unexpected marker sequence. Inspect the worker logs in the output directory for diagnostics.
+
+## GPT durability pilot
+
+[Issue #179](https://github.com/cohesivesystems/cohesive-evals/issues/179) uses the [same task](task.md) across the three original TypeScript applications. Each author starts with a separate restore of the same database, including the held legacy order. This is a separate G0 development run, outside the four-task sequence. Only the existing PostgreSQL service and installed packages are available. That isolates recovery work under the current dependency locks and leaves native scheduler integration for a separate comparison.
+
+Three fresh `gpt-6.2-sol` sessions completed under the existing 45-minute, 60,000 uncached-input-plus-output budget. The sessions overlapped. Each reconstructed submission passed without maintainer changes. Test counts include the inherited suite. No submitted tests were skipped.
+
+| Submission | Independent cases | npm tests | Seconds | Charged tokens |
+|---|---:|---:|---:|---:|
+| [Conventional](gpt-01/conventional-typescript) | 11/11 | 14/14 | 258.7 | 31,090 |
+| [Effect](gpt-01/effect) | 11/11 | 17/17 | 244.0 | 24,033 |
+| [Alchemy](gpt-01/alchemy) | 11/11 | 18/18 | 309.0 | 47,533 |
+
+All three authors built PostgreSQL-backed workers that poll for unfinished operations every 100 ms. Each transaction commits a business effect and its next phase together. All three [hook-free replays](evidence/replay) returned 200 for the completed control and the interrupted request after restart. The reservation count advanced from zero to one with two units still available. The starting hosts returned 404 and left no reservation.
+
+The three conditions share the starting fulfillment module. These single runs show that GPT could implement the guarantees with that module and PostgreSQL. They provide no evidence of a framework ranking or the relative cost of native schedulers.
+
+The [verifier](recovery.py) uses the existing protocol's schedule, receipt checks, ambiguous admission rule and capacity assertions. For each case it restores a fresh database, seeds independent orders and stock, and runs the migration twice. It reads committed business facts through a separate PostgreSQL connection at the hooks. A SIGKILL stops the Node API and worker together. Only a dropped admission is resubmitted before polling. Acknowledged operations must complete at the original URL within 120 seconds after readiness. A second kill tests retained identity, result and ledger. A separate case challenges five concurrent copies of one request, 1,000 identities, overflow, replay and conflict across restart.
+
+This samples committed facts at specific boundaries. It cannot rule out transient duplicate effects between reads. Admission and publication hook placement also requires source review. The pilot does not qualify production disaster recovery or the full baseline regression suite.
+
+From the repository root with the [same controller and Linux exec server](../../campaigns/multi-model-preview-01/gpt-typescript-01), set `binary` to the executable path. The first invocation below consumes quota. The second reconstructs the submitted patch, verifies recorded usage and runs grading and npm tests on separate restores.
+
+```sh
+export PYTHONPATH="$PWD"
+cd cross-layer/order-fulfillment/full-stack/driver
+arm=conventional-typescript
+out=/tmp/new-durable-$arm
+python3.13 author_typescript.py "$arm" "$binary" "$out" --durable
+python3.13 author_typescript.py "$arm" "$binary" "$out" --durable --grade-to "$out/evidence"
+```
+
+To repeat the original lock-based control with no model call, run from the order-fulfillment directory. The probe applies each saved patch, migrates a fresh database and blocks the reservation insert externally. It sets no crash-hook variables. Compare the outputs to [the starting hosts](evidence/baseline).
+
+```sh
+PYTHONPATH=../.. python3.13 durability/typescript/probe.py /tmp/recovered-hosts --submissions durability/typescript/gpt-01
+```

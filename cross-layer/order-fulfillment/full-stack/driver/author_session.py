@@ -149,7 +149,7 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
-                 policy=ORIGINAL, author_image=None, node_image=None):
+                 policy=ORIGINAL, author_image=None, node_image=None, node_task=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
         raise ValueError("Node preview requires a TypeScript condition")
@@ -169,7 +169,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
         source = roots / arm
         manifest = json.loads((roots / "inputs.json").read_text())[arm]
         archive, digest = seed_for("conventional" if node_image else arm)
-        task = HERE / "partial-release.md"
+        task = node_task if node_image and node_task else HERE / "partial-release.md"
         search_digest = None
         checkpoint = {}
     if files(source) != manifest:

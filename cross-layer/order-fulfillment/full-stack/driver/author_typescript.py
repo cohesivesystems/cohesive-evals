@@ -1,4 +1,4 @@
-"""Dispatch one calibrated GPT author on the qualified TypeScript partial-release checkpoint."""
+"""Dispatch one calibrated GPT author on the qualified TypeScript starting fixture."""
 import argparse
 import asyncio
 import json
@@ -145,16 +145,27 @@ def main():
     parser.add_argument("binary", type=Path, help="Linux exec server, also checked on grading")
     parser.add_argument("output", type=Path)
     parser.add_argument("--grade-to", type=Path, help="Grade an existing output without dispatching another turn")
+    parser.add_argument("--durable", action="store_true", help="Use the G0 recovery task and verifier")
     args = parser.parse_args()
+    task = ROOT / "durability/typescript/task.md" if args.durable else None
     output = args.output.resolve()
     if args.grade_to:
         if sha(args.binary) != read_json(output / "session/dispatch.json")["execServerSha256"]:
             raise ValueError("Exec server differs from dispatch")
-        assess(args.arm, output, args.grade_to.resolve())
+        packet = read_json(output / "session/dispatch.json")["packet"]
+        expected = task or Path(__file__).with_name("partial-release.md")
+        if not packet.startswith(CALIBRATION.prompt(expected.read_text())):
+            raise ValueError("Task differs from dispatch")
+        grader = grade
+        if args.durable:
+            import sys
+            sys.path.insert(0, str(task.parent))
+            from recovery import grade as grader
+        assess(args.arm, output, args.grade_to.resolve(), grader=grader)
         return
     roots, image = prepare(args.arm, output)
     asyncio.run(author(args.arm, roots, args.binary.resolve(), output / "session", None, None,
-                       policy=CALIBRATION, node_image=image))
+                       policy=CALIBRATION, node_image=image, node_task=task))
 
 
 if __name__ == "__main__":

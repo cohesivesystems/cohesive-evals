@@ -10,7 +10,7 @@ import time
 CASE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CASE / "full-stack/driver"))
 sys.path.insert(0, str(CASE / "full-stack/remainder"))
-from author_typescript import ARMS, NODE, POSTGRES_ENV, prepare, record
+from author_typescript import ARMS, NODE, POSTGRES_ENV, prepare, record, sha
 from author_database import carried_database, seed_for
 from grade_release import command, compiled_host, serve
 from grade import get
@@ -90,16 +90,25 @@ def main():
     """Keep failed setup distinct from observed behavior in this development control."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    output = parser.parse_args().output
+    parser.add_argument("--submissions", type=Path, help="Replay archived G0 submissions instead of starting hosts")
+    args = parser.parse_args()
+    output = args.output
     output.mkdir(parents=True, exist_ok=False)
     for arm in ARMS:
         with tempfile.TemporaryDirectory() as tmp:
             roots, image = prepare(arm, Path(tmp) / "stage")
+            metadata = {}
+            if args.submissions:
+                metadata["patchSha256"] = sha(args.submissions / arm / "submission.patch")
+                from continue_typescript import restore_patch
+                restore_patch(roots / arm, (args.submissions / arm).resolve())
             with compiled_host(roots / arm, runtime=NODE, image=image, environment=POSTGRES_ENV) as (host, build):
                 build.check_returncode()
                 with carried_database(host, *seed_for("conventional")) as db:
+                    if args.submissions:
+                        command(host, *NODE.program, "--migrate")
                     observation = probe(host, db)
-                record(output / f"{arm}.json", dict(image=image, arm=arm, **observation))
+                record(output / f"{arm}.json", dict(image=image, arm=arm, **metadata, **observation))
                 print(arm, observation["originalResult"], observation["afterRestart"], flush=True)
 
 
