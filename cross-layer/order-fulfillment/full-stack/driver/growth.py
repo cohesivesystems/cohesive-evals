@@ -494,6 +494,41 @@ def ranked_sdk_report():
                 previousReportSha256=sha(trial.root / "report.json"), sessions=rows)
 
 
+def ranked_composite_report():
+    """Replay the single MCP trace against the unchanged typed SDK dispatch and its prior grade."""
+    arm = "cohesive-mcp"
+    root = ROOT.with_name("growth-10")
+    prior = ROOT.with_name("growth-09")
+    neutral = ROOT.with_name("growth-08")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    inputs = read_json(checked(prior / "inputs.json", pins["parentInputsSha256"]))
+    guide = read_json(neutral / "inputs.json")
+    fixed = ("sdk", "execServer", "containerOptions", "exporter")
+    if pins["parent"] != prior.name or any(pins[key] != baseline[key] for key in fixed):
+        raise ValueError("Changed parent, SDK or controller configuration")
+    if pins["tools"] != guide["tools"] or pins["topic"] != guide["topic"]:
+        raise ValueError("Changed MCP tool inventory or topic")
+    if pins["dispatchSha256"] != {arm: baseline["dispatchSha256"][arm]}:
+        raise ValueError("Expected only the prior MCP dispatch")
+    folder = root / "ranked" / arm
+    checked(folder / "dispatch.json", pins["dispatchSha256"][arm])
+    before = ranked_sdk_report()
+    if before != read_json(prior / "report.json"):
+        raise ValueError("Typed SDK baseline did not reproduce")
+    previous, = (row for row in before["sessions"] if row["arm"] == arm)
+    packet = checked(neutral / "ranked-task.md", guide["taskSha256"])
+    row = ranked_measurements(root, arm, inputs["stages"]["ranked"], packet, pins, previous["charged"])
+    row["exclusions"] = grade_summary(folder / "exclusions.json")
+    # An author can skip discovery. Only a successful targeted lookup must match the new example.
+    for call in row["calls"]:
+        if (call.get("topic") == pins["topic"] and call["status"] == "completed"
+                and not call["receivedExample"]):
+            raise ValueError("Unexpected external PostgreSQL example")
+    return dict(pinsSha256=sha(root / "pins.json"), previousReportSha256=sha(prior / "report.json"),
+                sessions=[row])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     trials = parser.add_mutually_exclusive_group()
@@ -507,7 +542,7 @@ if __name__ == "__main__":
     for name in ("source", "feed", "server_feed", "binary", "out"):
         ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report", "ranked-sdk-report", *RANKED_REPORTS):
+    for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -519,6 +554,8 @@ if __name__ == "__main__":
         verify_starts(args.out.resolve(), trial)
     elif args.action == "ranked-sdk-report":
         dump(args.output, ranked_sdk_report())
+    elif args.action == "ranked-composite-report":
+        dump(args.output, ranked_composite_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
