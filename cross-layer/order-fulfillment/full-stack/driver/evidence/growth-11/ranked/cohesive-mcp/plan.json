@@ -1,0 +1,235 @@
+{
+  "Query Text": "WITH demand AS (\n    SELECT a.order_id, a.priority, o.remaining, l.sku,\n           sum(l.quantity) AS quantity\n    FROM public.picking_assignment AS a\n    JOIN public.cohesive_orders AS o\n        ON o.order_id = a.order_id AND o.partition_key = $2\n    JOIN public.picking_line AS l ON l.order_id = a.order_id\n    WHERE a.location = $1 AND o.status = $3 AND o.remaining > 0\n        AND (NOT o.shipping_hold OR o.released >= o.remaining)\n    GROUP BY a.order_id, a.priority, o.remaining, l.sku\n)\nSELECT d.order_id, d.priority\nFROM demand AS d\nLEFT JOIN public.picking_stock AS s ON s.location = $1 AND s.sku = d.sku\nGROUP BY d.order_id, d.priority, d.remaining\nHAVING sum(d.quantity) = d.remaining\n    AND bool_and(d.quantity <= coalesce(s.units, 0))",
+  "Query Parameters": "$1 = 'A', $2 = 'local', $3 = 'Packed'",
+  "Plan": {
+    "Node Type": "Aggregate",
+    "Strategy": "Sorted",
+    "Partial Mode": "Simple",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 52.15,
+    "Total Cost": 52.24,
+    "Plan Rows": 1,
+    "Plan Width": 40,
+    "Actual Rows": 104,
+    "Actual Loops": 1,
+    "Group Key": [
+      "a.order_id",
+      "a.priority",
+      "o.remaining"
+    ],
+    "Filter": "(bool_and(((sum(l.quantity)) <= COALESCE(s.units, 0))) AND (sum((sum(l.quantity))) = (o.remaining)::numeric))",
+    "Rows Removed by Filter": 0,
+    "Plans": [
+      {
+        "Node Type": "Incremental Sort",
+        "Parent Relationship": "Outer",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Startup Cost": 52.15,
+        "Total Cost": 52.2,
+        "Plan Rows": 2,
+        "Plan Width": 52,
+        "Actual Rows": 104,
+        "Actual Loops": 1,
+        "Sort Key": [
+          "a.order_id",
+          "a.priority",
+          "o.remaining"
+        ],
+        "Presorted Key": [
+          "a.order_id"
+        ],
+        "Full-sort Groups": {
+          "Group Count": 4,
+          "Sort Methods Used": [
+            "quicksort"
+          ],
+          "Sort Space Memory": {
+            "Average Sort Space Used": 26,
+            "Peak Sort Space Used": 26
+          }
+        },
+        "Plans": [
+          {
+            "Node Type": "Nested Loop",
+            "Parent Relationship": "Outer",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Join Type": "Left",
+            "Startup Cost": 40.88,
+            "Total Cost": 52.14,
+            "Plan Rows": 1,
+            "Plan Width": 52,
+            "Actual Rows": 104,
+            "Actual Loops": 1,
+            "Inner Unique": true,
+            "Plans": [
+              {
+                "Node Type": "Aggregate",
+                "Strategy": "Sorted",
+                "Partial Mode": "Simple",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Startup Cost": 40.73,
+                "Total Cost": 40.75,
+                "Plan Rows": 1,
+                "Plan Width": 80,
+                "Actual Rows": 104,
+                "Actual Loops": 1,
+                "Group Key": [
+                  "a.order_id",
+                  "o.remaining",
+                  "l.sku"
+                ],
+                "Plans": [
+                  {
+                    "Node Type": "Sort",
+                    "Parent Relationship": "Outer",
+                    "Parallel Aware": false,
+                    "Async Capable": false,
+                    "Startup Cost": 40.73,
+                    "Total Cost": 40.73,
+                    "Plan Rows": 1,
+                    "Plan Width": 76,
+                    "Actual Rows": 208,
+                    "Actual Loops": 1,
+                    "Sort Key": [
+                      "a.order_id",
+                      "o.remaining",
+                      "l.sku"
+                    ],
+                    "Sort Method": "quicksort",
+                    "Sort Space Used": 33,
+                    "Sort Space Type": "Memory",
+                    "Plans": [
+                      {
+                        "Node Type": "Nested Loop",
+                        "Parent Relationship": "Outer",
+                        "Parallel Aware": false,
+                        "Async Capable": false,
+                        "Join Type": "Inner",
+                        "Startup Cost": 20.68,
+                        "Total Cost": 40.72,
+                        "Plan Rows": 1,
+                        "Plan Width": 76,
+                        "Actual Rows": 208,
+                        "Actual Loops": 1,
+                        "Inner Unique": false,
+                        "Join Filter": "(o.order_id = (a.order_id)::text)",
+                        "Rows Removed by Join Filter": 24752,
+                        "Plans": [
+                          {
+                            "Node Type": "Seq Scan",
+                            "Parent Relationship": "Outer",
+                            "Parallel Aware": false,
+                            "Async Capable": false,
+                            "Relation Name": "cohesive_orders",
+                            "Alias": "o",
+                            "Startup Cost": 0.0,
+                            "Total Cost": 2.04,
+                            "Plan Rows": 1,
+                            "Plan Width": 36,
+                            "Actual Rows": 120,
+                            "Actual Loops": 1,
+                            "Filter": "((remaining > 0) AND ((NOT shipping_hold) OR (released >= remaining)) AND (partition_key = 'local'::text) AND (status = 'Packed'::text))",
+                            "Rows Removed by Filter": 1
+                          },
+                          {
+                            "Node Type": "Hash Join",
+                            "Parent Relationship": "Inner",
+                            "Parallel Aware": false,
+                            "Async Capable": false,
+                            "Join Type": "Inner",
+                            "Startup Cost": 20.68,
+                            "Total Cost": 38.64,
+                            "Plan Rows": 3,
+                            "Plan Width": 72,
+                            "Actual Rows": 208,
+                            "Actual Loops": 120,
+                            "Inner Unique": true,
+                            "Hash Cond": "(l.order_id = a.order_id)",
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Parent Relationship": "Outer",
+                                "Parallel Aware": false,
+                                "Async Capable": false,
+                                "Relation Name": "picking_line",
+                                "Alias": "l",
+                                "Startup Cost": 0.0,
+                                "Total Cost": 16.3,
+                                "Plan Rows": 630,
+                                "Plan Width": 68,
+                                "Actual Rows": 240,
+                                "Actual Loops": 120
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Parent Relationship": "Inner",
+                                "Parallel Aware": false,
+                                "Async Capable": false,
+                                "Startup Cost": 20.62,
+                                "Total Cost": 20.62,
+                                "Plan Rows": 4,
+                                "Plan Width": 36,
+                                "Actual Rows": 104,
+                                "Actual Loops": 1,
+                                "Hash Buckets": 1024,
+                                "Original Hash Buckets": 1024,
+                                "Hash Batches": 1,
+                                "Original Hash Batches": 1,
+                                "Peak Memory Usage": 13,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Seq Scan",
+                                    "Parent Relationship": "Outer",
+                                    "Parallel Aware": false,
+                                    "Async Capable": false,
+                                    "Relation Name": "picking_assignment",
+                                    "Alias": "a",
+                                    "Startup Cost": 0.0,
+                                    "Total Cost": 20.62,
+                                    "Plan Rows": 4,
+                                    "Plan Width": 36,
+                                    "Actual Rows": 104,
+                                    "Actual Loops": 1,
+                                    "Filter": "(location = 'A'::text)",
+                                    "Rows Removed by Filter": 16
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "Index Scan",
+                "Parent Relationship": "Inner",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Scan Direction": "Forward",
+                "Index Name": "picking_stock_pkey",
+                "Relation Name": "picking_stock",
+                "Alias": "s",
+                "Startup Cost": 0.15,
+                "Total Cost": 8.17,
+                "Plan Rows": 1,
+                "Plan Width": 36,
+                "Actual Rows": 1,
+                "Actual Loops": 104,
+                "Index Cond": "((location = 'A'::text) AND (sku = l.sku))",
+                "Rows Removed by Index Recheck": 0
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

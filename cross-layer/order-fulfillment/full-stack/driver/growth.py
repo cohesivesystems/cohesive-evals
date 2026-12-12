@@ -511,13 +511,50 @@ def ranked_composite_report():
         raise ValueError("Changed MCP tool inventory or topic")
     if pins["dispatchSha256"] != {arm: baseline["dispatchSha256"][arm]}:
         raise ValueError("Expected only the prior MCP dispatch")
+    return single_mcp_report(root, prior, inputs, pins, ranked_sdk_report())
+
+
+def ranked_sums_report():
+    """Compare the fresh integer SDK turn with the original MCP author, excluding the later replay."""
+    root = ROOT.with_name("growth-11")
+    prior = ROOT.with_name("growth-10")
+    neutral = ROOT.with_name("growth-08")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    replay = read_json(checked(prior / "typed-replay/manifest.json", pins["parentInputsSha256"]))
+    inputs = read_json(root / "inputs.json")
+    sdk = replay["sdk"]
+    trial = Trial(neutral, sdk["sourceRevision"], sdk["manifestSha256"], sdk["toolsSha256"],
+                  ("ranked",), REPEAT.exporter_patch)
+    match_checkpoints(inputs, trial)
+    verify_dependencies(inputs, trial.stages)
+    if (inputs["sdk"], inputs["manifest"], inputs["tools"]) != (trial.sdk, trial.manifest, trial.tools):
+        raise ValueError("Unexpected grouped integer SDK")
+    if inputs["server"] != baseline["serverDll"] or inputs["exporter"]["Program.cs"] != baseline["exporter"]["Program.cs"]:
+        raise ValueError("Changed MCP server or exporter source")
+    # Only the participant dependency inventory may differ in the author dispatch.
+    expected = read_json(prior / "ranked/cohesive-mcp/dispatch.json")
+    expected["source"] = inputs["stages"]["ranked"]["arms"]["cohesive-mcp"]["source"]
+    encoded = (json.dumps(expected, indent=2) + "\n").encode()
+    expected_pins = baseline | dict(
+        parent=prior.name, parentPinsSha256=sha(prior / "pins.json"),
+        parentInputsSha256=sha(prior / "typed-replay/manifest.json"),
+        sdk=sdk, exporter=inputs["exporter"], dispatchSha256={"cohesive-mcp": hashlib.sha256(encoded).hexdigest()})
+    if pins != expected_pins:
+        raise ValueError("Changed MCP treatment or participant settings")
+    report = single_mcp_report(root, prior, inputs, pins, ranked_composite_report())
+    return dict(inputsSha256=sha(root / "inputs.json"), **report)
+
+
+def single_mcp_report(root, prior, inputs, pins, before):
+    """Check the prior report, fixed dispatch, actual guide exposure and independent grades."""
+    arm = "cohesive-mcp"
     folder = root / "ranked" / arm
     checked(folder / "dispatch.json", pins["dispatchSha256"][arm])
-    before = ranked_sdk_report()
     if before != read_json(prior / "report.json"):
-        raise ValueError("Typed SDK baseline did not reproduce")
+        raise ValueError("Previous ranked report did not reproduce")
     previous, = (row for row in before["sessions"] if row["arm"] == arm)
-    packet = checked(neutral / "ranked-task.md", guide["taskSha256"])
+    packet = checked(ROOT.with_name("growth-08") / "ranked-task.md", inputs["stages"]["ranked"]["packetSha256"])
     row = ranked_measurements(root, arm, inputs["stages"]["ranked"], packet, pins, previous["charged"])
     row["exclusions"] = grade_summary(folder / "exclusions.json")
     # An author can skip discovery. Only a successful targeted lookup must match the new example.
@@ -542,7 +579,8 @@ if __name__ == "__main__":
     for name in ("source", "feed", "server_feed", "binary", "out"):
         ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
-    for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report", *RANKED_REPORTS):
+    for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report",
+                 "ranked-sums-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -556,6 +594,8 @@ if __name__ == "__main__":
         dump(args.output, ranked_sdk_report())
     elif args.action == "ranked-composite-report":
         dump(args.output, ranked_composite_report())
+    elif args.action == "ranked-sums-report":
+        dump(args.output, ranked_sums_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
