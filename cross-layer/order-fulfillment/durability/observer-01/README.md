@@ -70,3 +70,5 @@ sys.path.insert(0, str(PILOT))
 grade = replay_observer(Path(work), Path(stage), core_replay=True, capacity_only=False)
 print(grade)
 ```
+
+[Two fresh fixed-core trials](../observer-02) use the corrected package during authoring and grading.

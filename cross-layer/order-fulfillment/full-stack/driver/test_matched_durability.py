@@ -1,4 +1,5 @@
 """Reconcile native author budgets and successive-crash observations without invoking models."""
+from contextlib import contextmanager
 import hashlib
 from pathlib import Path
 import shutil
@@ -12,7 +13,7 @@ from unittest.mock import patch
 from author_typescript import Meter, token_updates
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
-    files, observer_packet, packet, prepare_observer, read_json, replay_observer, sha,
+    apply_fixed_core, files, observer_packet, packet, prepare_observer, read_json, replay_observer, sha,
 )
 
 sys.path.insert(0, str(PILOT))
@@ -67,7 +68,7 @@ class MatchedTests(unittest.TestCase):
                              [*recovery.protocol.POINTS, "capacity"])
             self.assertEqual(grade["kind"] == "passed", all(case["kind"] == "passed" for case in grade["cases"]))
         else:
-            self.assertIn(grade["kind"], {"build", "startup", "setup", "migration", "seed"})
+            self.assertIn(grade["kind"], {"build", "startup", "setup", "migration", "seed", "unsupported"})
 
     def test_service_retention(self):
         """Only the adapter, embedded guide and locked references may differ from the guide trial."""
@@ -177,7 +178,8 @@ class MatchedTests(unittest.TestCase):
                 dotnet_inputs("cohesive", work, retention=True)
             baseline = files(work)
 
-            def verify_overlay(candidate, image, **kwargs):
+            @contextmanager
+            def verify_overlay(candidate, **kwargs):
                 """Check changed paths in the disposable tree before its removal."""
                 changed = {key for key, digest in files(candidate).items() if baseline.get(key) != digest}
                 package, = folder.glob("*.nupkg")
@@ -185,14 +187,65 @@ class MatchedTests(unittest.TestCase):
                 self.assertEqual(changed, {f"packages/{package.name}", "src/Fulfillment.Application/packages.lock.json",
                                            "src/Fulfillment.Application/Fulfillment.Application.csproj"})
 
-            with patch("matched_durability.dotnet_grade", side_effect=verify_overlay):
-                replay_observer(work, root, core_replay=True)
+                # Stop at the container boundary, after the real grader has consumed the overlay.
+                yield "unused", subprocess.CompletedProcess([], 1, "test build", "")
+
+            checkpoint = root / "evidence/cohesive/checkpoint.json"
+            checkpoint.parent.mkdir(parents=True)
+            checkpoint.write_text('{"databaseSha256":"unused"}')
+            with patch("matched_durability.compiled_host", side_effect=verify_overlay):
+                result = replay_observer(work, root, core_replay=True)
+            self.assertEqual(result, {"kind": "build", "detail": "test build"})
             self.assertEqual(files(work), baseline)
         for name in ("author", "guided"):
             grade = read_json(folder / f"{name}.json")
             self.assertEqual(grade["observer"], updated)
             self.assertEqual([case["point"] for case in grade["cases"]], [*recovery.protocol.POINTS, "capacity"])
             self.assertTrue(all(case["kind"] == "passed" for case in grade["cases"]))
+
+    def test_fixed_core_authors(self):
+        """Both fresh trials get the same packet, dependency fix and original observer entry point."""
+        folder = DURABLE / "observer-02"
+        prior = DURABLE / "observer-01"
+        expected = read_json(prior / "run/dispatch.json")
+        source = expected["source"]
+        package, = (prior / "replay").glob("*.nupkg")
+        old, = (key for key in source if key.startswith("packages/Cohesive.0."))
+        del source[old]
+        del source[f"docs/{Path(old).stem}.md"]
+        delta = read_json(folder / "source.json")
+        self.assertEqual(delta[f"packages/{package.name}"], sha(package))
+        source.update(delta)
+        with zipfile.ZipFile(package) as archive:
+            source[f"docs/{package.stem}.md"] = hashlib.sha256(archive.read("README.md")).hexdigest()
+        observer = read_json(prior / "replay/author.json")["observer"]
+        for name in ("a", "b"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                run = folder / name
+                self.assertEqual(read_json(run / "dispatch.json"), expected)
+                work = Path(tmp) / "work"
+                with patch("matched_durability.stage_packages"):
+                    dotnet_inputs("cohesive", work, retention=True)
+                subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
+                apply_fixed_core(work)
+                self.assertEqual(files(work), {k: v for k, v in source.items()
+                                               if not k.startswith(("packages/", "docs/")) or k in delta})
+                self.check_submission(run, work)
+                grade = read_json(run / "grade.json")
+                if grade["kind"] in ("passed", "behavior"):
+                    self.assertEqual(grade["observer"], observer)
+                    self.assertRegex(grade["applicationSha256"], "^[a-f0-9]{64}$")
+
+    def test_quota_invocation(self):
+        """Tie the supplemental suite run to the frozen B patch and retain the runner mismatch."""
+        folder = DURABLE / "observer-02"
+        supplemental = read_json(folder / "b-quota.json")
+        self.assertEqual(supplemental["patchSha256"], sha(folder / "b/submission.patch"))
+        self.assertEqual(supplemental["command"][-1], "--quota")
+        self.assertEqual(supplemental["exitCode"], 0)
+        standard = read_json(folder / "b/tests.json")
+        self.assertEqual(standard["kind"], "failed")
+        self.assertIn("Usage: Fulfillment.RecoveryTests", standard["output"])
 
     def test_duplicate_repeats(self):
         """Verify that both dependency pins exercised five concurrent requests on both applications."""
