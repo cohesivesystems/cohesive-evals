@@ -13,11 +13,86 @@ from unittest.mock import patch
 from author_typescript import Meter, token_updates
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
-    apply_fixed_core, files, observer_packet, packet, prepare_observer, read_json, replay_observer, sha,
+    TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, files, legacy_test_packet, observer_packet, packet,
+    prepare_observer, read_json, replay_observer, run_recovery_tests, sha, test_instructions as recovery_instructions,
 )
 
 sys.path.insert(0, str(PILOT))
 import recovery
+
+
+class RecoveryContractTests(unittest.TestCase):
+    """Keep the published invocation and isolated grader aligned without running candidate code."""
+
+    def setUp(self):
+        """Create a placeholder executable project and intercept container and service calls."""
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.project = self.work / TEST_PROJECT
+        self.project.parent.mkdir(parents=True)
+        self.project.touch()
+        self.command = self.enterContext(patch("matched_durability.command"))
+        self.database = self.enterContext(patch("matched_durability.carried_database"))
+        self.scheduler = self.enterContext(patch("matched_durability.durable_task_scheduler"))
+
+    def grade(self, *, legacy=False):
+        """Exercise the production test runner against the placeholder."""
+        return run_recovery_tests("host", self.work, self.work, "digest", legacy=legacy)
+
+    def test_declared_commands(self):
+        """Build first and pass only the absolute application DLL to the suite."""
+        self.command.return_value = subprocess.CompletedProcess([], 0, "passed", "")
+        result = self.grade()
+        self.assertEqual(result["kind"], "passed")
+        build, run = self.command.call_args_list
+        text = recovery_instructions()
+        self.assertIn(" ".join(build.args[1:]), text)
+        self.assertIn(" ".join(run.args[1:-1]) + ' "$PWD/' + DOTNET.program[1] + '"', text)
+        self.assertEqual(run.args[-2:], ("--", "/tmp/work/" + DOTNET.program[1]))
+        self.assertEqual(run.kwargs["timeout"], TEST_TIMEOUT)
+        self.database.assert_called_once_with("host", self.work / "database.dump", "digest")
+        self.scheduler.assert_called_once()
+
+    def test_legacy_command(self):
+        """Historical submissions keep their combined build and run invocation."""
+        self.command.return_value = subprocess.CompletedProcess([], 0, "", "")
+        self.grade(legacy=True)
+        self.command.assert_called_once_with("host", "dotnet", "run", "--project", TEST_PROJECT,
+                                             "--", "/tmp/work/" + DOTNET.program[1], check=False, timeout=300)
+
+    def test_unknown_contract(self):
+        """A changed command cannot silently select the historical runner."""
+        with self.assertRaises(ValueError):
+            legacy_test_packet(recovery_instructions().replace("--no-build", "--other"))
+
+    def test_missing_project_and_failed_build(self):
+        """Neither a missing project nor a failed restore can be a failed test assertion."""
+        self.project.unlink()
+        self.assertEqual(self.grade()["kind"], "ungraded")
+        self.command.assert_not_called()
+        self.project.touch()
+        self.command.return_value = subprocess.CompletedProcess([], 1, "", "NU1101")
+        result = self.grade()
+        self.assertEqual((result["kind"], result["phase"]), ("build", "test-project"))
+        self.command.assert_called_once()
+        self.database.assert_not_called()
+        self.scheduler.assert_not_called()
+
+    def test_build_timeout(self):
+        """Keep a build timeout distinct from expiry inside the executable."""
+        self.command.side_effect = subprocess.TimeoutExpired("dotnet", 120)
+        self.assertEqual(self.grade(), dict(kind="timeout", phase="test-project", command=TEST_BUILD, seconds=120))
+        self.database.assert_not_called()
+        self.scheduler.assert_not_called()
+
+    def test_nonzero_and_timeout(self):
+        """Preserve a single attempt and distinguish deadline expiry from a nonzero exit."""
+        for failure, kind in ((subprocess.CompletedProcess([], 1, "", "rejected"), "failed"),
+                              (subprocess.TimeoutExpired("dotnet", TEST_TIMEOUT), "timeout")):
+            with self.subTest(kind=kind):
+                self.command.reset_mock()
+                self.command.side_effect = [subprocess.CompletedProcess([], 0, "", ""), failure]
+                self.assertEqual(self.grade()["kind"], kind)
+                self.assertEqual(self.command.call_count, 2)
 
 
 class MatchedTests(unittest.TestCase):
@@ -204,7 +279,7 @@ class MatchedTests(unittest.TestCase):
             self.assertTrue(all(case["kind"] == "passed" for case in grade["cases"]))
 
     def test_fixed_core_authors(self):
-        """Both fresh trials get the same packet, dependency fix and original observer entry point."""
+        """Only the test instructions change between fixed-core observer and contract runs."""
         folder = DURABLE / "observer-02"
         prior = DURABLE / "observer-01"
         expected = read_json(prior / "run/dispatch.json")
@@ -219,10 +294,13 @@ class MatchedTests(unittest.TestCase):
         with zipfile.ZipFile(package) as archive:
             source[f"docs/{package.stem}.md"] = hashlib.sha256(archive.read("README.md")).hexdigest()
         observer = read_json(prior / "replay/author.json")["observer"]
-        for name in ("a", "b"):
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
-                run = folder / name
-                self.assertEqual(read_json(run / "dispatch.json"), expected)
+        revised = expected["packet"].replace("You may use executable .NET test\nprojects.", recovery_instructions())
+        for run in (folder / "a", folder / "b", DURABLE / "test-contract-01/run"):
+            with self.subTest(run=run), tempfile.TemporaryDirectory() as tmp:
+                dispatch = read_json(run / "dispatch.json")
+                legacy = run.parent == folder
+                self.assertEqual(legacy_test_packet(dispatch["packet"]), legacy)
+                self.assertEqual(dispatch, expected if legacy else dict(expected, packet=revised))
                 work = Path(tmp) / "work"
                 with patch("matched_durability.stage_packages"):
                     dotnet_inputs("cohesive", work, retention=True)
@@ -235,6 +313,40 @@ class MatchedTests(unittest.TestCase):
                 if grade["kind"] in ("passed", "behavior"):
                     self.assertEqual(grade["observer"], observer)
                     self.assertRegex(grade["applicationSha256"], "^[a-f0-9]{64}$")
+
+    def test_contract_trial(self):
+        """Verify the archived suite ran under the stated command alongside the independent cases."""
+        run = DURABLE / "test-contract-01/run"
+        suite = read_json(run / "tests.json")
+        self.assertEqual(suite["command"], [*TEST_RUN, "/tmp/work/" + DOTNET.program[1]])
+        self.assertEqual((suite["kind"], suite["exitCode"]), ("passed", 0))
+        grade = read_json(run / "grade.json")
+        self.assertEqual(grade["kind"], "passed")
+        self.assertEqual(grade["cases"][-1]["initialStatuses"], [202] * 5)
+
+    def test_contract_replays(self):
+        """Verify provenance and command selection for the five historical suite checks."""
+        folder = DURABLE / "test-contract-01"
+        cases = {
+            "matched-01/conventional": "passed",
+            "matched-01/cohesive": "passed",
+            "discovery-01/run": "build",
+            "retention-01/run": "passed",
+            "observer-02/b": "failed",
+        }
+        for source, kind in cases.items():
+            with self.subTest(source=source):
+                saved = read_json(folder / (source.replace("/", "-") + ".json"))
+                self.assertEqual(saved["source"], source)
+                self.assertEqual(saved["patchSha256"], sha(DURABLE / source / "submission.patch"))
+                result = saved["result"]
+                self.assertEqual(result["kind"], kind)
+                if kind == "build":
+                    self.assertEqual(result["command"], list(TEST_BUILD))
+                    self.assertIn("NU1101", result["output"])
+                else:
+                    self.assertEqual(result["command"], [*TEST_RUN, "/tmp/work/" + DOTNET.program[1]])
+                    self.assertEqual(result["exitCode"] == 0, kind == "passed")
 
     def test_quota_invocation(self):
         """Tie the supplemental suite run to the frozen B patch and retain the runner mismatch."""

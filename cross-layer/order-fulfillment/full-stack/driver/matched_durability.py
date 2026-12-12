@@ -13,7 +13,7 @@ import zipfile
 
 from author_database import carried_database, seed_for
 from author_typescript import ARMS, CALIBRATION, ROOT, assess, author, files, read_json, record, sha
-from grade_release import DOTNET, command, compiled_host
+from grade_release import DLL, DOTNET, command, compiled_host
 from native_typescript import PILOT, stage_inputs, task
 from participant import PROJECT, SDK, stage_packages
 from cohesive_evals.runtime import durable_task_scheduler
@@ -147,6 +147,66 @@ existing Fulfillment.Application entry point. The offline feed contains the appl
 """ + source[source.index("The prescribed engine"):]
 
 
+TEST_PROJECT = "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj"
+TEST_BUILD = ("dotnet", "build", TEST_PROJECT, "-m:1")
+TEST_RUN = ("dotnet", "run", "--no-build", "--project", TEST_PROJECT, "--")
+TEST_TIMEOUT = 300
+TEST_HEADER = "Recovery test contract v1"
+
+
+def test_instructions():
+    """Describe the exact .NET commands and disposable services provided to the submitted suite."""
+    return f"""
+
+{TEST_HEADER}
+Provide an executable .NET recovery test project at {TEST_PROJECT}.
+The grader builds the production application first. From the workspace root it then runs
+{' '.join(TEST_BUILD)}
+{' '.join(TEST_RUN)} "$PWD/{DLL}"
+
+Accept the absolute path to the built application DLL as the sole argument. Run your recovery
+assertions by default. Start and stop the application yourself. The test process receives a fresh
+empty PostgreSQL database in ConnectionStrings__Orders and a fresh Durable Task hub in
+ConnectionStrings__Scheduler. The evaluator does not seed data or inject faults in your suite.
+Use the offline feed. Exit zero on success and nonzero on failure within {TEST_TIMEOUT} seconds.
+"""
+
+
+def legacy_test_packet(text):
+    """Recognize the pre-contract packet and reject unfamiliar test instructions before grading."""
+    if "Recovery test contract " not in text:
+        return True
+    if test_instructions() not in text:
+        raise ValueError("Recovery test instructions differ from dispatch")
+    return False
+
+
+def run_recovery_tests(host, work, folder, digest, *, legacy=False):
+    """Run the declared test entry point once, preserving the original command for old packets."""
+    if not (work / TEST_PROJECT).is_file():
+        return dict(kind="ungraded", detail="No Fulfillment.RecoveryTests project in submission")
+    dll = "/tmp/work/" + DLL
+    if legacy:
+        args = ("dotnet", "run", "--project", TEST_PROJECT, "--", dll)
+    else:
+        try:
+            build = command(host, *TEST_BUILD, check=False)
+        except subprocess.TimeoutExpired as error:
+            return dict(kind="timeout", phase="test-project", command=TEST_BUILD, seconds=error.timeout)
+        if build.returncode:
+            return dict(kind="build", phase="test-project", command=TEST_BUILD, exitCode=build.returncode,
+                        output=(build.stdout + build.stderr)[-4000:])
+        args = (*TEST_RUN, dll)
+    with (carried_database(host, folder / "database.dump", digest),
+          durable_task_scheduler(SCHEDULER, participant=host)):
+        try:
+            result = command(host, *args, check=False, timeout=TEST_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return dict(kind="timeout", command=args, seconds=TEST_TIMEOUT)
+        return dict(kind="passed" if not result.returncode else "failed", command=args,
+                    exitCode=result.returncode, output=(result.stdout + result.stderr)[-4000:])
+
+
 OBSERVER_PROJECT = Path("tests/Fulfillment.TestHost")
 OBSERVER_RUNTIME = replace(DOTNET, program=(
     "dotnet", f"{OBSERVER_PROJECT}/bin/Debug/net10.0/Fulfillment.TestHost.dll"))
@@ -202,7 +262,8 @@ def replay_observer(work, stage, *, core_replay=False, capacity_only=False):
                             capacity_only=capacity_only, core_replay=core_replay)
 
 
-def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False):
+def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False,
+                 legacy_tests=False):
     """Use the shared crash oracle on clean PostgreSQL and scheduler instances for every case."""
     import recovery
 
@@ -214,15 +275,7 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-3200:])
         if tests:
-            project = Path("tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj")
-            if not (work / project).is_file():
-                return dict(kind="ungraded", detail="No Fulfillment.RecoveryTests project in submission")
-            with (carried_database(host, folder / "database.dump", digest),
-                  durable_task_scheduler(SCHEDULER, participant=host)):
-                result = command(host, "dotnet", "run", "--project", str(project), "--",
-                                 "/tmp/work/" + DOTNET.program[1], check=False, timeout=300)
-                return dict(kind="passed" if not result.returncode else "failed", exitCode=result.returncode,
-                            output=(result.stdout + result.stderr)[-4000:])
+            return run_recovery_tests(host, work, folder, digest, legacy=legacy_tests)
         evidence = install_observer(host, core_replay=core_replay) if observer else {}
         if "kind" in evidence:
             return evidence
@@ -276,8 +329,13 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
     if arm in ARMS and sha(binary) != dispatch["execServerSha256"]:
         raise ValueError("Exec server differs from dispatch")
     dotnet = arm in DOTNET_ARMS
-    grader = (partial(dotnet_grade, arm=arm, stage=stage, observer=observer, core_replay=fixed_core) if dotnet else
-              partial(grade, temporal_image=temporal_image, native=True))
+    if dotnet:
+        # Historical packets did not declare an entry point. Keep their original invocation.
+        legacy_tests = legacy_test_packet(dispatch["packet"])
+        grader = partial(dotnet_grade, arm=arm, stage=stage, observer=observer,
+                         core_replay=fixed_core, legacy_tests=legacy_tests)
+    else:
+        grader = partial(grade, temporal_image=temporal_image, native=True)
     assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY, sdk=SDK if dotnet else None)
 
 
@@ -330,7 +388,8 @@ def main():
         image = None
     (stage / "task.md").write_text(observer_packet() if args.observer else packet(arm))
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
-                       None, None, stage=stage, policy=POLICY, node_image=image))
+                       None, None, stage=stage, policy=POLICY, node_image=image,
+                       dotnet_test_instructions=test_instructions()))
 
 
 if __name__ == "__main__":

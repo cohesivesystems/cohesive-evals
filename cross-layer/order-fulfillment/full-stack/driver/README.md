@@ -2,6 +2,8 @@
 
 See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation and ranked picking](evidence/budget-02/README.md) for the six fixed-SDK runs. The [transcript analysis](evidence/transcripts/README.md) breaks down token use, tool calls and progress across 75 sessions. The [shared environment pilot](evidence/environment-01/README.md) tests an offline test project and common shell utilities. The [SDK discovery pilot](evidence/discovery-01/README.md) varies access to a [compiling offline example](COHESIVE-EXAMPLE.md) in that environment.
 
+For matched durability trials, see the [recovery test command and replay evidence](../../durability/test-contract-01/README.md).
+
 The first participant packet asks a supervisor to release part of a held order. The three ordinary authoring shells receive only their own application and a local NuGet feed. Both Cohesive arms receive the identical source and verification libraries. The evaluator keeps the semantic exporter, MCP server, and grader outside those shells.
 
 Run from the repository root after preparing the [MCP checkpoint](../mcp/README.md). Each output directory must be new.

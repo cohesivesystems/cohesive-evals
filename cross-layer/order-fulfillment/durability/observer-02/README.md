@@ -50,3 +50,5 @@ python3.13 matched_durability.py "$@"
 python3.13 matched_durability.py "$@" --grade-to "$out/evidence"
 python3.13 -m unittest test_matched_durability
 ```
+
+[Recovery test contract v1](../test-contract-01) makes the DLL argument explicit in subsequent matched .NET trials.

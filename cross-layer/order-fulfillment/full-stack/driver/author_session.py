@@ -177,7 +177,8 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
-                 policy=ORIGINAL, author_image=None, node_image=None, node_task=None):
+                 policy=ORIGINAL, author_image=None, node_image=None, node_task=None,
+                 dotnet_test_instructions="You may use executable .NET test\nprojects."):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
         raise ValueError("Node preview requires a TypeScript condition")
@@ -229,11 +230,10 @@ node dist/server.js --migrate. Document the migration and test commands in SUBMI
     else:
         extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
                  "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
-        packet = policy.prompt(task.read_text()) + """
+        packet = policy.prompt(task.read_text()) + f"""
 Your writable application is in /work. The old database is running on loopback and its connection string
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
-invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
-projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
+invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_instructions} For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
     if author_image or node_image:
         extra.extend(arg for key, value in POSTGRES_ENV.items() for arg in ("-e", f"{key}={value}"))
