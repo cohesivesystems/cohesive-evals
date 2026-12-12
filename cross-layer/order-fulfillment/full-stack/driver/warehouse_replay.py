@@ -55,6 +55,11 @@ def rebuild(arm, ranked, feed, output, cache):
             extend_feed(work, arm, feed, cache, ELASTIC)
         if files(work) != read_json(folder / "input/checkpoint.json")["source"]:
             raise ValueError(f"Different starting source for {stage}/{arm}")
+        if arm == "cohesive-mcp" and stage != "historical":
+            # Both repeats start at the original qualified checkpoint. Neither feeds its sibling.
+            alternate = output / "refresh-repeat" / stage / arm
+            shutil.copytree(work, alternate)
+            apply(alternate, folder / "refresh-repeat/submission.patch")
         apply(work, folder / "session/submission.patch")
         start = work
         repair = folder / "repair/submission.patch"
@@ -73,17 +78,13 @@ def check_stores(folder, required_search):
     return seed
 
 
-def audit(stage, arm):
-    """Check the parent, task, tools, stores and usage, retaining the original grade even after a repair."""
+def check_parent(stage, arm, folder, seed):
+    """Verify the graded parent of each task against the preceding session or disclosed repair."""
     originals = read_json(RANKED / "inputs.json")
     if any(PROTOCOL[k] != originals[k] for k in ("sdk", "image", "limit", "policy", "wallSeconds",
                                                 "manifest", "tools", "execServer")) or PROTOCOL["searchImage"] != IMAGE:
         raise ValueError("The rehearsal SDK, image or budget changed")
     checked(ROOT / stage / "task.md", PROTOCOL["tasks"][stage])
-    folder = RUN / stage / arm
-    run = folder / "session"
-    seed = check_stores(folder / "input", stage == "reassignment")
-    check_stores(run, stage != "historical")
     if stage == "historical":
         prior = "growth-17" if arm == "cohesive-mcp" else "growth-09"
         parent = EVIDENCE / prior / "ranked" / arm
@@ -100,6 +101,29 @@ def audit(stage, arm):
     if read_json(parent / "grade.json")["kind"] != "passed":
         raise ValueError(f"Unqualified parent at {parent}")
     checked(parent / "submission.patch", seed["parentPatch"])
+
+
+def check_control(stage, folder):
+    """Require the new request to fail on the unmodified app at the intended observation."""
+    labels = {"historical": ("invalid-rate", 400), "search-cutover": ("start", 202),
+              "reassignment": ("review-status", 200)}
+    label, status = labels[stage]
+    control = read_json(folder / "control.json")
+    if control != dict(kind="behavioral", assertion=label, expected=status, observed=404):
+        raise ValueError(f"Unexpected pre-feature control for {folder}")
+
+
+def audit(stage, arm, *, repeat=False):
+    """Verify task, tools, stores and usage separately for each frozen development attempt."""
+    folder = RUN / stage / arm
+    run = folder / ("refresh-repeat" if repeat else "session")
+    if repeat:
+        control = read_json(RUN / "refresh-control.json")
+        checked(run / "dispatch.json", control["dispatch"][stage])
+    seed = check_stores(folder / "input", stage == "reassignment")
+    check_stores(run, stage != "historical")
+    check_parent(stage, arm, folder, seed)
+    check_control(stage, folder)
     pins = read_json(folder / "input/pins.json")
     dispatch = read_json(checked(run / "dispatch.json", pins["dispatchSha256"][arm]))
     reference = read_json(RANKED / "ranked/cohesive-mcp/dispatch.json")
@@ -132,7 +156,8 @@ def audit(stage, arm):
     test_result = "missing"
     if submitted:
         test_result = "failed" if any(t["exitCode"] for t in submitted) else "passed"
-    return dict(stage=stage, arm=arm, stop=session["stop"], charged=counts["charged"],
+    return dict(stage=stage, arm=arm, trial=run.name, stop=session["stop"],
+                charged=counts["charged"], overrun=counts["overrun"],
                 seconds=session["elapsedSeconds"], mcp=counts["mcp"], shell=counts["shell"],
                 submitted=test_result, grade=grade["kind"], assertion=grade.get("assertion"), patch=sha(run / "submission.patch"))
 
@@ -144,6 +169,7 @@ if __name__ == "__main__":
     parser.add_argument("--cache", type=Path, default=Path.home() / ".nuget/packages")
     args = parser.parse_args()
     rows = [audit(stage, arm) for stage in STAGES for arm in ARMS]
+    rows.extend(audit(stage, "cohesive-mcp", repeat=True) for stage in STAGES[1:])
     if args.rebuild:
         for arm in ARMS:
             rebuild(arm, *args.rebuild, args.cache)

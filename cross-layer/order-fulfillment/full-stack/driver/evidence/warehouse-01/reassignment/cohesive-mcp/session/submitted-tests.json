@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "createdb --template=\"$PGDATABASE\" orders_moves_verify\nexport PGDATABASE=orders_moves_verify\nexport ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_moves_verify\"\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\npsql -X -v ON_ERROR_STOP=1 -c \"TRUNCATE public.cohesive_warehouse_pages, public.cohesive_warehouse_publication\"\npython3 tests/verify-warehouse-moves.py"
+    ],
+    "exitCode": 0
+  }
+]

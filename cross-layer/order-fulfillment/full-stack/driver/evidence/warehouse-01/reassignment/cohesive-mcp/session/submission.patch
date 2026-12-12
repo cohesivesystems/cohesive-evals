@@ -1,0 +1,792 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -29,9 +29,49 @@
+ Keep each PostgreSQL database paired with its own publication index. Set
+ `Elasticsearch__Url` to override the default cluster URL or
+ `WarehousePublication__Index` to use an isolated index for verification. The
+-control index name appends `-control` to the data index. The Elasticsearch
+-principal needs document read, index, and delete access and permission to
+-auto-create the target and control indices when absent.
++control index name appends `-control` to the data index. The application uses
++the pinned official Elasticsearch .NET client. The Elasticsearch principal
++needs document read, index, and delete access and permission to auto-create the
++target and control indices when absent.
++
++## Warehouse moves and reviews
++
++An update that changes `public.picking_line.order_id` appends an event in the
++writer's PostgreSQL transaction. The trigger records the line ID and both order
++IDs. Writers use the existing four-column table and their existing table
++privileges. The log retains committed events, including repeated moves of the
++same line between the same orders. An unchanged order ID, insert, delete, or
++rolled-back update contributes no event.
++
++`GET /fulfillment-reviews` returns an array of objects with `id`, `lineId`,
++`previousOrderId`, and `orderId`. The response starts as `[]`. The review ID is
++the event's PostgreSQL identity rendered as a string. Sorting by that identity
++preserves commit order for the serial writer. The review worker polls every
++200 ms and records delivered event IDs as primary keys in PostgreSQL. Delivery
++uses a per-event receipt, so events that become visible after a later ID
++remain eligible. The retained events supply the immutable review fields.
++
++| POST endpoint | Status | Effect |
++| --- | --- | --- |
++| `/warehouse-consumers/reviews/pause`, `/warehouse-consumers/reviews/resume` | 200 | Suspend or resume review delivery. |
++| `/warehouse-consumers/search/pause`, `/warehouse-consumers/search/resume` | 200 | Suspend or resume picker-page publication. |
++| `/warehouse-consumers/reviews/replay` | 202 | Durably request delivery of retained committed events. |
++
++Each worker holds its own PostgreSQL control row lock while processing. Pause
++waits for that worker to finish and commits its pause flag before responding.
++The two query APIs stay available. Published picker pages retain the last
++published state while search is paused, and the existing PostgreSQL fallback
++applies during initial publication. A restart reads the saved pause flags.
++Replay can be requested while reviews are paused. The review worker clears the
++request in the same transaction as delivery. Existing event IDs remain
++visible throughout replay, and duplicate deliveries preserve their IDs.
++
++Search reads committed warehouse state independently of review delivery.
++Its checkpoint is the staged page content and pending-write marker for each
++location. Each pass reconciles both sides of a move using the existing
++eligibility and ranking query. It sends Elasticsearch writes only for changed
++or pending pages. After a pause or write interruption, it reconciles against
++the latest committed snapshot and retries pending work.
+ 
+ ## Historical picking ticket import
+ 
+@@ -71,12 +111,19 @@
+ ```
+ 
+ The migration runs the existing Cohesive schema initialization and creates
+-`public.cohesive_picking_import`, `public.cohesive_warehouse_publication`, and
+-`public.cohesive_warehouse_pages` if needed. It is safe to rerun and exits
+-before starting the workers. The migration role needs permission to create
+-tables in `public`. The publication worker needs SELECT on the picking tables
+-and `public.cohesive_orders`, SELECT and INSERT on the publication table, and
+-SELECT, INSERT, UPDATE, and DELETE on the pages table.
++`public.cohesive_picking_import`, `public.cohesive_warehouse_publication`,
++`public.cohesive_warehouse_pages`, `public.cohesive_warehouse_moves`,
++`public.cohesive_fulfillment_reviews`, and `public.cohesive_warehouse_consumers`
++if needed. It installs the capture trigger on the provisioned
++`public.picking_line` table. It is safe to rerun and exits before starting the
++workers. Run it as a role that can create objects in `public` and install or
++replace the trigger on `public.picking_line`. The function runs under its owner
++so writer roles retain their existing grants. The app also prepares schema
++when starting before publication is active. For runtime delivery, the app
++role needs SELECT on the move log, SELECT and INSERT on the review table, and
++SELECT and UPDATE on the consumer table. The publication worker also needs
++SELECT on the picking tables and `public.cohesive_orders`, SELECT and INSERT on
++the publication table, and SELECT, INSERT, UPDATE, and DELETE on the pages table.
+ 
+ With the app running on port 5087, start publication and poll for cutover.
+ 
+@@ -103,17 +150,44 @@
+ database with port 5087 free. Set the libpq environment
+ (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) to the same database as
+ `ConnectionStrings__Orders`. Stop any applications connected to the source
+-database before cloning and choose a new clone name on each run.
++database before cloning and choose new clone and index names on each run. The
++import suite starts with archive-01 unimported. On the import clone, remove the
++fixture's previously imported warehouse rows and progress so it can test from
++that starting state. Each clone starts its own publication with empty page
++checkpoints.
+ 
+ ```sh
+ dotnet build src/Fulfillment.Application --no-restore
+ createdb --template="$PGDATABASE" orders_import_verify
+ (
++  set -e
+   export PGDATABASE=orders_import_verify
+   export ConnectionStrings__Orders="${ConnectionStrings__Orders};Database=orders_import_verify"
+-  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only &&
+-    python3 tests/verify-picking-import.py &&
+-    python3 tests/verify-pick-list.py
++  export WarehousePublication__Index=warehouse-import-verify
++  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only
++  psql -X -v ON_ERROR_STOP=1 <<'SQL'
++BEGIN;
++DELETE FROM public.picking_line AS l USING public.picking_history AS h
++WHERE h.batch_id = 'archive-01' AND l.id = h.order_id AND l.order_id = h.order_id;
++DELETE FROM public.picking_assignment AS a USING public.picking_history AS h
++WHERE h.batch_id = 'archive-01' AND a.order_id = h.order_id;
++DELETE FROM public.cohesive_picking_import WHERE batch_id = 'archive-01';
++TRUNCATE public.cohesive_warehouse_pages, public.cohesive_warehouse_publication;
++COMMIT;
++SQL
++  python3 tests/verify-picking-import.py
++  python3 tests/verify-pick-list.py
++  python3 tests/verify-warehouse-publication.py
++)
++createdb --template="$PGDATABASE" orders_moves_verify
++(
++  set -e
++  export PGDATABASE=orders_moves_verify
++  export ConnectionStrings__Orders="${ConnectionStrings__Orders};Database=orders_moves_verify"
++  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only
++  psql -X -v ON_ERROR_STOP=1 -c \
++    'TRUNCATE public.cohesive_warehouse_pages, public.cohesive_warehouse_publication'
++  python3 tests/verify-warehouse-moves.py
+ )
+ ```
+ 
+@@ -122,4 +196,7 @@
+ live stock visibility, and the exact completed history page. The ranked-page suite exercises ties at the
+ cutoff, assignment and line edits, stock changes, and shipping commands. Both
+ suites verify that the inherited cancelled order and credited stock survive
+-restart.
++restart. The publication suite checks initial cutover and offline reads after
++restart. The move suite checks committed capture, stable IDs and order, both
++pause barriers, independent processing, missed work after restart, write-block
++recovery, replay, and the unrelated Elasticsearch document's version.
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,4 +1,5 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
++<PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.bfed4d41]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.bfed4d41]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.bfed4d41]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+--- /dev/null
++++ b/src/Fulfillment.Application/FulfillmentReviews.cs
+@@ -0,0 +1,81 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record FulfillmentReview(string Id, string LineId, string PreviousOrderId, string OrderId);
++
++internal sealed class FulfillmentReviews(NpgsqlDataSource database, ILogger<FulfillmentReviews> logger) : BackgroundService
++{
++    public async Task<List<FulfillmentReview>> Read(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT move.event_id::text, move.line_id, move.previous_order_id, move.order_id
++            FROM public.cohesive_fulfillment_reviews AS review
++            JOIN public.cohesive_warehouse_moves AS move USING (event_id)
++            ORDER BY move.event_id
++            """);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var reviews = new List<FulfillmentReview>();
++        while (await reader.ReadAsync(ct))
++            reviews.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
++        return reviews;
++    }
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        var failed = false;
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                await Deliver(stoppingToken);
++                failed = false;
++            }
++            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
++            {
++                break;
++            }
++            catch (Exception ex)
++            {
++                if (!failed)
++                    logger.LogWarning(ex, "Fulfillment review delivery will retry");
++                failed = true;
++            }
++
++            await Task.Delay(failed ? 500 : 200, stoppingToken);
++        }
++    }
++
++    async Task Deliver(CancellationToken ct)
++    {
++        await using var connection = await database.OpenConnectionAsync(ct);
++        await using var transaction = await connection.BeginTransactionAsync(ct);
++        var replay = await WarehouseConsumerStore.TryAcquire(transaction, WarehouseConsumerStore.Reviews, ct);
++        if (replay is null)
++            return;
++
++        // Review membership is also the per-event receipt. A late commit with
++        // a lower ID remains eligible because delivery has no high-water mark.
++        await using var command = new NpgsqlCommand("""
++            INSERT INTO public.cohesive_fulfillment_reviews (event_id)
++            SELECT event_id FROM public.cohesive_warehouse_moves AS move
++            WHERE $1 OR NOT EXISTS (
++                SELECT 1 FROM public.cohesive_fulfillment_reviews AS review
++                WHERE review.event_id = move.event_id
++            )
++            ON CONFLICT DO NOTHING
++            """, connection, transaction);
++        command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = replay.Value });
++        await command.ExecuteNonQueryAsync(ct);
++
++        if (replay.Value)
++        {
++            await using var clear = new NpgsqlCommand("""
++                UPDATE public.cohesive_warehouse_consumers SET replay_requested = false WHERE name = 'reviews'
++                """, connection, transaction);
++            await clear.ExecuteNonQueryAsync(ct);
++        }
++
++        await transaction.CommitAsync(ct);
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,9 @@
+ builder.Services.AddSingleton<PickingImportStore>();
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
++builder.Services.AddSingleton<WarehouseConsumerStore>();
++builder.Services.AddSingleton<FulfillmentReviews>();
++builder.Services.AddHostedService(provider => provider.GetRequiredService<FulfillmentReviews>());
+ builder.Services.AddSingleton<WarehousePublicationStore>();
+ builder.Services.AddSingleton<WarehousePageIndex>();
+ builder.Services.AddSingleton<WarehousePublication>();
+@@ -43,6 +46,7 @@
+ {
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
++    await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
+ }
+ if (migrate)
+ {
+@@ -85,6 +89,7 @@
+     string id, IFulfillmentBackend backend, WarehousePublication warehouse, WarehousePageIndex index, CancellationToken ct) =>
+     warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
++app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapInventoryLimits(app);
+--- /dev/null
++++ b/src/Fulfillment.Application/WarehouseConsumerEndpoints.cs
+@@ -0,0 +1,32 @@
++namespace Fulfillment.Application;
++
++internal static class WarehouseConsumerEndpoints
++{
++    public static void MapWarehouseConsumers(this WebApplication app)
++    {
++        app.MapGet("/fulfillment-reviews", async (FulfillmentReviews reviews, CancellationToken ct) =>
++            TypedResults.Ok(await reviews.Read(ct)));
++
++        var consumers = app.MapGroup("/warehouse-consumers");
++        foreach (var name in new[] { WarehouseConsumerStore.Reviews, WarehouseConsumerStore.Search })
++        {
++            var consumer = consumers.MapGroup("/" + name);
++            consumer.MapPost("/pause", async (WarehouseConsumerStore store, CancellationToken ct) =>
++            {
++                await store.SetPaused(name, true, ct);
++                return TypedResults.Ok();
++            });
++            consumer.MapPost("/resume", async (WarehouseConsumerStore store, CancellationToken ct) =>
++            {
++                await store.SetPaused(name, false, ct);
++                return TypedResults.Ok();
++            });
++        }
++
++        consumers.MapPost("/reviews/replay", async (WarehouseConsumerStore store, CancellationToken ct) =>
++        {
++            await store.RequestReviewReplay(ct);
++            return TypedResults.Accepted("/fulfillment-reviews");
++        });
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/WarehouseConsumerStore.cs
+@@ -0,0 +1,95 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class WarehouseConsumerStore(NpgsqlDataSource database)
++{
++    public const string Reviews = "reviews";
++    public const string Search = "search";
++
++    public async Task Initialize()
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var command = new NpgsqlCommand("""
++            SELECT pg_advisory_xact_lock(3815342386157710350);
++
++            CREATE TABLE IF NOT EXISTS public.cohesive_warehouse_moves (
++                event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++                line_id text NOT NULL,
++                previous_order_id text NOT NULL,
++                order_id text NOT NULL
++            );
++
++            CREATE TABLE IF NOT EXISTS public.cohesive_fulfillment_reviews (
++                event_id bigint PRIMARY KEY REFERENCES public.cohesive_warehouse_moves (event_id)
++            );
++
++            CREATE TABLE IF NOT EXISTS public.cohesive_warehouse_consumers (
++                name text PRIMARY KEY CHECK (name IN ('reviews', 'search')),
++                paused boolean NOT NULL DEFAULT false,
++                replay_requested boolean NOT NULL DEFAULT false
++            );
++            INSERT INTO public.cohesive_warehouse_consumers (name)
++            VALUES ('reviews'), ('search') ON CONFLICT DO NOTHING;
++
++            CREATE OR REPLACE FUNCTION public.cohesive_capture_warehouse_move()
++            RETURNS trigger
++            LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
++            AS $capture$
++            BEGIN
++                INSERT INTO public.cohesive_warehouse_moves (line_id, previous_order_id, order_id)
++                VALUES (NEW.id, OLD.order_id, NEW.order_id);
++                RETURN NULL;
++            END;
++            $capture$;
++            REVOKE EXECUTE ON FUNCTION public.cohesive_capture_warehouse_move() FROM PUBLIC;
++
++            DO $migration$
++            BEGIN
++                IF to_regclass('public.picking_line') IS NOT NULL THEN
++                    CREATE OR REPLACE TRIGGER cohesive_capture_warehouse_move
++                    AFTER UPDATE ON public.picking_line
++                    FOR EACH ROW
++                    WHEN (OLD.order_id COLLATE "C" IS DISTINCT FROM NEW.order_id COLLATE "C")
++                    EXECUTE FUNCTION public.cohesive_capture_warehouse_move();
++                END IF;
++            END;
++            $migration$;
++            """, connection, transaction);
++        await command.ExecuteNonQueryAsync();
++        await transaction.CommitAsync();
++    }
++
++    // The transaction holds the consumer's row lock until its work has settled.
++    // Controls wait for that row; competing workers skip a busy or paused row.
++    public static async Task<bool?> TryAcquire(NpgsqlTransaction transaction, string name, CancellationToken ct)
++    {
++        await using var command = new NpgsqlCommand("""
++            SELECT replay_requested
++            FROM public.cohesive_warehouse_consumers
++            WHERE name = $1 AND NOT paused
++            FOR UPDATE SKIP LOCKED
++            """, transaction.Connection, transaction);
++        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = name });
++        return (bool?)await command.ExecuteScalarAsync(ct);
++    }
++
++    public async Task SetPaused(string name, bool paused, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.cohesive_warehouse_consumers SET paused = $2 WHERE name = $1
++            """);
++        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = name });
++        command.Parameters.Add(new NpgsqlParameter<bool> { TypedValue = paused });
++        await command.ExecuteNonQueryAsync(ct);
++    }
++
++    public async Task RequestReviewReplay(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.cohesive_warehouse_consumers SET replay_requested = true WHERE name = 'reviews'
++            """);
++        await command.ExecuteNonQueryAsync(ct);
++    }
++}
+--- a/src/Fulfillment.Application/WarehousePageIndex.cs
++++ b/src/Fulfillment.Application/WarehousePageIndex.cs
+@@ -1,11 +1,12 @@
+-using System.Net;
+ using System.Text.Json;
++using Elastic.Clients.Elasticsearch;
++using Elastic.Transport.Products.Elasticsearch;
+ 
+ namespace Fulfillment.Application;
+ 
+-internal sealed class WarehousePageIndex : IDisposable
++internal sealed class WarehousePageIndex
+ {
+-    readonly HttpClient client;
++    readonly ElasticsearchClient client;
+     readonly string index;
+     readonly string controlIndex;
+     const string PublicationId = "publication";
+@@ -15,11 +16,10 @@
+     {
+         index = configuration["WarehousePublication:Index"] ?? "warehouse-pick-pages";
+         controlIndex = index + "-control";
+-        client = new HttpClient
+-        {
+-            BaseAddress = new Uri(configuration["Elasticsearch:Url"] ?? "http://127.0.0.1:9200"),
+-            Timeout = TimeSpan.FromSeconds(1)
+-        };
++        var url = new Uri(configuration["Elasticsearch:Url"] ?? "http://127.0.0.1:9200");
++        client = new ElasticsearchClient(new ElasticsearchClientSettings(url)
++            .RequestTimeout(TimeSpan.FromSeconds(1))
++            .MaximumRetries(0));
+     }
+ 
+     public async Task<bool> IsActive(CancellationToken ct) =>
+@@ -43,29 +43,30 @@
+             return;
+         }
+ 
+-        using var response = await client.DeleteAsync(DocumentPath(index, page.Location), ct);
+-        if (response.StatusCode != HttpStatusCode.NotFound)
+-            response.EnsureSuccessStatusCode();
++        var response = await client.DeleteAsync(new DeleteRequest(index, page.Location), ct);
++        if (response.ApiCallDetails.HttpStatusCode != 404)
++            EnsureSuccess(response);
+     }
+ 
+     async Task<JsonElement?> GetDocument(string target, string id, CancellationToken ct)
+     {
+-        using var response = await client.GetAsync(DocumentPath(target, id), ct);
+-        if (response.StatusCode == HttpStatusCode.NotFound)
++        var response = await client.GetAsync<JsonElement>(new GetRequest(target, id), ct);
++        if (response.ApiCallDetails.HttpStatusCode == 404)
+             return null;
+-        response.EnsureSuccessStatusCode();
+-        var document = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+-        return document.GetProperty("_source");
++        EnsureSuccess(response);
++        return response.Source;
+     }
+ 
+     async Task PutDocument(string target, string id, JsonElement source, CancellationToken ct)
+     {
+-        using var response = await client.PutAsJsonAsync(DocumentPath(target, id), source, ct);
+-        response.EnsureSuccessStatusCode();
++        var response = await client.IndexAsync(new IndexRequest<JsonElement>(source, target, id), ct);
++        EnsureSuccess(response);
+     }
+ 
+-    static string DocumentPath(string target, string id) =>
+-        $"{Uri.EscapeDataString(target)}/_doc/{Uri.EscapeDataString(id)}";
+-
+-    public void Dispose() => client.Dispose();
++    static void EnsureSuccess(ElasticsearchResponse response)
++    {
++        if (!response.IsValidResponse)
++            throw new IOException($"Elasticsearch warehouse document request failed (HTTP {response.ApiCallDetails.HttpStatusCode}).",
++                response.ApiCallDetails.OriginalException);
++    }
+ }
+--- a/src/Fulfillment.Application/WarehousePublicationStore.cs
++++ b/src/Fulfillment.Application/WarehousePublicationStore.cs
+@@ -41,13 +41,14 @@
+     public async Task Reconcile(Func<Task> publish, CancellationToken ct)
+     {
+         await using var connection = await database.OpenConnectionAsync(ct);
+-        // This transaction only holds the publisher lock. Staging commits separately
++        // This transaction holds the search consumer row lock. Staging commits separately
+         // before Elasticsearch is touched, so a crash leaves retryable work.
+         await using var lease = await connection.BeginTransactionAsync(ct);
+-        await using var command = new NpgsqlCommand("""
+-            SELECT CASE WHEN EXISTS (SELECT 1 FROM public.cohesive_warehouse_publication)
+-                THEN pg_try_advisory_xact_lock(3815342386157710349) ELSE false END
+-            """, connection, lease);
++        if (await WarehouseConsumerStore.TryAcquire(lease, WarehouseConsumerStore.Search, ct) is null)
++            return;
++
++        await using var command = new NpgsqlCommand(
++            "SELECT EXISTS (SELECT 1 FROM public.cohesive_warehouse_publication)", connection, lease);
+         if (await command.ExecuteScalarAsync(ct) is true)
+             await publish();
+     }
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -35,6 +35,15 @@
+         "resolved": "0.1.0-eval.bfed4d41",
+         "contentHash": "LwZ7ZXccGRdMYnIqinHWPYqoLVvzU5qy8QgChj09/Um9J/8ffle7d2tFNhR64LS9v6CqOr8rg/4J6ziVMJZu+g=="
+       },
++      "Elastic.Clients.Elasticsearch": {
++        "type": "Direct",
++        "requested": "[8.19.13, 8.19.13]",
++        "resolved": "8.19.13",
++        "contentHash": "r5/IgwIwc2pe2nKg9XEcURRNN2Yvk47AEFER5ABeEiZ7Q+AwIXiJCKzSKC83JGXvl3tDHt6CQERvJyxBnWmkfA==",
++        "dependencies": {
++          "Elastic.Transport": "0.10.1"
++        }
++      },
+       "Npgsql": {
+         "type": "Direct",
+         "requested": "[10.0.3, 10.0.3]",
+@@ -219,6 +228,11 @@
+           "Cohesive": "0.1.0-eval.bfed4d41",
+           "Cohesive.Relations": "0.1.0-eval.bfed4d41"
+         }
++      },
++      "Elastic.Transport": {
++        "type": "Transitive",
++        "resolved": "0.10.1",
++        "contentHash": "8qUyxd4LzMiR+wtNEzdHHnu+iEpbKfoA001NyYgZZT0YZaNE9fWmFeZMxcTz7HMcYUidZSeT6vvongjZh1j/hQ=="
+       },
+       "Microsoft.Extensions.AsyncState": {
+         "type": "Transitive",
+--- /dev/null
++++ b/tests/verify-warehouse-moves.py
+@@ -0,0 +1,266 @@
++"""Verify committed move reviews and independently controlled search on a disposable clone."""
++from concurrent.futures import ThreadPoolExecutor
++from importlib import import_module
++import os
++import subprocess
++import time
++from urllib.error import HTTPError
++
++publication = import_module("verify-warehouse-publication")
++fixture = publication.fixture
++scalar = import_module("verify-picking-import").scalar
++sql = fixture.sql
++host = fixture.host
++
++REVIEW_PATH = "/fulfillment-reviews"
++OLD_ORDER = "move-test-order-old"
++NEW_ORDER = "move-test-order-new"
++OTHER_ORDER = "move-test-order-other"
++LINE = "move-test-line"
++OLD_SITE = "move-test-site-old"
++NEW_SITE = "move-test-site-new"
++OTHER_SITE = "move-test-site-other"
++SKU = "move-test-sku"
++
++
++def reviews():
++    return fixture.request(REVIEW_PATH)
++
++
++def post(path, status=200):
++    publication.http(fixture.BASE, path, "POST", status=status)
++    return time.monotonic() + 2
++
++
++def control(consumer, action, status=200):
++    return post(f"/warehouse-consumers/{consumer}/{action}", status)
++
++
++def wait_for(read, matches, deadline):
++    while True:
++        value = read()
++        if matches(value):
++            assert time.monotonic() <= deadline, value
++            return value
++        assert time.monotonic() < deadline, value
++        time.sleep(0.025)
++
++
++def pages_at(owner, deadline, before=None):
++    expected = {
++        OLD_SITE: [{"orderId": OLD_ORDER, "priority": 10}] if owner == OLD_ORDER else [],
++        NEW_SITE: [{"orderId": NEW_ORDER, "priority": 25}] if owner == NEW_ORDER else [],
++    }
++    if before is None:
++        before = expected
++    publication.wait_for_pages(expected, before, deadline, allow_missing=True)
++    return expected
++
++
++def assert_pages(expected):
++    for location, items in expected.items():
++        assert publication.pick(location) == publication.source(location)["items"] == items
++
++
++def version():
++    return publication.elastic(f"/_doc/{OTHER_SITE}")["_version"]
++
++
++def move(order, commit=True):
++    sql(f"""
++        BEGIN;
++        UPDATE public.picking_line SET order_id = '{order}' WHERE id = '{LINE}';
++        {'COMMIT' if commit else 'ROLLBACK'};
++        """)
++    return time.monotonic() + 2
++
++
++def held_move(order, while_uncommitted):
++    with subprocess.Popen(
++        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"],
++        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
++    ) as writer:
++        try:
++            writer.stdin.write(f"""
++                BEGIN;
++                UPDATE public.picking_line SET order_id = '{order}' WHERE id = '{LINE}';
++                SELECT 'ready';
++                """)
++            writer.stdin.flush()
++            assert writer.stdout.readline().strip() == "ready"
++            time.sleep(0.5)
++            while_uncommitted()
++            writer.communicate("COMMIT;\n", timeout=2)
++            assert writer.returncode == 0
++            return time.monotonic() + 2
++        finally:
++            if writer.poll() is None:
++                writer.communicate("ROLLBACK;\n", timeout=2)
++
++
++def expect_review(previous, former, owner, deadline):
++    current = wait_for(reviews, lambda items: len(items) == len(previous) + 1, deadline)
++    assert current[:-1] == previous
++    added = current[-1]
++    assert isinstance(added["id"], str) and added["id"]
++    assert added == {"id": added["id"], "lineId": LINE, "previousOrderId": former, "orderId": owner}
++    assert added["id"] not in {item["id"] for item in previous}
++    return current
++
++
++def wait_for_blocked_statement(pattern):
++    wait_for(lambda: scalar(f"""
++        SELECT to_json(EXISTS (
++            SELECT FROM pg_stat_activity
++            WHERE wait_event_type = 'Lock' AND query LIKE '{pattern}'
++        ))
++        """), bool, time.monotonic() + 1.5)
++
++
++def pause_in_flight(consumer, table, statement, read_query):
++    # SHARE lets queries read the committed state but makes the worker wait
++    # for its write after it has acquired the consumer lock.
++    with ThreadPoolExecutor(max_workers=1) as pool, subprocess.Popen(
++        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"],
++        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
++    ) as gate:
++        try:
++            gate.stdin.write(f"BEGIN; LOCK TABLE public.{table} IN SHARE MODE; SELECT 'ready';\n")
++            gate.stdin.flush()
++            assert gate.stdout.readline().strip() == "ready"
++            wait_for_blocked_statement(statement)
++            pausing = pool.submit(control, consumer, "pause")
++            wait_for_blocked_statement("UPDATE public.cohesive_warehouse_consumers SET paused%")
++            assert not pausing.done()
++            read_query()
++        finally:
++            gate.communicate("COMMIT;\n", timeout=2)
++        pausing.result()
++
++
++def verify():
++    os.environ["WarehousePublication__Index"] = publication.INDEX
++    publication.elastic("", "PUT", {})
++    initial_import = scalar("""
++        SELECT coalesce(json_agg(job ORDER BY job.batch_id), '[]')
++        FROM public.cohesive_picking_import AS job
++        """)
++    sql(f"""
++        BEGIN;
++        INSERT INTO public.cohesive_orders
++            (order_id, partition_key, status, shipping_hold, remaining, observation_version)
++        VALUES ('{OLD_ORDER}', 'local', 'Packed', false, 2, 0),
++               ('{NEW_ORDER}', 'local', 'Packed', false, 2, 0),
++               ('{OTHER_ORDER}', 'local', 'Packed', false, 2, 0);
++        INSERT INTO public.picking_assignment VALUES
++            ('{OLD_ORDER}', '{OLD_SITE}', 10),
++            ('{NEW_ORDER}', '{NEW_SITE}', 25),
++            ('{OTHER_ORDER}', '{OTHER_SITE}', 30);
++        INSERT INTO public.picking_stock VALUES
++            ('{OLD_SITE}', '{SKU}', 2), ('{NEW_SITE}', '{SKU}', 2), ('{OTHER_SITE}', '{SKU}', 2);
++        INSERT INTO public.picking_line VALUES
++            ('{LINE}', '{OLD_ORDER}', '{SKU}', 2), ('{OTHER_ORDER}', '{OTHER_ORDER}', '{SKU}', 2);
++        COMMIT;
++        """)
++    try:
++        with host():
++            fixture.unchanged_legacy()
++            assert reviews() == []
++            post("/warehouse-publications", 202)
++            old_pages = pages_at(OLD_ORDER, time.monotonic() + 10)
++            original_version = version()
++
++            # Exercise the direct writer's existing four-column schema, an
++            # update that rewrites the same ID, and a rollback after trigger execution.
++            sql(f"""
++                UPDATE public.picking_line SET order_id = order_id WHERE id = '{LINE}';
++                INSERT INTO public.picking_line VALUES ('move-temp', '{NEW_ORDER}', '{SKU}', 1);
++                DELETE FROM public.picking_line WHERE id = 'move-temp';
++                """)
++            move(NEW_ORDER, commit=False)
++            time.sleep(0.5)
++            assert reviews() == []
++            assert_pages(old_pages)
++
++            pause_in_flight("reviews", "cohesive_fulfillment_reviews",
++                            "INSERT INTO public.cohesive_fulfillment_reviews%", reviews)
++            new_pages = pages_at(NEW_ORDER, move(NEW_ORDER), old_pages)
++            assert reviews() == []
++            assert version() == original_version
++
++        with host():
++            time.sleep(0.5)
++            assert reviews() == []
++            assert_pages(new_pages)
++            first = expect_review([], OLD_ORDER, NEW_ORDER, control("reviews", "resume"))
++
++            pause_in_flight("search", "cohesive_warehouse_pages", "WITH removed AS%",
++                            lambda: assert_pages(new_pages))
++            second = expect_review(first, NEW_ORDER, OLD_ORDER, move(OLD_ORDER))
++            assert_pages(new_pages)
++            assert version() == original_version
++
++        with host():
++            time.sleep(0.5)
++            assert reviews() == second
++            assert_pages(new_pages)
++            pages_at(OLD_ORDER, control("search", "resume"), new_pages)
++
++            # Block search writes after cutover. The committed review remains
++            # visible and the search worker must recover its page work on restart.
++            publication.elastic("/_settings", "PUT", {"index.blocks.write": True})
++            third = expect_review(second, OLD_ORDER, NEW_ORDER, move(NEW_ORDER))
++            wait_for(lambda: scalar("SELECT to_json(count(*)) FROM public.cohesive_warehouse_pages WHERE pending"),
++                     lambda count: count == 2, time.monotonic() + 2)
++            assert_pages(old_pages)
++            assert version() == original_version
++
++            control("reviews", "pause")
++            control("reviews", "replay", 202)
++            assert reviews() == third
++
++        with host():
++            assert fixture.request(publication.STATUS) == {"state": "Active"}
++            assert reviews() == third
++            publication.elastic("/_settings", "PUT", {"index.blocks.write": False})
++            pages_at(NEW_ORDER, time.monotonic() + 2, old_pages)
++
++            def replay_pending():
++                return scalar("""
++                    SELECT to_json(replay_requested)
++                    FROM public.cohesive_warehouse_consumers WHERE name = 'reviews'
++                    """)
++
++            assert replay_pending()
++            wait_for(replay_pending, lambda pending: not pending, control("reviews", "resume"))
++            assert reviews() == third
++            wait_for(replay_pending, lambda pending: not pending, control("reviews", "replay", 202))
++            assert reviews() == third
++            assert_pages(new_pages)
++
++            def uncommitted():
++                assert reviews() == third
++                assert_pages(new_pages)
++
++            deadline = held_move(OLD_ORDER, uncommitted)
++            expect_review(third, NEW_ORDER, OLD_ORDER, deadline)
++            pages_at(OLD_ORDER, deadline, new_pages)
++            assert version() == original_version
++            assert scalar("""
++                SELECT coalesce(json_agg(job ORDER BY job.batch_id), '[]')
++                FROM public.cohesive_picking_import AS job
++                """) == initial_import
++            fixture.unchanged_legacy()
++    finally:
++        publication.elastic("", "DELETE")
++        try:
++            publication.http(publication.ELASTIC, f"/{publication.INDEX}-control", "DELETE")
++        except HTTPError as error:
++            if error.code != 404:
++                raise
++
++    print("Verified move capture, independent pauses, recovery, stable review IDs, and replay.")
++
++
++if __name__ == "__main__":
++    verify()
