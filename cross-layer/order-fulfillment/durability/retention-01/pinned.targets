@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Cohesive.Adapters.DurableTask'">
+    <PackageReference Include="@(ProjectReference->'%(Filename)')" Version="0.1.0-eval.3fa9fad4" />
+    <ProjectReference Remove="@(ProjectReference)" />
+  </ItemGroup>
+</Project>

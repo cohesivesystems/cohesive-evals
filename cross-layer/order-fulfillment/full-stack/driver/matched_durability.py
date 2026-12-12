@@ -20,11 +20,12 @@ from cohesive_evals.runtime import durable_task_scheduler
 DURABLE = PILOT.parent
 DOTNET_ARMS = ("conventional", "cohesive")
 POLICY = replace(CALIBRATION, limit=100_000)
+RETENTION = DURABLE / "retention-01"
 SCHEDULER = read_json(DURABLE / "dependency-manifest.json")["schedulerImage"]
 
 
-def dotnet_inputs(arm, work):
-    """Use G0 sources with the locked package references alone from the existing pilot."""
+def dotnet_inputs(arm, work, *, retention=False):
+    """Stage the pilot dependency pins, optionally replacing just the durable adapter."""
     base = ROOT / "conditions" / arm
     work.mkdir(parents=True)
     for filename in ("global.json", "Directory.Build.props", "CONTRACT.md", "schemas.json"):
@@ -39,18 +40,22 @@ def dotnet_inputs(arm, work):
         reference = DURABLE / "reference/conventional"
         shutil.copyfile(reference / (csproj + ".overlay"), project / csproj)
         shutil.copyfile(reference / "packages.lock.json", project / "packages.lock.json")
+    pinned = base / "packages"
+    if retention:
+        pinned = RETENTION
+        subprocess.run(["git", "apply", str(pinned / "adapter.patch")], cwd=work, check=True)
     feed = work / "packages"
     feed.mkdir()
-    stage_packages(project / "packages.lock.json", base / "packages", Path.home() / ".nuget/packages", feed)
+    stage_packages(project / "packages.lock.json", pinned, Path.home() / ".nuget/packages", feed)
     (work / "NuGet.config").write_text(
         '<configuration><packageSources><clear/><add key="offline" value="packages"/>'
         '</packageSources></configuration>\n')
 
 
-def dotnet_stage(arm, output):
+def dotnet_stage(arm, output, *, retention=False):
     """Require a cold locked build and export a blank database for the original G0 seed CLI."""
     work = output / "trees" / arm / "work"
-    dotnet_inputs(arm, work)
+    dotnet_inputs(arm, work, retention=retention)
     stage = output / "stage"
     folder = stage / "evidence" / arm
     folder.mkdir(parents=True)
@@ -65,13 +70,19 @@ def dotnet_stage(arm, output):
     return stage
 
 
-def expose_guides(output):
+def expose_guides(output, *, retention=False):
     """Expose all pinned Cohesive package READMEs, rejecting any drift in the original inputs."""
     work = output / "trees/cohesive/work"
     seed = output / "stage/evidence/cohesive"
     baseline = read_json(DURABLE / "matched-01/cohesive/dispatch.json")
     original = DURABLE / "discovery-01/empty.dump"
-    if files(work) != baseline["source"] or sha(original) != baseline["databaseSha256"]:
+    expected = baseline["source"]
+    if retention:
+        # The trial updates one package, its project reference and the restore lock.
+        previous, = (key for key in expected if key.startswith("packages/Cohesive.Adapters.DurableTask."))
+        del expected[previous]
+        expected.update(read_json(RETENTION / "source.json"))
+    if files(work) != expected or sha(original) != baseline["databaseSha256"]:
         raise ValueError("The discovery trial requires the original matched inputs")
     docs = work / "docs"
     docs.mkdir()
@@ -176,6 +187,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--temporal-image")
     parser.add_argument("--package-guides", action="store_true", help="Cohesive guide discovery diagnostic")
+    parser.add_argument("--service-retention", action="store_true", help="Replay with the bounded service adapter")
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
     arm = args.arm
@@ -184,17 +196,24 @@ def main():
         parser.error("Only the Temporal condition requires --temporal-image")
     if args.package_guides and arm != "cohesive":
         parser.error("Package guide replay requires the matched Cohesive fixture")
+    if args.service_retention and not args.package_guides:
+        parser.error("Service retention replay requires --package-guides")
     if args.grade_to:
-        if arm == "cohesive" and (output / "trees" / arm / "work/docs").is_dir() != args.package_guides:
-            parser.error("Use the same package guide option for grading and authoring")
+        if arm == "cohesive":
+            source = read_json(output / "stage/evidence/cohesive/checkpoint.json")["source"]
+            package, = read_json(RETENTION / "dependency-manifest.json")["packages"]
+            if (f"packages/{package['file']}" in source) != args.service_retention:
+                parser.error("Use the original adapter option for grading")
+            if any(name.startswith("docs/") for name in source) != args.package_guides:
+                parser.error("Use the same package guide option for grading and authoring")
         evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary)
         return
     if arm in ARMS:
         stage, image = stage_inputs(arm, output, args.temporal_image)
     else:
-        stage = dotnet_stage(arm, output)
+        stage = dotnet_stage(arm, output, retention=args.service_retention)
         if args.package_guides:
-            expose_guides(output)
+            expose_guides(output, retention=args.service_retention)
         image = None
     (stage / "task.md").write_text(packet(arm))
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",

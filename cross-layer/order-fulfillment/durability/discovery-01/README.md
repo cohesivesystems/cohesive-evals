@@ -71,3 +71,5 @@ python3.13 matched_durability.py cohesive "$binary" "$out" --package-guides
 python3.13 matched_durability.py cohesive "$binary" "$out" --package-guides --grade-to "$out/evidence"
 python3.13 -m unittest test_matched_durability
 ```
+
+The [bounded registration follow-up](../retention-01) repeats this guide trial with the updated adapter and checks the same release against the guided test host.

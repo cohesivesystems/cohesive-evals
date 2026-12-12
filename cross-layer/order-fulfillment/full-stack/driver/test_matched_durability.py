@@ -1,10 +1,12 @@
 """Reconcile native author budgets and successive-crash observations without invoking models."""
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from author_typescript import Meter, token_updates
@@ -41,24 +43,78 @@ class MatchedTests(unittest.TestCase):
                         shutil.copyfile(PILOT / "native" / arm / name, work / name)
                 self.assertEqual(files(work), {name: digest for name, digest in dispatch["source"].items()
                                                if not name.startswith("packages/")})
-                delta = folder / "submission.patch"
-                if delta.stat().st_size:
-                    subprocess.run(["git", "apply", str(delta)], cwd=work, check=True)
-                session = read_json(folder / "session.json")
-                meter = Meter(POLICY)
-                for update in token_updates(folder / "events.jsonl.gz"):
-                    meter.update(*update)
-                self.assertEqual(meter.usage, session["usage"])
-                self.assertEqual(meter.summary(), session["budget"])
-                self.assertEqual(sha(folder / "database.dump"), read_json(folder / "checkpoint.json")["databaseSha256"])
-                grade = read_json(folder / "grade.json")
-                if grade["kind"] in ("passed", "behavior"):
-                    self.assertEqual([case["point"] for case in grade["cases"]],
-                                     [*recovery.protocol.POINTS, "capacity"])
-                    self.assertEqual(grade["kind"] == "passed", all(case["kind"] == "passed" for case in grade["cases"]))
-                else:
-                    self.assertIn(grade["kind"], {"build", "startup", "setup", "migration", "seed"})
+                self.check_submission(folder, work)
         self.assertEqual(len(settings), 1)
+
+    def check_submission(self, folder, work):
+        """Replay an archived patch and reconcile its metering, database and protocol grades."""
+        delta = folder / "submission.patch"
+        if delta.stat().st_size:
+            subprocess.run(["git", "apply", str(delta)], cwd=work, check=True)
+        session = read_json(folder / "session.json")
+        meter = Meter(POLICY)
+        for update in token_updates(folder / "events.jsonl.gz"):
+            meter.update(*update)
+        self.assertEqual(meter.usage, session["usage"])
+        self.assertEqual(meter.summary(), session["budget"])
+        self.assertEqual(sha(folder / "database.dump"), read_json(folder / "checkpoint.json")["databaseSha256"])
+        grade = read_json(folder / "grade.json")
+        if grade["kind"] in ("passed", "behavior"):
+            self.assertEqual([case["point"] for case in grade["cases"]],
+                             [*recovery.protocol.POINTS, "capacity"])
+            self.assertEqual(grade["kind"] == "passed", all(case["kind"] == "passed" for case in grade["cases"]))
+        else:
+            self.assertIn(grade["kind"], {"build", "startup", "setup", "migration", "seed"})
+
+    def test_service_retention(self):
+        """Only the adapter, embedded guide and locked references may differ from the guide trial."""
+        folder = DURABLE / "retention-01"
+        run = folder / "run"
+        previous = read_json(DURABLE / "discovery-01/run/dispatch.json")
+        current = read_json(run / "dispatch.json")
+        before = previous.pop("source")
+        after = current.pop("source")
+        self.assertEqual(previous, current)
+        package, = read_json(folder / "dependency-manifest.json")["packages"]
+        adapter = folder / package["file"]
+        self.assertEqual(sha(adapter), package["sha256"])
+        expected = {name: digest for name, digest in before.items()
+                    if not name.startswith(("packages/Cohesive.Adapters.DurableTask.", "docs/Cohesive.Adapters.DurableTask."))}
+        with zipfile.ZipFile(adapter) as archive:
+            expected[f"docs/{adapter.stem}.md"] = hashlib.sha256(archive.read("README.md")).hexdigest()
+        expected[f"packages/{adapter.name}"] = sha(adapter)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            with patch("matched_durability.stage_packages"):
+                dotnet_inputs("cohesive", work, retention=True)
+            for name, digest in files(work).items():
+                if name.endswith((".csproj", "packages.lock.json")):
+                    expected[name] = digest
+                self.assertEqual(digest, expected[name])
+            self.assertEqual(after, expected)
+            self.assertEqual(read_json(folder / "source.json"),
+                             {key: value for key, value in after.items()
+                              if not key.startswith("docs/") and before.get(key) != value})
+            self.check_submission(run, work)
+
+    def test_guided_retention(self):
+        """Require the original test-host hooks and the same build for every scheduler crash."""
+        folder = DURABLE / "retention-01/guided"
+        manifest = folder / "build-manifest.json"
+        inputs = read_json(manifest)["inputs"]
+        hooks = DURABLE / "pilot/cohesive/overlay/tests/Fulfillment.TestHost"
+        for path in hooks.glob("*.cs"):
+            self.assertEqual(inputs[f"tests/Fulfillment.TestHost/{path.name}"], sha(path))
+        capacity = read_json(folder / "capacity.json")["conditions"]["cohesive"]
+        self.assertEqual(capacity["distinctAdmissions"], 1000)
+        self.assertTrue(capacity["restartCapacityReplayConflict"])
+        self.assertTrue(capacity["overflowBodyEmptyBeforeAndAfterRestart"])
+        for point in recovery.protocol.POINTS:
+            report = read_json(folder / f"{point}.json")
+            self.assertEqual(report["buildManifests"]["cohesive"], sha(manifest))
+            case, = report["cases"]
+            self.assertEqual(case["point"], point)
+            self.assertTrue(case["passed"])
 
     def test_successive(self):
         """The second operation must retain the first reservation and consume the remaining stock."""
