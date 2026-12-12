@@ -113,6 +113,29 @@ def check_control(stage, folder):
         raise ValueError(f"Unexpected pre-feature control for {folder}")
 
 
+def publication_checks(run, arm, repeat, grade):
+    """Separate the cutover task from its stronger downstream version check on a restored cluster."""
+    archive = run / "restore-control" if repeat else RUN / "reassignment" / arm / "input"
+    observation = read_json(run / "restart.json")
+    checked(archive / "database.dump", observation["databaseSha256"])
+    checked(archive / "search.tar.gz", observation["searchSha256"])
+    stable = observation["before"] == observation["after"]
+    if not observation["exactPages"] or stable != (grade["kind"] == "passed"):
+        raise ValueError(f"Inconsistent restart comparison at {run}")
+    if stable:
+        if grade["restoredVersions"] != observation["before"]:
+            raise ValueError(f"Wrong inherited versions at {run}")
+        return grade["kind"], "passed"
+    if grade.get("assertion") != "restore-documents-and-versions":
+        raise ValueError(f"Unexpected cutover failure at {run}")
+    for site, previous in grade["expected"].items():
+        current = grade["observed"][site]
+        if (previous["source"] != current["source"] or observation["before"][site] != previous["version"]
+                or observation["after"][site] != current["version"]):
+            raise ValueError(f"Could not reproduce the version-only failure at {site}")
+    return read_json(run / "task-only.json")["kind"], grade["kind"]
+
+
 def audit(stage, arm, *, repeat=False):
     """Verify task, tools, stores and usage separately for each frozen development attempt."""
     folder = RUN / stage / arm
@@ -151,15 +174,21 @@ def audit(stage, arm, *, repeat=False):
     grade = read_json(run / "grade.json")
     if grade["kind"] not in {"passed", "behavioral", "setup", "build"}:
         raise ValueError(f"Missing completed grade at {run}")
+    task, handoff = grade["kind"], None
+    if stage == "search-cutover":
+        task, handoff = publication_checks(run, arm, repeat, grade)
     tests = run / "submitted-tests.json"
     submitted = read_json(tests) if tests.exists() else []
     test_result = "missing"
     if submitted:
         test_result = "failed" if any(t["exitCode"] for t in submitted) else "passed"
+    output = session["usage"]["outputTokens"]
     return dict(stage=stage, arm=arm, trial=run.name, stop=session["stop"],
+                output=output, inputGrowth=counts["charged"] - output,
                 charged=counts["charged"], overrun=counts["overrun"],
                 seconds=session["elapsedSeconds"], mcp=counts["mcp"], shell=counts["shell"],
-                submitted=test_result, grade=grade["kind"], assertion=grade.get("assertion"), patch=sha(run / "submission.patch"))
+                submitted=test_result, task=task, versionHandoff=handoff,
+                assertion=grade.get("assertion"), patch=sha(run / "submission.patch"))
 
 
 if __name__ == "__main__":
