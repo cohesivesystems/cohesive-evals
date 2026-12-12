@@ -6,11 +6,26 @@ import unittest
 
 from cohesive_evals.evidence import dump, sha
 from warehouse_grade import verify_reservation
-from warehouse_replay import check_control, check_stores, publication_checks, wire_grade
+from warehouse_replay import check_control, check_provider_upgrade, check_stores, publication_checks, wire_grade
 
 
 class StoreTests(unittest.TestCase):
     """Ensure a plausible application grade cannot conceal swapped physical inputs."""
+
+    def test_provider_repeat_changes_only_the_mcp_binary_and_tree(self):
+        """A new server cannot silently give the author another task, tool or container."""
+        original = dict(dispatchSha256={"cohesive-mcp": "fixed"}, tools=["learn"], containerOptions=["--read-only"],
+                        serverDll="old", serverTreeSha256="old-tree")
+        updated = dict(original, serverDll="new", serverTreeSha256="new-tree")
+        check_provider_upgrade(original, updated)
+        for key in ("dispatchSha256", "tools", "containerOptions", "serverDll", "unexpected"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                altered = dict(updated)
+                if key == "serverDll":
+                    del altered[key]
+                else:
+                    altered[key] = "different"
+                check_provider_upgrade(original, altered)
 
     def test_restored_pair_requires_both_hashes(self):
         """Changing either database invalidates a two-store checkpoint before it reaches a new author."""
