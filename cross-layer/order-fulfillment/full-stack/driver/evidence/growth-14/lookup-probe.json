@@ -1,0 +1,60 @@
+{
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "expectedSnapshot": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "offset": {
+      "description": "Zero-based offset. Use nextOffset from the previous page.",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "limit": {
+      "description": "Exact matches per page (1–10).",
+      "type": "integer",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 10
+    }
+  },
+  "symbol": "ReadTable",
+  "result": {
+    "items": [
+      {
+        "package": "Cohesive.Adapters.Postgres",
+        "version": "0.1.0-eval.16d62e36",
+        "namespace": "Cohesive.Adapters.Postgres",
+        "signature": "PostgresPersistenceBindings PostgresPersistenceBindings.ReadTable<T>(string table, Action<PostgresReadTableBuilder<T>> configure, string schema = \"public\")",
+        "summary": "Maps a read table using the default CLR shape and snake_case physical column conventions."
+      },
+      {
+        "package": "Cohesive.Adapters.Postgres",
+        "version": "0.1.0-eval.16d62e36",
+        "namespace": "Cohesive.Adapters.Postgres",
+        "signature": "PostgresPersistenceBindings PostgresPersistenceBindings.ReadTable<T>(ClrAuthoringShape<T> shape, string table, Action<PostgresReadTableBuilder<T>> configure, string schema = \"public\")",
+        "summary": "Maps a read-only relation source. Top-level fields default to snake_case in public."
+      }
+    ],
+    "total": 2,
+    "indexedPackages": 20,
+    "related": [
+      {
+        "package": "Cohesive.Adapters.Postgres",
+        "version": "0.1.0-eval.16d62e36",
+        "namespace": "Cohesive.Adapters.Postgres",
+        "signature": "PostgresPersistenceBindings PostgresPersistenceBindings.ReadTables(Action<PostgresReadTables> configure, string schema = \"public\")",
+        "summary": "Groups read-only tables under local conventions. Use Table<T>().Identity(...) for each key."
+      }
+    ]
+  }
+}
