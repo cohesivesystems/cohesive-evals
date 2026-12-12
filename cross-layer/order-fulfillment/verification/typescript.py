@@ -20,7 +20,7 @@ from cohesive_evals.runtime import capture, host, run, wait
 sys.path.insert(0, str(ROOT / "evolution"))
 import harness
 
-STACK = "conventional-typescript"
+STACKS = ("conventional-typescript", "effect", "alchemy")
 
 
 class ObservationFailure(AssertionError):
@@ -81,7 +81,7 @@ def packing_routes(client, packing):
     return checks
 
 
-def verify(output):
+def verify(output, stack):
     """Seed a disposable PostgreSQL database and record independent checks on a local build."""
     suite = harness.load("baseline_http", ROOT / "conditions/conventional/tests/contract_tests.py")
     client = suite.Client
@@ -101,9 +101,9 @@ def verify(output):
     seed["orders"].extend(dict(id=f"routes-{state}-{action}", status=state)
                           for state, actions in packing.items() for action in actions)
     with verification_run(output, "ts-orders", ObservationFailure) as pg, tempfile.TemporaryDirectory() as temp:
-        folder = Path(temp) / STACK
-        shutil.copytree(ROOT / "conditions" / STACK, folder, ignore=shutil.ignore_patterns("node_modules", "dist"))
-        pg.condition = STACK
+        folder = Path(temp) / stack
+        shutil.copytree(ROOT / "conditions" / stack, folder, ignore=shutil.ignore_patterns("node_modules", "dist"))
+        pg.condition = stack
         run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", cwd=folder)
         try:
             run("npm", "run", "build", cwd=folder)
@@ -154,11 +154,13 @@ def verify(output):
                 except AssertionError as error:
                     raise ObservationFailure(getattr(error, "assertion", name), error) from error
                 results[name].update(commands=len(checker.trace), cleanRestartVerified=True)
-        pg.report({STACK: dict(node=capture("node", "--version"), observations=observations,
+        pg.report({stack: dict(node=capture("node", "--version"), observations=observations,
                                invariants=sequences, lifecycle=history, packing=routes, evolution=results)})
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    verify(parser.parse_args().output.resolve())
+    parser.add_argument("--condition", choices=STACKS, default=STACKS[0])
+    args = parser.parse_args()
+    verify(args.output.resolve(), args.condition)

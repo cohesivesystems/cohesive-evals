@@ -51,3 +51,15 @@ class CampaignTests(unittest.TestCase):
                 self.assertNotIn("release-quantity", module.read_text())
             patch_file = ROOT / "full-stack/partial-release/references" / stack / "solution.patch"
             self.assertTrue(patch_file.is_file())
+
+    def test_common_typescript_inputs(self):
+        """Prevent unrelated transport, data and worker changes from drifting across conditions."""
+        import json
+        from preview_release import CAMPAIGN, ROOT
+
+        conditions = json.loads(CAMPAIGN.read_text())["conditions"]
+        for relative in ("CONTRACT.md", "schemas.json", "src/catalog.ts", "src/fulfillment.ts",
+                         "src/input.ts", "src/seed.ts"):
+            with self.subTest(relative=relative):
+                copies = {(ROOT / "conditions" / name / relative).read_bytes() for name in conditions}
+                self.assertEqual(len(copies), 1)

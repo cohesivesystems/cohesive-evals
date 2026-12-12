@@ -59,12 +59,14 @@ Hold, cancellation, quantity-limit and quarantine invariants enter the cumulativ
 oracle only at their declared milestones. A concurrent last-unit contention
 scenario is a separately admitted extension, not a new hidden G0 requirement.
 
-## Conventional TypeScript
+## TypeScript applications
 
 Run from the order-fulfillment directory with a fresh output path.
 
 ```sh
 python3.13 verification/typescript.py /tmp/fulfillment-ts-baseline
+python3.13 verification/typescript.py /tmp/fulfillment-effect --condition effect
+python3.13 verification/typescript.py /tmp/fulfillment-alchemy --condition alchemy
 ```
 
 Use a trusted checkout with Node 24 or later, npm and Docker. The verifier builds
@@ -82,6 +84,5 @@ responses. They compare persisted facts after each command and repeat checks
 after a clean host restart without reseeding. Two packing races admit either
 legal serial ordering. Local trace files preserve the observed winners.
 
-The [baseline report](../campaigns/typescript-preview-01/evidence/conventional-baseline.json)
-records this scope. Crash recovery and model authoring are outside this run. The separate [shipping replay](../campaigns/typescript-preview-01)
+The [campaign reports](../campaigns/typescript-preview-01/evidence) record this scope. Crash recovery and model authoring are outside this run. The separate [shipping replay](../campaigns/typescript-preview-01)
 uses disconnected Node containers and the inherited .NET database snapshot.
