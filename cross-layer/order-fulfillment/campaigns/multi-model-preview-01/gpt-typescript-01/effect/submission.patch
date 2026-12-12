@@ -1,0 +1,283 @@
+--- a/README.md
++++ b/README.md
+@@ -15,5 +15,5 @@
+ The [fulfillment contract](CONTRACT.md) describes submission, receipt replay and inventory. Setup also accepts packed and cancelled orders. Remaining quantity defaults to one.
+
+-Read shipping state at `GET /orders/{id}/shipping`. POST cancel to cancel a draft, pack to pack a submitted order and unpack to return it to submitted. Hold and release control the shipping hold on a packed order. Ship requires a positive integer quantity within the remaining units and rejects held orders. Unpacking preserves the hold. Shipping the final unit sets the status to Shipped.
++Read shipping state at `GET /orders/{id}/shipping`. POST cancel to cancel a draft, pack to pack a submitted order and unpack to return it to submitted. Hold and release control the shipping hold on a packed order. POST `/orders/{id}/release-quantity` with a positive integer `quantity` to add a shipping allowance to a packed, held order, up to its unallocated remaining units. Ship consumes the allowance on held orders and draws from remaining units on unheld orders. Unpacking preserves the hold and allowance. Applying or fully releasing the hold clears the allowance. Shipping the final unit sets the status to Shipped. See [SUBMISSION.md](SUBMISSION.md) for the database upgrade.
+
+ The order lifecycle lives in `src/order.ts`. Its Effect program distinguishes malformed commands, conflicts and unknown actions. The HTTP adapter runs the synchronous decision while holding the order row lock.
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,18 @@
++# Partial shipping releases
++
++Use the supplied `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE` to connect to PostgreSQL. Build and migrate before starting the upgraded service against an existing database.
++
++```sh
++npm run build
++node dist/server.js --migrate
++```
++
++The migration adds a persistent `released` allowance initialized to zero for existing orders. Re-running it preserves existing allowances. Fresh databases initialized through `--seed` already include the column.
++
++Run the unit and PostgreSQL integration tests with the same connection settings.
++
++```sh
++npm test
++```
++
++The integration test creates and removes an isolated schema in the configured database. The test role needs permission to create schemas.
+--- /dev/null
++++ b/src/migrate.ts
+@@ -0,0 +1,8 @@
++import type pg from "pg";
++
++export async function migrate(db: pg.Pool) {
++  await db.query(`
++    ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
++      CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0))
++  `);
++}
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -2,5 +2,5 @@
+
+ const Shipping = Schema.Struct({
+-  id: Schema.String, status: Schema.String, held: Schema.Boolean, remaining: Schema.Int
++  id: Schema.String, status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.Int
+ });
+ export type Order = typeof Shipping.Type;
+@@ -26,10 +26,18 @@
+     case "release":
+       if (order.status !== "Packed") return yield* new Conflict();
+-      return { ...order, held: action === "hold" };
++      return { ...order, held: action === "hold", released: 0 };
++    case "release-quantity": {
++      const { quantity } = yield* Schema.decodeUnknownEffect(Quantity)(body);
++      if (order.status !== "Packed" || !order.held || quantity > order.remaining - order.released)
++        return yield* new Conflict();
++      return { ...order, released: order.released + quantity };
++    }
+     case "ship": {
+       const { quantity } = yield* Schema.decodeUnknownEffect(Quantity)(body);
+-      if (order.status !== "Packed" || order.held || quantity > order.remaining) return yield* new Conflict();
++      const shippable = order.held ? order.released : order.remaining;
++      if (order.status !== "Packed" || quantity > shippable) return yield* new Conflict();
+       const remaining = order.remaining - quantity;
+-      return { ...order, remaining, status: remaining ? "Packed" : "Shipped" };
++      const released = order.held ? order.released - quantity : order.released;
++      return { ...order, remaining, released, status: remaining ? "Packed" : "Shipped" };
+     }
+     default: return yield* new UnknownCommand();
+--- a/src/seed.ts
++++ b/src/seed.ts
+@@ -1,3 +1,4 @@
+ import { parseBody } from "./input.js";
++import { migrate } from "./migrate.js";
+ import { readFile } from "node:fs/promises";
+ import type pg from "pg";
+@@ -32,4 +33,5 @@
+     CREATE TABLE operation_receipts (operation_key text PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
+   `);
++  await migrate(db);
+   await db.query(`INSERT INTO orders(id,status,remaining)
+     SELECT * FROM jsonb_to_recordset($1) AS o(id text,status text,remaining integer)`,
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -3,4 +3,5 @@
+ import { registerFulfillment } from "./fulfillment.js";
+ import { seed } from "./seed.js";
++import { migrate } from "./migrate.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+@@ -8,11 +9,16 @@
+
+ const db = new pg.Pool();
+-const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+-if (process.argv[2] === "--seed") {
+-  await seed(db, process.argv[3]);
+-  await db.end();
++const command = process.argv[2];
++if (command === "--seed" || command === "--migrate") {
++  try {
++    if (command === "--seed") await seed(db, process.argv[3]);
++    else await migrate(db);
++  } finally {
++    await db.end();
++  }
+   process.exit(0);
+ }
+
++const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+ app.removeContentTypeParser("application/json");
+ app.addContentTypeParser("application/json", { parseAs: "string" }, (req, text, done) => {
+@@ -43,4 +49,5 @@
+     case "unpack": return "OrderNotUnpackable";
+     case "ship": return "NotShippable";
++    case "release-quantity": return "NotReleasable";
+     default: return "NotPacked";
+   }
+@@ -56,5 +63,5 @@
+       await connection.query("BEGIN");
+       const result = await connection.query<Order>(
+-        "SELECT id, status, shipping_hold AS held, remaining FROM orders WHERE id=$1 FOR UPDATE", [id]);
++        "SELECT id, status, shipping_hold AS held, remaining, released FROM orders WHERE id=$1 FOR UPDATE", [id]);
+       const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
+       if (typeof next === "number") {
+@@ -63,6 +70,6 @@
+       }
+       if (action !== "shipping") await connection.query(
+-        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4 WHERE id=$1",
+-        [id, next.status, next.held, next.remaining]);
++        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4, released=$5 WHERE id=$1",
++        [id, next.status, next.held, next.remaining, next.released]);
+       await connection.query("COMMIT");
+       if (["pack", "unpack", "submit", "cancel"].includes(action)) return { id, status: next.status };
+--- /dev/null
++++ b/tests/partial-release.test.js
+@@ -0,0 +1,132 @@
++import assert from "node:assert/strict";
++import { execFile, spawn } from "node:child_process";
++import { randomUUID } from "node:crypto";
++import { once } from "node:events";
++import { createServer } from "node:net";
++import test from "node:test";
++import { setTimeout } from "node:timers/promises";
++import { promisify } from "node:util";
++import pg from "pg";
++
++const run = promisify(execFile);
++
++async function startServer(env) {
++  const socket = createServer().listen(0, "127.0.0.1");
++  await once(socket, "listening");
++  const { port } = socket.address();
++  await new Promise(resolve => socket.close(resolve));
++  const child = spawn(process.execPath, ["dist/server.js"], {
++    env: { ...env, PORT: String(port) }, stdio: ["ignore", "ignore", "inherit"]
++  });
++  const exited = once(child, "exit");
++  const base = `http://127.0.0.1:${port}/orders/`;
++  async function stop() {
++    child.kill();
++    await exited;
++  }
++  try {
++    for (let attempt = 0; attempt < 100 && child.exitCode === null; attempt++) {
++      const response = await fetch(base + "missing").catch(() => undefined);
++      if (response) {
++        assert.equal(response.status, 404);
++        return { base, stop };
++      }
++      await setTimeout(50);
++    }
++    throw new Error("Server did not start");
++  } catch (error) {
++    await stop();
++    throw error;
++  }
++}
++
++test("partial releases survive migration, repacking and restart", async t => {
++  const schema = "shipping_test_" + randomUUID().replaceAll("-", "");
++  const db = new pg.Pool();
++  let server;
++  t.after(async () => {
++    try {
++      await server?.stop();
++      await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
++    } finally {
++      await db.end();
++    }
++  });
++  await db.query(`
++    CREATE SCHEMA ${schema};
++    CREATE TABLE ${schema}.orders (
++      id text COLLATE "C" PRIMARY KEY, status text NOT NULL,
++      shipping_hold boolean NOT NULL DEFAULT false, remaining integer NOT NULL DEFAULT 1 CHECK (remaining >= 0)
++    );
++    INSERT INTO ${schema}.orders(id, status, shipping_hold, remaining)
++      VALUES ('held', 'Packed', true, 3), ('ordinary', 'Packed', false, 3);
++  `);
++  const env = { ...process.env, PGOPTIONS: `-c search_path=${schema}` };
++  const migrate = () => run(process.execPath, ["dist/server.js", "--migrate"], { env });
++  await migrate();
++  server = await startServer(env);
++
++  function request(id, action, method, body) {
++    return fetch(server.base + id + "/" + action, {
++      method,
++      ...(body === undefined ? {} : {
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify(body)
++      })
++    });
++  }
++  async function view(id, action, expected, body) {
++    const response = await request(id, action, action === "shipping" ? "GET" : "POST", body);
++    assert.equal(response.status, 200);
++    assert.deepEqual(await response.json(), { id, ...expected });
++  }
++  const held = { status: "Packed", held: true, remaining: 3, released: 0 };
++  await view("held", "shipping", held);
++  for (const quantity of [0, -1, 1.5, "1", 2147483648]) {
++    assert.equal((await request("held", "release-quantity", "POST", { quantity })).status, 400);
++  }
++  assert.equal((await request("held", "release-quantity", "POST", {})).status, 400);
++  assert.equal((await request("missing", "release-quantity", "POST", { quantity: 1 })).status, 404);
++  assert.equal((await request("ordinary", "release-quantity", "POST", { quantity: 1 })).status, 409);
++  assert.equal((await request("held", "release-quantity", "POST", { quantity: 4 })).status, 409);
++  await view("held", "shipping", held);
++  await view("held", "release-quantity", { ...held, released: 1 }, { quantity: 1 });
++  await view("held", "release-quantity", { ...held, released: 2 }, { quantity: 1 });
++  assert.equal((await request("held", "release-quantity", "POST", { quantity: 2 })).status, 409);
++  const afterShipping = { ...held, remaining: 2, released: 1 };
++  await view("held", "ship", afterShipping, { quantity: 1 });
++  assert.equal((await request("held", "ship", "POST", { quantity: 2 })).status, 409);
++  await view("held", "shipping", afterShipping);
++
++  const unpacked = await request("held", "unpack", "POST");
++  assert.equal(unpacked.status, 200);
++  assert.deepEqual(await unpacked.json(), { id: "held", status: "Submitted" });
++  assert.equal((await request("held", "release-quantity", "POST", { quantity: 1 })).status, 409);
++  assert.equal((await request("held", "ship", "POST", { quantity: 1 })).status, 409);
++  await view("held", "shipping", { ...afterShipping, status: "Submitted" });
++
++  await server.stop();
++  server = undefined;
++  await migrate();
++  server = await startServer(env);
++  const packed = await request("held", "pack", "POST");
++  assert.equal(packed.status, 200);
++  assert.deepEqual(await packed.json(), { id: "held", status: "Packed" });
++  await view("held", "shipping", afterShipping);
++  const reset = { ...afterShipping, released: 0 };
++  await view("held", "hold", reset);
++  assert.equal((await request("held", "ship", "POST", { quantity: 1 })).status, 409);
++  await view("held", "release-quantity", afterShipping, { quantity: 1 });
++  await view("held", "release", { ...reset, held: false });
++  await view("held", "ship", { status: "Shipped", held: false, remaining: 0, released: 0 }, { quantity: 2 });
++  await view("ordinary", "ship", { ...held, held: false, remaining: 2 }, { quantity: 1 });
++  await view("ordinary", "hold", reset);
++
++  const grants = await Promise.all([
++    request("ordinary", "release-quantity", "POST", { quantity: 2 }),
++    request("ordinary", "release-quantity", "POST", { quantity: 2 })
++  ]);
++  assert.deepEqual(grants.map(response => response.status).sort(), [200, 409]);
++  await view("ordinary", "shipping", { ...reset, released: 2 });
++  await view("ordinary", "ship", { status: "Shipped", held: true, remaining: 0, released: 0 }, { quantity: 2 });
++});
+--- a/tests/shipping.test.js
++++ b/tests/shipping.test.js
+@@ -5,7 +5,7 @@
+
+ const ship = (order, quantity) => change(order, "ship", { quantity });
+-const packed = { id: "example", status: "Packed", remaining: 3, held: false };
++const packed = { id: "example", status: "Packed", remaining: 3, released: 0, held: false };
+
+-test("held orders cannot ship", () => {
++test("held orders without an allowance cannot ship", () => {
+   assert.equal(ship({ ...packed, held: true }, 1), 409);
+ });

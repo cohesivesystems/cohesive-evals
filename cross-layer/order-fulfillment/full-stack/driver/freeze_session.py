@@ -9,7 +9,7 @@ import shutil
 from participant import files
 
 
-def freeze(source, session, destination):
+def freeze(source, session, destination, *, context_lines=3):
     """Reject mismatched starting files or linked outputs; keep database, observations and exact source edits."""
     if files(source) != json.loads((session / "dispatch.json").read_text())["source"]:
         raise ValueError("Cannot freeze a submission against a different authoring input")
@@ -41,6 +41,7 @@ def freeze(source, session, destination):
                     before.decode().splitlines(True), after.decode().splitlines(True),
                     "a/" + path if left.exists() else "/dev/null",
                     "b/" + path if right.exists() else "/dev/null",
+                    n=context_lines,
                 )
                 for line in lines:
                     patch.write(line)

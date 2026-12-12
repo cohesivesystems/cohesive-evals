@@ -63,3 +63,26 @@ class CampaignTests(unittest.TestCase):
             with self.subTest(relative=relative):
                 copies = {(ROOT / "conditions" / name / relative).read_bytes() for name in conditions}
                 self.assertEqual(len(copies), 1)
+
+    def test_gpt_rehearsal(self):
+        """Reconcile the saved GPT usage and ensure every arm used the same task and database."""
+        from author_typescript import ARMS, CALIBRATION, Meter, ROOT, read_json, seed_for, sha, token_updates
+
+        root = ROOT / "campaigns/multi-model-preview-01/gpt-typescript-01"
+        packets = set()
+        for arm in ARMS:
+            folder = root / arm
+            dispatch = read_json(folder / "dispatch.json")
+            self.assertEqual(dispatch["arm"], arm)
+            self.assertEqual(dispatch["databaseSha256"], seed_for("conventional")[1])
+            self.assertEqual(dispatch["tokens"], CALIBRATION.limit)
+            packets.add((dispatch["packet"], dispatch["controller"], dispatch["model"],
+                         dispatch["execServerSha256"], dispatch["tokenPolicy"], dispatch["seconds"]))
+            meter = Meter(CALIBRATION)
+            for update in token_updates(folder / "events.jsonl.gz"):
+                meter.update(*update)
+            session = read_json(folder / "session.json")
+            self.assertEqual(meter.summary(), session["budget"])
+            self.assertEqual(meter.usage, session["usage"])
+            self.assertEqual(sha(folder / "database.dump"), read_json(folder / "checkpoint.json")["databaseSha256"])
+        self.assertEqual(len(packets), 1)

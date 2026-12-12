@@ -149,8 +149,10 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
-                 policy=ORIGINAL, author_image=None):
+                 policy=ORIGINAL, author_image=None, node_image=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    if node_image and (stage or author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
+        raise ValueError("Node preview requires a fresh TypeScript condition")
     if expiry and not partner:
         raise ValueError("Partner expiry requires the reservation partner")
     if stage:
@@ -166,7 +168,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
     else:
         source = roots / arm
         manifest = json.loads((roots / "inputs.json").read_text())[arm]
-        archive, digest = seed_for(arm)
+        archive, digest = seed_for("conventional" if node_image else arm)
         task = HERE / "partial-release.md"
         search_digest = None
         checkpoint = {}
@@ -185,15 +187,27 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
     shutil.copytree(source, work)
     for path in [work, *work.rglob("*")]:
         path.chmod(0o777 if path.is_dir() else 0o666)
-    extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
-             "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
-    packet = policy.prompt(task.read_text()) + """
+    if node_image:
+        image = node_image
+        environment = dict(authorImage=image, execServerSha256=hashlib.sha256(binary.read_bytes()).hexdigest())
+        extra = ["-e", "HOME=/tmp", "-e", "npm_config_offline=true"]
+        packet = policy.prompt(task.read_text()) + """
+Your writable application is in /work. The existing PostgreSQL database is on loopback.
+Use the supplied PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE variables.
+The locked dependencies are installed offline at /node_modules. Use npm run build and npm test.
+Keep dist/server.js as the compiled entry point. Provide the repeatable migration as
+node dist/server.js --migrate. Document the migration and test commands in SUBMISSION.md.
+"""
+    else:
+        extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
+                 "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
+        packet = policy.prompt(task.read_text()) + """
 Your writable application is in /work. The old database is running on loopback and its connection string
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration
 invocation in SUBMISSION.md, plus the commands to run your tests. You may use executable .NET test
 projects. For Cohesive code, use its Assurance and Simulation libraries for verification where applicable.
 """
-    if author_image:
+    if author_image or node_image:
         extra.extend(arg for key, value in POSTGRES_ENV.items() for arg in ("-e", f"{key}={value}"))
     if payment:
         packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])

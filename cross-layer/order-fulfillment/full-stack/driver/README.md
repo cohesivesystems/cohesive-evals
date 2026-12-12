@@ -51,3 +51,5 @@ The conventional submission added a release command and idempotent startup migra
 The [frozen evidence](evidence/partial-release-01/) contains the exact packets, starting manifests, source deltas, final database archives, controller events and independent observations. The oracle and fixture predate dispatch. The executable HTTP grader was written during the development run.
 
 [TypeScript runtime preview](preview/README.md) describes the disconnected partial-release replay and remaining qualification work.
+
+[GPT TypeScript authoring](../../campaigns/multi-model-preview-01/gpt-typescript-01) documents the isolated author driver, evidence and replay checks for the first three TypeScript sessions.

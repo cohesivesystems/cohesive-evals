@@ -1,0 +1,30 @@
+{
+  "arm": "effect",
+  "model": "gpt-6.2-sol",
+  "seconds": 2700,
+  "tokens": 60000,
+  "tokenPolicy": "uncached-plus-output",
+  "authorImage": "sha256:98d64fc90365bae0d5c8652d1c6d23bba3cdd8b60ecf0cede67b72c922b540da",
+  "execServerSha256": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+  "packet": "# Release part of a held order\n\nA packed order can be on shipping hold. A supervisor needs to authorize some of its remaining units for shipment while keeping the rest on hold. This must work on orders already held in the warehouse before deployment.\n\nExpose POST /orders/{id}/release-quantity with a JSON body containing an integer quantity. A grant adds to the current allowance. Grant only a positive quantity on a packed, held order, up to the remaining units that have no allowance yet. Shipping a positive authorized quantity consumes that allowance and decreases the remaining units by the same amount. On an unheld order, keep ordinary shipping behavior. Applying a hold again or fully releasing it clears any partial allowance. Preserve the allowance through restart and unpack/repack.\n\nThe shipping read and successful shipping, hold, release and partial-release responses include id, status, held, remaining and released. Existing orders start with released equal to zero. A missing order returns 404. Return 400 for a nonpositive requested quantity, 409 for a lifecycle or quantity-limit conflict, and preserve state on rejection. Keep all other published behavior. Supply any migration and its invocation as part of the submission. Applying it twice must preserve the data.\n\nAn example starts with a held, packed order with three remaining. Grant two, ship one, then read one released and two remaining. Trying to ship two now must leave that order unchanged. Deliver the application changes and tests.\n\nYou have 45 minutes or 60,000 uncached input plus output tokens, whichever limit is reached first. Cached input does not count.\n\nYour writable application is in /work. The existing PostgreSQL database is on loopback.\nUse the supplied PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE variables.\nThe locked dependencies are installed offline at /node_modules. Use npm run build and npm test.\nKeep dist/server.js as the compiled entry point. Provide the repeatable migration as\nnode dist/server.js --migrate. Document the migration and test commands in SUBMISSION.md.\n",
+  "databaseSha256": "6b6104a80b5fd21054946ad4f17dacb6fef8129dedb0c84da2efbf182350c83f",
+  "source": {
+    ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+    ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+    "CONTRACT.md": "b3754c5b17341daa50519906b9afb8542c3a0e994c5864f9556d29a6a9dc6858",
+    "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+    "README.md": "86b85be1c0f63c0343419f0a21f62eb204f0aa30bce977a31bb3eaecf697f19e",
+    "package-lock.json": "44d76fe3fa1d3b2583a90aa53d691ca9dbf6c6460500167721b34214225da5fd",
+    "package.json": "04f5e343256a95df257bfdfa7bed50219353dc06b1a52a80afcec3af473bad72",
+    "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+    "src/catalog.ts": "b5ac10577da76ad77a192681af82b6afab8a1f46078009e29d453fb48f8b59ca",
+    "src/fulfillment.ts": "2e5dfdfd9f76c1e6104ef7c9685c80f9e5f7ec8a9d416d071a286c6f733f73fb",
+    "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+    "src/order.ts": "28c51814315734f388e596e4d0331d2db133f3306b78b9ad133485d0575cd7ff",
+    "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+    "src/server.ts": "22a5e8f4508644b6d0273a10a4d90f0e729182ffea1f013d5cf4b263da55fb1d",
+    "tests/shipping.test.js": "22f30cbf28fa0050c0e3f86ef08ce5ab0cc4ddd73ed8e08662e8895f73bc64f2",
+    "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c"
+  },
+  "controller": "codex-cli 0.177.1"
+}
