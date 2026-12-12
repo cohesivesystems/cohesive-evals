@@ -6,13 +6,91 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from budget import CALIBRATION
+from budget import CALIBRATION, GROWTH
 from calibration import (HERE, followup, grade_summary, history, replay, report,
                          submitted_result, verify_dependencies)
 
 
 class ReplayTests(unittest.TestCase):
     """Protect the boundary between observed controller events and unobserved follow-up work."""
+
+    def test_sdk_lookup_inventory_is_explicit(self):
+        """Reject both missing and unrequested SDK tools on otherwise identical dispatches."""
+        from calibration import checked_session
+        from growth import BASE, REPEAT
+
+        plan = json.loads((REPEAT.root / "inputs.json").read_bytes())["stages"]["remainder"]
+        args = ("remainder", "cohesive-mcp", plan, HERE.parent / "remainder/task.md", GROWTH, BASE)
+        for trial, lookup in [("growth-03", False), ("growth-04", True)]:
+            root = HERE / "evidence" / trial
+            checked_session(root, *args, sdk_lookup=lookup)
+            with self.assertRaisesRegex(ValueError, "Dispatch drift"):
+                checked_session(root, *args, sdk_lookup=not lookup)
+
+    def test_pinned_lookup_inventory(self):
+        """Require the precommitted lookup tool without allowing tool drift in earlier sessions."""
+        from agent_calibration import expected_inventory
+        from calibration import checked_session
+        from growth import BASE, REPEAT
+
+        original = expected_inventory(True)["cohesive"]
+        tools = sorted([*original, "lookup"])
+        self.assertNotIn("lookup", original)
+        self.assertEqual(expected_inventory(True, pinned_tools=tools), {"cohesive": tools})
+        for invalid in ([], tools[::-1], sorted([*tools, "lookup"])):
+            with self.assertRaisesRegex(ValueError, "sorted, unique"):
+                expected_inventory(True, pinned_tools=invalid)
+        plan = json.loads((REPEAT.root / "inputs.json").read_bytes())["stages"]["remainder"]
+        with self.assertRaisesRegex(ValueError, "Dispatch drift"):
+            checked_session(HERE / "evidence/growth-03", "remainder", "cohesive-mcp", plan,
+                            HERE.parent / "remainder/task.md", GROWTH, BASE, pinned_tools=tools)
+
+    def test_lookup_pages_and_related_versions(self):
+        """Do not credit suggestions as exact hits or trust a sibling from another SDK version."""
+        from growth import lookup_measurement
+
+        item = dict(arguments=dict(symbol="ReadTable", limit=1), status="completed")
+        page = dict(items=[dict(version="v")], related=[dict(version="v", signature="Bindings.ReadTables()")])
+        observed = lookup_measurement(item, dict(result=page, changedInputs=["App.cs"]), "v")
+        self.assertEqual(observed["changedInputs"], ["App.cs"])
+        self.assertNotIn("changedInputs", lookup_measurement(item, dict(result=page, changedInputs=[]), "v"))
+        self.assertEqual(observed["resultCount"], 1)
+        self.assertEqual(observed["related"], ["Bindings.ReadTables()"])
+        self.assertEqual(lookup_measurement(item, dict(result=dict(items=[])), "v")["resultCount"], 0)
+        self.assertIsNone(lookup_measurement(item | dict(status="failed"), {}, "v")["resultCount"])
+        page["related"][0]["version"] = "stale"
+        with self.assertRaisesRegex(ValueError, "pinned SDK"):
+            lookup_measurement(item, dict(result=page), "v")
+
+    def test_catalog_change_is_server_only(self):
+        """Reject a budget, SDK or control change between the mismatched and aligned MCP runs."""
+        from growth import check_catalog_update, read_json, sha
+
+        first = HERE / "evidence/growth-15"
+        second = HERE / "evidence/growth-16"
+        inputs = read_json(second / "inputs.json")
+        pins = read_json(second / "pins.json")
+        digest = sha(first / "cast-check.json")
+        check_catalog_update(first, second, inputs, pins, digest)
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            check_catalog_update(first, second, inputs | dict(limit=1), pins, digest)
+        with self.assertRaisesRegex(ValueError, "server"):
+            check_catalog_update(first, second, inputs, pins | dict(sdk={}), digest)
+        with self.assertRaisesRegex(ValueError, "semantic controls"):
+            check_catalog_update(first, second, inputs, pins, "wrong digest")
+
+    def test_projection_control_binds_both_packages(self):
+        """A control validated by another server or release cannot qualify the joint upgrade."""
+        from growth import checked_ranked_upgrade, check_projection_control
+
+        root = HERE / "evidence/growth-17"
+        prior = HERE / "evidence/growth-16"
+        pins, _, _ = checked_ranked_upgrade(root, prior, joint_release=True)
+        check_projection_control(root, prior, pins)
+        with self.assertRaisesRegex(ValueError, "bundled server"):
+            check_projection_control(root, prior, pins | dict(serverDll="other"))
+        with self.assertRaisesRegex(ValueError, "shared assembly"):
+            check_projection_control(root, prior, pins | dict(serverRevision="other"))
 
     def test_archived_prefixes(self):
         """The same 66 development sessions ended before the candidate threshold."""
@@ -36,6 +114,22 @@ class ReplayTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     replay(path, session | change, CALIBRATION)
             path.write_bytes(gzip.compress(line * 2))
+            with self.assertRaisesRegex(ValueError, "first crossing"):
+                replay(path, session, CALIBRATION)
+
+    def test_growth_replay_distinguishes_uncached_crossing(self):
+        """A large uncached opening request can cross the old cap while growth finishes normally."""
+        usage = dict(inputTokens=70000, cachedInputTokens=0, outputTokens=900, totalTokens=70900)
+        event = dict(method="thread/tokenUsage/updated", params=dict(tokenUsage=dict(total=usage, last=usage)))
+        end = dict(method="turn/completed", params=dict(turn=dict(status="completed")))
+        session = dict(stop="completed", usage=usage, elapsedSeconds=1)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl.gz"
+            path.write_bytes(gzip.compress((json.dumps(event) + "\n" + json.dumps(end) + "\n").encode()))
+            result = replay(path, session, GROWTH)
+            self.assertEqual(result["charged"], 900)
+            self.assertIsNone(result["firstCrossing"])
+            self.assertEqual(result["otherPolicyFirstCrossing"], 1)
             with self.assertRaisesRegex(ValueError, "first crossing"):
                 replay(path, session, CALIBRATION)
 

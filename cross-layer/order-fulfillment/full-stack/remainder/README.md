@@ -30,6 +30,8 @@ The native arms reran all 3,452 retained Transition Assurance observations on th
 
 To reproduce a native repair, run `python3 repair_native.py SOURCE PUBLISHED_FEED WORK` from this directory. Run `grade.py WORK evidence/ARM OUTPUT --sql repairs/cohesive.sql`, then `eligibility.py WORK ARM OUTPUT --sql repairs/cohesive.sql` and `rollback.py WORK ARM OUTPUT --sql repairs/cohesive.sql`. The independent retained and modeled suites use `offline_release.py WORK ARM OUTPUT` and `simulation.py WORK OUTPUT` respectively.
 
+The [integrated SDK rehearsal packet](../driver/evidence/growth-05/remainder-task.md) clarifies the balance read after unpacking. The original packet remains available for earlier runs.
+
 ## Local transaction replay
 
 The [typed implementation](repairs/cohesive.patch) uses two prepared transitions on one PostgreSQL registration. Inside `InTransactionAsync`, it reads the order and its reservation with `details.ReadAsync(tx, id, ct)`. The order transition locks and reloads the order before deciding how many units to cancel. Its applied state supplies the quantity for the inventory transition on the same transaction. An unsuccessful stock credit throws, rolling both writes back. A repeated cancellation returns the stored balance. The fixture keeps the original reservation in place throughout.

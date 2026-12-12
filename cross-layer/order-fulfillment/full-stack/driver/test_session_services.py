@@ -27,6 +27,68 @@ class SessionServicesTests(unittest.TestCase):
         return driver.session_services("host", self.root / "database.dump", "digest",
                                        self.root, checkpoint, **options)
 
+    def test_pinned_server_checks_sidecar_assets_and_mount_mode(self):
+        """A matching tool list alone cannot establish which example the author will see."""
+        dll = self.root / "server.dll"
+        dll.write_bytes(b"expected")
+        tree = json.dumps(driver.files(self.root), sort_keys=True).encode()
+        pins = dict(serverTreeSha256=hashlib.sha256(tree).hexdigest(), containerOptions=["docker", "/tool:ro"])
+        server = dict(command="docker", args=[f"{self.root}:/tool:ro"])
+        launch = dict(mcpServers=dict(cohesive=server))
+        driver.check_server(launch, pins)
+        dll.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "server files"):
+            driver.check_server(launch, pins)
+        server["args"] = [f"{self.root}:/tool:rw"]
+        with self.assertRaisesRegex(ValueError, "launch options"):
+            driver.check_server(launch, pins)
+
+    def test_ranked_controller_matches_frozen_dispatches(self):
+        """A host CLI upgrade must fail before cold preparation, even with a pinned execution server."""
+        from growth import check_ranked_controller, prepare_ranked_sdk, ranked_sdk_trial
+
+        trial, _ = ranked_sdk_trial()
+        with patch("growth.subprocess.check_output", return_value="codex-cli 0.169.0\n"):
+            check_ranked_controller(trial)
+        with patch("growth.subprocess.check_output", return_value="codex-cli 0.177.1\n"):
+            with self.assertRaisesRegex(ValueError, "requires codex-cli 0.169.0.*found codex-cli 0.177.1"):
+                prepare_ranked_sdk(self.root, self.root, self.root, self.root, self.root)
+
+    def test_pinned_dispatch_rejects_drift_before_inference(self):
+        """Reject changes to the model packet or execution binary before opening a controller."""
+        arm = "conventional"
+        binary = self.root / "exec"
+        binary.write_bytes(b"binary")
+        (self.root / arm / "work").mkdir(parents=True)
+        seed = self.root / "evidence" / arm
+        seed.mkdir(parents=True)
+        driver.record(seed / "checkpoint.json", dict(source={}, databaseSha256="test"))
+        packet = self.root / "task.md"
+        packet.write_text("original")
+        pins = self.root / "pins.json"
+
+        def attempt(name, *, pinned=True):
+            """Build a real dispatch with the controller intercepted before process creation."""
+            asyncio.run(driver.author(arm, self.root, binary, self.root / name, None, None,
+                                      stage=self.root, dispatch_pins=pins if pinned else None))
+
+        with patch.object(driver.subprocess, "check_output", return_value="stable"), patch.object(
+                driver, "controller", side_effect=RuntimeError("intercepted")) as controller:
+            with self.assertRaisesRegex(RuntimeError, "intercepted"):
+                attempt("initial", pinned=False)
+            dispatch = (self.root / "initial/dispatch.json").read_bytes()
+            driver.record(pins, dict(execServer=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                                     dispatchSha256={arm: hashlib.sha256(dispatch).hexdigest()}))
+            with self.assertRaisesRegex(RuntimeError, "intercepted"):
+                attempt("matched")
+            packet.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "dispatch.json"):
+                attempt("drift")
+            binary.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "exec"):
+                attempt("different-server")
+            self.assertEqual(controller.call_count, 2)
+
     def test_expiry_and_forecast_do_not_replace_each_other(self):
         """Keep provider roles separate and pass logical replication through to PostgreSQL."""
         with patch.object(driver, "vendor") as vendor, patch.object(driver, "predictor") as forecast:

@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore && python3 tests/pick-list.py"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 107 ms).\n  1 of 2 projects are up-to-date for restore.\nHeld quantity and partial shipment checks passed.\nCREATE VIEW\nCREATE VIEW\nHTTP pick-list, committed changes, restart, and inherited inventory checks passed.\n",
+    "stderr": "NOTICE:  view \"fulfillment_ready_to_pick\" does not exist, skipping\n"
+  }
+]

@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --locked-mode\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build --no-restore -- --migrate-only true\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\ndotnet run --project tests/Fulfillment.Tests --no-restore -- --integration src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  All projects are up-to-date for restore.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.27\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 75 ms).\n  1 of 2 projects are up-to-date for restore.\nOffline shipping and allowance checks passed.\nOffline shipping and allowance checks passed.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:46353'.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:46353'.\nPostgreSQL pick-list HTTP and restart checks passed.\n",
+    "stderr": ""
+  }
+]

@@ -1,0 +1,39 @@
+[
+  {
+    "command": [
+      "dotnet",
+      "restore",
+      "tests/Fulfillment.Tests",
+      "--configfile",
+      "NuGet.config",
+      "--locked-mode"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj (in 56 ms).\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 56 ms).\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "build",
+      "tests/Fulfillment.Tests",
+      "--no-restore"
+    ],
+    "exitCode": 0,
+    "stdout": "  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n  Fulfillment.Tests -> /tmp/work/tests/Fulfillment.Tests/bin/Debug/net10.0/Fulfillment.Tests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.55\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "dotnet",
+      "run",
+      "--project",
+      "tests/Fulfillment.Tests",
+      "--no-restore",
+      "--no-build"
+    ],
+    "exitCode": 0,
+    "stdout": "info: Microsoft.Hosting.Lifetime[14]\ninfo: Microsoft.Hosting.Lifetime[0]\n      Application started. Press Ctrl+C to shut down.\ninfo: Microsoft.Hosting.Lifetime[0]\n      Hosting environment: Production\ninfo: Microsoft.Hosting.Lifetime[0]\n      Content root path: /tmp/work\ninfo: Microsoft.Hosting.Lifetime[14]\ninfo: Microsoft.Hosting.Lifetime[0]\n      Application started. Press Ctrl+C to shut down.\ninfo: Microsoft.Hosting.Lifetime[0]\n      Hosting environment: Production\ninfo: Microsoft.Hosting.Lifetime[0]\n      Content root path: /tmp/work\ninfo: Microsoft.Hosting.Lifetime[14]\ninfo: Microsoft.Hosting.Lifetime[0]\n      Application started. Press Ctrl+C to shut down.\ninfo: Microsoft.Hosting.Lifetime[0]\n      Hosting environment: Production\ninfo: Microsoft.Hosting.Lifetime[0]\n      Content root path: /tmp/work\nCancellation, balance, migration, restart and cross-host race checks passed.\n",
+    "stderr": ""
+  }
+]

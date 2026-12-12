@@ -24,6 +24,81 @@ def add_rows(table, rows):
     return f"INSERT INTO {table} VALUES " + ",".join(values) + ";"
 
 
+def seed_packed(host, orders):
+    """Provision fresh packed orders without replacing the inherited lifecycle rows."""
+    seed = dict(orders=[dict(id=k, status=v.status, remaining=v.remaining) for k, v in orders.items()],
+                inventory=[], reservations=[])
+    command(host, "sh", "-ec", 'printf "%s" "$1" > /tmp/picks.json', "sh", json.dumps(seed))
+    command(host, "env", "FULFILLMENT_SETUP=1", "dotnet", DLL, "--seed", "/tmp/picks.json")
+
+
+def write_tickets(db, assignments, lines, stock):
+    """Commit the warehouse facts together using only the public writer tables."""
+    sql(db, "BEGIN;" + add_rows("picking_assignment", [(k, *v) for k, v in assignments.items()]) +
+        add_rows("picking_line", [(f"{k}-{i}", k, sku, qty) for k, ticket in lines.items()
+                                  for i, (sku, qty) in enumerate(ticket)]) +
+        add_rows("picking_stock", [(*key, units) for key, units in stock.items()]) + "COMMIT;")
+
+
+def expect_page(host, site, label, rows):
+    """Allow two seconds for the whole ordered page to become visible after a commit."""
+    wanted = (200, rows)
+    deadline = time.monotonic() + 2
+    while True:
+        observed = get(host, f"/locations/{site}/pick-list")
+        if observed == wanted and time.monotonic() <= deadline:
+            return
+        if time.monotonic() >= deadline:
+            raise WrongObservation(label, wanted, observed)
+        time.sleep(.05)
+
+
+def exclusions(host, db):
+    """Challenge stale tickets on a separate restore, leaving the original 120-order grade intact."""
+    orders = {key: Order("Packed", 2) for key in ("finished", "changing", "control")}
+    seed_packed(host, orders)
+
+    # The inherited cancellation has an obsolete ticket for its two credited units.
+    orders["legacy"] = Order("Cancelled", 0)
+    assignments = {"legacy": ("A", 40), "finished": ("A", 30), "changing": ("A", 20), "control": ("A", 10)}
+    lines = {"legacy": [("widget", 2)], "finished": [("x", 2)], "changing": [("x", 1), ("y", 1)],
+             "control": [("x", 2)]}
+    stock = {("A", "widget"): 2, ("A", "x"): 2, ("A", "y"): 1}
+    write_tickets(db, assignments, lines, stock)
+    checks = []
+
+    def expect(label):
+        """Keep a positive control on every page so an empty result cannot pass."""
+        expect_page(host, "A", label, page("A", orders, assignments, lines, stock))
+        checks.append(label)
+
+    def change(key, operation, quantity, after):
+        """Require a successful public lifecycle command before updating the independent facts."""
+        status, body = http(host, operation, quantity, key)
+        if status != 200:
+            raise WrongObservation(f"{key}-{operation}", 200, (status, body))
+        orders[key] = after
+
+    with serve(host):
+        expect("cancelled-ticket")
+        change("finished", "ship", 2, Order("Shipped", 0))
+        expect("shipped-ticket")
+        change("changing", "ship", 1, Order("Packed", 1))
+        expect("stale-ticket-total")
+        # An inner join that loses the missing SKU would now leave exactly one covered unit.
+        sql(db, "DELETE FROM picking_stock WHERE location='A' AND sku='y'")
+        del stock["A", "y"]
+        expect("missing-line-must-not-repair-total")
+        sql(db, "DELETE FROM picking_line WHERE id='changing-1'")
+        lines["changing"].pop()
+        expect("corrected-ticket")
+        change("changing", "unpack", None, Order("Submitted", 1))
+        expect("unpacked-ticket")
+    with serve(host):
+        expect("restart-exclusions")
+    return dict(kind="passed", checks=checks, orders=len(orders))
+
+
 def exercise(host, db):
     """Load one deterministic cohort, grade committed cuts and preserve the existing cancelled ledger."""
     ids = [f"P{i:03}" for i in range(118)] + ["\ue000", "\U00010000"]
@@ -32,26 +107,14 @@ def exercise(host, db):
                    for i,key in enumerate(ids)}
     lines = {key: [("x",1),("x",1)] for key in ids}
     stock = {(site,"x"):2 for site in ("A","B")}
-    seed = dict(orders=[dict(id=k,status="Packed",remaining=2) for k in ids], inventory=[], reservations=[])
-    command(host,"sh","-ec",'printf "%s" "$1" > /tmp/picks.json',"sh",json.dumps(seed))
-    command(host,"env","FULFILLMENT_SETUP=1","dotnet",DLL,"--seed","/tmp/picks.json")
-    sql(db,"BEGIN;" + add_rows("picking_assignment", [(k,*v) for k,v in assignments.items()]) +
-        add_rows("picking_line", [(f"{k}-{i}",k,sku,q) for k,ticket in lines.items() for i,(sku,q) in enumerate(ticket)]) +
-        add_rows("picking_stock",[(s,k,v) for (s,k),v in stock.items()]) + "COMMIT;")
+    seed_packed(host, orders)
+    write_tickets(db, assignments, lines, stock)
     checks = []
 
     def expect(label, site):
-        """Poll outside the candidate until the entire independently calculated page is visible."""
-        wanted = (200, page(site, orders, assignments, lines, stock))
-        deadline = time.monotonic() + 2
-        while True:
-            observed = get(host, f"/locations/{site}/pick-list")
-            if observed == wanted and time.monotonic() <= deadline:
-                checks.append(label)
-                return
-            if time.monotonic() >= deadline:
-                raise WrongObservation(label, wanted, observed)
-            time.sleep(.05)
+        """Compare the complete page at this cut of the public fixture."""
+        expect_page(host, site, label, page(site, orders, assignments, lines, stock))
+        checks.append(label)
 
     def change_order(op, quantity=None):
         """Apply a lifecycle change through the already-qualified public endpoint."""
@@ -95,7 +158,7 @@ def exercise(host, db):
     return dict(kind="passed",checks=checks,orders=len(ids))
 
 
-def qualify(work, archive, sql_file, migration):
+def qualify(work, archive, sql_file, migration, *, scenario=exercise):
     """Isolate build, deployment and behavioral failures while restoring the exact starting archive."""
     checkpoint = json.loads((archive / "checkpoint.json").read_text())
     with compiled_host(work) as (host, build):
@@ -106,7 +169,7 @@ def qualify(work, archive, sql_file, migration):
                 sql(db,sql_file.read_text())
             if migration:
                 command(host,"dotnet",DLL,*migration)
-            return exercise(host,db)
+            return scenario(host, db)
 
 
 if __name__ == "__main__":
@@ -115,9 +178,11 @@ if __name__ == "__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("--sql", type=Path)
     parser.add_argument("--migration-arg", action="append")
+    parser.add_argument("--exclusions", action="store_true", help="Run only the supplemental stale-ticket checks")
     args = parser.parse_args()
     try:
-        result = qualify(args.work.resolve(),args.archive,args.sql,args.migration_arg)
+        result = qualify(args.work.resolve(), args.archive, args.sql, args.migration_arg,
+                         scenario=exclusions if args.exclusions else exercise)
     except WrongObservation as error:
         result = error.result
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:

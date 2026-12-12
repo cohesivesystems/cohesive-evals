@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate true\ndotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\npython3 tests/pick_list.py\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj (in 78 ms).\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.38\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 97 ms).\n  1 of 2 projects are up-to-date for restore.\nOffline shipping transition checks passed.\nPick-list pages and inherited records passed PostgreSQL and HTTP verification.\n",
+    "stderr": ""
+  }
+]

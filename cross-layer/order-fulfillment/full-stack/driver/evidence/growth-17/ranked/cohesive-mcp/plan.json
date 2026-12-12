@@ -1,0 +1,262 @@
+{
+  "Query Text": "SELECT bounded_result.\"OrderId\", bounded_result.\"Priority\" FROM (SELECT \"PickListEntry_result\".\"PickListEntry__PickListEntry__OrderId\" AS \"OrderId\", \"PickListEntry_result\".\"PickListEntry__PickListEntry__Priority\" AS \"Priority\" FROM (SELECT \"PickListEntry_input\".\"GroupCoverage__Key__OrderId\" AS \"PickListEntry__PickListEntry__OrderId\", \"PickListEntry_input\".\"GroupCoverage__Key__Priority\" AS \"PickListEntry__PickListEntry__Priority\" FROM (SELECT \"filtered_rows__3\".\"GroupCoverage__Accepted\" AS \"GroupCoverage__Accepted\", \"filtered_rows__3\".\"GroupCoverage__Key__OrderId\" AS \"GroupCoverage__Key__OrderId\", \"filtered_rows__3\".\"GroupCoverage__Key__Priority\" AS \"GroupCoverage__Key__Priority\", \"filtered_rows__3\".\"GroupCoverage__Key__Remaining\" AS \"GroupCoverage__Key__Remaining\", \"filtered_rows__3\".\"GroupCoverage__Total\" AS \"GroupCoverage__Total\" FROM (SELECT (\"GroupCoverage_input\".\"PickCoverage__PickCoverage__OrderId\" COLLATE \"C\") AS \"GroupCoverage__Key__OrderId\", \"GroupCoverage_input\".\"PickCoverage__PickCoverage__Priority\" AS \"GroupCoverage__Key__Priority\", \"GroupCoverage_input\".\"PickCoverage__PickCoverage__Remaining\" AS \"GroupCoverage__Key__Remaining\", CAST(COALESCE(SUM(CAST(\"GroupCoverage_input\".\"PickCoverage__PickCoverage__Quantity\" AS numeric)), $1) AS bigint) AS \"GroupCoverage__Total\", COALESCE(BOOL_AND(\"GroupCoverage_input\".\"PickCoverage__PickCoverage__Covered\"), $2) AS \"GroupCoverage__Accepted\" FROM (SELECT \"PickCoverage_input\".\"PickDemand__OrderId\" AS \"PickCoverage__PickCoverage__OrderId\", \"PickCoverage_input\".\"PickDemand__Priority\" AS \"PickCoverage__PickCoverage__Priority\", \"PickCoverage_input\".\"PickDemand__Remaining\" AS \"PickCoverage__PickCoverage__Remaining\", \"PickCoverage_input\".\"PickDemand__Quantity\" AS \"PickCoverage__PickCoverage__Quantity\", (\"PickCoverage_input\".\"PickDemand__Quantity\" <= CAST((CASE WHEN (\"PickCoverage_input\".\"PickingStock__PickingStock__Location\" IS NULL) THEN $3 ELSE \"PickCoverage_input\".\"PickingStock__PickingStock__Units\" END) AS bigint)) AS \"PickCoverage__PickCoverage__Covered\", \"PickCoverage_input\".\"__presence__PickingStock\" AS \"__presence__PickingStock\" FROM (SELECT \"join_left_rows__3\".\"PickDemand__OrderId\" AS \"PickDemand__OrderId\", \"join_left_rows__3\".\"PickDemand__Location\" AS \"PickDemand__Location\", \"join_left_rows__3\".\"PickDemand__Priority\" AS \"PickDemand__Priority\", \"join_left_rows__3\".\"PickDemand__Remaining\" AS \"PickDemand__Remaining\", \"join_left_rows__3\".\"PickDemand__Sku\" AS \"PickDemand__Sku\", \"join_left_rows__3\".\"PickDemand__Quantity\" AS \"PickDemand__Quantity\", \"join_right_rows__3\".\"PickingStock__PickingStock__Sku\" AS \"PickingStock__PickingStock__Sku\", \"join_right_rows__3\".\"PickingStock__PickingStock__Units\" AS \"PickingStock__PickingStock__Units\", \"join_right_rows__3\".\"PickingStock__PickingStock__Location\" AS \"PickingStock__PickingStock__Location\", \"join_right_rows__3\".\"__presence__PickingStock\" AS \"__presence__PickingStock\" FROM (SELECT (\"PickDemand_input\".\"____OrderId\" COLLATE \"C\") AS \"PickDemand__OrderId\", (\"PickDemand_input\".\"____Location\" COLLATE \"C\") AS \"PickDemand__Location\", \"PickDemand_input\".\"____Priority\" AS \"PickDemand__Priority\", \"PickDemand_input\".\"____Remaining\" AS \"PickDemand__Remaining\", (\"PickDemand_input\".\"____Sku\" COLLATE \"C\") AS \"PickDemand__Sku\", CAST(COALESCE(SUM(CAST(CAST(\"PickDemand_input\".\"____Quantity\" AS bigint) AS numeric)), $4) AS bigint) AS \"PickDemand__Quantity\" FROM (SELECT \"_input\".\"PickTicket__PickTicket__OrderId\" AS \"____OrderId\", \"_input\".\"PickTicket__PickTicket__Location\" AS \"____Location\", \"_input\".\"PickTicket__PickTicket__Priority\" AS \"____Priority\", \"_input\".\"PickTicket__PickTicket__Remaining\" AS \"____Remaining\", \"_input\".\"PickingLine__PickingLine__Sku\" AS \"____Sku\", \"_input\".\"PickingLine__PickingLine__Quantity\" AS \"____Quantity\" FROM (SELECT \"join_left_rows__2\".\"PickTicket__PickTicket__OrderId\" AS \"PickTicket__PickTicket__OrderId\", \"join_left_rows__2\".\"PickTicket__PickTicket__Location\" AS \"PickTicket__PickTicket__Location\", \"join_left_rows__2\".\"PickTicket__PickTicket__Priority\" AS \"PickTicket__PickTicket__Priority\", \"join_left_rows__2\".\"PickTicket__PickTicket__Remaining\" AS \"PickTicket__PickTicket__Remaining\", \"join_right_rows__2\".\"PickingLine__PickingLine__Sku\" AS \"PickingLine__PickingLine__Sku\", \"join_right_rows__2\".\"PickingLine__PickingLine__OrderId\" AS \"PickingLine__PickingLine__OrderId\", \"join_right_rows__2\".\"PickingLine__PickingLine__Quantity\" AS \"PickingLine__PickingLine__Quantity\" FROM (SELECT \"PickTicket_input\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"PickTicket__PickTicket__OrderId\", \"PickTicket_input\".\"PickingAssignment__PickingAssignment__Location\" AS \"PickTicket__PickTicket__Location\", \"PickTicket_input\".\"PickingAssignment__PickingAssignment__Priority\" AS \"PickTicket__PickTicket__Priority\", \"PickTicket_input\".\"shape_entity_example_order__shape_entity_example_orde__e991d450\" AS \"PickTicket__PickTicket__Remaining\" FROM (SELECT \"join_left_rows\".\"PickingAssignment__PickingAssignment__OrderId\" AS \"PickingAssignment__PickingAssignment__OrderId\", \"join_left_rows\".\"PickingAssignment__PickingAssignment__Location\" AS \"PickingAssignment__PickingAssignment__Location\", \"join_left_rows\".\"PickingAssignment__PickingAssignment__Priority\" AS \"PickingAssignment__PickingAssignment__Priority\", \"join_right_rows\".\"shape_entity_example_order__shape_entity_example_orde__74789bd3\" AS \"shape_entity_example_order__shape_entity_example_orde__74789bd3\", \"join_right_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"join_right_rows\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"shape_entity_example_order__shape_entity_example_order__status\", \"join_right_rows\".\"shape_entity_example_order__shape_entity_example_orde__3a77494a\" AS \"shape_entity_example_order__shape_entity_example_orde__3a77494a\", \"join_right_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"join_right_rows\".\"shape_entity_example_order__shape_entity_example_orde__e991d450\" AS \"shape_entity_example_order__shape_entity_example_orde__e991d450\" FROM (SELECT \"filtered_rows\".\"PickingAssignment__PickingAssignment__Location\" AS \"PickingAssignment__PickingAssignment__Location\", \"filtered_rows\".\"PickingAssignment__PickingAssignment__OrderId\" AS \"PickingAssignment__PickingAssignment__OrderId\", \"filtered_rows\".\"PickingAssignment__PickingAssignment__Priority\" AS \"PickingAssignment__PickingAssignment__Priority\" FROM (SELECT \"picking_assignment\".\"order_id\" AS \"PickingAssignment__PickingAssignment__OrderId\", \"picking_assignment\".\"location\" AS \"PickingAssignment__PickingAssignment__Location\", \"picking_assignment\".\"priority\" AS \"PickingAssignment__PickingAssignment__Priority\" FROM \"public\".\"picking_assignment\" AS \"picking_assignment\") AS \"filtered_rows\" WHERE ((\"filtered_rows\".\"PickingAssignment__PickingAssignment__Location\" COLLATE \"C\") IS NOT DISTINCT FROM ($5 COLLATE \"C\"))) AS \"join_left_rows\" INNER JOIN (SELECT \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__3a77494a\" AS \"shape_entity_example_order__shape_entity_example_orde__3a77494a\", \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__e991d450\" AS \"shape_entity_example_order__shape_entity_example_orde__e991d450\", \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__74789bd3\" AS \"shape_entity_example_order__shape_entity_example_orde__74789bd3\", \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"shape_entity_example_order__shape_entity_example_order__status\" FROM (SELECT \"cohesive_orders\".\"shipping_hold\" AS \"shape_entity_example_order__shape_entity_example_orde__74789bd3\", \"cohesive_orders\".\"order_id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"cohesive_orders\".\"status\" AS \"shape_entity_example_order__shape_entity_example_order__status\", \"cohesive_orders\".\"released\" AS \"shape_entity_example_order__shape_entity_example_orde__3a77494a\", \"cohesive_orders\".\"partition_key\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"cohesive_orders\".\"remaining\" AS \"shape_entity_example_order__shape_entity_example_orde__e991d450\" FROM \"public\".\"cohesive_orders\" AS \"cohesive_orders\") AS \"filtered_rows__2\" WHERE (((((\"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" COLLATE \"C\") IS NOT DISTINCT FROM ($6 COLLATE \"C\")) AND ((\"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_order__status\" COLLATE \"C\") IS NOT DISTINCT FROM ($7 COLLATE \"C\"))) AND (\"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__e991d450\" > $8)) AND ((NOT \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__74789bd3\") OR (\"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__3a77494a\" >= \"filtered_rows__2\".\"shape_entity_example_order__shape_entity_example_orde__e991d450\")))) AS \"join_right_rows\" ON ((\"join_left_rows\".\"PickingAssignment__PickingAssignment__OrderId\" COLLATE \"C\") IS NOT DISTINCT FROM (\"join_right_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" COLLATE \"C\"))) AS \"PickTicket_input\") AS \"join_left_rows__2\" INNER JOIN (SELECT \"picking_line\".\"sku\" AS \"PickingLine__PickingLine__Sku\", \"picking_line\".\"order_id\" AS \"PickingLine__PickingLine__OrderId\", \"picking_line\".\"quantity\" AS \"PickingLine__PickingLine__Quantity\" FROM \"public\".\"picking_line\" AS \"picking_line\") AS \"join_right_rows__2\" ON ((\"join_left_rows__2\".\"PickTicket__PickTicket__OrderId\" COLLATE \"C\") IS NOT DISTINCT FROM (\"join_right_rows__2\".\"PickingLine__PickingLine__OrderId\" COLLATE \"C\"))) AS \"_input\") AS \"PickDemand_input\" GROUP BY (\"PickDemand_input\".\"____OrderId\" COLLATE \"C\"), (\"PickDemand_input\".\"____Location\" COLLATE \"C\"), \"PickDemand_input\".\"____Priority\", \"PickDemand_input\".\"____Remaining\", (\"PickDemand_input\".\"____Sku\" COLLATE \"C\")) AS \"join_left_rows__3\" LEFT JOIN (SELECT \"outer_rows\".\"PickingStock__PickingStock__Location\" AS \"PickingStock__PickingStock__Location\", \"outer_rows\".\"PickingStock__PickingStock__Sku\" AS \"PickingStock__PickingStock__Sku\", \"outer_rows\".\"PickingStock__PickingStock__Units\" AS \"PickingStock__PickingStock__Units\", $9 AS \"__presence__PickingStock\" FROM (SELECT \"picking_stock\".\"sku\" AS \"PickingStock__PickingStock__Sku\", \"picking_stock\".\"units\" AS \"PickingStock__PickingStock__Units\", \"picking_stock\".\"location\" AS \"PickingStock__PickingStock__Location\" FROM \"public\".\"picking_stock\" AS \"picking_stock\") AS \"outer_rows\") AS \"join_right_rows__3\" ON (((\"join_left_rows__3\".\"PickDemand__Location\" COLLATE \"C\") IS NOT DISTINCT FROM (\"join_right_rows__3\".\"PickingStock__PickingStock__Location\" COLLATE \"C\")) AND ((\"join_left_rows__3\".\"PickDemand__Sku\" COLLATE \"C\") IS NOT DISTINCT FROM (\"join_right_rows__3\".\"PickingStock__PickingStock__Sku\" COLLATE \"C\")))) AS \"PickCoverage_input\") AS \"GroupCoverage_input\" GROUP BY (\"GroupCoverage_input\".\"PickCoverage__PickCoverage__OrderId\" COLLATE \"C\"), \"GroupCoverage_input\".\"PickCoverage__PickCoverage__Priority\", \"GroupCoverage_input\".\"PickCoverage__PickCoverage__Remaining\") AS \"filtered_rows__3\" WHERE (\"filtered_rows__3\".\"GroupCoverage__Accepted\" AND (\"filtered_rows__3\".\"GroupCoverage__Total\" IS NOT DISTINCT FROM CAST(\"filtered_rows__3\".\"GroupCoverage__Key__Remaining\" AS bigint)))) AS \"PickListEntry_input\") AS \"PickListEntry_result\") AS bounded_result LIMIT $10",
+  "Query Parameters": "$1 = '0', $2 = 't', $3 = '0', $4 = '0', $5 = 'A', $6 = 'local', $7 = 'Packed', $8 = '0', $9 = 't', $10 = '2147483647'",
+  "Plan": {
+    "Node Type": "Limit",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 68.72,
+    "Total Cost": 112.57,
+    "Plan Rows": 1,
+    "Plan Width": 36,
+    "Actual Rows": 104,
+    "Actual Loops": 1,
+    "Plans": [
+      {
+        "Node Type": "Subquery Scan",
+        "Parent Relationship": "Outer",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Alias": "filtered_rows__3",
+        "Startup Cost": 68.72,
+        "Total Cost": 112.57,
+        "Plan Rows": 1,
+        "Plan Width": 36,
+        "Actual Rows": 104,
+        "Actual Loops": 1,
+        "Plans": [
+          {
+            "Node Type": "Aggregate",
+            "Strategy": "Sorted",
+            "Partial Mode": "Simple",
+            "Parent Relationship": "Subquery",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Startup Cost": 68.72,
+            "Total Cost": 112.56,
+            "Plan Rows": 1,
+            "Plan Width": 49,
+            "Actual Rows": 104,
+            "Actual Loops": 1,
+            "Group Key": [
+              "cohesive_orders.order_id",
+              "picking_assignment.priority",
+              "cohesive_orders.remaining"
+            ],
+            "Filter": "(COALESCE(bool_and((((COALESCE(sum(((picking_line.quantity)::bigint)::numeric), '0'::numeric))::bigint) <= (CASE WHEN (picking_stock.location IS NULL) THEN 0 ELSE picking_stock.units END)::bigint)), true) AND (NOT ((COALESCE(sum((((COALESCE(sum(((picking_line.quantity)::bigint)::numeric), '0'::numeric))::bigint))::numeric), '0'::numeric))::bigint IS DISTINCT FROM (cohesive_orders.remaining)::bigint)))",
+            "Rows Removed by Filter": 0,
+            "Plans": [
+              {
+                "Node Type": "Incremental Sort",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Startup Cost": 68.72,
+                "Total Cost": 112.44,
+                "Plan Rows": 3,
+                "Plan Width": 84,
+                "Actual Rows": 104,
+                "Actual Loops": 1,
+                "Sort Key": [
+                  "cohesive_orders.order_id COLLATE \"C\"",
+                  "picking_assignment.priority",
+                  "cohesive_orders.remaining"
+                ],
+                "Presorted Key": [
+                  "cohesive_orders.order_id"
+                ],
+                "Full-sort Groups": {
+                  "Group Count": 4,
+                  "Sort Methods Used": [
+                    "quicksort"
+                  ],
+                  "Sort Space Memory": {
+                    "Average Sort Space Used": 26,
+                    "Peak Sort Space Used": 26
+                  }
+                },
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Parent Relationship": "Outer",
+                    "Parallel Aware": false,
+                    "Async Capable": false,
+                    "Join Type": "Left",
+                    "Startup Cost": 46.91,
+                    "Total Cost": 112.31,
+                    "Plan Rows": 3,
+                    "Plan Width": 84,
+                    "Actual Rows": 104,
+                    "Actual Loops": 1,
+                    "Inner Unique": false,
+                    "Join Filter": "((NOT (((picking_assignment.location)::text) IS DISTINCT FROM (picking_stock.location)::text)) AND (NOT (((picking_line.sku)::text) IS DISTINCT FROM (picking_stock.sku)::text)))",
+                    "Rows Removed by Join Filter": 104,
+                    "Plans": [
+                      {
+                        "Node Type": "Aggregate",
+                        "Strategy": "Sorted",
+                        "Partial Mode": "Simple",
+                        "Parent Relationship": "Outer",
+                        "Parallel Aware": false,
+                        "Async Capable": false,
+                        "Startup Cost": 46.91,
+                        "Total Cost": 47.03,
+                        "Plan Rows": 3,
+                        "Plan Width": 112,
+                        "Actual Rows": 104,
+                        "Actual Loops": 1,
+                        "Group Key": [
+                          "cohesive_orders.order_id",
+                          "((picking_assignment.location)::text)",
+                          "picking_assignment.priority",
+                          "cohesive_orders.remaining",
+                          "((picking_line.sku)::text)"
+                        ],
+                        "Plans": [
+                          {
+                            "Node Type": "Sort",
+                            "Parent Relationship": "Outer",
+                            "Parallel Aware": false,
+                            "Async Capable": false,
+                            "Startup Cost": 46.91,
+                            "Total Cost": 46.92,
+                            "Plan Rows": 3,
+                            "Plan Width": 108,
+                            "Actual Rows": 208,
+                            "Actual Loops": 1,
+                            "Sort Key": [
+                              "cohesive_orders.order_id COLLATE \"C\"",
+                              "((picking_assignment.location)::text) COLLATE \"C\"",
+                              "picking_assignment.priority",
+                              "cohesive_orders.remaining",
+                              "((picking_line.sku)::text) COLLATE \"C\""
+                            ],
+                            "Sort Method": "quicksort",
+                            "Sort Space Used": 33,
+                            "Sort Space Type": "Memory",
+                            "Plans": [
+                              {
+                                "Node Type": "Nested Loop",
+                                "Parent Relationship": "Outer",
+                                "Parallel Aware": false,
+                                "Async Capable": false,
+                                "Join Type": "Inner",
+                                "Startup Cost": 0.0,
+                                "Total Cost": 46.89,
+                                "Plan Rows": 3,
+                                "Plan Width": 108,
+                                "Actual Rows": 208,
+                                "Actual Loops": 1,
+                                "Inner Unique": false,
+                                "Join Filter": "(NOT (cohesive_orders.order_id IS DISTINCT FROM (picking_line.order_id)::text))",
+                                "Rows Removed by Join Filter": 24752,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Nested Loop",
+                                    "Parent Relationship": "Outer",
+                                    "Parallel Aware": false,
+                                    "Async Capable": false,
+                                    "Join Type": "Inner",
+                                    "Startup Cost": 0.0,
+                                    "Total Cost": 22.71,
+                                    "Plan Rows": 1,
+                                    "Plan Width": 72,
+                                    "Actual Rows": 104,
+                                    "Actual Loops": 1,
+                                    "Inner Unique": false,
+                                    "Join Filter": "(NOT ((picking_assignment.order_id)::text IS DISTINCT FROM cohesive_orders.order_id))",
+                                    "Rows Removed by Join Filter": 12376,
+                                    "Plans": [
+                                      {
+                                        "Node Type": "Seq Scan",
+                                        "Parent Relationship": "Outer",
+                                        "Parallel Aware": false,
+                                        "Async Capable": false,
+                                        "Relation Name": "cohesive_orders",
+                                        "Alias": "cohesive_orders",
+                                        "Startup Cost": 0.0,
+                                        "Total Cost": 2.04,
+                                        "Plan Rows": 1,
+                                        "Plan Width": 36,
+                                        "Actual Rows": 120,
+                                        "Actual Loops": 1,
+                                        "Filter": "((NOT ((partition_key)::text IS DISTINCT FROM 'local'::text COLLATE \"C\")) AND (NOT ((status)::text IS DISTINCT FROM 'Packed'::text COLLATE \"C\")) AND (remaining > 0) AND ((NOT shipping_hold) OR (released >= remaining)))",
+                                        "Rows Removed by Filter": 1
+                                      },
+                                      {
+                                        "Node Type": "Seq Scan",
+                                        "Parent Relationship": "Inner",
+                                        "Parallel Aware": false,
+                                        "Async Capable": false,
+                                        "Relation Name": "picking_assignment",
+                                        "Alias": "picking_assignment",
+                                        "Startup Cost": 0.0,
+                                        "Total Cost": 20.62,
+                                        "Plan Rows": 4,
+                                        "Plan Width": 68,
+                                        "Actual Rows": 104,
+                                        "Actual Loops": 120,
+                                        "Filter": "(NOT ((location)::text IS DISTINCT FROM 'A'::text COLLATE \"C\"))",
+                                        "Rows Removed by Filter": 16
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "Node Type": "Seq Scan",
+                                    "Parent Relationship": "Inner",
+                                    "Parallel Aware": false,
+                                    "Async Capable": false,
+                                    "Relation Name": "picking_line",
+                                    "Alias": "picking_line",
+                                    "Startup Cost": 0.0,
+                                    "Total Cost": 16.3,
+                                    "Plan Rows": 630,
+                                    "Plan Width": 68,
+                                    "Actual Rows": 240,
+                                    "Actual Loops": 104
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "Node Type": "Materialize",
+                        "Parent Relationship": "Inner",
+                        "Parallel Aware": false,
+                        "Async Capable": false,
+                        "Startup Cost": 0.0,
+                        "Total Cost": 22.75,
+                        "Plan Rows": 850,
+                        "Plan Width": 68,
+                        "Actual Rows": 2,
+                        "Actual Loops": 104,
+                        "Plans": [
+                          {
+                            "Node Type": "Seq Scan",
+                            "Parent Relationship": "Outer",
+                            "Parallel Aware": false,
+                            "Async Capable": false,
+                            "Relation Name": "picking_stock",
+                            "Alias": "picking_stock",
+                            "Startup Cost": 0.0,
+                            "Total Cost": 18.5,
+                            "Plan Rows": 850,
+                            "Plan Width": 68,
+                            "Actual Rows": 2,
+                            "Actual Loops": 1
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

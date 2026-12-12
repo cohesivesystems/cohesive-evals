@@ -76,8 +76,21 @@ async def socket_bridge(container, reader, writer):
         await terminate(proc)
 
 
+def expected_inventory(mcp, sdk_lookup=False, pinned_tools=None):
+    """Use the exact precommitted inventory, retaining the older optional sdk tool for unpinned runs."""
+    if not mcp:
+        return {}
+    if pinned_tools is not None:
+        if sdk_lookup or not pinned_tools or pinned_tools != sorted(set(pinned_tools)):
+            raise ValueError("Expected one sorted, unique MCP inventory")
+        return {"cohesive": pinned_tools}
+    tools = ["check", "compare", "compatibility", "impact", "inspect", "learn", "references", "resolve", "workspace"]
+    return {"cohesive": sorted([*tools, "sdk"]) if sdk_lookup else tools}
+
+
 @asynccontextmanager
-async def controller(work, binary, model, mcp, *, writable=False, extra_args=(), image=SDK):
+async def controller(work, binary, model, mcp, *, writable=False, extra_args=(), image=SDK, sdk_lookup=False,
+                     pinned_tools=None):
     """Yield a capability-checked controller bound exclusively to the participant container."""
     container = "order-author-" + secrets.token_hex(6)
     token = secrets.token_urlsafe(32)
@@ -109,8 +122,7 @@ async def controller(work, binary, model, mcp, *, writable=False, extra_args=(),
         status = await rpc(app, 4, "mcpServerStatus/list", dict(threadId=thread, limit=100))
         exposed = {s["name"]: sorted(s["tools"]) for s in status["data"]
                    if s["tools"] or s.get("resources") or s.get("resourceTemplates")}
-        expected = {"cohesive": ["check", "compare", "compatibility", "impact", "inspect", "learn",
-                                 "references", "resolve", "workspace"]} if mcp else {}
+        expected = expected_inventory(bool(mcp), sdk_lookup, pinned_tools)
         if exposed != expected or status.get("nextCursor"):
             raise RuntimeError("Controller capability inventory did not match the arm")
         yield app, container, thread, env, exposed

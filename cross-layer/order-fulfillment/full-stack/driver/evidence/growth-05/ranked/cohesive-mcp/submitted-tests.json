@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\n\n(\n    set -eu\n    source_db=$(psql -XAt -c 'select current_database()')\n    test_db=pick_list_verify_$$\n    createdb -T \"$source_db\" \"$test_db\"\n    trap 'dropdb \"$test_db\"' EXIT\n    export PGDATABASE=\"$test_db\"\n    export ConnectionStrings__Orders=\"$ConnectionStrings__Orders;Database=$test_db\"\n    psql -X -v ON_ERROR_STOP=1 -f migrations/001-pick-list.sql\n    python3 tests/pick-list.py\n)\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 74 ms).\n  1 of 2 projects are up-to-date for restore.\nShipping transition checks passed.\nBEGIN\nCREATE VIEW\nCOMMIT\nPick list integration checks passed.\n",
+    "stderr": ""
+  }
+]

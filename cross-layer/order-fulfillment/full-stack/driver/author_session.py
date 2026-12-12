@@ -16,6 +16,7 @@ from agent_calibration import controller, rpc
 from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
 from budget import CALIBRATION, GROWTH, ORIGINAL, USAGE_EVENT, Meter, token_update
 from participant import SDK, files
+from sdk_release import checked
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
 from reservation_partner import vendor
@@ -147,10 +148,33 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
             record(output / "broker-records.json", records(kafka))
 
 
+def check_server(launch, pins):
+    """Reject changed MCP assets or container options, allowing local bind sources to move."""
+    server = launch["mcpServers"]["cohesive"]
+    args = server["args"]
+    options = [server["command"], *[
+        value.split(":", 1)[1] if value.startswith("/") and ":/" in value else value
+        for value in args
+    ]]
+    if options != pins["containerOptions"]:
+        raise ValueError("Unpinned MCP launch options")
+    mount, = [arg.removesuffix(":/tool:ro") for arg in args if arg.endswith(":/tool:ro")]
+    assets = json.dumps(files(Path(mount)), sort_keys=True).encode()
+    if hashlib.sha256(assets).hexdigest() != pins["serverTreeSha256"]:
+        raise ValueError("Unpinned MCP server files")
+
+
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
-                 policy=ORIGINAL, author_image=None):
+                 policy=ORIGINAL, author_image=None, sdk_lookup=False, dispatch_pins=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    pinned_tools = None
+    if dispatch_pins is not None:
+        pins = json.loads(dispatch_pins.read_bytes())
+        checked(binary, pins["execServer"])
+        pinned_tools = pins.get("tools")
+    if sdk_lookup and arm != "cohesive-mcp":
+        raise ValueError("SDK lookup requires the MCP arm")
     if expiry and not partner:
         raise ValueError("Partner expiry requires the reservation partner")
     if stage:
@@ -215,20 +239,27 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
         published = output / "published"
         await asyncio.to_thread(refresh, work, template, published)
         mcp = output / "mcp.json"
-        record(mcp, server_manifest(work, template, published, base))
+        launch = server_manifest(work, template, published, base)
+        if dispatch_pins is not None:
+            check_server(launch, pins)
+        record(mcp, launch)
         extra.extend(["-v", f"{controls}:/semantic-refresh"])
         packet += """
 Semantic MCP tools inspect this application's model. After editing the model, run
 touch /semantic-refresh/request and wait for that request file to disappear. Then read
 /semantic-refresh/result and check for Ready before inspecting the new snapshot.
 """
-        watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=policy.limit,
            tokenPolicy=policy.name, **environment,
            packet=packet, databaseSha256=digest, source=manifest,
            controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
+    if dispatch_pins is not None:
+        checked(output / "dispatch.json", pins["dispatchSha256"][arm])
+    if mcp is not None:
+        watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     try:
-        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra, image=image) as (app, container, thread, env, exposed):
+        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra,
+                              image=image, sdk_lookup=sdk_lookup, pinned_tools=pinned_tools) as (app, container, thread, env, exposed):
             paused = False
             try:
                 with session_services(
@@ -268,7 +299,9 @@ if __name__ == "__main__":
     for name in ("roots", "binary", "output", "template", "base"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--stage", type=Path)
+    parser.add_argument("--dispatch-pins", type=Path, help="Verify execution server and dispatch hashes before inference")
     parser.add_argument("--author-image", help="Local image ID from the prepared checkpoint")
+    parser.add_argument("--sdk-lookup", action="store_true", help="Require the additional read-only sdk tool")
     parser.add_argument("--warehouse-search", action="store_true")
     parser.add_argument("--cosmos-tool", type=Path)
     parser.add_argument("--reservation-partner", action="store_true")
@@ -285,7 +318,8 @@ if __name__ == "__main__":
     asyncio.run(author(
         args.arm, args.roots.resolve(), args.binary.resolve(), args.output.resolve(),
         args.template.resolve(), args.base.resolve(),
-        policy=args.policy, author_image=args.author_image,
+        dispatch_pins=args.dispatch_pins, policy=args.policy, author_image=args.author_image,
+        sdk_lookup=args.sdk_lookup,
         cosmos_tool=args.cosmos_tool.resolve() if args.cosmos_tool else None,
         stage=args.stage.resolve() if args.stage else None,
         search=args.warehouse_search, partner=args.reservation_partner,

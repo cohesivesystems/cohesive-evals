@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --locked-mode\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\ndotnet build src/Fulfillment.Application --no-restore\ncreatedb --template=\"$PGDATABASE\" orders_pick_verify\n(\n  export PGDATABASE=orders_pick_verify\n  export ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_pick_verify\"\n  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only &&\n    python3 tests/verify-pick-list.py\n)\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  All projects are up-to-date for restore.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.33\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 72 ms).\n  1 of 2 projects are up-to-date for restore.\nGenerated release and shipping checks passed.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.27\nComplete pick-list pages, committed changes, restart, and inherited records verified.\n",
+    "stderr": ""
+  }
+]
