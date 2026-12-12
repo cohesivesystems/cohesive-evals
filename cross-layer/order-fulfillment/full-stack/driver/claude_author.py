@@ -1,0 +1,128 @@
+"""Run a pinned Claude Code participant using only the offline Docker shell."""
+import asyncio
+from contextlib import asynccontextmanager
+import json
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import tempfile
+
+from agent_calibration import participant_command
+from budget import Meter, USAGE_EVENT
+
+MODEL = "claude-sonnet-5-5"
+VERSION = "2.1.346 (Claude Code)"
+TOOL = "mcp__participant__shell"
+
+
+def invocation(container):
+    """Disable inherited tools, commands and settings and explicitly admit the participant shell."""
+    server = dict(command=shutil.which("uv"), args=[
+        "run", "--offline", "--no-project", "--python", "python3.13", "--with", "mcp==1.30.0",
+        "python", "-I", str(Path(__file__).with_name("claude_shell.py").resolve()), container])
+    config = json.dumps(dict(mcpServers=dict(participant=server)))
+    return ["claude", "-p", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", config,
+            "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+            "--model", MODEL, "--allowedTools", TOOL, "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages"]
+
+
+@asynccontextmanager
+async def controller(work, binary, model, mcp, *, writable, extra_args, image):
+    """Keep Claude credentials on the host and mount only the staged work in Docker."""
+    if mcp or model != MODEL:
+        raise ValueError("Only shell-only Claude sessions are supported")
+    name = "order-author-" + secrets.token_hex(6)
+    launch = participant_command(name, work, image, writable, extra_args)
+    subprocess.run([*launch, "sleep", "infinity"], check=True, stdout=subprocess.DEVNULL)
+    try:
+        yield None, name, None, None, {"participant": ["shell"]}
+    finally:
+        subprocess.run(["docker", "stop", "-t", "1", name], check=True, stdout=subprocess.DEVNULL)
+
+
+def counts(raw):
+    """Count cache creation as new input and only cache reads as already cached."""
+    fresh, writes, reads, output = (raw[k] for k in (
+        "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+    if any(type(n) is not int or n < 0 for n in (fresh, writes, reads, output)):
+        raise ValueError("Invalid Claude usage")
+    inputs = fresh + writes + reads
+    return dict(inputTokens=inputs, cachedInputTokens=reads, cacheWriteInputTokens=writes,
+                outputTokens=output, totalTokens=inputs + output)
+
+
+def admit(event):
+    """Reject unexpected host tools, servers or model selection before accepting a trial."""
+    servers = [(s["name"], s["status"]) for s in event["mcp_servers"]]
+    if (event["tools"] != [TOOL] or servers != [("participant", "connected")]
+            or event["model"] != MODEL):
+        raise RuntimeError("Unexpected Claude capabilities or model")
+
+
+async def stream(process, meter, log):
+    """Meter each completed API response once, excluding streamed text and private content."""
+    ready = False
+    pending = None
+    calls = 0
+    async for line in process.stdout:
+        item = json.loads(line)
+        kind = item["type"]
+        if kind == "system" and item.get("subtype") == "init":
+            admit(item)
+            ready = True
+        elif kind == "stream_event":
+            event = item["event"]
+            if event["type"] == "message_start":
+                if not ready or pending is not None or event["message"]["model"] != MODEL:
+                    raise RuntimeError("Unexpected Claude message start")
+                pending = event["message"]["usage"].copy()
+            elif event["type"] == "message_delta":
+                pending.update(event["usage"])
+            elif event["type"] == "message_stop":
+                delta = counts(pending)
+                pending = None
+                total = {k: (meter.usage or {}).get(k, 0) + v for k, v in delta.items()}
+                crossed = meter.update(total, delta)
+                log.write(json.dumps(dict(method=USAGE_EVENT, params=dict(tokenUsage=dict(
+                    total=total, last=delta)))) + "\n")
+                if crossed:
+                    return "token-budget"
+        elif kind == "user" and "tool_use_result" in item:
+            result = item["tool_use_result"]
+            if not isinstance(result, dict) or "structuredContent" not in result:
+                raise RuntimeError("Claude shell transport failed")
+            code = int(result["structuredContent"]["result"].splitlines()[0].removeprefix("Exit "))
+            calls += 1
+            log.write(json.dumps(dict(method="item/completed", params=dict(item=dict(
+                type="commandExecution", exitCode=code, status="completed")))) + "\n")
+        elif kind == "result":
+            if item["is_error"] or item.get("permission_denials") or not calls:
+                raise RuntimeError(f"Claude provider or tool failure: {item.get('subtype')}")
+            if pending or list(item["modelUsage"]) != [MODEL] or counts(item["usage"]) != meter.usage:
+                raise ValueError("Claude final usage or model differs from stream")
+            return "completed"
+    raise RuntimeError("Claude exited without a result")
+
+
+async def run(container, packet, output, policy, seconds):
+    """Bound one nonpersistent turn and persist only usage and command outcomes."""
+    meter = Meter(policy)
+    clock = asyncio.get_running_loop().time
+    start = clock()
+    with tempfile.TemporaryDirectory() as tmp, (output / "events.jsonl").open("x", buffering=1) as log:
+        process = await asyncio.create_subprocess_exec(
+            *invocation(container), "--", packet, cwd=tmp, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, limit=16777216)
+        try:
+            async with asyncio.timeout_at(start + seconds):
+                stop = await stream(process, meter, log)
+        except TimeoutError:
+            stop = "wall-budget"
+        finally:
+            if process.returncode is None:
+                process.kill()
+            await process.communicate()
+        log.write(json.dumps(dict(method="turn/completed", params=dict(turn=dict(status=stop)))) + "\n")
+    return dict(stop=stop, usage=meter.usage, budget=meter.summary(), elapsedSeconds=round(clock()-start, 3))

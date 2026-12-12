@@ -178,7 +178,7 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
 async def author(arm, roots, binary, output, template, base, stage=None, search=False,
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, node_image=None, node_task=None,
-                 dotnet_test_instructions="You may use executable .NET test\nprojects."):
+                 dotnet_test_instructions="You may use executable .NET test\nprojects.", claude=False):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
         raise ValueError("Node preview requires a TypeScript condition")
@@ -268,23 +268,36 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
 /semantic-refresh/result and check for Ready before inspecting the new snapshot.
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
-    record(output / "dispatch.json", dict(arm=arm, model=MODEL, seconds=SECONDS, tokens=policy.limit,
+    launch, model = controller, MODEL
+    if claude:
+        import claude_author
+
+        launch, model = claude_author.controller, claude_author.MODEL
+        version = subprocess.check_output(["claude", "--version"], text=True).strip()
+        if version != claude_author.VERSION:
+            raise ValueError("Claude Code version differs from the admitted version")
+    else:
+        version = subprocess.check_output(["codex", "--version"], text=True).strip()
+    record(output / "dispatch.json", dict(arm=arm, model=model, seconds=SECONDS, tokens=policy.limit,
            tokenPolicy=policy.name, **environment,
            packet=packet, databaseSha256=digest, source=manifest,
-           controller=subprocess.check_output(["codex", "--version"], text=True).strip()))
+           controller=version))
     try:
-        async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra, image=image) as (app, container, thread, env, exposed):
+        async with launch(work, binary, model, mcp, writable=True, extra_args=extra, image=image) as (app, container, thread, env, exposed):
             paused = False
             try:
                 with session_services(
                     container, archive, digest, output, checkpoint, search=search, partner=partner,
                     expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,
                 ):
-                    start = asyncio.get_running_loop().time()
-                    result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
-                        sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
-                        input=[dict(type="text", text=packet, text_elements=[])]))
-                    report = await observe(app, thread, result["turn"]["id"], output, start, policy)
+                    if claude:
+                        report = await claude_author.run(container, packet, output, policy, SECONDS)
+                    else:
+                        start = asyncio.get_running_loop().time()
+                        result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
+                            sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
+                            input=[dict(type="text", text=packet, text_elements=[])]))
+                        report = await observe(app, thread, result["turn"]["id"], output, start, policy)
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                     subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                     paused = True

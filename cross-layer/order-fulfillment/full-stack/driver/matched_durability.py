@@ -212,7 +212,7 @@ OBSERVER_RUNTIME = replace(DOTNET, program=(
     "dotnet", f"{OBSERVER_PROJECT}/bin/Debug/net10.0/Fulfillment.TestHost.dll"))
 
 
-def prepare_observer(root, *, core_replay=False):
+def prepare_observer(root, *, core_replay=False, historical=False):
     """Recreate the pilot observer with the updated test host lock and return its source hashes."""
     original = DURABLE / "pilot/cohesive/overlay" / OBSERVER_PROJECT
     target = root / OBSERVER_PROJECT
@@ -224,6 +224,9 @@ def prepare_observer(root, *, core_replay=False):
     if core_replay:
         subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
                         str(CORE_REPLAY / "core.patch")], cwd=root, check=True)
+    if not historical:
+        subprocess.run(["git", "apply", "--unidiff-zero", str(DURABLE / "claude-01/observer.patch")],
+                       cwd=root, check=True)
     return files(root)
 
 
@@ -322,6 +325,14 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
 
     stage = output / "stage"
     dispatch = read_json(output / "session/dispatch.json")
+    if arm in DOTNET_ARMS:
+        import claude_author
+
+        if binary == Path("claude"):
+            if (dispatch["controller"], dispatch["model"]) != (claude_author.VERSION, claude_author.MODEL):
+                raise ValueError("Claude controller or model differs from the pilot")
+        elif dispatch["controller"].endswith("(Claude Code)"):
+            raise ValueError("Use claude to grade a Claude dispatch")
     expected = observer_packet() if observer else packet(arm)
     if (not dispatch["packet"].startswith(POLICY.prompt(expected)) or dispatch["tokens"] != POLICY.limit
             or dispatch.get("temporalImage") != temporal_image):
@@ -343,7 +354,7 @@ def main():
     """Stage one condition in an unused directory and run a single metered turn."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=[*ARMS, *DOTNET_ARMS])
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("binary", type=Path, help="Codex exec server, or the literal claude for Claude Code")
     parser.add_argument("output", type=Path)
     parser.add_argument("--temporal-image")
     parser.add_argument("--package-guides", action="store_true", help="Cohesive guide discovery diagnostic")
@@ -353,6 +364,9 @@ def main():
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
     arm = args.arm
+    claude = args.binary == Path("claude")
+    if claude and arm not in DOTNET_ARMS:
+        parser.error("Claude pilot supports only matched .NET arms")
     output = args.output.resolve()
     if bool(args.temporal_image) != (arm == "conventional-typescript"):
         parser.error("Only the Temporal condition requires --temporal-image")
@@ -389,7 +403,7 @@ def main():
     (stage / "task.md").write_text(observer_packet() if args.observer else packet(arm))
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
                        None, None, stage=stage, policy=POLICY, node_image=image,
-                       dotnet_test_instructions=test_instructions()))
+                       dotnet_test_instructions=test_instructions(), claude=claude))
 
 
 if __name__ == "__main__":

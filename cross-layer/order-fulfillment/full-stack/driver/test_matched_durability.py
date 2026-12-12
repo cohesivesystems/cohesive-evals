@@ -10,6 +10,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
+import claude_author
 from author_typescript import Meter, token_updates
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
@@ -220,7 +221,7 @@ class MatchedTests(unittest.TestCase):
         """Require the same pilot observer on both runs with physical evidence for each interruption."""
         folder = DURABLE / "observer-01"
         with tempfile.TemporaryDirectory() as tmp:
-            expected = prepare_observer(Path(tmp))
+            expected = prepare_observer(Path(tmp), historical=True)
         inputs = read_json(DURABLE / "retention-01/guided/build-manifest.json")["inputs"]
         self.assertEqual(expected, {k: v for k, v in inputs.items() if k.startswith("tests/Fulfillment.TestHost/")})
         source = read_json(folder / "run/dispatch.json")["source"]
@@ -244,8 +245,8 @@ class MatchedTests(unittest.TestCase):
         folder = DURABLE / "observer-01/replay"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            original = prepare_observer(root / "original")
-            updated = prepare_observer(root / "updated", core_replay=True)
+            original = prepare_observer(root / "original", historical=True)
+            updated = prepare_observer(root / "updated", core_replay=True, historical=True)
             self.assertEqual([key for key in updated if original[key] != updated[key]],
                              ["tests/Fulfillment.TestHost/packages.lock.json"])
             work = root / "work"
@@ -279,7 +280,7 @@ class MatchedTests(unittest.TestCase):
             self.assertTrue(all(case["kind"] == "passed" for case in grade["cases"]))
 
     def test_fixed_core_authors(self):
-        """Only the test instructions change between fixed-core observer and contract runs."""
+        """Check fixed-core dispatches with the declared changes in instructions and author."""
         folder = DURABLE / "observer-02"
         prior = DURABLE / "observer-01"
         expected = read_json(prior / "run/dispatch.json")
@@ -295,12 +296,18 @@ class MatchedTests(unittest.TestCase):
             source[f"docs/{package.stem}.md"] = hashlib.sha256(archive.read("README.md")).hexdigest()
         observer = read_json(prior / "replay/author.json")["observer"]
         revised = expected["packet"].replace("You may use executable .NET test\nprojects.", recovery_instructions())
-        for run in (folder / "a", folder / "b", DURABLE / "test-contract-01/run"):
+        contract = dict(expected, packet=revised)
+        claude = DURABLE / "claude-01/run"
+        for run in (folder / "a", folder / "b", DURABLE / "test-contract-01/run", claude):
             with self.subTest(run=run), tempfile.TemporaryDirectory() as tmp:
                 dispatch = read_json(run / "dispatch.json")
                 legacy = run.parent == folder
                 self.assertEqual(legacy_test_packet(dispatch["packet"]), legacy)
-                self.assertEqual(dispatch, expected if legacy else dict(expected, packet=revised))
+                if run == claude:
+                    self.assertEqual(dispatch, dict(contract, model=claude_author.MODEL, controller=claude_author.VERSION))
+                    self.assertEqual(read_json(run / "session.json")["tools"], {"participant": ["shell"]})
+                else:
+                    self.assertEqual(dispatch, expected if legacy else contract)
                 work = Path(tmp) / "work"
                 with patch("matched_durability.stage_packages"):
                     dotnet_inputs("cohesive", work, retention=True)
@@ -313,6 +320,31 @@ class MatchedTests(unittest.TestCase):
                 if grade["kind"] in ("passed", "behavior"):
                     self.assertEqual(grade["observer"], observer)
                     self.assertRegex(grade["applicationSha256"], "^[a-f0-9]{64}$")
+
+    def test_paired_observer_replay(self):
+        """Tie both regrades to unchanged submissions and the same corrected observer."""
+        folder = DURABLE / "claude-01"
+        first = read_json(folder / "run/grade.json")
+        self.assertEqual((first["kind"], first["point"]), ("startup", "before-admission-commit"))
+        self.assertIn("Sequence contains more than one matching element", first["detail"])
+        with tempfile.TemporaryDirectory() as tmp:
+            observer = prepare_observer(Path(tmp), core_replay=True)
+        original = read_json(DURABLE / "test-contract-01/run/grade.json")
+        self.assertEqual([k for k in observer if original["observer"][k] != observer[k]],
+                         ["tests/Fulfillment.TestHost/Program.cs"])
+        for name, run in (("claude", folder / "run"), ("gpt", DURABLE / "test-contract-01/run")):
+            with self.subTest(name=name):
+                replay = read_json(folder / f"{name}.json")
+                self.assertEqual(replay["patchSha256"], sha(run / "submission.patch"))
+                self.assertEqual(replay["tests"], read_json(run / "tests.json"))
+                self.assertEqual(replay["tests"]["kind"], "passed")
+                grade = replay["grade"]
+                self.assertEqual(grade["observer"], observer)
+                self.assertEqual([c["point"] for c in grade["cases"]], [*recovery.protocol.POINTS, "capacity"])
+                self.assertTrue(all(c["kind"] == "passed" for c in grade["cases"]))
+                for case in grade["cases"]:
+                    if case["point"] not in ("none", "capacity"):
+                        self.assertIn("barrier", case)
 
     def test_contract_trial(self):
         """Verify the archived suite ran under the stated command alongside the independent cases."""
