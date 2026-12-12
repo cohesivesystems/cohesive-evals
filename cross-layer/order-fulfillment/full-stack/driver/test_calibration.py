@@ -51,7 +51,9 @@ class ReplayTests(unittest.TestCase):
 
         item = dict(arguments=dict(symbol="ReadTable", limit=1), status="completed")
         page = dict(items=[dict(version="v")], related=[dict(version="v", signature="Bindings.ReadTables()")])
-        observed = lookup_measurement(item, dict(result=page), "v")
+        observed = lookup_measurement(item, dict(result=page, changedInputs=["App.cs"]), "v")
+        self.assertEqual(observed["changedInputs"], ["App.cs"])
+        self.assertNotIn("changedInputs", lookup_measurement(item, dict(result=page, changedInputs=[]), "v"))
         self.assertEqual(observed["resultCount"], 1)
         self.assertEqual(observed["related"], ["Bindings.ReadTables()"])
         self.assertEqual(lookup_measurement(item, dict(result=dict(items=[])), "v")["resultCount"], 0)
@@ -59,6 +61,23 @@ class ReplayTests(unittest.TestCase):
         page["related"][0]["version"] = "stale"
         with self.assertRaisesRegex(ValueError, "pinned SDK"):
             lookup_measurement(item, dict(result=page), "v")
+
+    def test_catalog_change_is_server_only(self):
+        """Reject a budget, SDK or control change between the mismatched and aligned MCP runs."""
+        from growth import check_catalog_update, read_json, sha
+
+        first = HERE / "evidence/growth-15"
+        second = HERE / "evidence/growth-16"
+        inputs = read_json(second / "inputs.json")
+        pins = read_json(second / "pins.json")
+        digest = sha(first / "cast-check.json")
+        check_catalog_update(first, second, inputs, pins, digest)
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            check_catalog_update(first, second, inputs | dict(limit=1), pins, digest)
+        with self.assertRaisesRegex(ValueError, "server"):
+            check_catalog_update(first, second, inputs, pins | dict(sdk={}), digest)
+        with self.assertRaisesRegex(ValueError, "semantic controls"):
+            check_catalog_update(first, second, inputs, pins, "wrong digest")
 
     def test_archived_prefixes(self):
         """The same 66 development sessions ended before the candidate threshold."""
