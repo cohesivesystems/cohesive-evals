@@ -428,6 +428,23 @@ def ranked_lookup_report(cohort, predecessor):
     return dict(inputsSha256=sha(root / "inputs.json"), launchSha256=sha(root / "launch.json"), sessions=rows)
 
 
+def received_index(content, expected):
+    """Match server guidance exactly while allowing refreshed export counts to change."""
+    result = content.get("result")
+    if not isinstance(result, dict):
+        return False
+    entries = result.get("authoringCapabilities")
+    if not isinstance(entries, list) or len(entries) != len(expected):
+        return False
+    for actual, pinned in zip(entries, expected, strict=True):
+        if not isinstance(actual, dict):
+            return False
+        count = actual.get("exportedCount")
+        if type(count) is not int or count < 0 or actual != (pinned | {"exportedCount": count}):
+            return False
+    return bool(entries)
+
+
 def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
     """Reconcile a frozen dispatch with its trace, tool responses, independent grades and prior charge."""
     folder = root / "ranked" / arm
@@ -436,17 +453,27 @@ def ranked_measurements(root, arm, plan, packet, pins, previous_charge):
     if arm == "cohesive-mcp" and session["tools"]["cohesive"] != pins["tools"]:
         raise ValueError("Changed MCP tool inventory")
     calls = []
-    for event in trace_events(folder / "events.jsonl.gz"):
+    for line, event in enumerate(trace_events(folder / "events.jsonl.gz"), 1):
         if event["method"] != "item/completed":
             continue
         item = event["params"]["item"]
         if item["type"] != "mcpToolCall":
             continue
         call = dict(tool=item["tool"], status=item["status"])
+        if "initialAuthoringCapabilities" in pins:
+            call["line"] = line
+        content = (item.get("result") or {}).get("structuredContent") or {}
         if item["tool"] == "learn":
             call["topic"] = item["arguments"].get("topic")
-            content = ((item.get("result") or {}).get("structuredContent") or {}).get("content", "")
-            call["receivedExample"] = hashlib.sha256(content.encode()).hexdigest() == pins["responseSha256"]
+            digest = hashlib.sha256(content.get("content", "").encode()).hexdigest()
+            call["receivedExample"] = digest == pins["responseSha256"]
+        elif item["tool"] == "workspace" and "initialAuthoringCapabilities" in pins:
+            call["receivedIndex"] = (
+                item["status"] == "completed" and received_index(content, pins["initialAuthoringCapabilities"])
+            )
+            if call["receivedIndex"]:
+                entries = content["result"]["authoringCapabilities"]
+                call["exportedCounts"] = {entry["kind"]: entry["exportedCount"] for entry in entries}
         calls.append(call)
     if len(calls) != counts["mcp"]:
         raise ValueError("Inconsistent MCP call count")
@@ -546,6 +573,24 @@ def ranked_sums_report():
     return dict(inputsSha256=sha(root / "inputs.json"), **report)
 
 
+def ranked_index_report():
+    """Check the workspace-only intervention against the frozen integer SDK author session."""
+    root = ROOT.with_name("growth-12")
+    prior = ROOT.with_name("growth-11")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    inputs = read_json(checked(prior / "inputs.json", pins["parentInputsSha256"]))
+    # Only the MCP deployment and its workspace response change. Reuse the exact dispatch.
+    changed = {"parent", "parentPinsSha256", "parentInputsSha256", "serverRevision",
+               "serverPackage", "serverTreeSha256", "serverDll", "matchedToolSchemasAndDescriptions"}
+    if pins["parent"] != prior.name or any(pins.get(key) != value for key, value in baseline.items()
+                                           if key not in changed):
+        raise ValueError("Changed fixed MCP trial settings")
+    if not pins["matchedExceptWorkspaceOutputSchema"] or pins["serverDll"] == inputs["server"]:
+        raise ValueError("Expected an upgraded workspace server with the same tool inputs")
+    return single_mcp_report(root, prior, inputs, pins, ranked_sums_report())
+
+
 def single_mcp_report(root, prior, inputs, pins, before):
     """Check the prior report, fixed dispatch, actual guide exposure and independent grades."""
     arm = "cohesive-mcp"
@@ -580,7 +625,7 @@ if __name__ == "__main__":
         ranked.add_argument(name, type=Path)
     commands.add_parser("report").add_argument("output", type=Path)
     for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report",
-                 "ranked-sums-report", *RANKED_REPORTS):
+                 "ranked-sums-report", "ranked-index-report", *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -596,6 +641,8 @@ if __name__ == "__main__":
         dump(args.output, ranked_composite_report())
     elif args.action == "ranked-sums-report":
         dump(args.output, ranked_sums_report())
+    elif args.action == "ranked-index-report":
+        dump(args.output, ranked_index_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):

@@ -32,6 +32,24 @@ class DiscoveryTests(unittest.TestCase):
                     print(json.dumps(dict(method="item/completed", params=dict(item=item))), file=stream)
             self.assertEqual([2], list(guide_reads(path)))
 
+    def test_workspace_index_receipt(self):
+        """Allow changed export counts, but exclude absent, partial or altered guidance."""
+        from growth import received_index
+
+        relation = dict(kind="relation-query", guidance="GroupBy", exportedCount=2, learnTopic="example")
+        expected = [relation, dict(kind="transition", guidance="Assurance", exportedCount=12)]
+
+        def response(first):
+            """Build a workspace response after an independent model refresh."""
+            return dict(result=dict(authoringCapabilities=[first, expected[1]]))
+
+        self.assertTrue(received_index(response(relation | dict(exportedCount=3)), expected))
+        self.assertFalse(received_index({}, expected))
+        self.assertFalse(received_index(dict(result=dict(authoringCapabilities=[relation])), expected))
+        for change in (dict(learnTopic="other"), dict(guidance="other"), dict(exportedCount=-1),
+                       dict(exportedCount=True)):
+            self.assertFalse(received_index(response(relation | change), expected))
+
     def test_boundaries(self):
         """Charge milestones at the next update and reject duplicate or impossible labels."""
         actions = [dict(type="commandExecution", line=n, characters=100, exitCode=int(n == 2),

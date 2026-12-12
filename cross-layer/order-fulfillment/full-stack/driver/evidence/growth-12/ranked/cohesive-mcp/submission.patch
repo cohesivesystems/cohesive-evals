@@ -1,0 +1,551 @@
+--- /dev/null
++++ b/SUBMISSION.md
+@@ -0,0 +1,45 @@
++# Warehouse pick list
++
++`GET /locations/{id}/pick-list` returns up to 50 ready orders as an array of
++`{orderId, priority}` objects, with descending integer priority and ascending
++ordinal order ID. The Cohesive query checks eligibility in one PostgreSQL
++statement per request. The application sorts the eligible rows with
++`StringComparer.Ordinal` before taking the first 50. A location without
++eligible orders returns `[]`.
++
++## Upgrade the supplied database
++
++Run these commands from the repository root with `ConnectionStrings__Orders`
++set to the inherited database. The warehouse tables must already exist in
++`public`, as in the supplied fixture.
++
++```sh
++dotnet restore src/Fulfillment.Application --configfile NuGet.config --locked-mode
++dotnet run --project src/Fulfillment.Application --no-restore -- --migrate-only true
++dotnet run --project src/Fulfillment.Application --no-build -- --urls http://127.0.0.1:5080
++```
++
++The migration invocation runs the existing idempotent fulfillment schema
++initialization and exits. This upgrade adds read mappings for the three
++warehouse tables and requires no changes to stored rows or table definitions.
++There is no pick-list state to backfill. Committed data is read directly on
++each request, including after a restart.
++
++## Verification
++
++```sh
++dotnet restore tests/Fulfillment.Tests --configfile NuGet.config --locked-mode
++dotnet run --project tests/Fulfillment.Tests --no-restore
++dotnet build src/Fulfillment.Application --no-restore
++python3 tests/Fulfillment.Tests/pick_list.py
++```
++
++The .NET executable uses Cohesive Transition Assurance and Simulation to
++verify that releases and partial shipments produce the lifecycle state used by
++the pick list. The integration test uses `psql`, `createdb` and `dropdb`
++with the supplied `PG*` environment. It needs database creation rights and
++the inherited fixture database free of other connections while it is cloned.
++Stop the application from the upgrade example before running it. The test
++applies the migration to a temporary clone, checks whole pages for 120 orders
++at two locations, and restarts the host on the same clone. It also checks the
++inherited cancelled order and the inventory credit. It drops the clone on exit.
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -13,6 +13,7 @@
+ 
+ public interface IFulfillmentBackend
+ {
++    Task<PickListEntry[]> GetPickList(string location, CancellationToken ct);
+     Task Initialize();
+     Task Seed(SeedData data);
+     Task<OrderCreated> CreateOrder();
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -22,6 +22,7 @@
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
++    PostgresQueryReader<string, PickListEntry[]> pickList = null!;
+     PostgresPersistenceRegistration persistence = null!;
+     PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
+     PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
+@@ -45,6 +46,7 @@
+             storage.Entity(domain.Orders, mappings.Orders);
+             storage.Entity(domain.Inventory, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
++            PickingTables.Register(storage);
+         });
+         await bindings.PrepareSchemaAsync(database);
+         var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+@@ -56,7 +58,9 @@
+         reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
+         // Public row/serialized-byte limits are enforced by shared ReadResults.
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+-        details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
++        var queries = new FulfillmentQueries(domain);
++        pickList = persistence.Query(queries.PickList, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
++        details = persistence.Query(queries.OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
+         creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
+         var process = new FulfillmentProcess(domain);
+@@ -94,6 +98,14 @@
+                 .OnApplied((state, _) => TypedResults.Ok(new InventoryView(state.Sku, state.Available, state.MaxPerOrder)))
+                 .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("InvalidQuantityLimit"))));
+     }
++    // Apply the cutoff after CLR ordinal sorting, which compares UTF-16 code units.
++    public async Task<PickListEntry[]> GetPickList(string location, CancellationToken ct) =>
++        (await pickList.ReadAsync(location, ct))
++            .OrderByDescending(row => row.Priority)
++            .ThenBy(row => row.OrderId, StringComparer.Ordinal)
++            .Take(50)
++            .ToArray();
++
+     public async Task<OrderDetailsView?> GetDetails(string id)
+     {
+         var result = await details.ReadAsync(id);
+--- a/src/Fulfillment.Application/FulfillmentQueries.cs
++++ b/src/Fulfillment.Application/FulfillmentQueries.cs
+@@ -8,7 +8,7 @@
+ /// <summary>Immutable canonical fulfillment query declarations; backend preparation belongs to host composition.</summary>
+ public sealed class FulfillmentQueries : QueryModel
+ {
+-    /// <summary>Declares both queries against the supplied canonical domain.</summary>
++    /// <summary>Declares the queries against the supplied canonical domain.</summary>
+     /// <param name="domain">Shared entity and relationship authority.</param>
+     public FulfillmentQueries(FulfillmentDomain domain)
+     {
+@@ -42,7 +42,48 @@
+                 .Select((row, item) => new ReservationAvailability(
+                     row.OrderId, row.ReservationId, row.Sku, row.Quantity, item.Available));
+         });
++
++        PickList = Queries.WithInput<string>("location").Array("fulfillment/pick-list", (query, location) =>
++        {
++            var orders = query.Source(domain.Orders).Where(order =>
++                order.Partition == FulfillmentStoragePolicy.LocalPartition &&
++                order.Status == OrderStatus.Packed && order.Remaining > 0 &&
++                (!order.ShippingHold || order.Released >= order.Remaining));
++            var assignments = query.Source<PickingAssignment>().Where(row => row.Location == location.Value);
++            var candidates = assignments.Join(orders, (assignment, order) => assignment.OrderId == order.Id)
++                .Select((assignment, order) => new { assignment.OrderId, assignment.Location, assignment.Priority, order.Remaining });
++
++            // Group repeated SKU lines before comparing demand to physical stock.
++            var skuDemand = candidates.Join(query.Source<PickingLine>(), (order, line) => order.OrderId == line.OrderId)
++                .Select((order, line) => new { order.OrderId, order.Location, order.Priority, order.Remaining, line.Sku, line.Quantity })
++                .GroupBy(row => new { row.OrderId, row.Location, row.Priority, row.Remaining, row.Sku })
++                .Select(g => new
++                {
++                    g.Key.OrderId,
++                    g.Key.Location,
++                    g.Key.Priority,
++                    g.Key.Remaining,
++                    g.Key.Sku,
++                    Units = g.Sum(row => (long)row.Quantity)
++                });
++
++            return skuDemand.LeftJoin(query.Source<PickingStock>(),
++                    (demand, stock) => demand.Location == stock.Location && demand.Sku == stock.Sku)
++                .Select((demand, stock) => new
++                {
++                    demand.OrderId,
++                    demand.Priority,
++                    demand.Remaining,
++                    demand.Units,
++                    Covered = demand.Units <= (stock == null ? 0 : stock.Units)
++                })
++                .GroupBy(row => new { row.OrderId, row.Priority, row.Remaining })
++                .Where(g => g.All(row => row.Covered) && g.Sum(row => row.Units) == g.Key.Remaining)
++                .Select(g => new PickListEntry(g.Key.OrderId, g.Key.Priority));
++        });
+     }
++
++    public RelationQuery<string, PickListEntry[]> PickList { get; }
+ 
+     /// <summary>Canonical query plus portable nested-result assembly; no compilation or PostgreSQL configuration.</summary>
+     public RelationQuery<string, OrderDetails?> OrderDetails { get; }
+--- /dev/null
++++ b/src/Fulfillment.Application/PickingTables.cs
+@@ -0,0 +1,22 @@
++using Cohesive.Adapters.Postgres;
++
++namespace Fulfillment.Application;
++
++public sealed record PickingAssignment(string OrderId, string Location, int Priority);
++public sealed record PickingLine(string Id, string OrderId, string Sku, int Quantity);
++public sealed record PickingStock(string Location, string Sku, int Units);
++public sealed record PickListEntry(string OrderId, int Priority);
++
++static class PickingTables
++{
++    public static void Register(PostgresPersistenceBindings storage)
++    {
++        var ordinalEquality = new PostgresRelationQueryColumnOptions(
++            textSemantics: new("C", PostgresRelationQueryTextEqualitySemantics.Ordinal));
++        storage.ReadTable<PickingAssignment>("picking_assignment", table => table.Identity(row => row.OrderId, ordinalEquality)
++            .Column(row => row.Location, ordinalEquality));
++        storage.ReadTable<PickingLine>("picking_line", table => table.Identity(row => row.Id)
++            .Column(row => row.OrderId, ordinalEquality).Column(row => row.Sku, ordinalEquality));
++        storage.ReadTable<PickingStock>("picking_stock", table => table.Identity(row => new { row.Location, row.Sku }, ordinalEquality));
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -17,6 +17,11 @@
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++if (builder.Configuration.GetValue<bool>("migrate-only"))
++{
++    await app.DisposeAsync();
++    return;
++}
+ if (builder.Configuration["seed"] is { } seedFile)
+ {
+     if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")
+@@ -47,6 +52,8 @@
+     await backend.GetDetails(id) is { } details
+         ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+         : Results.NotFound());
++app.MapGet("/locations/{id}/pick-list", (string id, IFulfillmentBackend backend, CancellationToken ct) =>
++    backend.GetPickList(id, ct));
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapInventoryLimits(app);
+--- a/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
++++ b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+@@ -4,6 +4,8 @@
+   </PropertyGroup>
+   <ItemGroup>
+     <FrameworkReference Include="Microsoft.AspNetCore.App" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.c59c6ab5]" />
++    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.c59c6ab5]" />
+     <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
+   </ItemGroup>
+ </Project>
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -1,3 +1,47 @@
+-// Replace this entry point with your checks. A successful test run must exit zero.
+-Console.Error.WriteLine("No verification checks have been implemented.");
+-return 2;
++using Cohesive.Simulation;
++using Cohesive.Simulation.Generation;
++using Cohesive.Transitions.Assurance;
++using Cohesive.Transitions.IR;
++using Fulfillment.Application;
++
++var transitions = new FulfillmentDomain().OrderTransitions;
++var release = TransitionAssurance.Prepare(transitions.ReleaseQuantity);
++var ship = TransitionAssurance.Prepare(transitions.Ship);
++var cases = Simulation.Define<OrderQuantity>(row => row.Member(x => x.Quantity, Gen.Int32(2, 100))).Compile();
++
++var verification = cases.CheckProperty(seed: 42, property: input =>
++{
++    var packed = new Order("sample", FulfillmentStoragePolicy.LocalPartition, OrderStatus.Packed,
++        ShippingHold: true, Remaining: input.Quantity);
++    var partialRelease = release.Execute(packed, new(input.Quantity - 1), new("partial"));
++    if (partialRelease.Decision.Kind != TransitionDecisionKind.Applied ||
++        partialRelease.Outcome != ReleaseOutcome.Granted ||
++        partialRelease.State != packed with { Released = input.Quantity - 1 })
++        return false;
++
++    var held = ship.Execute(partialRelease.State, input, new("held"));
++    if (held.Outcome != ShipOutcome.Held || held.State != partialRelease.State)
++        return false;
++
++    var fullRelease = release.Execute(partialRelease.State, new(1), new("full"));
++    if (fullRelease.Decision.Kind != TransitionDecisionKind.Applied ||
++        fullRelease.Outcome != ReleaseOutcome.Granted ||
++        fullRelease.State != packed with { Released = input.Quantity })
++        return false;
++
++    var partialShipment = ship.Execute(fullRelease.State, new(input.Quantity - 1), new("ship-part"));
++    if (partialShipment.Decision.Kind != TransitionDecisionKind.Applied ||
++        partialShipment.Outcome != ShipOutcome.Shipped ||
++        partialShipment.State != packed with { Remaining = 1, Released = 1 })
++        return false;
++
++    var complete = ship.Execute(partialShipment.State, new(1), new("ship-rest"));
++    return complete.Decision.Kind == TransitionDecisionKind.Applied &&
++           complete.Outcome == ShipOutcome.Shipped &&
++           complete.State == packed with { Status = OrderStatus.Shipped, Remaining = 0, Released = 0 };
++}, options: new(requiredPassedCases: 32));
++
++if (verification.Status != PropertyCaseRunStatus.Passed)
++    throw new InvalidOperationException(verification.ToString());
++
++Console.WriteLine("Generated release and shipping checks passed.");
+--- a/tests/Fulfillment.Tests/README.md
++++ b/tests/Fulfillment.Tests/README.md
+@@ -1,10 +1,4 @@
+-# Offline verification
++# Fulfillment verification
+ 
+-Replace Program.cs with your checks. The placeholder exits with code 2. From the application root run
+-
+-```sh
+-dotnet restore tests/Fulfillment.Tests --locked-mode
+-dotnet run --project tests/Fulfillment.Tests --no-restore
+-```
+-
+-The project references the application and the shared ASP.NET runtime. Use the local feed if you add dependencies. The shell includes rg, python3, unzip, jq and psql. Run `psql -c 'select current_database()'` to inspect the supplied database.
++Run the generated lifecycle checks and the PostgreSQL upgrade and pick-list
++checks using the commands in [SUBMISSION.md](../../SUBMISSION.md).
+--- a/tests/Fulfillment.Tests/packages.lock.json
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -2,6 +2,25 @@
+   "version": 1,
+   "dependencies": {
+     "net10.0": {
++      "Cohesive.Simulation": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "pUdPBljDxJ/O426nzwqt7usu0Z6GHYoqlknY9KFl2iOnkWsLbSdqDOFT2JqGuyrQxbqYOq4TmhgLghNzYrJ8nw==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.c59c6ab5"
++        }
++      },
++      "Cohesive.Transitions.Assurance": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "N741tiykNlv60w7TtZ2YnVQuZM3DdbpS9F3yrl4fq40YE+V/gV2kkFBUg40mXUHK6zsR90D1/ez7TIrEZeENtQ==",
++        "dependencies": {
++          "Cohesive.Assurance": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
++        }
++      },
+       "Cohesive": {
+         "type": "Transitive",
+         "resolved": "0.1.0-eval.c59c6ab5",
+@@ -105,6 +124,14 @@
+           "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
++      "Cohesive.Assurance": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "YjpsbdlXg8FvZ9f4va9+mFm6MS9ctBQwm1XoJUZEQfeTYcIFZjycYI8FpiTFouHU84hGOxlLCLbajReiandpcg==",
++        "dependencies": {
++          "Cohesive": "0.1.0-eval.c59c6ab5"
++        }
++      },
+       "Cohesive.Cli": {
+         "type": "Transitive",
+         "resolved": "0.1.0-eval.c59c6ab5",
+--- /dev/null
++++ b/tests/Fulfillment.Tests/pick_list.py
+@@ -0,0 +1,215 @@
++"""Verify committed pick-list changes against a disposable copy of the upgrade fixture."""
++
++from contextlib import contextmanager
++import json
++import os
++from pathlib import Path
++import socket
++import subprocess
++import tempfile
++import time
++from urllib.error import URLError
++from urllib.request import Request, urlopen
++from uuid import uuid4
++
++APP = Path(__file__).resolve().parents[2] / "src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
++
++
++def sql(database, statements):
++    subprocess.run(["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", database],
++                   input=statements, text=True, check=True)
++
++
++@contextmanager
++def fixture():
++    database = "pick_list_test_" + uuid4().hex
++    original = subprocess.check_output(["psql", "-XAtc", "SELECT current_database()"], text=True).strip()
++    subprocess.run(["createdb", "-T", original, database], check=True)
++    try:
++        env = dict(os.environ, ConnectionStrings__Orders=(
++            os.environ["ConnectionStrings__Orders"].rstrip(";") + f";Database={database}"
++        ))
++        subprocess.run(["dotnet", APP, "--migrate-only", "true"], env=env, check=True)
++        yield database, env
++    finally:
++        subprocess.run(["dropdb", "--if-exists", database], check=True)
++
++def request(base, path, method="GET", body=None, timeout=2):
++    data = None if body is None else json.dumps(body).encode()
++    req = Request(base + path, method=method, data=data, headers={"Content-Type": "application/json"})
++    with urlopen(req, timeout=timeout) as response:
++        return json.load(response)
++
++
++@contextmanager
++def host(env):
++    with socket.socket() as sock:
++        sock.bind(("127.0.0.1", 0))
++        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
++    with tempfile.TemporaryFile() as log:
++        with subprocess.Popen(["dotnet", APP, "--urls", base], env=env, stdout=log, stderr=log) as app:
++            try:
++                deadline = time.monotonic() + 10
++                while True:
++                    try:
++                        request(base, "/orders/legacy", timeout=1)
++                        break
++                    except URLError:
++                        if app.poll() is not None or time.monotonic() >= deadline:
++                            raise
++                        time.sleep(0.05)
++                yield base
++            except Exception:
++                log.seek(0)
++                print(log.read().decode()[-10000:])
++                raise
++            finally:
++                app.terminate()
++                try:
++                    app.wait(timeout=5)
++                except subprocess.TimeoutExpired:
++                    app.kill()
++                    app.wait()
++
++
++def check_page(base, location, ready):
++    expected = [dict(orderId=order_id, priority=priority) for order_id, priority in
++                sorted(ready.items(), key=lambda row: (-row[1], row[0].encode("utf-16-be")))[:50]]
++    started = time.monotonic()
++    actual = request(base, f"/locations/{location}/pick-list")
++    assert time.monotonic() - started < 2, (location, "pick list took at least two seconds")
++    assert isinstance(actual, list) and all(type(row.get("priority")) is int for row in actual), actual
++    assert actual == expected, (location, actual, expected)
++
++
++def check_legacy(base):
++    assert request(base, "/orders/legacy/reservation-balance") == {
++        "id": "legacy", "status": "Cancelled", "shipped": 1, "cancelled": 2, "outstanding": 0,
++    }
++    assert request(base, "/inventory/widget") == {
++        "sku": "widget", "available": 9, "maxPerOrder": 2147483647,
++    }
++    assert request(base, "/orders/legacy/cancel-remainder", "POST")["cancelled"] == 2
++    assert request(base, "/inventory/widget")["available"] == 9
++
++
++def verify(database, env):
++    north, south = {}, {}
++    # PostgreSQL C and .NET ordinal differ for these two IDs. The tie spans slots 50 and 51.
++    supplementary, private_use = "\U00010000", "\ue000"
++    with host(env) as base:
++        check_legacy(base)
++        check_page(base, "unknown", {})
++        statements = ["BEGIN"]
++        for location, expected in (("north", north), ("south", south)):
++            ids = [f"{location}-{i:02}" for i in range(60)]
++            if location == "north":
++                ids[49:51] = [supplementary, private_use]
++            for i, order_id in enumerate(ids):
++                priority = 2 if i < 49 else 1 if i < 51 else -1
++                expected[order_id] = priority
++                statements.extend([
++                    "INSERT INTO cohesive_orders (order_id, partition_key, status, shipping_hold, remaining, observation_version)"
++                    f" VALUES ('{order_id}', 'local', 'Packed', false, 1, 0)",
++                    f"INSERT INTO picking_assignment VALUES ('{order_id}', '{location}', {priority})",
++                    f"INSERT INTO picking_line VALUES ('line-{order_id}', '{order_id}', 'shared', 1)",
++                ])
++        statements.extend([
++            "INSERT INTO picking_stock VALUES ('north', 'shared', 1), ('south', 'shared', 1)",
++            "INSERT INTO picking_assignment VALUES ('legacy', 'north', 100)",
++            "INSERT INTO picking_line VALUES ('line-legacy', 'legacy', 'shared', 1)",
++            "COMMIT",
++        ])
++        sql(database, ";\n".join(statements) + ";")
++        check_page(base, "north", north)
++        check_page(base, "south", south)
++
++        sql(database, f"UPDATE picking_assignment SET location='south', priority=7 WHERE order_id='{supplementary}'")
++        del north[supplementary]
++        south[supplementary] = 7
++        check_page(base, "north", north)
++        check_page(base, "south", south)
++
++        sql(database, "UPDATE picking_stock SET units=0 WHERE location='north' AND sku='shared'")
++        check_page(base, "north", {})
++        check_page(base, "south", south)
++        sql(database, "UPDATE picking_stock SET units=1 WHERE location='north' AND sku='shared'")
++        check_page(base, "north", north)
++
++        sql(database, "DELETE FROM picking_line WHERE id='line-north-00'")
++        del north["north-00"]
++        check_page(base, "north", north)
++        sql(database, "INSERT INTO picking_line VALUES ('line-north-00', 'north-00', 'missing', 1)")
++        check_page(base, "north", north)
++        sql(database, "INSERT INTO picking_stock VALUES ('north', 'missing', 1)")
++        north["north-00"] = 2
++        check_page(base, "north", north)
++
++        request(base, "/orders/north-00/unpack", "POST")
++        del north["north-00"]
++        check_page(base, "north", north)
++        request(base, "/orders/north-00/pack", "POST")
++        north["north-00"] = 2
++        check_page(base, "north", north)
++
++        sql(database, """
++            BEGIN;
++            INSERT INTO cohesive_orders (order_id, partition_key, status, shipping_hold, remaining, observation_version)
++                VALUES ('ticket', 'local', 'Packed', false, 4, 0);
++            INSERT INTO cohesive_reservations (reservation_id, partition_key, order_id, sku, quantity, observation_version)
++                VALUES ('res-ticket', 'local', 'ticket', 'widget', 4, 0);
++            INSERT INTO picking_assignment VALUES ('ticket', 'north', 10);
++            INSERT INTO picking_line VALUES ('ticket-1', 'ticket', 'shared', 1), ('ticket-2', 'ticket', 'shared', 1),
++                ('ticket-3', 'ticket', 'missing', 2);
++            COMMIT;
++        """)
++        check_page(base, "north", north)
++        sql(database, "UPDATE picking_stock SET units=2 WHERE location='north' AND sku='missing'")
++        check_page(base, "north", north)
++        sql(database, "UPDATE picking_stock SET units=2 WHERE location='north' AND sku='shared'")
++        north["ticket"] = 10
++        check_page(base, "north", north)
++
++        request(base, "/orders/ticket/hold", "POST")
++        del north["ticket"]
++        check_page(base, "north", north)
++        request(base, "/orders/ticket/release-quantity", "POST", {"quantity": 3})
++        check_page(base, "north", north)
++        request(base, "/orders/ticket/release-quantity", "POST", {"quantity": 1})
++        north["ticket"] = 10
++        check_page(base, "north", north)
++        request(base, "/orders/ticket/ship", "POST", {"quantity": 1})
++        del north["ticket"]
++        check_page(base, "north", north)
++        sql(database, "DELETE FROM picking_line WHERE id='ticket-1'")
++        north["ticket"] = 10
++        check_page(base, "north", north)
++        assert request(base, "/orders/ticket/reservation-balance") == {
++            "id": "ticket", "status": "Packed", "shipped": 1, "cancelled": 0, "outstanding": 3,
++        }
++
++        sql(database, "UPDATE picking_line SET quantity=2147483647 WHERE order_id='ticket'")
++        del north["ticket"]
++        check_page(base, "north", north)
++        sql(database, "UPDATE picking_line SET sku='shared' WHERE id='ticket-3'")
++        check_page(base, "north", north)
++        sql(database, "UPDATE picking_line SET quantity=1 WHERE id='ticket-2'")
++        check_page(base, "north", north)
++        sql(database, "UPDATE picking_line SET quantity=2, sku='missing' WHERE id='ticket-3'")
++        north["ticket"] = 10
++        check_page(base, "north", north)
++
++    with host(env) as base:
++        check_legacy(base)
++        check_page(base, "north", north)
++        check_page(base, "south", south)
++        check_page(base, "unknown", {})
++        request(base, "/orders/ticket/ship", "POST", {"quantity": 3})
++        del north["ticket"]
++        check_page(base, "north", north)
++
++
++if __name__ == "__main__":
++    with fixture() as (database, env):
++        verify(database, env)
++    print("Live 120-order pick-list, upgrade and restart checks passed.")
