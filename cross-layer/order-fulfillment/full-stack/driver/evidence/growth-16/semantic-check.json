@@ -1,0 +1,72 @@
+{
+  "controlSha256": "0ee1c2d5f7bc999772bb797f2024fdd797070c6698f6f2e3df06e5bc824154cd",
+  "before": {
+    "id": "fulfillment/pick-list",
+    "domainValidationAvailable": true,
+    "isValid": false,
+    "diagnostics": {
+      "items": [
+        {
+          "code": "relationQuery.expression.capabilityUnsupported",
+          "severity": "Error",
+          "message": "The selected expression capability profile does not allow or support 'expr.function.widenInt64'.",
+          "location": "/definition/body/nodes/relation-query-authoring:v1:node:aggregate:0001/aggregates/relation-query-authoring:v1:assignment:relation-query-authoring:v1:node:aggregate:0001:aggregate:0001/value",
+          "schemaLocation": "/",
+          "evidence": null
+        },
+        {
+          "code": "relationQuery.expression.functionUnknown",
+          "severity": "Error",
+          "message": "Function 'widenInt64' has no semantic definition in the selected catalog.",
+          "location": "/definition/body/nodes/relation-query-authoring:v1:node:aggregate:0001/aggregates/relation-query-authoring:v1:assignment:relation-query-authoring:v1:node:aggregate:0001:aggregate:0001/value",
+          "schemaLocation": "/function",
+          "evidence": null
+        },
+        {
+          "code": "relationQuery.expression.capabilityUnsupported",
+          "severity": "Error",
+          "message": "The selected expression capability profile does not allow or support 'expr.function.widenInt64'.",
+          "location": "/definition/body/nodes/relation-query-authoring:v1:node:filter:0003/predicate",
+          "schemaLocation": "/right/right",
+          "evidence": null
+        },
+        {
+          "code": "relationQuery.expression.functionUnknown",
+          "severity": "Error",
+          "message": "Function 'widenInt64' has no semantic definition in the selected catalog.",
+          "location": "/definition/body/nodes/relation-query-authoring:v1:node:filter:0003/predicate",
+          "schemaLocation": "/right/right/function",
+          "evidence": null
+        },
+        {
+          "code": "relationQuery.expression.capabilityUnsupported",
+          "severity": "Error",
+          "message": "The selected expression capability profile does not allow or support 'expr.function.widenInt64'.",
+          "location": "/definition/body/nodes/relation-query-authoring:v1:node:project:0003/assignments/relation-query-authoring:v1:assignment:relation-query-authoring:v1:node:project:0003:projection:0005/value",
+          "schemaLocation": "/right/ifFalse",
+          "evidence": null
+        },
+        {
+          "code": "relationQuery.expression.functionUnknown",
+          "severity": "Error",
+          "message": "Function 'widenInt64' has no semantic definition in the selected catalog.",
+          "location": "/definition/body/nodes/relation-query-authoring:v1:node:project:0003/assignments/relation-query-authoring:v1:assignment:relation-query-authoring:v1:node:project:0003:projection:0005/value",
+          "schemaLocation": "/right/ifFalse/function",
+          "evidence": null
+        }
+      ],
+      "total": 6,
+      "nextOffset": null
+    }
+  },
+  "after": {
+    "id": "fulfillment/pick-list",
+    "domainValidationAvailable": true,
+    "isValid": true,
+    "diagnostics": {
+      "items": [],
+      "total": 0,
+      "nextOffset": null
+    }
+  }
+}

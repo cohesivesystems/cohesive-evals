@@ -457,6 +457,8 @@ def lookup_measurement(item, content, version):
     if any(entry["version"] != version for entry in items + related):
         raise ValueError("Lookup did not return the pinned SDK")
     observed.update(resultCount=len(items), versions=sorted({entry["version"] for entry in items}))
+    if content.get("changedInputs"):
+        observed["changedInputs"] = content["changedInputs"]
     # Older servers returned only the exact page. Preserve their recorded report format.
     if "related" in result:
         observed["related"] = [entry["signature"] for entry in related]
@@ -660,6 +662,12 @@ def ranked_related_report():
     if pins != expected or pins["serverDll"] == inputs["server"]:
         raise ValueError("Expected only a lookup server change")
     probe = read_json(checked(root / "lookup-probe.json", pins["probeSha256"]))
+    check_lookup_probe(probe, inputs)
+    return single_mcp_report(root, prior, inputs, pins, ranked_mappings_report())
+
+
+def check_lookup_probe(probe, inputs):
+    """Check the packaged server's page bounds and pinned exact and related SDK signatures."""
     limit = probe["properties"]["limit"]
     if (limit["minimum"], limit["maximum"], limit["default"]) != (1, 10, 6):
         raise ValueError("Unexpected lookup page bounds")
@@ -669,7 +677,73 @@ def ranked_related_report():
         "PostgresPersistenceBindings.ReadTables(" in name for name in example["related"]
     ):
         raise ValueError("Missing related method in preflight")
-    return single_mcp_report(root, prior, inputs, pins, ranked_mappings_report())
+
+
+def ranked_widening_report(*, integrated=True):
+    """Reconcile the upgraded SDK and lookup session with the previous neutral dispatch."""
+    development = ROOT.with_name("growth-15")
+    root = ROOT.with_name("growth-16") if integrated else development
+    prior = ROOT.with_name("growth-14")
+    pins = read_json(root / "pins.json")
+    baseline = read_json(checked(prior / "pins.json", pins["parentPinsSha256"]))
+    checked(prior / "report.json", pins["parentReportSha256"])
+    inputs = read_json(root / "inputs.json")
+    dispatch = upgraded_dispatch(prior, inputs, pins["sdk"], baseline, pins["serverDll"])
+    changed = {"serverRevision", "serverDll", "serverPackage", "serverTreeSha256", "sdk",
+               "parentPinsSha256", "parentReportSha256", "probeSha256"}
+    expected = baseline | {key: pins[key] for key in changed}
+    expected.update(parent=prior.name, exporter=inputs["exporter"], dispatchSha256=dispatch)
+    if pins != expected or any(pins[key] == baseline[key] for key in ("sdk", "serverDll")):
+        raise ValueError("Expected the SDK and lookup upgrades with fixed author settings")
+
+    # Neither control is an author call or a scored submission.
+    probe = read_json(checked(root / "lookup-probe.json", pins["probeSha256"]))
+    check_lookup_probe(probe, inputs)
+    if (probe["oldSourceEdit"] != "rejected" or probe["lockEdit"] != "rejected"
+            or probe["newSourceEdit"] != ["src/Fulfillment.Application/Program.cs"]):
+        raise ValueError("Unexpected SDK lookup freshness behavior")
+    controls = read_json(development / "cast-check.json")
+    original = ROOT.with_name("growth-13") / "ranked/cohesive-mcp"
+    if controls["patch"] != sha(original / "submission.patch"):
+        raise ValueError("Stock controls must use the original grouped query")
+    expected_grade = read_json(original / "grade.json")
+    expressions = ["0 : stock.Units", "0L : (long)stock.Units"]
+    if controls["results"] != [dict(expression=expr, grade=expected_grade) for expr in expressions]:
+        raise ValueError("Stock expressions did not reproduce the original ranked grade")
+    report = single_mcp_report(root, prior, inputs, pins, ranked_related_report())
+    report.update(inputsSha256=sha(root / "inputs.json"), castCheckSha256=sha(development / "cast-check.json"))
+    if integrated:
+        # Both sessions compare directly to #175. Keep the mismatched server run separately reproducible.
+        if ranked_widening_report(integrated=False) != read_json(development / "report.json"):
+            raise ValueError("Development session did not reproduce")
+        check_catalog_update(development, root, inputs, pins, report["castCheckSha256"])
+        folder = root / "ranked/cohesive-mcp"
+        frozen = read_json(folder / "semantic-validation.json")
+        if (frozen["submissionSha256"] != sha(folder / "submission.patch")
+                or frozen["serverSha256"] != pins["serverDll"]
+                or frozen["result"]["id"] != "fulfillment/pick-list"):
+            raise ValueError("Semantic validation did not use the frozen query and pinned server")
+        report.update(developmentReportSha256=sha(development / "report.json"),
+                      semanticCheckSha256=sha(root / "semantic-check.json"))
+    return report
+
+
+def check_catalog_update(development, root, inputs, pins, cast_digest):
+    """Require a server-only change and valid diagnostics for the same widened pick-list control."""
+    before = read_json(development / "pins.json")
+    server_keys = ("serverRevision", "serverPackage", "serverTreeSha256", "serverDll")
+    if pins != before | {key: pins[key] for key in server_keys} or pins["serverDll"] == before["serverDll"]:
+        raise ValueError("Only the packaged MCP server may change between widening sessions")
+    if inputs != read_json(development / "inputs.json") | {"server": pins["serverDll"]}:
+        raise ValueError("Changed SDK or checkpoint between widening sessions")
+    probe = read_json(root / "semantic-check.json")
+    old, new = probe["before"], probe["after"]
+    if probe["controlSha256"] != cast_digest or old["id"] != new["id"] or old["id"] != "fulfillment/pick-list":
+        raise ValueError("Mismatched semantic controls")
+    if old["isValid"] or not any("widenInt64" in d["message"] for d in old["diagnostics"]["items"]):
+        raise ValueError("Expected the earlier server to reject integer widening")
+    if not new["domainValidationAvailable"] or not new["isValid"] or new["diagnostics"]["total"]:
+        raise ValueError("The integrated server must validate the widened query")
 
 
 def single_mcp_report(root, prior, inputs, pins, before):
@@ -707,7 +781,8 @@ if __name__ == "__main__":
     commands.add_parser("report").add_argument("output", type=Path)
     for name in ("compact-report", "sdk-report", "ranked-sdk-report", "ranked-composite-report",
                  "ranked-sums-report", "ranked-index-report", "ranked-mappings-report",
-                 "ranked-related-report", *RANKED_REPORTS):
+                 "ranked-related-report", "ranked-widening-report", "ranked-widening-development-report",
+                 *RANKED_REPORTS):
         commands.add_parser(name).add_argument("output", type=Path)
     args = parser.parse_args()
     trial = INTEGRATED if args.integrated else REPEAT if args.repeat else ORIGINAL
@@ -729,6 +804,10 @@ if __name__ == "__main__":
         dump(args.output, ranked_mappings_report())
     elif args.action == "ranked-related-report":
         dump(args.output, ranked_related_report())
+    elif args.action == "ranked-widening-development-report":
+        dump(args.output, ranked_widening_report(integrated=False))
+    elif args.action == "ranked-widening-report":
+        dump(args.output, ranked_widening_report())
     elif args.action in RANKED_REPORTS:
         dump(args.output, ranked_lookup_report(*RANKED_REPORTS[args.action]))
     elif args.action in ("compact-report", "sdk-report"):
