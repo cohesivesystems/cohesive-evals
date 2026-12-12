@@ -12,7 +12,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.fulfillment_history import ARMS
 from participant import files
 from sdk_release import checked
-from warehouse_grade import INTEGRATIONS, ROOT, STAGES
+from warehouse_grade import INTEGRATIONS, ROOT, STAGES, verify_reservation
 from warehouse_search import IMAGE
 
 sys.path.insert(0, str(ROOT / "search-cutover"))
@@ -68,6 +68,11 @@ def rebuild(arm, ranked, feed, output, cache, integration_feed=None):
             apply(alternate, folder / "refresh-repeat/submission.patch")
         apply(work, folder / "session/submission.patch")
         start = work
+        if stage == "payment" and arm == "cohesive-mcp":
+            # The typed control changes the completed submission, never the starting checkpoint.
+            replay = output / "typed" / stage / arm
+            shutil.copytree(work, replay)
+            apply(replay, folder / "typed/submission.patch")
         repair = folder / "repair/submission.patch"
         if repair.exists():
             start = output / "repair" / stage / arm
@@ -92,7 +97,8 @@ def evidence(stage):
 def check_integration(stage, arm, seed):
     """Link each dispatch to the graded parent and, for payments, its external identity."""
     protocol = read_json(evidence(stage) / "protocol.json")
-    if any(protocol[key] != value for key, value in PROTOCOL.items() if key not in ("tasks", "prior")):
+    fixed = {key: value for key, value in PROTOCOL.items() if key not in ("tasks", "prior")}
+    if protocol["prior"] != RUN.name or any(protocol[key] != value for key, value in fixed.items()):
         raise ValueError("The warehouse pins changed")
     checked(ROOT / stage / "task.md", protocol["tasks"][stage])
     prior = "reassignment" if stage == "partner-reservation" else "partner-reservation"
@@ -104,16 +110,10 @@ def check_integration(stage, arm, seed):
     field = "priorReassignment" if prior == "reassignment" else "priorPartner"
     if grade["kind"] != "passed" or grade != seed[field]:
         raise ValueError("Unqualified parent")
+    if stage == "partner-reservation" and seed["versions"].get("H") != grade["unrelatedVersion"]:
+        raise ValueError("Unrelated warehouse page was rewritten")
     if stage == "payment":
         verify_reservation(evidence(stage) / stage / arm / "input", seed, grade)
-
-
-def verify_reservation(folder, seed, grade):
-    """Reject a changed provider archive or substitution of the order carried into payment."""
-    rows = read_json(checked(folder / "provider-ledger.json", seed["providerSha256"]))
-    expected = [grade["orderId"], "partner-widget", 2, grade["reference"]]
-    if seed["reservedOrderId"] != grade["orderId"] or len(rows) != 1 or rows[0][1:] != expected:
-        raise ValueError("The inherited order and provider receipt do not match")
 
 
 def check_parent(stage, arm, folder, seed):
@@ -177,6 +177,54 @@ def publication_checks(run, arm, repeat, grade):
     return read_json(run / "task-only.json")["kind"], grade["kind"]
 
 
+def wire_grade(stage, result):
+    """Check the task-specific witness counts separately from the main crash grade."""
+    if result.get("kind") in {"behavioral", "build", "setup"}:
+        return result["kind"]
+    if stage == "partner-reservation":
+        expected = dict(seed=112, commands=64, groups=4, orders=6, providerReservations=6)
+        valid = result == expected
+    else:
+        approved = result.get("authorized", 0)
+        declined = result.get("declined", 0)
+        valid = (result.get("seed") == 114 and result.get("commands") == 64 and result.get("restartGroups") == 4
+                 and approved > 0 and declined > 0 and approved + declined == 6)
+    if not valid:
+        raise ValueError(f"Incomplete wire workload for {stage}")
+    return "passed"
+
+
+def integration_checks(stage, arm, run):
+    """Read the separate crash and wire grades, including the original warehouse control when retained."""
+    result = dict(wire=wire_grade(stage, read_json(run / "wire.json")),
+                  lifecycle=read_json(run / "retained-offline.json")["compared"])
+    if stage == "payment":
+        result["lostDecline"] = read_json(run / "decline-fault.json")["kind"]
+        retained = read_json(run / "retained-reassignment.json")
+        original = read_json(RUN / "reassignment" / arm / "session/grade.json")
+        if retained["kind"] == "passed" and retained != original:
+            raise ValueError("The regraded warehouse history differs from the original")
+        result["reassignment"] = retained["kind"]
+    return result
+
+
+def typed_payment():
+    """Report a maintainer replay separately and refuse different migration or test commands."""
+    folder = evidence("payment") / "payment" / "cohesive-mcp"
+    frozen = folder / "session"
+    replay = folder / "typed"
+    if read_json(frozen / "migration-args.json") != read_json(replay / "migration-args.json"):
+        raise ValueError("Typed payment replay changed the migration")
+    tests = read_json(replay / "submitted-tests.json")
+    original = read_json(frozen / "submitted-tests.json")
+    if not tests or [r["command"] for r in tests] != [r["command"] for r in original]:
+        raise ValueError("Typed payment replay changed the submitted checks")
+    return dict(stage="payment", arm="cohesive-mcp", trial="typed", parentPatch=sha(frozen / "submission.patch"),
+                patch=sha(replay / "submission.patch"), task=read_json(replay / "grade.json")["kind"],
+                submitted="failed" if any(t["exitCode"] for t in tests) else "passed",
+                **integration_checks("payment", "cohesive-mcp", replay))
+
+
 def audit(stage, arm, *, repeat=False):
     """Verify task, tools, stores and usage separately for each frozen development attempt."""
     folder = evidence(stage) / stage / arm
@@ -233,8 +281,7 @@ def audit(stage, arm, *, repeat=False):
                 submitted=test_result, task=task, versionHandoff=handoff,
                 assertion=grade.get("assertion"), patch=sha(run / "submission.patch"))
     if stage in INTEGRATIONS:
-        wire = read_json(run / "wire.json")
-        row["wire"] = wire.get("kind", "passed" if wire.get("commands") == 64 else "incomplete")
+        row.update(integration_checks(stage, arm, run))
     return row
 
 
@@ -250,6 +297,7 @@ if __name__ == "__main__":
         if args.rebuild and not args.integration_feed:
             parser.error("Integration rebuild requires --integration-feed")
         rows = [audit(stage, arm) for stage in INTEGRATIONS for arm in ARMS]
+        rows.append(typed_payment())
     else:
         rows = [audit(stage, arm) for stage in STAGES for arm in ARMS]
         rows.extend(audit(stage, "cohesive-mcp", repeat=True) for stage in STAGES[1:])

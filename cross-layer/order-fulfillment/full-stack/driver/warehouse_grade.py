@@ -11,16 +11,15 @@ from author_database import POSTGRES_ENV, carried_database
 from grade_release import DLL, command, compiled_host, serve
 from warehouse_search import warehouse_search
 from reservation_partner import ledger, vendor
+from sdk_release import checked
 from cohesive_evals.evidence import read_json, sha
 
 ROOT = Path(__file__).resolve().parent.parent
 STAGES = ("historical", "search-cutover", "reassignment")
-
-
 INTEGRATIONS = ("partner-reservation", "payment")
 
 
-def scenario(stage, commit_fault, fuzz):
+def scenario(stage, commit_fault, fuzz, decline_fault):
     """Load one existing oracle per process. The historical and search graders both use the module name verify."""
     sys.path.insert(0, str(ROOT / stage))
     if stage == "partner-reservation":
@@ -29,7 +28,9 @@ def scenario(stage, commit_fault, fuzz):
         else:
             from verify_partner import exercise
     elif stage == "payment":
-        if fuzz:
+        if decline_fault:
+            from verify_payment import lost_decline as exercise
+        elif fuzz:
             from fuzz_payment import exercise
         else:
             from verify_payment import exercise
@@ -57,6 +58,15 @@ def confirm_cutover(host, output, documents):
         equal("restore-active", (200, {"state": "Active"}), app(host, "/warehouse-publications"))
 
 
+def verify_reservation(folder, seed, grade):
+    """Reject a changed provider archive or substitution of the order carried into payment."""
+    rows = read_json(checked(folder / "provider-ledger.json", seed["providerSha256"]))
+    expected = [grade["orderId"], "partner-widget", 2, grade["reference"]]
+    if (seed["reservedOrderId"] != grade["orderId"] or len(rows) != 1
+            or not rows[0] or not rows[0][0] or rows[0][1:] != expected):
+        raise ValueError("The inherited order and provider receipt do not match")
+
+
 def verify_handoff(host, output, result, documents, items):
     """Require a cold restore to preserve the reservation, its provider, reviews and published pages."""
     from verify_partner import app, equal, request, reviews
@@ -78,7 +88,7 @@ def verify_handoff(host, output, result, documents, items):
 
 def grade(args):
     """Apply the declared migration to the input fixture, never the author's private test database."""
-    exercise = scenario(args.stage, args.commit_fault, args.fuzz)
+    exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault)
     from qualify import sql
 
     seed = read_json(args.archive / "checkpoint.json")
@@ -112,12 +122,13 @@ def grade(args):
                         items = reviews(host)
             elif args.stage == "payment":
                 book = args.archive / "provider-ledger.json"
-                if sha(book) != seed["providerSha256"]:
-                    raise ValueError("Changed reservation ledger")
+                verify_reservation(args.archive, seed, seed["priorPartner"])
                 inventory = stack.enter_context(vendor(host, initial=book))
                 processor = stack.enter_context(vendor(host, payment=True))
-                key = [] if args.fuzz else [seed["reservedOrderId"]]
-                result = exercise(host, inventory, processor, *key)
+                if args.fuzz:
+                    result = exercise(host, inventory, processor)
+                else:
+                    result = exercise(host, inventory, processor, seed["reservedOrderId"])
             else:
                 result = exercise(host, pg)
             if args.stage == "search-cutover" and args.carry:
@@ -144,7 +155,10 @@ def main():
     parser.add_argument("--migration-arg", action="append")
     parser.add_argument("--commit-fault", action="store_true", help="Supplementary import rollback and retry check")
     parser.add_argument("--fuzz", action="store_true", help="Separate deterministic provider workload")
+    parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
     args = parser.parse_args()
+    if args.decline_fault and (args.stage != "payment" or args.fuzz):
+        parser.error("Loss of a decline requires its own payment restore")
     if args.fuzz and (args.carry or args.stage not in INTEGRATIONS):
         parser.error("Wire fuzzing needs a separate integration restore")
     if args.carry and args.stage in ("payment", "reassignment"):

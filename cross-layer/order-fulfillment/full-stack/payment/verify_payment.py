@@ -11,6 +11,31 @@ from verify_partner import (WrongObservation, app, carried_database, command, co
                             post, race, request, reviews, serve, sql, vendor, warehouse_search, within)
 
 
+def lost_decline(host, inventory, processor, key):
+    """Drop a negative decision on a fresh processor and check exclusive recovery under the same key."""
+    route = f"/orders/{key}/payment-authorization"
+    before = ledger(inventory)
+    amount = {"amountMinor": 50001}
+    terminal = (200, dict(state="Declined", reference=None, revision=1))
+    with serve(host):
+        fault(processor, True)
+        race(host, route, amount)
+        decisions = within("decline-commit", lambda: ledger(processor, payment=True), lambda rows: len(rows) == 1)
+        equal("declined-by-provider", [key, 50001, "USD", None, 1], decisions[0][1:])
+        equal("pending-decline", (200, dict(state="Pending", reference=None, revision=0)), app(host, route))
+        command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+    fault(processor, False)
+    with serve(host):
+        within("declined-after-loss", lambda: app(host, route), lambda observation: observation == terminal)
+        race(host, route, amount)
+        equal("cannot-replace-decline", 409, post(host, route, {"amountMinor": 1200})[0])
+    with serve(host):
+        equal("retained-decline", terminal, app(host, route))
+        equal("one-decision", decisions, ledger(processor, payment=True))
+        equal("original-reservation", before, ledger(inventory))
+    return dict(kind="passed", declines=1, revision=1, racingPosts=8, restarts=2)
+
+
 def exercise(host, inventory, processor, key):
     """Check approved and declined outcomes, conflict behavior, exact effects and prior public reads."""
     route = "/orders/"+key+"/payment-authorization"
