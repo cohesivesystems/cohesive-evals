@@ -1,0 +1,41 @@
+# Reproducing the warehouse run
+
+Each stage directory contains one folder per arm. The `input` folder holds the launch hashes and independently graded stores. The `session` folder preserves the exact source diff, trace, stop, final author stores, reviewed migration arguments and measurements. Use the **input** stores for grading. The author can change the private test database freely.
+
+## Check evidence without authoring
+
+From the repository root with Python 3.13:
+
+```sh
+d=cross-layer/order-fulfillment/full-stack/driver
+export PYTHONPATH="$PWD:$PWD/$d"
+python3.13 "$d/warehouse_replay.py" /tmp/warehouse.json
+diff -u "$d/evidence/warehouse-01/report.json" /tmp/warehouse.json
+```
+
+The audit checks the dispatch, tool inventory, usage updates, first budget crossing, application lineage and store hashes. The budget is 60,000 output plus positive input-growth tokens, with a 45-minute wall limit on each fresh turn. A response can cross the limit before the controller sees its usage update. The report includes the full charge.
+
+## Rebuild frozen sources
+
+Use the neutral ranked starters rebuilt with [the SDK and MCP from #181](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-bfed4d41). The `ranked` directory must contain `ARM/work` for each arm with the source hashes in [growth-17](../growth-17/inputs.json). Download [the matching search adapter and combined manifest](https://github.com/cohesivesystems/cohesive/releases/tag/eval-elastic-bfed4d41) to a separate folder. The local NuGet cache needs Elastic.Clients.Elasticsearch 8.19.13, Elastic.Transport 0.10.1 and Microsoft.CSharp 4.7.0.
+
+```sh
+python3.13 "$d/warehouse_replay.py" /tmp/warehouse.json --rebuild "$ranked" "$elastic" "$output"
+```
+
+The conventional and code-only parents come from [#169](../growth-09/README.md). The MCP parent comes from [#181](../growth-17/README.md). The code-only parent needs its package references updated and the recorded test lock applied. All three ranked submissions passed the original 120-order schedule before the import fixture added the 1,024 history rows. For search, the existing [exporter adjustment](../../../search-cutover/export-dependencies.patch) keeps the large client out of the semantic snapshot. The dispatch still hashes its bytes. No task text, application reference, or SDK assembly was added to steer adoption.
+
+## Grade one reconstruction
+
+Use Docker with the pinned author, PostgreSQL and Elasticsearch images. For example, from the same shell:
+
+```sh
+stage=historical
+arm=cohesive-mcp
+run="$d/evidence/warehouse-01/$stage/$arm"
+python3.13 "$d/warehouse_grade.py" "$stage" "$output/$stage/$arm" "$run/input" /tmp/grade.json --migration-arg=--migrate-only
+```
+
+Use the argument list from the corresponding `session/migration-args.json`. The optional `--carry NEW_DIRECTORY` saves the completed PostgreSQL state and, after publication, the Elasticsearch snapshot. The cutover grade restores both, checks document contents and versions and reads each public page before handoff. Only a passing grade is eligible. A separate `--commit-fault` run on the original import input checks deferred rollback and recovery. Elapsed times and snapshot bytes can vary.
+
+The cancellation control starts before the warehouse writer exists. Install [the three writer tables](../../../ranked/writer.sql) idempotently when running a picking migration there, along with the [counter migration](../../../remainder/repairs/cohesive.sql) for the native applications. The initial code-only cancellation restore omitted the writer schema and stopped during migration. The application and assertions were unchanged on the corrected restore.
