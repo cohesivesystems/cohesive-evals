@@ -1,0 +1,758 @@
+diff --git a/src/Fulfillment.Application/Fulfillment.Application.csproj b/src/Fulfillment.Application/Fulfillment.Application.csproj
+index 3e2407b..5a01540 100644
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,7 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+ <PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
+-<PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.bfed4d41]" />
+-<PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.bfed4d41]" />
+-<PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.bfed4d41]" />
+-<PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.bfed4d41]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
++<PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.b096bceb]" />
++<PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.b096bceb]" />
++<PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.b096bceb]" />
++<PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.b096bceb]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+ </ItemGroup></Project>
+diff --git a/src/Fulfillment.Application/packages.lock.json b/src/Fulfillment.Application/packages.lock.json
+index 5189908..c6ae5ef 100644
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -4,45 +4,45 @@
+     "net10.0": {
+       "Cohesive.Adapters.AspNet": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "mB2rjVbiIVYWHsvOkdMG0WSpDmImLpNkVTyqLcTacSpa9OJQPUcgWWWpXEJVPvA3aOxjtSmPiR070J32Wzddbg==",
++        "requested": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "fg3SZomXicajJwoibYBcGGNwDOTTPSjdp09Rl82+chqvlVKCEyUuBhbJZqrdJa/ghXs+g61ySL4HKSi2qwnrAw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Application": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Host": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Identity": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb",
++          "Cohesive.Application": "0.1.0-eval.b096bceb",
++          "Cohesive.Host": "0.1.0-eval.b096bceb",
++          "Cohesive.Identity": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Services": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "Z+/NX18p/C7pw+5YHI3Z7xaiK8PYovSmpgA7yGInhmA2U94uLHrgoYPVXKoJhV1s9BJDfZa+in5Lf23mxy1D2A==",
++        "requested": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "hVk7BHcuqS7XEGaiTwgxhlC53r2jGo9+E5EiqZFWp8H/Z7mYlIaxTzKZxBkoQv28XLS2xCkrmlY02VXdNz3ACA==",
+         "dependencies": {
+-          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41"
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Analyzers": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "LwZ7ZXccGRdMYnIqinHWPYqoLVvzU5qy8QgChj09/Um9J/8ffle7d2tFNhR64LS9v6CqOr8rg/4J6ziVMJZu+g=="
++        "requested": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "6Z6ny2TnmzK3olrdGCspSf3m1S1wWdZksjtTebDBz6WYch6WFBQianSivmSKw7SzE+iYayikNaTrYnQSpLFwQA=="
+       },
+       "Cohesive.Integrations": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "htDEGJoJ5bdDS5pfZJ74zFAWF5nbN5eVrUuZRH2/+O+7U+0XERjcvMwyDnJkM8Fmm1oLeQBpSvC6rcoVjnSAWw==",
++        "requested": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "EWOHny7bx/czkLxTllD3pM2hMztiAdoEAUALGNasSy1uWao+eYTgxsE9400s4dwLxBsEO6HFsFOn9FWPzdHY8w==",
+         "dependencies": {
+-          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41"
++          "Cohesive.Configuration": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Elastic.Clients.Elasticsearch": {
+@@ -62,181 +62,181 @@
+       },
+       "Cohesive": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "iwE63STwbYe7ja1Oyo/qEKK26Ubzx0bdk2O5ZkRPQJglLgveVzObrSHETEvB+de1NmuKwVNmAnIRjb9Unpy/KQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "l/5hFtQlWjDARZXYHkM3vFPP2pxUnVTH1o38eiNuoH1bPngdrRxarFDOsdsWQUIcQx8TkNF3Q6SEK6I+H5w7+w==",
+         "dependencies": {
+           "Microsoft.Extensions.AsyncState": "10.0.0"
+         }
+       },
+       "Cohesive.Adapters.Postgres": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "f6oJFKRDhgJelSrsYFDS0ZSFDOoGmMFtwpeixdsZokDWVtOw+z2svQS1DwKPpcJk0W7BCZxIUwl6gTsQ7aEhsg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "1SaOnNdremHBK5onzIEmLyQNht6ubOfOCcn/VPkDAfRYfz0QtQfskunbI9oGdphDaswInJnua5u/7zgE4wE8xw==",
+         "dependencies": {
+-          "Cohesive.Adapters.Sql": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes.Distribution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
++          "Cohesive.Adapters.Sql": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
+           "Npgsql": "10.0.3"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "X5MFuM/XIOSqfCH5jyjaVSHbOVrVasgPGZqafLwy4Ec/WKZmAyfdXin/n0dp7Ixz1b1y6gqtpVqMVaI4z+uwtg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Au+QMkxeTHcVn2a+mgEvxoHp0cXJJvfhETeorJHZpnOGCyxHrP37J39GdNc4vqdbx8gssPcuVUfXs4ewVOMLsg==",
+         "dependencies": {
+-          "Cohesive.Adapters.Postgres": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations.Infra": "0.1.0-eval.bfed4d41"
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations.Infra": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Adapters.Sql": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "R3Zc1Ch6YFOCVm0eXQF9sexbisBnOQYStjWCSpVglGUUAUCQQbgzhJNtc9g0gsY3kkwOxvQk+hgpTAF3Q2UAUg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "VKGwtCPgB6XVuTbBJwHTn+9PC3RVwLoexEX4JIYaBHgeJ6jp6N/xFYb7uTUOVepC8/4L8EnxKDlEwbfhbYnbPg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Api": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "c3yCprqTooXgV93n/OnSqCNlVI3Cqzo/T1bSMjRQj+1QOfrwCeUj/LDy6B49apzn94rj5VodCY+An2BtzAuSLw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "gyAN3A9st4fZ6uerX30JogxrnTui1b27lmd3FWxF4pVAcdyQnjUY9RpzJX60n6C7dQ1YPoo2kf4ZvMfqP7CalA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Api.Execution": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "lEbTqBAV/sOUZG5jttc0ECNg6VH6DX0PPKgkjCPbyy9P4BHQQlzFd/8WCCszW4L9HHM/lrN2jRTt0/REwnaXMQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "xY+AKoOWHCSTBaUJUMKSwcgGOgJVVc5vT2wLiFXm7mjLeiNr9q8ju7uU+kUYgOGoI/iJf+jRRQT/oF7xGGW8fQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Identity": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api": "0.1.0-eval.b096bceb",
++          "Cohesive.Identity": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Application": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "onme4O7Pl4BiUsCu9PiHCda17+N3GjyRZrqzwzpD2scuiD7vWPEnk+7kGuquykUMb9eUQi7GjGNTzbabjvCAjg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "npJICOQKtwSEvQfzcx01yN7B6QFQ+9WJX9Ne63aQsHwFyzpwQpEzNuJRafjABZq2hefAD9Dgxm3PRgXu5jxV/A==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Infra": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb",
++          "Cohesive.Infra": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Cli": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "DAIx5rpUpvYy2V2ABJ6emgeAdRsChiypk7cw2t1KfqYiRFbYF8LBXYfN2uxpAjV2oN9GtpvXT870tA3gI/hwaQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "HdzrLjvyDA50IEwx8UtwNuHqAaSML8NJZgv7EYnp4OlXgpI+TuO7JyOK1tGnpRSSh7wHufupWLWiTKv75UMH9g==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Configuration": "0.1.0-eval.b096bceb",
+           "System.CommandLine": "2.0.5"
+         }
+       },
+       "Cohesive.Configuration": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "AunZH+SOlm1D1rHxv9hMa2nvct9mxJWIykR8V7FH1YT9LjmTHUSpjtXalSWNu1LC3+VLyhcCZXC6bwkxRUjhdw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "c9XjUra50Zz7tf44My93IdDE8QuPfq8mDM2M5UF2UbbT8M91zEAKkU8/3SZWvgYpTFIGVRfxaELbyMOrziPQJw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Host": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "xJk0mC4wrj/qBwrKxChoWkK6pefT1D4v45082LNh4PXRGmgm1+sc6aWY6udIAvTiPhz/b0vZiBgkiQbAn10Msg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "WRS1ggy7la+5WRrk3zQw4gAXYgjdRYbZW3vdZ5KGFFwGbLY2MX3/aO0eBJUgVNx3FmlzCNZNeRirv7Bk4MyYsA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Cli": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb",
++          "Cohesive.Cli": "0.1.0-eval.b096bceb",
++          "Cohesive.Configuration": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
+           "System.CommandLine": "2.0.5"
+         }
+       },
+       "Cohesive.Identity": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "MinFDjwmSRsl5fZRxP9o7CX5lXU26rog4q3neZ2ZQW3LNBkapc72okQjVSHcrCeq/nSKn366e5RrYPb2mgbU2A==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Hr10ZSnC0AkV9f1Zs9cpAWo+A145aSo5aYzVD1T1bXRVMDNSm0666Ygx1ORoyE2kBWI2GtHMwMvb4fi4MQCzLQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "zMyzgFh2iZ5PimCopl4vw+x8/BqKxZ0QxKdFaL4JSVjU0Lx1nKVRRm4XTrc4+7FcGqJWRiGYsuKJhtN/7/XpxA==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Ujh3dPlpBZOFE8VLJqDRElnI3wSsGWH0U9nzHm4yZtuvAQmiOfRLzXw5xpuzgWW9jWtW71reRrKbxHOM/5wB2g==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Processes": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "kYVwNKNQ/k2X078ALzNZd7fhJNVBfK40E/cIdC4/okyBLRAaQmXEgrX4qQ90LDSLupAtEdSN0q43ruLK1Mc2Rw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Q0wujhs8mISIvOu6i0yQyOEQfvESvYHbGeuMLvlbyQMRLtBZ0oN0lfu7IzVsupO9F9Wp6eVWJ5nkEJtDgf3Ryw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Processes.Distribution": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "BOPfCkFVB68nbsRhTC1Y9swxzs89El3qmXuC8/NxgM2NNlxV2tvBc9zZmK/SKVvrWCWjOxJZB/5qO1peFd5Kuw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "edoLleusbPMkaPtBN4g0sJmYL9TvJwf+93qzzuP/lX85IdnZK3yayjZGd7leQEa7DujHC/eBfTHGb8MgnA4uFA==",
+         "dependencies": {
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41"
++          "Cohesive.Processes": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Relations": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "GkSz6duy53UWJo8JvJGGdW4q9cBB+QZbE/utbdJMWuWF0HDwjku/tJwEXfbCA9XnVs/yXqWRbeDKc8eTDRnO1g==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "x1xzdbGfrFqTq1QHloNZUFyFTLMbuWN0CIahm8PtHBh56aJj0j0Jdu1Xw8iiI3+2SbdpaUMq+JKib3JIDW93Gw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Relations.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "3r7Dv8rmrgOSsNL5TwM1NyyTxYiGM46XG/jsoG6OsvSmVnH931J+vpspVzQSjSAg4Xv+D9EwDcYZoCwQ68RsXw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "B+gXg37zcXhy1IqQQbAFLkq63NS+Y2V1yvh1DReM9xPPvAMYVIyhbkHpFVGcjA8W5m56Let+4AhRP7DGwKvFow==",
+         "dependencies": {
+-          "Cohesive.Infra": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41"
++          "Cohesive.Infra": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Storage": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "hkidfBtIIioHo9HTMuCX0qTFbiuCLsWvrAuwgcCCUT8H7Qmvci+AUtZSswdjS0Z5YiCIiGRZx7c4nYWfO2q4aQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "ReK8CryWH5UOrRcyo4/r+1nhY1ifwM7XqWEMJ02gt+Ovnr4Ml3eiAvcl5NICkhK6BL21LL817BjlZHfIEqCaOQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Transitions": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "P/l/YpDNQe0/1S8mR9ZUQYy7i4IAFK3g0DQMDNN2ZKFP1m7yFVSBd6pWF2Zxu1o12+/bVq07C/YexLZx52YP4w==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "8hqLX/ZZ8gABltjOoXAf5jn81vz0a+ECEsUP8eMDT9JXMlBk1fGicu94oQfSQ6t3MHoSasSjnptikXkrH/WfDg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Elastic.Transport": {
+diff --git a/tests/Fulfillment.Tests/Fulfillment.Tests.csproj b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+index 46aeddd..ad6e5c4 100644
+--- a/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
++++ b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+@@ -3,8 +3,8 @@
+     <OutputType>Exe</OutputType>
+   </PropertyGroup>
+   <ItemGroup>
+-    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.bfed4d41]" />
+-    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.bfed4d41]" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.b096bceb]" />
++    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.b096bceb]" />
+     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+     <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
+   </ItemGroup>
+diff --git a/tests/Fulfillment.Tests/packages.lock.json b/tests/Fulfillment.Tests/packages.lock.json
+index 445565f..04024db 100644
+--- a/tests/Fulfillment.Tests/packages.lock.json
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -4,247 +4,247 @@
+     "net10.0": {
+       "Cohesive.Simulation": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "MGC1T3JZumUln5PPLmZ8UceVLwDOb7Ofu+uKn6TNLxStJL1oNbY6AudHcHrBHR2EA7IxVQWecNQlbqBN7+kKmQ==",
++        "requested": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Ks30NYLsjlWVQ+UlKpK4+0K7bfwVqmQbX3v6zS+ugyzr1g3V7CQF02VBFad44AbOKKESXK6aKWE1sfxIaiJ9Ig==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Transitions.Assurance": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "Gh0ASIymbsBtsCOSbiXZHN5KFxWOxMdrB1usjCQ6rH5q3fm4KZalyHT6zx3KiMq7/zs/lGPJGm6s7QLhXBl74w==",
++        "requested": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "sx07KzeDGXva/8ieeQuWKwu3v+nGuuliteA5GeDXMxwDjEcXxJ6kV0E8pXciD3nAjR8Y/HeZrMiEmELoJmPKAQ==",
+         "dependencies": {
+-          "Cohesive.Assurance": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive.Assurance": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "iwE63STwbYe7ja1Oyo/qEKK26Ubzx0bdk2O5ZkRPQJglLgveVzObrSHETEvB+de1NmuKwVNmAnIRjb9Unpy/KQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "l/5hFtQlWjDARZXYHkM3vFPP2pxUnVTH1o38eiNuoH1bPngdrRxarFDOsdsWQUIcQx8TkNF3Q6SEK6I+H5w7+w==",
+         "dependencies": {
+           "Microsoft.Extensions.AsyncState": "10.0.0"
+         }
+       },
+       "Cohesive.Adapters.AspNet": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "mB2rjVbiIVYWHsvOkdMG0WSpDmImLpNkVTyqLcTacSpa9OJQPUcgWWWpXEJVPvA3aOxjtSmPiR070J32Wzddbg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "fg3SZomXicajJwoibYBcGGNwDOTTPSjdp09Rl82+chqvlVKCEyUuBhbJZqrdJa/ghXs+g61ySL4HKSi2qwnrAw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Application": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Host": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Identity": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb",
++          "Cohesive.Application": "0.1.0-eval.b096bceb",
++          "Cohesive.Host": "0.1.0-eval.b096bceb",
++          "Cohesive.Identity": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Adapters.Postgres": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "f6oJFKRDhgJelSrsYFDS0ZSFDOoGmMFtwpeixdsZokDWVtOw+z2svQS1DwKPpcJk0W7BCZxIUwl6gTsQ7aEhsg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "1SaOnNdremHBK5onzIEmLyQNht6ubOfOCcn/VPkDAfRYfz0QtQfskunbI9oGdphDaswInJnua5u/7zgE4wE8xw==",
+         "dependencies": {
+-          "Cohesive.Adapters.Sql": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes.Distribution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
++          "Cohesive.Adapters.Sql": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
+           "Npgsql": "10.0.3"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "X5MFuM/XIOSqfCH5jyjaVSHbOVrVasgPGZqafLwy4Ec/WKZmAyfdXin/n0dp7Ixz1b1y6gqtpVqMVaI4z+uwtg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Au+QMkxeTHcVn2a+mgEvxoHp0cXJJvfhETeorJHZpnOGCyxHrP37J39GdNc4vqdbx8gssPcuVUfXs4ewVOMLsg==",
+         "dependencies": {
+-          "Cohesive.Adapters.Postgres": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations.Infra": "0.1.0-eval.bfed4d41"
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations.Infra": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Services": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "Z+/NX18p/C7pw+5YHI3Z7xaiK8PYovSmpgA7yGInhmA2U94uLHrgoYPVXKoJhV1s9BJDfZa+in5Lf23mxy1D2A==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "hVk7BHcuqS7XEGaiTwgxhlC53r2jGo9+E5EiqZFWp8H/Z7mYlIaxTzKZxBkoQv28XLS2xCkrmlY02VXdNz3ACA==",
+         "dependencies": {
+-          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41"
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Adapters.Sql": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "R3Zc1Ch6YFOCVm0eXQF9sexbisBnOQYStjWCSpVglGUUAUCQQbgzhJNtc9g0gsY3kkwOxvQk+hgpTAF3Q2UAUg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "VKGwtCPgB6XVuTbBJwHTn+9PC3RVwLoexEX4JIYaBHgeJ6jp6N/xFYb7uTUOVepC8/4L8EnxKDlEwbfhbYnbPg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Analyzers": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "LwZ7ZXccGRdMYnIqinHWPYqoLVvzU5qy8QgChj09/Um9J/8ffle7d2tFNhR64LS9v6CqOr8rg/4J6ziVMJZu+g=="
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "6Z6ny2TnmzK3olrdGCspSf3m1S1wWdZksjtTebDBz6WYch6WFBQianSivmSKw7SzE+iYayikNaTrYnQSpLFwQA=="
+       },
+       "Cohesive.Api": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "c3yCprqTooXgV93n/OnSqCNlVI3Cqzo/T1bSMjRQj+1QOfrwCeUj/LDy6B49apzn94rj5VodCY+An2BtzAuSLw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "gyAN3A9st4fZ6uerX30JogxrnTui1b27lmd3FWxF4pVAcdyQnjUY9RpzJX60n6C7dQ1YPoo2kf4ZvMfqP7CalA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Api.Execution": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "lEbTqBAV/sOUZG5jttc0ECNg6VH6DX0PPKgkjCPbyy9P4BHQQlzFd/8WCCszW4L9HHM/lrN2jRTt0/REwnaXMQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "xY+AKoOWHCSTBaUJUMKSwcgGOgJVVc5vT2wLiFXm7mjLeiNr9q8ju7uU+kUYgOGoI/iJf+jRRQT/oF7xGGW8fQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Identity": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api": "0.1.0-eval.b096bceb",
++          "Cohesive.Identity": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Application": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "onme4O7Pl4BiUsCu9PiHCda17+N3GjyRZrqzwzpD2scuiD7vWPEnk+7kGuquykUMb9eUQi7GjGNTzbabjvCAjg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "npJICOQKtwSEvQfzcx01yN7B6QFQ+9WJX9Ne63aQsHwFyzpwQpEzNuJRafjABZq2hefAD9Dgxm3PRgXu5jxV/A==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Infra": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb",
++          "Cohesive.Infra": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Assurance": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "ctNUmYb53tYiZJ7FgeCfXsj+W7DMfu9JdL66BOkTf8/iH/gIbqvoxjjytBKCdwPn7vP8KdxKkRlLjgzzMSTtAQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "iGKRN5bCisHoy2Jq30q8CBjE1nRPVzx/vRO9l66LVt0MjYnp98zi0QCxjxWTC5Hs32a8Gg9w+eJfdxsQFB4rhQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Cli": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "DAIx5rpUpvYy2V2ABJ6emgeAdRsChiypk7cw2t1KfqYiRFbYF8LBXYfN2uxpAjV2oN9GtpvXT870tA3gI/hwaQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "HdzrLjvyDA50IEwx8UtwNuHqAaSML8NJZgv7EYnp4OlXgpI+TuO7JyOK1tGnpRSSh7wHufupWLWiTKv75UMH9g==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Configuration": "0.1.0-eval.b096bceb",
+           "System.CommandLine": "2.0.5"
+         }
+       },
+       "Cohesive.Configuration": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "AunZH+SOlm1D1rHxv9hMa2nvct9mxJWIykR8V7FH1YT9LjmTHUSpjtXalSWNu1LC3+VLyhcCZXC6bwkxRUjhdw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "c9XjUra50Zz7tf44My93IdDE8QuPfq8mDM2M5UF2UbbT8M91zEAKkU8/3SZWvgYpTFIGVRfxaELbyMOrziPQJw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Host": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "xJk0mC4wrj/qBwrKxChoWkK6pefT1D4v45082LNh4PXRGmgm1+sc6aWY6udIAvTiPhz/b0vZiBgkiQbAn10Msg==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "WRS1ggy7la+5WRrk3zQw4gAXYgjdRYbZW3vdZ5KGFFwGbLY2MX3/aO0eBJUgVNx3FmlzCNZNeRirv7Bk4MyYsA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Api.Execution": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Cli": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Api.Execution": "0.1.0-eval.b096bceb",
++          "Cohesive.Cli": "0.1.0-eval.b096bceb",
++          "Cohesive.Configuration": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
+           "System.CommandLine": "2.0.5"
+         }
+       },
+       "Cohesive.Identity": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "MinFDjwmSRsl5fZRxP9o7CX5lXU26rog4q3neZ2ZQW3LNBkapc72okQjVSHcrCeq/nSKn366e5RrYPb2mgbU2A==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Hr10ZSnC0AkV9f1Zs9cpAWo+A145aSo5aYzVD1T1bXRVMDNSm0666Ygx1ORoyE2kBWI2GtHMwMvb4fi4MQCzLQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Storage": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Storage": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "zMyzgFh2iZ5PimCopl4vw+x8/BqKxZ0QxKdFaL4JSVjU0Lx1nKVRRm4XTrc4+7FcGqJWRiGYsuKJhtN/7/XpxA==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Ujh3dPlpBZOFE8VLJqDRElnI3wSsGWH0U9nzHm4yZtuvAQmiOfRLzXw5xpuzgWW9jWtW71reRrKbxHOM/5wB2g==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Integrations": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "htDEGJoJ5bdDS5pfZJ74zFAWF5nbN5eVrUuZRH2/+O+7U+0XERjcvMwyDnJkM8Fmm1oLeQBpSvC6rcoVjnSAWw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "EWOHny7bx/czkLxTllD3pM2hMztiAdoEAUALGNasSy1uWao+eYTgxsE9400s4dwLxBsEO6HFsFOn9FWPzdHY8w==",
+         "dependencies": {
+-          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41"
++          "Cohesive.Configuration": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Processes": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "kYVwNKNQ/k2X078ALzNZd7fhJNVBfK40E/cIdC4/okyBLRAaQmXEgrX4qQ90LDSLupAtEdSN0q43ruLK1Mc2Rw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "Q0wujhs8mISIvOu6i0yQyOEQfvESvYHbGeuMLvlbyQMRLtBZ0oN0lfu7IzVsupO9F9Wp6eVWJ5nkEJtDgf3Ryw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Processes.Distribution": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "BOPfCkFVB68nbsRhTC1Y9swxzs89El3qmXuC8/NxgM2NNlxV2tvBc9zZmK/SKVvrWCWjOxJZB/5qO1peFd5Kuw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "edoLleusbPMkaPtBN4g0sJmYL9TvJwf+93qzzuP/lX85IdnZK3yayjZGd7leQEa7DujHC/eBfTHGb8MgnA4uFA==",
+         "dependencies": {
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41"
++          "Cohesive.Processes": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Relations": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "GkSz6duy53UWJo8JvJGGdW4q9cBB+QZbE/utbdJMWuWF0HDwjku/tJwEXfbCA9XnVs/yXqWRbeDKc8eTDRnO1g==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "x1xzdbGfrFqTq1QHloNZUFyFTLMbuWN0CIahm8PtHBh56aJj0j0Jdu1Xw8iiI3+2SbdpaUMq+JKib3JIDW93Gw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Relations.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "3r7Dv8rmrgOSsNL5TwM1NyyTxYiGM46XG/jsoG6OsvSmVnH931J+vpspVzQSjSAg4Xv+D9EwDcYZoCwQ68RsXw==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "B+gXg37zcXhy1IqQQbAFLkq63NS+Y2V1yvh1DReM9xPPvAMYVIyhbkHpFVGcjA8W5m56Let+4AhRP7DGwKvFow==",
+         "dependencies": {
+-          "Cohesive.Infra": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41"
++          "Cohesive.Infra": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Storage": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "hkidfBtIIioHo9HTMuCX0qTFbiuCLsWvrAuwgcCCUT8H7Qmvci+AUtZSswdjS0Z5YiCIiGRZx7c4nYWfO2q4aQ==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "ReK8CryWH5UOrRcyo4/r+1nhY1ifwM7XqWEMJ02gt+Ovnr4Ml3eiAvcl5NICkhK6BL21LL817BjlZHfIEqCaOQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Processes": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Transitions": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Processes": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb",
++          "Cohesive.Transitions": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Cohesive.Transitions": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.bfed4d41",
+-        "contentHash": "P/l/YpDNQe0/1S8mR9ZUQYy7i4IAFK3g0DQMDNN2ZKFP1m7yFVSBd6pWF2Zxu1o12+/bVq07C/YexLZx52YP4w==",
++        "resolved": "0.1.0-eval.b096bceb",
++        "contentHash": "8hqLX/ZZ8gABltjOoXAf5jn81vz0a+ECEsUP8eMDT9JXMlBk1fGicu94oQfSQ6t3MHoSasSjnptikXkrH/WfDg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.bfed4d41",
+-          "Cohesive.Relations": "0.1.0-eval.bfed4d41"
++          "Cohesive": "0.1.0-eval.b096bceb",
++          "Cohesive.Relations": "0.1.0-eval.b096bceb"
+         }
+       },
+       "Elastic.Clients.Elasticsearch": {
+@@ -286,10 +286,10 @@
+       "fulfillment.application": {
+         "type": "Project",
+         "dependencies": {
+-          "Cohesive.Adapters.AspNet": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-          "Cohesive.Analyzers": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+-          "Cohesive.Integrations": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
++          "Cohesive.Adapters.AspNet": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++          "Cohesive.Analyzers": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
++          "Cohesive.Integrations": "[0.1.0-eval.b096bceb, 0.1.0-eval.b096bceb]",
+           "Elastic.Clients.Elasticsearch": "[8.19.13, 8.19.13]",
+           "Npgsql": "[10.0.3, 10.0.3]"
+         }

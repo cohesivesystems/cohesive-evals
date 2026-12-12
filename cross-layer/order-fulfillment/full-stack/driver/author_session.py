@@ -121,7 +121,11 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
         if partner:
             stack.enter_context(vendor(container, output / "provider-ledger.json", initial=ledger, expiry=expiry))
         if payment:
-            stack.enter_context(vendor(container, output / "payment-ledger.json", payment=True))
+            prior = None
+            if checkpoint.get("paymentSha256"):
+                prior = checked(previous / "payment-ledger.json", checkpoint["paymentSha256"])
+            stack.enter_context(vendor(container, output / "payment-ledger.json", payment=True,
+                                       initial=prior, settlement=prior is not None))
         if forecast:
             stack.enter_context(predictor(container, output / "forecast-ledger.json"))
         if checkpoint.get("productPlanner"):
@@ -221,6 +225,10 @@ projects. For Cohesive code, use its Assurance and Simulation libraries for veri
         extra.extend(arg for key, value in POSTGRES_ENV.items() for arg in ("-e", f"{key}={value}"))
     if payment:
         packet = packet.replace("{reservedOrderId}", checkpoint["reservedOrderId"])
+    if checkpoint.get("paymentSha256"):
+        if not (partner and payment):
+            raise ValueError("The settlement checkpoint requires both providers")
+        packet = packet.replace("{declinedOrderId}", checkpoint["declinedOrderId"])
     logical = bool(stage and checkpoint.get("logicalReplication"))
     if logical:
         extra += ["-e", "Shippable__PositionKey=" + checkpoint["fixturePositionKey"]]
