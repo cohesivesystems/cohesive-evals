@@ -1,14 +1,17 @@
 """Build a frozen submission and grade public commands against the independent partial-release oracle."""
 import argparse
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 import json
 from pathlib import Path
 import secrets
 import shlex
 import subprocess
+import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from cohesive_evals.runtimes import dotnet
 from author_database import CONNECTION, carried_database, seed_for
 from participant import SDK
 from release_oracle import Order, step
@@ -17,21 +20,7 @@ PROJECT = "src/Fulfillment.Application"
 DLL = f"{PROJECT}/bin/Debug/net10.0/Fulfillment.Application.dll"
 
 
-@dataclass(frozen=True)
-class Runtime:
-    """Trusted commands for compiling, migrating and serving a frozen workspace."""
-
-    build: tuple[str, ...]
-    program: tuple[str, ...]
-    listen: tuple[str, ...] = ()
-    prepare: tuple[str, ...] = ()
-
-
-DOTNET = Runtime(
-    ("dotnet", "build", PROJECT, "-m:1", "-p:RestoreLockedMode=true"),
-    ("dotnet", DLL),
-    ("--urls", "http://127.0.0.1:5088"),
-)
+DOTNET = dotnet(PROJECT, DLL, "http://127.0.0.1:5088")
 
 
 def command(name, *args, check=True):

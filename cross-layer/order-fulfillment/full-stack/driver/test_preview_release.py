@@ -24,3 +24,30 @@ class PreviewRuntimeTests(unittest.TestCase):
                 self.assertEqual(grade["kind"], "behavioral")
                 self.assertEqual(grade["failures"][0]["assertion"], "open-0")
                 self.assertEqual(len(grade["passed"]) + len(grade["failures"]), 33)
+
+
+class CampaignTests(unittest.TestCase):
+    """Check the planned branches and independence of the three starting applications."""
+
+    def test_campaign(self):
+        """Every planned edge must match the graph and every stack must have a private reference."""
+        import json
+        from preview_release import CAMPAIGN, ROOT
+
+        plan = json.loads((ROOT / "campaigns/multi-model-preview-01/campaign.json").read_text())
+        graph = json.loads((ROOT / "graph-v1.json").read_text())
+        parents = {task["id"]: task["parent"] for task in graph["tasks"]}
+        for path in plan["paths"]:
+            parent = "baseline"
+            for task in path:
+                self.assertEqual(parents[task], parent)
+                parent = task
+        conditions = json.loads(CAMPAIGN.read_text())["conditions"]
+        for stack in conditions:
+            self.assertIn({"condition": stack}, plan["arms"])
+            source = ROOT / "conditions" / stack
+            self.assertTrue((source / "package-lock.json").is_file())
+            for module in (source / "src").rglob("*.ts"):
+                self.assertNotIn("release-quantity", module.read_text())
+            patch_file = ROOT / "full-stack/partial-release/references" / stack / "solution.patch"
+            self.assertTrue(patch_file.is_file())

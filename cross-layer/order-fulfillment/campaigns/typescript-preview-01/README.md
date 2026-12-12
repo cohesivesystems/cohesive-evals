@@ -1,0 +1,15 @@
+# TypeScript shipping preview
+
+The [campaign](campaign.json) lists the standalone applications in [conditions](../../conditions). Each ships with a locked dependency tree, a Fastify host, a PostgreSQL repository and visible shipping tests. The conventional implementation uses plain functions. Effect models conflicts as typed failures. Alchemy calls the pure decision and evolution handlers registered with its aggregate. The preview has no Alchemy event store or proof execution.
+
+From the repository root, choose a fresh output directory. Docker needs registry access for the dependency image build and the [pinned PostgreSQL image](../../full-stack/driver/author_database.py) available locally.
+
+```sh
+cd cross-layer/order-fulfillment/full-stack/driver
+python3.13 -m unittest test_release_oracle test_preview_release
+python3.13 preview_release.py /tmp/shipping-preview-01
+```
+
+Each application compiles offline and runs its visible tests. The grader checks the inherited held order, rejection and persistence across restart. After that passes, it applies the private [reference patch](../../full-stack/partial-release/references) to a temporary copy and runs the 33 partial-release assertions against a fresh restore. Output includes source and reference hashes. Keep references, campaign files, graders and evidence outside participant workspaces.
+
+The [replay results](evidence) cover shipping only. Submission, request identity, stock conservation and the full lifecycle suite remain prerequisites for authoring under [#166](https://github.com/cohesivesystems/cohesive-evals/issues/166) and [#167](https://github.com/cohesivesystems/cohesive-evals/issues/167).

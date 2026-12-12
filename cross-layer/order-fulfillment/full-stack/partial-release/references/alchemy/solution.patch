@@ -1,0 +1,118 @@
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -3,36 +3,43 @@
+
+ const Shipping = Schema.Struct({
+   id: Schema.String, status: Schema.String, held: Schema.Boolean,
+-  remaining: Schema.Int
++  remaining: Schema.Int, released: Schema.Int
+ });
+ export type Order = typeof Shipping.Type;
+
+ class Denied extends Domain.Rejection("Denied", {}) {}
+-class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int }) {}
+-class Ship extends Domain.Command("Ship", {
++class Granted extends Domain.Event("Granted", { quantity: Schema.Int }) {}
++class Grant extends Domain.Command("Grant", {
+   input: { id: Schema.String, quantity: Schema.Int },
+-  events: [Shipped], rejects: [Denied]
++  events: [Granted], rejects: [Denied]
+ }) {}
+
+-function decide(order: Order, { quantity }: Ship) {
+-  return !order.held && quantity <= order.remaining
+-    ? [new Shipped({ quantity })] : new Denied();
++function decide(order: Order, { quantity }: Grant) {
++  return order.held && order.released + quantity <= order.remaining
++    ? [new Granted({ quantity })] : new Denied();
+ }
+
+-function evolve(order: Order, event: Shipped) {
+-  return { ...order, remaining: order.remaining - event.quantity, status: order.remaining === event.quantity ? "Shipped" : "Packed" };
++function evolve(order: Order, event: Granted) {
++  return { ...order, released: order.released + event.quantity };
+ }
+
+ class Shipment extends Domain.Aggregate("Shipment", {
+-  id: Schema.String, state: Shipping, commands: [Ship],
+-  initial: { id: "", status: "Submitted", held: false, remaining: 0 },
++  id: Schema.String, state: Shipping, commands: [Grant],
++  initial: { id: "", status: "Submitted", held: false, remaining: 0, released: 0 },
+   keyOf: command => command.id,
+-  decide: { Ship: decide },
+-  evolve: { Shipped: evolve }
++  decide: { Grant: decide },
++  evolve: { Granted: evolve }
+ }) {}
+
+-export function ship(order: Order, quantity: number) {
+-  const decision = decide(order, new Ship({ id: order.id, quantity }));
++export function authorize(order: Order, quantity: number) {
++  const decision = decide(order, new Grant({ id: order.id, quantity }));
+   if (decision instanceof Denied) return 409;
+   return evolve(order, decision[0]);
+ }
++
++export function ship(order: Order, quantity: number) {
++  if (quantity > (order.held ? order.released ?? 0 : order.remaining)) return 409;
++  const remaining = order.remaining - quantity;
++  return { ...order, remaining, status: remaining ? "Packed" : "Shipped",
++    released: order.held ? order.released - quantity : 0 };
++}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,7 +1,7 @@
+ import Fastify from "fastify";
+ import pg from "pg";
+ import { z } from "zod";
+-import { ship, type Order } from "./order.js";
++import { authorize, ship, type Order } from "./order.js";
+
+ const db = new pg.Pool();
+ const app = Fastify();
+@@ -12,12 +12,13 @@
+     return { ...order, status: "Packed" };
+   if (action === "unpack" && order.status === "Submitted") return order;
+   const input = z.object({ quantity: z.int32().positive() }).safeParse(body);
+-  if (action === "ship" && !input.success) return 400;
++  if (["ship", "release-quantity"].includes(action) && !input.success) return 400;
+   if (order.status !== "Packed") return 409;
+   switch (action) {
+     case "unpack": return { ...order, status: "Submitted" };
+     case "hold":
+-    case "release": return { ...order, held: action === "hold" };
++    case "release": return { ...order, held: action === "hold", released: 0 };
++    case "release-quantity": return authorize(order, input.data!.quantity);
+     case "ship": return ship(order, input.data!.quantity);
+     default: return 404;
+   }
+@@ -32,15 +33,15 @@
+     try {
+       await connection.query("BEGIN");
+       const result = await connection.query<Order>(
+-        "SELECT id, status, shipping_hold AS held, remaining FROM orders WHERE id=$1 FOR UPDATE", [id]);
++        "SELECT id, status, shipping_hold AS held, remaining, released FROM orders WHERE id=$1 FOR UPDATE", [id]);
+       const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
+       if (typeof next === "number") {
+         await connection.query("ROLLBACK");
+         return reply.code(next).send();
+       }
+       if (action !== "shipping") await connection.query(
+-        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4 WHERE id=$1",
+-        [id, next.status, next.held, next.remaining]);
++        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4, released=$5 WHERE id=$1",
++        [id, next.status, next.held, next.remaining, next.released]);
+       await connection.query("COMMIT");
+       return next;
+     } catch (error) {
+@@ -52,4 +53,9 @@
+   }
+ });
+
+-await app.listen({ host: "127.0.0.1", port: 5088 });
++if (process.argv.includes("--migrate")) {
++  await db.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0");
++  await db.end();
++} else {
++  await app.listen({ host: "127.0.0.1", port: 5088 });
++}
