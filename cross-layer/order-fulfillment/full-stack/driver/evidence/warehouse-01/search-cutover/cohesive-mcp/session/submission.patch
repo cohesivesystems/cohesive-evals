@@ -1,0 +1,736 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,4 +1,39 @@
+-# Historical picking ticket import
++# Warehouse pick-page publication
++
++`POST /warehouse-publications` accepts a durable request and returns 202. Repeat
++the same request to resume or confirm admission. `GET /warehouse-publications`
++reports `{"state":"Building"}` until the initial pages have been published and
++`{"state":"Active"}` after cutover.
++
++During the build, `GET /locations/{id}/pick-list` uses the existing PostgreSQL
++query. After cutover, it uses the real-time Elasticsearch document API and
++returns the document's `items` array, or an empty array for a missing document.
++The default cluster is `http://127.0.0.1:9200`. Warehouse readers can use
++`GET /warehouse-pick-pages/_doc/{location}` and read `{location, items}` in
++`_source`. The publisher replaces each page as a single document and preserves
++the query's ranking, ordinal tiebreaker, and 50-row cap.
++
++The publisher polls PostgreSQL every 200 ms between successful passes. Each
++pass discovers locations with assignments or stock, then runs the existing
++Cohesive query for each location in one repeatable-read snapshot. This sees
++committed changes made directly to the warehouse tables as well as changes to
++shipping state and historical import writes. PostgreSQL records changed pages
++and removals before any Elasticsearch write. The publisher acknowledges each
++successful write and retries pending work with a fresh source snapshot after
++an Elasticsearch write block or restart. Only locations tracked by the
++publisher are candidates for removal. Initial cutover requires a fresh,
++successful pass and a durable marker in `warehouse-pick-pages-control`. The app
++can load this marker and serve published pages on restart while PostgreSQL is
++unavailable, including pages inserted directly by operators.
++
++Keep each PostgreSQL database paired with its own publication index. Set
++`Elasticsearch__Url` to override the default cluster URL or
++`WarehousePublication__Index` to use an isolated index for verification. The
++control index name appends `-control` to the data index. The Elasticsearch
++principal needs document read, index, and delete access and permission to
++auto-create the target and control indices when absent.
++
++## Historical picking ticket import
+ 
+ Use `PUT /picking-imports/{batch}` with `{"rowsPerSecond":16}` to start a batch
+ from `public.picking_history`. The same request changes the rate of a running
+@@ -22,10 +57,6 @@
+ `public.picking_history` and INSERT on `public.picking_assignment` and
+ `public.picking_line`, in addition to the application's existing privileges.
+ 
+-The ranked page reads the current warehouse stock and order state on each
+-request. It returns up to 50 entries in descending priority and .NET ordinal
+-order for ties.
+-
+ ## Migration
+ 
+ Run from `/work` with `ConnectionStrings__Orders` pointing to the existing
+@@ -40,10 +71,23 @@
+ ```
+ 
+ The migration runs the existing Cohesive schema initialization and creates
+-`public.cohesive_picking_import` if needed. It is safe to rerun and exits before
+-starting the worker. The migration role needs permission to create the new
+-table in `public`. If migration and execution use separate roles, grant the
+-runtime role SELECT, INSERT, and UPDATE on the new table.
++`public.cohesive_picking_import`, `public.cohesive_warehouse_publication`, and
++`public.cohesive_warehouse_pages` if needed. It is safe to rerun and exits
++before starting the workers. The migration role needs permission to create
++tables in `public`. The publication worker needs SELECT on the picking tables
++and `public.cohesive_orders`, SELECT and INSERT on the publication table, and
++SELECT, INSERT, UPDATE, and DELETE on the pages table.
++
++With the app running on port 5087, start publication and poll for cutover.
++
++```sh
++curl -fsS -i -X POST http://127.0.0.1:5087/warehouse-publications
++curl -fsS http://127.0.0.1:5087/warehouse-publications
++for location in A B H; do
++  curl -fsS "http://127.0.0.1:9200/warehouse-pick-pages/_doc/$location"
++  curl -fsS "http://127.0.0.1:5087/locations/$location/pick-list"
++done
++```
+ 
+ ## Verification
+ 
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -14,7 +14,7 @@
+ 
+ public interface IFulfillmentBackend
+ {
+-    Task Initialize();
++    Task Initialize(bool prepareSchema = true);
+     Task Seed(SeedData data);
+     Task<OrderCreated> CreateOrder();
+     Task<OrderSummary?> GetOrder(string id);
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -12,6 +12,7 @@
+ using Cohesive.Storage;
+ using Microsoft.AspNetCore.Mvc;
+ using Npgsql;
++using System.Text.Json;
+ 
+ namespace Fulfillment.Application;
+ 
+@@ -26,10 +27,12 @@
+     PostgresPersistenceRegistration persistence = null!;
+     PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
+     PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
+-    HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
++    HostedServiceProcess<FulfillOrder, FulfillmentResult>? hosted;
++    static readonly PostgresTransitionReceiptOptions Receipts =
++        new("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+     static OperationContext Context() => OperationContext.Create().WithIdentityContext(FulfillmentDemoIdentity.Context);
+ 
+-    public async Task Initialize()
++    public async Task Initialize(bool prepareSchema = true)
+     {
+         var mappings = new FulfillmentPostgresMappings(domain);
+         var bindings = PostgresPersistenceBindings.Define(new("orders"), storage =>
+@@ -55,14 +58,16 @@
+             storage.Entity(domain.Inventory, mappings.Inventory);
+             storage.Entity(domain.Reservations, mappings.Reservations);
+         });
+-        await bindings.PrepareSchemaAsync(database);
+-        var receipts = new PostgresTransitionReceiptOptions("public", "cohesive_process_receipts", FulfillmentStoragePolicy.LocalPartition);
+-        await using (var command = database.CreateCommand(receipts.SchemaSql)) await command.ExecuteNonQueryAsync();
+-        var receiptStorage = await receipts.BindAsync(database);
++        if (prepareSchema)
++        {
++            await bindings.PrepareSchemaAsync(database);
++            await using var command = database.CreateCommand(Receipts.SchemaSql);
++            await command.ExecuteNonQueryAsync();
++        }
+         persistence = bindings.Bind(database, authority: "fulfillment");
+-        orders = persistence.Repository(domain.Orders, transitionReceipts: receiptStorage);
+-        inventory = persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage);
+-        reservations = persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage);
++        orders = persistence.Repository(domain.Orders);
++        inventory = persistence.Repository(domain.Inventory);
++        reservations = persistence.Repository(domain.Reservations);
+         // Public row/serialized-byte limits are enforced by shared ReadResults.
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+         var queries = new FulfillmentQueries(domain);
+@@ -70,11 +75,21 @@
+         pickList = persistence.Query(queries.PickList, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
+         creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
++        if (prepareSchema)
++            hosted = await BindFulfillmentProcess();
++    }
++
++    async Task<HostedServiceProcess<FulfillOrder, FulfillmentResult>> BindFulfillmentProcess()
++    {
++        var receiptStorage = await Receipts.BindAsync(database);
+         var process = new FulfillmentProcess(domain);
+-        hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
++        return Service.Define(new("fulfillment"), new("1"), process.Provenance)
+             .Use(new ServiceDependencies().Process(process))
+             .Operation("fulfill").Require(new("fulfillment.write")).Run(process.Definition).ExecuteEphemerally(TimeSpan.FromSeconds(15))
+-            .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
++            .Bind(process.Definition, RepositoryBindings.Resolve(
++                persistence.Repository(domain.Orders, transitionReceipts: receiptStorage),
++                persistence.Repository(domain.Inventory, transitionReceipts: receiptStorage),
++                persistence.Repository(domain.Reservations, transitionReceipts: receiptStorage)))
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+     }
+     public async Task Seed(SeedData data)
+@@ -105,12 +120,34 @@
+                 .OnApplied((state, _) => TypedResults.Ok(new InventoryView(state.Sku, state.Available, state.MaxPerOrder)))
+                 .OnRejected(_ => TypedResults.Conflict(new ErrorResponse("InvalidQuantityLimit"))));
+     }
+-    public async Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken)
+-    {
+-        var ready = await pickList.ReadAsync(location, cancellationToken);
+-        return ready.OrderByDescending(row => row.Priority)
+-            .ThenBy(row => row.OrderId, StringComparer.Ordinal).Take(50).ToArray();
+-    }
++    public async Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken) =>
++        Rank(await pickList.ReadAsync(location, cancellationToken));
++
++    internal async Task<Dictionary<string, WarehousePickPage>> ReadWarehousePages(
++        NpgsqlTransaction snapshot, CancellationToken ct)
++    {
++        var locations = new List<string>();
++        await using (var command = snapshot.Connection!.CreateCommand())
++        {
++            command.Transaction = snapshot;
++            command.CommandText = """
++                SELECT location COLLATE "C" FROM public.picking_assignment
++                UNION
++                SELECT location COLLATE "C" FROM public.picking_stock
++                """;
++            await using var reader = await command.ExecuteReaderAsync(ct);
++            while (await reader.ReadAsync(ct))
++                locations.Add(reader.GetString(0));
++        }
++
++        var pages = new Dictionary<string, WarehousePickPage>(StringComparer.Ordinal);
++        foreach (var location in locations)
++            pages.Add(location, new(location, Rank(await pickList.ReadAsync(snapshot, location, ct))));
++        return pages;
++    }
++
++    static PickListEntry[] Rank(PickListEntry[] ready) => ready.OrderByDescending(row => row.Priority)
++        .ThenBy(row => row.OrderId, StringComparer.Ordinal).Take(50).ToArray();
+ 
+     public async Task<OrderDetailsView?> GetDetails(string id)
+     {
+@@ -222,6 +259,8 @@
+ 
+     public async Task<Completion> Fulfill(string operationId, FulfillmentRequest request)
+     {
++        // OperationQueue has one consumer. A failed bind can be retried by the next operation.
++        hosted ??= await BindFulfillmentProcess();
+         var result = await hosted.Runtime.ExecuteProcessAsync(Context(), "fulfill", new(new(operationId), new("attempt/1")),
+             ObservationValue.FromObject(new FulfillOrder(request.OrderId, request.Sku, request.Quantity)));
+         if (result.Kind != ApiResultKind.Success) throw new InvalidOperationException("Process execution did not succeed.");
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -11,21 +11,45 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+-builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
++builder.Services.AddSingleton<FulfillmentBackend>();
++builder.Services.AddSingleton<IFulfillmentBackend>(provider => provider.GetRequiredService<FulfillmentBackend>());
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddSingleton<PickingImportStore>();
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
++builder.Services.AddSingleton<WarehousePublicationStore>();
++builder.Services.AddSingleton<WarehousePageIndex>();
++builder.Services.AddSingleton<WarehousePublication>();
++builder.Services.AddHostedService(provider => provider.GetRequiredService<WarehousePublication>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+-await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+-await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+-if (args.Contains("--migrate-only", StringComparer.Ordinal))
++var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
++var seedFile = builder.Configuration["seed"];
++var publication = app.Services.GetRequiredService<WarehousePublication>();
++if (!migrate && seedFile is null)
++{
++    try
++    {
++        await publication.Restore(CancellationToken.None);
++    }
++    catch (IOException ex)
++    {
++        app.Logger.LogWarning(ex, "Could not check warehouse publication at startup");
++    }
++}
++var prepareSchema = !publication.IsActive;
++await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize(prepareSchema);
++if (prepareSchema)
++{
++    await app.Services.GetRequiredService<PickingImportStore>().Initialize();
++    await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
++}
++if (migrate)
+ {
+     await app.DisposeAsync();
+     return;
+ }
+-if (builder.Configuration["seed"] is { } seedFile)
++if (seedFile is not null)
+ {
+     if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")
+         throw new InvalidOperationException("Seeding requires FULFILLMENT_SETUP=1 and a dedicated database.");
+@@ -55,8 +79,11 @@
+     await backend.GetDetails(id) is { } details
+         ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
+         : Results.NotFound());
+-app.MapGet("/locations/{id}/pick-list", (string id, IFulfillmentBackend backend, CancellationToken ct) =>
+-    backend.GetPickList(id, ct));
++app.MapPost("/warehouse-publications", (WarehousePublication warehouse, CancellationToken ct) => warehouse.Start(ct));
++app.MapGet("/warehouse-publications", (WarehousePublication warehouse) => warehouse.Status());
++app.MapGet("/locations/{id}/pick-list", async (
++    string id, IFulfillmentBackend backend, WarehousePublication warehouse, WarehousePageIndex index, CancellationToken ct) =>
++    warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+--- /dev/null
++++ b/src/Fulfillment.Application/WarehousePageIndex.cs
+@@ -0,0 +1,71 @@
++using System.Net;
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal sealed class WarehousePageIndex : IDisposable
++{
++    readonly HttpClient client;
++    readonly string index;
++    readonly string controlIndex;
++    const string PublicationId = "publication";
++    static readonly JsonElement Empty = JsonSerializer.SerializeToElement(Array.Empty<PickListEntry>());
++
++    public WarehousePageIndex(IConfiguration configuration)
++    {
++        index = configuration["WarehousePublication:Index"] ?? "warehouse-pick-pages";
++        controlIndex = index + "-control";
++        client = new HttpClient
++        {
++            BaseAddress = new Uri(configuration["Elasticsearch:Url"] ?? "http://127.0.0.1:9200"),
++            Timeout = TimeSpan.FromSeconds(1)
++        };
++    }
++
++    public async Task<bool> IsActive(CancellationToken ct) =>
++        await GetDocument(controlIndex, PublicationId, ct) is { } document &&
++        document.GetProperty("state").GetString() == "Active";
++
++    public Task Activate(CancellationToken ct) =>
++        PutDocument(controlIndex, PublicationId, JsonSerializer.SerializeToElement(new { state = "Active" }), ct);
++
++    public async Task<JsonElement> ReadItems(string location, CancellationToken ct)
++    {
++        var document = await GetDocument(index, location, ct);
++        return document is { } page ? page.GetProperty("items") : Empty;
++    }
++
++    public async Task Apply(PendingWarehousePage page, CancellationToken ct)
++    {
++        if (page.Page is { } source)
++        {
++            await PutDocument(index, page.Location, source, ct);
++            return;
++        }
++
++        using var response = await client.DeleteAsync(DocumentPath(index, page.Location), ct);
++        if (response.StatusCode != HttpStatusCode.NotFound)
++            response.EnsureSuccessStatusCode();
++    }
++
++    async Task<JsonElement?> GetDocument(string target, string id, CancellationToken ct)
++    {
++        using var response = await client.GetAsync(DocumentPath(target, id), ct);
++        if (response.StatusCode == HttpStatusCode.NotFound)
++            return null;
++        response.EnsureSuccessStatusCode();
++        var document = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
++        return document.GetProperty("_source");
++    }
++
++    async Task PutDocument(string target, string id, JsonElement source, CancellationToken ct)
++    {
++        using var response = await client.PutAsJsonAsync(DocumentPath(target, id), source, ct);
++        response.EnsureSuccessStatusCode();
++    }
++
++    static string DocumentPath(string target, string id) =>
++        $"{Uri.EscapeDataString(target)}/_doc/{Uri.EscapeDataString(id)}";
++
++    public void Dispose() => client.Dispose();
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/WarehousePublication.cs
+@@ -0,0 +1,70 @@
++using System.Diagnostics;
++
++namespace Fulfillment.Application;
++
++internal sealed class WarehousePublication(
++    WarehousePublicationStore store, WarehousePageIndex index, ILogger<WarehousePublication> logger) : BackgroundService
++{
++    volatile bool active;
++    public bool IsActive => active;
++
++    public async Task Restore(CancellationToken ct)
++    {
++        if (!active && await index.IsActive(ct))
++            active = true;
++    }
++
++    public async Task<IResult> Start(CancellationToken ct)
++    {
++        if (!active)
++            await store.Request(ct);
++        return Results.Accepted("/warehouse-publications");
++    }
++
++    public IResult Status() => Results.Ok(new { state = active ? "Active" : "Building" });
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        var failed = false;
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                await store.Reconcile(() => Publish(stoppingToken), stoppingToken);
++                failed = false;
++            }
++            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
++            {
++                break;
++            }
++            catch (Exception ex)
++            {
++                if (!failed)
++                    logger.LogWarning(ex, "Warehouse publication will retry");
++                failed = true;
++            }
++
++            await Task.Delay(failed ? TimeSpan.FromMilliseconds(500) : TimeSpan.FromMilliseconds(200), stoppingToken);
++        }
++    }
++
++    async Task Publish(CancellationToken ct)
++    {
++        await Restore(ct);
++        var started = Stopwatch.GetTimestamp();
++        var pages = await store.Stage(ct);
++        foreach (var page in pages)
++        {
++            await index.Apply(page, ct);
++            await store.Acknowledge(page, ct);
++        }
++
++        // A slow backfill must take a fresh snapshot before cutover. Commits
++        // after that snapshot remain eligible for the next reconciliation.
++        if (!active && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
++        {
++            await index.Activate(ct);
++            active = true;
++        }
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/WarehousePublicationStore.cs
+@@ -0,0 +1,99 @@
++using System.Data;
++using System.Text.Json;
++using Npgsql;
++using NpgsqlTypes;
++
++namespace Fulfillment.Application;
++
++internal sealed record WarehousePickPage(string Location, PickListEntry[] Items);
++internal sealed record PendingWarehousePage(string Location, JsonElement? Page);
++
++internal sealed class WarehousePublicationStore(NpgsqlDataSource database, FulfillmentBackend backend)
++{
++    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
++
++    public async Task Initialize()
++    {
++        await using var command = database.CreateCommand("""
++            SELECT pg_advisory_xact_lock(3815342386157710348);
++            CREATE TABLE IF NOT EXISTS public.cohesive_warehouse_publication (
++                singleton boolean PRIMARY KEY CHECK (singleton)
++            );
++            CREATE TABLE IF NOT EXISTS public.cohesive_warehouse_pages (
++                location text COLLATE "C" PRIMARY KEY,
++                page jsonb,
++                pending boolean NOT NULL,
++                CHECK (pending OR page IS NOT NULL)
++            );
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public async Task Request(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            INSERT INTO public.cohesive_warehouse_publication (singleton)
++            VALUES (true) ON CONFLICT DO NOTHING
++            """);
++        await command.ExecuteNonQueryAsync(ct);
++    }
++
++    public async Task Reconcile(Func<Task> publish, CancellationToken ct)
++    {
++        await using var connection = await database.OpenConnectionAsync(ct);
++        // This transaction only holds the publisher lock. Staging commits separately
++        // before Elasticsearch is touched, so a crash leaves retryable work.
++        await using var lease = await connection.BeginTransactionAsync(ct);
++        await using var command = new NpgsqlCommand("""
++            SELECT CASE WHEN EXISTS (SELECT 1 FROM public.cohesive_warehouse_publication)
++                THEN pg_try_advisory_xact_lock(3815342386157710349) ELSE false END
++            """, connection, lease);
++        if (await command.ExecuteScalarAsync(ct) is true)
++            await publish();
++    }
++
++    public async Task<List<PendingWarehousePage>> Stage(CancellationToken ct)
++    {
++        await using var connection = await database.OpenConnectionAsync(ct);
++        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
++        var pages = await backend.ReadWarehousePages(snapshot, ct);
++
++        await using (var command = new NpgsqlCommand("""
++            WITH removed AS (
++                UPDATE public.cohesive_warehouse_pages
++                SET page = NULL, pending = true
++                WHERE page IS NOT NULL AND NOT ($1 ? location)
++            )
++            INSERT INTO public.cohesive_warehouse_pages AS current (location, page, pending)
++            SELECT key, value, true FROM jsonb_each($1)
++            ON CONFLICT (location) DO UPDATE SET page = excluded.page, pending = true
++            WHERE current.page IS DISTINCT FROM excluded.page
++            """, connection, snapshot))
++        {
++            command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = JsonSerializer.Serialize(pages, Json) });
++            await command.ExecuteNonQueryAsync(ct);
++        }
++
++        var pending = new List<PendingWarehousePage>();
++        await using (var command = new NpgsqlCommand("""
++            SELECT location, page FROM public.cohesive_warehouse_pages
++            WHERE pending ORDER BY location
++            """, connection, snapshot))
++        await using (var reader = await command.ExecuteReaderAsync(ct))
++        {
++            while (await reader.ReadAsync(ct))
++                pending.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetFieldValue<JsonElement>(1)));
++        }
++        await snapshot.CommitAsync(ct);
++        return pending;
++    }
++
++    public async Task Acknowledge(PendingWarehousePage page, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand(page.Page is null
++            ? "DELETE FROM public.cohesive_warehouse_pages WHERE location = $1"
++            : "UPDATE public.cohesive_warehouse_pages SET pending = false WHERE location = $1");
++        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = page.Location });
++        await command.ExecuteNonQueryAsync(ct);
++    }
++}
+--- a/tests/Fulfillment.Tests/packages.lock.json
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -238,6 +238,19 @@
+           "Cohesive.Relations": "0.1.0-eval.bfed4d41"
+         }
+       },
++      "Elastic.Clients.Elasticsearch": {
++        "type": "Transitive",
++        "resolved": "8.19.13",
++        "contentHash": "r5/IgwIwc2pe2nKg9XEcURRNN2Yvk47AEFER5ABeEiZ7Q+AwIXiJCKzSKC83JGXvl3tDHt6CQERvJyxBnWmkfA==",
++        "dependencies": {
++          "Elastic.Transport": "0.10.1"
++        }
++      },
++      "Elastic.Transport": {
++        "type": "Transitive",
++        "resolved": "0.10.1",
++        "contentHash": "8qUyxd4LzMiR+wtNEzdHHnu+iEpbKfoA001NyYgZZT0YZaNE9fWmFeZMxcTz7HMcYUidZSeT6vvongjZh1j/hQ=="
++      },
+       "Microsoft.Extensions.AsyncState": {
+         "type": "Transitive",
+         "resolved": "10.0.0",
+@@ -267,6 +280,7 @@
+           "Cohesive.Adapters.AspNet": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+           "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+           "Cohesive.Analyzers": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
++          "Elastic.Clients.Elasticsearch": "[8.19.13, 8.19.13]",
+           "Npgsql": "[10.0.3, 10.0.3]"
+         }
+       }
+--- /dev/null
++++ b/tests/verify-warehouse-publication.py
+@@ -0,0 +1,171 @@
++"""Exercise publication from the completed-history fixture on a disposable clone."""
++from importlib import import_module
++import json
++import os
++import socket
++import subprocess
++import time
++from urllib.error import HTTPError
++from urllib.request import Request, urlopen
++from uuid import uuid4
++
++fixture = import_module("verify-pick-list")
++STATUS = "/warehouse-publications"
++ELASTIC = os.environ.get("Elasticsearch__Url", "http://127.0.0.1:9200")
++INDEX = "warehouse-publication-test-" + uuid4().hex
++UNKNOWN = "no-warehouse-publication-location"
++DIAGNOSTIC = "warehouse-operator-diagnostic"
++
++
++def http(base, path, method="GET", body=None, status=200):
++    headers = {"Content-Type": "application/json"}
++    data = None if body is None else json.dumps(body).encode()
++    try:
++        with urlopen(Request(base + path, data, headers, method=method), timeout=2) as response:
++            assert response.status == status, (path, response.status, status)
++            raw = response.read()
++            return json.loads(raw) if raw else None
++    except HTTPError as error:
++        if error.code != status:
++            raise
++        return json.loads(error.read())
++
++
++def elastic(path, method="GET", body=None, status=200):
++    return http(ELASTIC, f"/{INDEX}{path}", method, body, status)
++
++
++def source(location):
++    return elastic(f"/_doc/{location}")["_source"]
++
++
++def pick(location):
++    started = time.monotonic()
++    items = fixture.request(f"/locations/{location}/pick-list")
++    assert time.monotonic() - started < 2
++    return items
++
++
++def wait_for_pages(expected, previous, deadline, allow_missing=False):
++    while True:
++        converged = True
++        for location, rows in expected.items():
++            live = pick(location)
++            assert live in (rows, previous[location]), (location, live)
++            try:
++                published = source(location)
++            except HTTPError as error:
++                assert allow_missing and error.code == 404
++                converged = False
++                continue
++            assert published["location"] == location
++            assert published["items"] in (rows, previous[location]), (location, published)
++            converged &= live == rows and published["items"] == rows
++        if converged and fixture.request(STATUS) == {"state": "Active"}:
++            assert time.monotonic() <= deadline, "Publication converged after its deadline"
++            return
++        assert time.monotonic() < deadline, "Publication did not converge by its deadline"
++        time.sleep(0.025)
++
++
++def verify():
++    os.environ["WarehousePublication__Index"] = INDEX
++    elastic("", "PUT", {"settings": {"index.blocks.write": True}})
++    try:
++        with fixture.host():
++            fixture.unchanged_legacy()
++            original = {location: pick(location) for location in ("A", "B", "H")}
++            assert all(original.values())
++            batch = fixture.request("/picking-imports/archive-01")
++            assert batch["state"] == "Completed" and batch["imported"] == batch["total"] == 1024
++
++            first_request = time.monotonic()
++            http(fixture.BASE, STATUS, "POST", status=202)
++            http(fixture.BASE, STATUS, "POST", status=202)
++            assert fixture.request(STATUS) == {"state": "Building"}
++            time.sleep(0.6)  # Give the worker a chance to encounter the write block.
++
++            target = original["H"][0]["orderId"].replace("'", "''")
++            fixture.sql(f"""
++                BEGIN;
++                UPDATE public.picking_stock SET units = 0 WHERE location = 'A';
++                UPDATE public.picking_assignment SET priority = 20000 WHERE order_id = '{target}';
++                COMMIT;
++                """)
++            updated = {location: pick(location) for location in original}
++            assert updated["A"] == [] and updated["B"] == original["B"]
++            assert updated["H"][0] == {**original["H"][0], "priority": 20000}
++            assert fixture.request(STATUS) == {"state": "Building"}
++
++        # The accepted request survives a restart with writes still blocked.
++        with fixture.host():
++            assert fixture.request(STATUS) == {"state": "Building"}
++            assert pick("A") == updated["A"] and pick("H") == updated["H"]
++            elastic("/_settings", "PUT", {"index.blocks.write": False})
++            wait_for_pages(updated, original, first_request + 60, allow_missing=True)
++            assert pick(UNKNOWN) == []
++            elastic(f"/_doc/{UNKNOWN}", status=404)
++            http(fixture.BASE, STATUS, "POST", status=202)
++
++            # Hold a transaction open across several publication passes. A reader
++            # should see the previous page until the whole replacement commits.
++            with subprocess.Popen(
++                ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"], stdin=subprocess.PIPE,
++                stdout=subprocess.PIPE, text=True,
++            ) as writer:
++                writer.stdin.write(f"""
++                    BEGIN;
++                    UPDATE public.picking_stock SET units = 0 WHERE location = 'H';
++                    UPDATE public.picking_assignment SET priority = 25000 WHERE order_id = '{target}';
++                    SELECT 'ready';
++                    """)
++                writer.stdin.flush()
++                assert writer.stdout.readline().strip() == "ready"
++                time.sleep(0.5)
++                assert pick("H") == source("H")["items"] == updated["H"]
++                writer.communicate("COMMIT;\n", timeout=2)
++                committed = time.monotonic()
++                assert writer.returncode == 0
++            after = {**updated, "H": []}
++            wait_for_pages(after, updated, committed + 2)
++            assert fixture.request("/picking-imports/archive-01") == batch
++            fixture.unchanged_legacy()
++
++        diagnostic = [{"orderId": "operator-check", "priority": 765}]
++        elastic(f"/_doc/{DIAGNOSTIC}", "PUT", {"location": DIAGNOSTIC, "items": diagnostic}, status=201)
++        connection = os.environ["ConnectionStrings__Orders"]
++        # Reserve an unlistened port for this app restart. The database clone
++        # remains available to the test and no other application's session is affected.
++        with socket.socket() as unavailable:
++            unavailable.bind(("127.0.0.1", 0))
++            port = unavailable.getsockname()[1]
++            os.environ["ConnectionStrings__Orders"] = f"{connection};Host=127.0.0.1;Port={port}"
++            try:
++                with fixture.host():
++                    assert fixture.request(STATUS) == {"state": "Active"}
++                    assert pick("B") == after["B"]
++                    assert pick(UNKNOWN) == []
++                    assert pick(DIAGNOSTIC) == diagnostic
++                    http(fixture.BASE, STATUS, "POST", status=202)
++            finally:
++                os.environ["ConnectionStrings__Orders"] = connection
++
++        with fixture.host():
++            assert fixture.request(STATUS) == {"state": "Active"}
++            assert pick(DIAGNOSTIC) == diagnostic
++            fixture.unchanged_legacy()
++            assert fixture.request("/picking-imports/archive-01") == batch
++
++    finally:
++        elastic("", "DELETE")
++        try:
++            http(ELASTIC, f"/{INDEX}-control", "DELETE")
++        except HTTPError as error:
++            if error.code != 404:
++                raise
++
++    print("Warehouse write block, committed pages, catch-up, restart, and offline diagnostic verified.")
++
++
++if __name__ == "__main__":
++    verify()
