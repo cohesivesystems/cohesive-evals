@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --locked-mode\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-picking true\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --urls http://127.0.0.1:5080 >/tmp/web.log 2>&1 &\nhost=$!\ntrap 'kill \"$host\"' EXIT\ncurl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5080/locations/unknown/pick-list\ncurl -fsS http://127.0.0.1:5080/orders/legacy/reservation-balance\ncurl -fsS http://127.0.0.1:5080/inventory/widget\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  All projects are up-to-date for restore.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.26\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 70 ms).\n  1 of 2 projects are up-to-date for restore.\nShipping transition and PostgreSQL pick-list checks passed.\n[]{\"id\":\"legacy\",\"status\":\"Cancelled\",\"shipped\":1,\"cancelled\":2,\"outstanding\":0}{\"sku\":\"widget\",\"available\":9,\"maxPerOrder\":2147483647}",
+    "stderr": "curl: (7) Failed to connect to 127.0.0.1 port 5080 after 0 ms: Couldn't connect to server\ncurl: (7) Failed to connect to 127.0.0.1 port 5080 after 0 ms: Couldn't connect to server\n"
+  }
+]
