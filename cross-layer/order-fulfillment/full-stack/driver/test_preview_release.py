@@ -86,3 +86,46 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(meter.usage, session["usage"])
             self.assertEqual(sha(folder / "database.dump"), read_json(folder / "checkpoint.json")["databaseSha256"])
         self.assertEqual(len(packets), 1)
+
+    def test_continuation_evidence(self):
+        """Replay patch ancestry and verify the two branches, database digests and metering."""
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from author_typescript import ARMS, CALIBRATION, Meter, ROOT, read_json, sha, token_updates
+        from continue_typescript import RUN, restore_patch
+
+        for task in ("remainder", "ranked", "dispatch-view"):
+            packets = set()
+            for arm in ARMS:
+                with self.subTest(task=task, arm=arm), tempfile.TemporaryDirectory() as tmp:
+                    work = Path(tmp) / "work"
+                    shutil.copytree(ROOT / "conditions" / arm, work,
+                                    ignore=shutil.ignore_patterns("node_modules", "dist"))
+                    parent = RUN / arm
+                    restore_patch(work, parent)
+                    if task == "ranked":
+                        parent = RUN / "remainder" / arm
+                        restore_patch(work, parent)
+                    prior = RUN / "remainder" / arm / "input" if task == "dispatch-view" else parent
+                    folder = RUN / task / arm
+                    admitted = read_json(folder / "input/checkpoint.json")
+                    self.assertEqual(admitted["parentPatchSha256"], sha(parent / "submission.patch"))
+                    self.assertEqual(admitted["priorDatabaseSha256"], sha(prior / "database.dump"))
+                    dispatch = read_json(folder / "dispatch.json")
+                    self.assertEqual(dispatch["source"], admitted["source"])
+                    self.assertEqual(dispatch["databaseSha256"], admitted["databaseSha256"])
+                    self.assertEqual(dispatch["arm"], arm)
+                    packets.add(tuple(dispatch[key] for key in ("packet", "controller", "model",
+                                     "execServerSha256", "tokenPolicy", "tokens", "seconds")))
+                    for snapshot in (folder, folder / "input"):
+                        self.assertEqual(sha(snapshot / "database.dump"),
+                                         read_json(snapshot / "checkpoint.json")["databaseSha256"])
+                    restore_patch(work, folder)
+                    meter = Meter(CALIBRATION)
+                    for update in token_updates(folder / "events.jsonl.gz"):
+                        meter.update(*update)
+                    session = read_json(folder / "session.json")
+                    self.assertEqual(meter.summary(), session["budget"])
+                    self.assertEqual(meter.usage, session["usage"])
+            self.assertEqual(len(packets), 1)

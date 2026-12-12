@@ -6,4 +6,4 @@ Six arms and three authors each traverse four distinct changes, for 72 planned s
 
 ## First rehearsal
 
-The [GPT TypeScript rehearsal](gpt-typescript-01) exercised partial release on all three TypeScript fixtures. It is separate from the planned 72-session matrix. Claude and Neon have no recorded runs yet.
+The [GPT TypeScript rehearsal](gpt-typescript-01) exercised partial release, cancellation, ranked picking and a separate shippable-quantity branch on all three TypeScript fixtures across 12 sessions. It is separate from the planned 72-session matrix. Claude and Neon have no recorded runs yet.

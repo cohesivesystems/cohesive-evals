@@ -83,14 +83,19 @@ def audit_events(source, target):
             audit.write(json.dumps(dict(method=method, params=observed)) + "\n")
 
 
-def assess(arm, output, destination):
+def assess(arm, output, destination, *, stage=None, grader=grade):
     """Freeze only source changes, reapply them and grade the exact reconstructed submission."""
-    source = output / "inputs" / arm
+    source = output / "trees" / arm / "work" if stage else output / "inputs" / arm
     session = output / "session"
     dispatch = read_json(session / "dispatch.json")
-    admitted = read_json(CAMPAIGN.parent / "evidence" / f"{arm}.json")
+    if stage:
+        admitted = read_json(stage / "evidence" / arm / "checkpoint.json")
+        digest = admitted["databaseSha256"]
+    else:
+        admitted = read_json(CAMPAIGN.parent / "evidence" / f"{arm}.json")
+        digest = seed_for("conventional")[1]
     if (dispatch["arm"] != arm or dispatch["source"] != admitted["source"]
-            or dispatch["databaseSha256"] != seed_for("conventional")[1]):
+            or dispatch["databaseSha256"] != digest):
         raise ValueError("Dispatch does not match the qualified inputs")
     checkpoint = read_json(session / "checkpoint.json")
     if sha(session / "database.dump") != checkpoint["databaseSha256"]:
@@ -125,11 +130,11 @@ def assess(arm, output, destination):
             raise ValueError("Saved usage differs from replay of the controller events")
         for filename, tests in (("grade.json", False), ("tests.json", True)):
             try:
-                result = grade(replay, dispatch["authorImage"], tests=tests)
+                result = grader(replay, dispatch["authorImage"], tests=tests)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 result = dict(kind="setup", detail=str(error))
             record(frozen / filename, result)
-            print(arm, filename, result["kind"], len(result.get("passed", [])), flush=True)
+            print(arm, filename, result["kind"], flush=True)
         shutil.copytree(frozen, destination)
 
 

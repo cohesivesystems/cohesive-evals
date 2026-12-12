@@ -1,4 +1,4 @@
-# GPT partial-release rehearsal
+# GPT TypeScript rehearsal
 
 Three fresh Codex turns started from the qualified [TypeScript fixtures](https://github.com/cohesivesystems/cohesive-evals/tree/598b513/cross-layer/order-fulfillment/conditions). Each received the same request, a separate restore of the same held order and only its own application. All three submitted a migration, tests and deployment instructions. No maintainer changes were needed to grade the submissions.
 
@@ -40,3 +40,28 @@ python3.13 author_typescript.py "$arm" "$binary" "$out" --grade-to "$out/evidenc
 ```
 
 The second command grades the saved session without dispatching another model. Keep the local author image until grading finishes.
+
+## Continuation results
+
+[Issue #176](https://github.com/cohesivesystems/cohesive-evals/issues/176) added nine fresh sessions. Each cell links to the submitted patch and reports **charged tokens / passing tests in the submitted suite**, including inherited tests. All nine completed within budget and passed the independent task grader without maintainer repairs.
+
+| Task | Conventional | Effect | Alchemy |
+|---|---:|---:|---:|
+| Cancel remainder | [21,228 / 5](remainder/conventional-typescript/submission.patch) | [38,831 / 5](remainder/effect/submission.patch) | [56,439 / 8](remainder/alchemy/submission.patch) |
+| Ranked picking | [36,362 / 6](ranked/conventional-typescript/submission.patch) | [24,709 / 5](ranked/effect/submission.patch) | [31,652 / 8](ranked/alchemy/submission.patch) |
+| Shippable view | [41,683 / 4](dispatch-view/conventional-typescript/submission.patch) | [18,554 / 5](dispatch-view/effect/submission.patch) | [36,759 / 6](dispatch-view/alchemy/submission.patch) |
+
+* **Cancellation** started from each release submission and its database. The driver added a three-unit reservation and seven available units, released two, shipped one through HTTP and verified the ledger after restart. Each arm passed 310 observations across both serial orderings and three races, including retries and restarts.
+* **Ranking** inherited cancellation source and data. The driver installed warehouse tables, cancelled the remainder and checked stock rose to nine across restart. The grader inserted the 120-order cohort directly because the Node seed command assumes an empty database. Each arm passed 15 checks including repeated SKUs, location changes, restart and the inherited ledger.
+* **Shippable view** branched from the release source and the saved cancellation **input** database. The driver enabled logical replication, added a control order and adapted the task's launch command to Node. Each submission handled 24 committed writer changes and two resyncs while preserving the unrelated tuple.
+
+Each input directory records the preceding database and patch digests. The grader restored that input separately for each schedule and for npm tests. These are task-specific checks. There was no cumulative rerun of every prior suite or [durable execution qualification](../../../durability/typescript).
+
+To repeat an individual continuation from the archived parent using the driver directory and environment above, choose remainder, ranked or dispatch-view. Only the first command dispatches a model.
+
+```sh
+task=remainder
+out=/tmp/next-gpt-$task-$arm
+python3.13 continue_typescript.py "$task" "$arm" "$binary" "$out"
+python3.13 continue_typescript.py "$task" "$arm" "$binary" "$out" --grade-to "$out/evidence"
+```

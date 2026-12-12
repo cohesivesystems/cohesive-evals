@@ -151,8 +151,8 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, node_image=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
-    if node_image and (stage or author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
-        raise ValueError("Node preview requires a fresh TypeScript condition")
+    if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
+        raise ValueError("Node preview requires a TypeScript condition")
     if expiry and not partner:
         raise ValueError("Partner expiry requires the reservation partner")
     if stage:

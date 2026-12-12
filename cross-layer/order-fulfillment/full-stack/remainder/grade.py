@@ -11,7 +11,7 @@ from threading import Barrier
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "driver"))
 from author_database import carried_database
-from grade_release import DLL, command, compiled_host, http, serve
+from grade_release import DOTNET, DLL, command, compiled_host, http, serve
 from oracle import Ledger, apply, serial_outcomes
 
 
@@ -38,7 +38,7 @@ class WrongObservation(AssertionError):
         self.result = dict(kind="behavioral", assertion=label, expected=expected, observed=observed)
 
 
-def scenario(name, variant, seed):
+def scenario(name, variant, seed, *, runtime=DOTNET):
     """Check sequential orders or a simultaneous pair, inject deterministic duplicates and restart the host."""
     checks = []
 
@@ -62,7 +62,7 @@ def scenario(name, variant, seed):
               [dict(id="res-legacy", sku="widget", quantity=3, availableStock=state.available)])
 
     state = Ledger()
-    with serve(name):
+    with serve(name, runtime=runtime):
         settled("entry", state)
         equal("unknown", http(name, "cancel-remainder", key="absent")[0], 404)
         if variant == "race":
@@ -92,7 +92,7 @@ def scenario(name, variant, seed):
         settled("commit", state)
     rng = random.Random(seed)
     schedule = ["cancel", "ship"] + rng.choices(["cancel", "ship"], k=6)
-    with serve(name):
+    with serve(name, runtime=runtime):
         settled("restart", state)
         for i, op in enumerate(schedule):
             status, state = apply(state, op)

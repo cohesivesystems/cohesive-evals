@@ -9,6 +9,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "remainder"))
 from grade import DLL, WrongObservation, carried_database, command, compiled_host, get, http, serve
+from grade_release import DOTNET
 from rollback import sql
 from page_oracle import Order, page
 
@@ -24,7 +25,7 @@ def add_rows(table, rows):
     return f"INSERT INTO {table} VALUES " + ",".join(values) + ";"
 
 
-def exercise(host, db):
+def exercise(host, db, *, runtime=DOTNET, insert_orders=None):
     """Load one deterministic cohort, grade committed cuts and preserve the existing cancelled ledger."""
     ids = [f"P{i:03}" for i in range(118)] + ["\ue000", "\U00010000"]
     orders = {key: Order("Packed",2) for key in ids}
@@ -33,8 +34,11 @@ def exercise(host, db):
     lines = {key: [("x",1),("x",1)] for key in ids}
     stock = {(site,"x"):2 for site in ("A","B")}
     seed = dict(orders=[dict(id=k,status="Packed",remaining=2) for k in ids], inventory=[], reservations=[])
-    command(host,"sh","-ec",'printf "%s" "$1" > /tmp/picks.json',"sh",json.dumps(seed))
-    command(host,"env","FULFILLMENT_SETUP=1","dotnet",DLL,"--seed","/tmp/picks.json")
+    if insert_orders:
+        insert_orders(db, seed["orders"])
+    else:
+        command(host,"sh","-ec",'printf "%s" "$1" > /tmp/picks.json',"sh",json.dumps(seed))
+        command(host,"env","FULFILLMENT_SETUP=1","dotnet",DLL,"--seed","/tmp/picks.json")
     sql(db,"BEGIN;" + add_rows("picking_assignment", [(k,*v) for k,v in assignments.items()]) +
         add_rows("picking_line", [(f"{k}-{i}",k,sku,q) for k,ticket in lines.items() for i,(sku,q) in enumerate(ticket)]) +
         add_rows("picking_stock",[(s,k,v) for (s,k),v in stock.items()]) + "COMMIT;")
@@ -58,7 +62,7 @@ def exercise(host, db):
         if http(host, op, quantity, "P016")[0] != 200:
             raise WrongObservation(op,200,"command did not succeed")
 
-    with serve(host):
+    with serve(host, runtime=runtime):
         for site in ("A","B","missing"):
             expect("initial-"+site,site)
         change_order("hold")
@@ -84,7 +88,7 @@ def exercise(host, db):
         sql(db,"UPDATE picking_assignment SET location='B',priority=100 WHERE order_id='P018'")
         expect("moved-from","A")
         expect("moved-to","B")
-    with serve(host):
+    with serve(host, runtime=runtime):
         for site in ("A","B"):
             expect("restart-"+site,site)
         status, body = get(host,"/orders/legacy/reservation-balance")

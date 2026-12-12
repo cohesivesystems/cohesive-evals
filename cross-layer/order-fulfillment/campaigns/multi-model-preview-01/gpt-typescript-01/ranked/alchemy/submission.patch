@@ -1,0 +1,53 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -17,4 +17,10 @@
+ counts, reservation quantities and available stock. The existing `--seed`
+ command also applies the migration for new databases.
++
++The warehouse SQL writer provisions and owns `public.picking_assignment`,
++`public.picking_line`, and `public.picking_stock`. The migration requires no
++changes to those tables. Each pick-list request reads the three source tables
++and current order state in one PostgreSQL statement. Committed changes are
++visible on the next request and persist across restarts.
+
+ The balance uses the original reservation quantity minus the order's remaining
+@@ -41,2 +47,9 @@
+ node --test tests/cancel-remainder.test.js
+ ```
++
++With the service running against the upgraded database, read a pick-list with
++the location's URL-encoded ID. An unknown location returns `[]`.
++
++```sh
++curl --fail --silent --show-error "http://127.0.0.1:${PORT:-5088}/locations/${LOCATION_ID}/pick-list"
++```
+--- a/src/catalog.ts
++++ b/src/catalog.ts
+@@ -13,4 +13,27 @@
+
+ export function registerCatalog(app: FastifyInstance, db: pg.Pool) {
++  app.get<Path>("/locations/:id/pick-list", async req => {
++    const { rows } = await db.query<{ orderId: string; priority: number }>(
++      `WITH ticket_skus AS (
++         SELECT a.order_id, a.location, a.priority, o.remaining, l.sku,
++                sum(l.quantity) AS quantity
++         FROM public.picking_assignment a
++         JOIN orders o ON o.id = a.order_id
++         JOIN public.picking_line l ON l.order_id = a.order_id
++         WHERE a.location = $1 AND o.status = 'Packed' AND o.remaining > 0
++           AND (NOT o.shipping_hold OR o.released >= o.remaining)
++         GROUP BY a.order_id, a.location, a.priority, o.remaining, l.sku
++       )
++       SELECT t.order_id AS "orderId", t.priority
++       FROM ticket_skus t
++       LEFT JOIN public.picking_stock s ON s.location = t.location AND s.sku = t.sku
++       GROUP BY t.order_id, t.priority, t.remaining
++       HAVING sum(t.quantity) = t.remaining
++          AND bool_and(COALESCE(s.units, 0) >= t.quantity)`,
++      [req.params.id]);
++    // String comparisons use UTF-16 code units, including at the page cutoff.
++    rows.sort((a, b) => b.priority - a.priority || (a.orderId < b.orderId ? -1 : a.orderId > b.orderId ? 1 : 0));
++    return rows.slice(0, 50);
++  });
+   app.post("/orders", async (_, reply) => {
+     const id = randomUUID();

@@ -1,0 +1,295 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,6 +1,7 @@
+ # Build and migrate
+
+-Use Node 24 or later with the locked dependencies and the supplied `PGHOST`,
+-`PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`.
++Use Node 24 or later with the locked dependencies and the supplied PostgreSQL
++connection variables `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`.
++In the offline workspace, link `node_modules` to `/node_modules` if it is absent.
+
+ Run these commands before starting the updated service on an existing database.
+@@ -9,10 +10,30 @@
+ npm run build
+ node dist/server.js --migrate
++npm start
+ ```
+
+-The migration adds `orders.released` with a default of zero, so existing held
+-orders are ready for partial release. Repeating the command preserves existing
+-allowances. For a new database, the existing `--seed` command initializes the
+-column as part of setup. Start the service with `npm start`.
++The repeatable migration adds `orders.released` if needed, preserves existing
++allowances, installs PostgreSQL triggers and populates `order_shippable` from
++the carried orders. On an empty database, the existing `--seed` setup command
++also performs this migration. Committed order changes, including direct SQL
++writes while the HTTP service is stopped, update the publication in the same
++transaction.
++
++`GET /orders/{id}/shippable` returns exactly `orderId` and `quantity` from
++`order_shippable(order_id, quantity)`. It returns 404 if the published row
++is missing.
++
++# Restore published quantities
++
++Run this command against the migrated warehouse to repair lost or stale
++published data, even while the HTTP service is running.
++
++```sh
++node dist/server.js --resync-shippable
++```
++
++Resync briefly blocks writes to orders while rebuilding the publication in a
++single transaction. It recreates the published table if needed, removes stale
++rows and preserves published rows whose quantities are already correct.
+
+ # Tests
+@@ -22,6 +43,5 @@
+ ```
+
+-The HTTP integration test uses the configured PostgreSQL database and requires
+-permission to create a schema. It creates and drops its own schema to exercise
+-migration of a legacy held order, state across restart and a second migration,
+-hold and lifecycle changes, rejection without writes, and concurrent requests.
++The integration test creates and drops its own PostgreSQL schema. It checks
++the existing order lifecycle, direct SQL commits and rollbacks, restart,
++published row versions and recovery after published data loss.
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -3,4 +3,5 @@
+ import { registerFulfillment } from "./fulfillment.js";
+ import { seed } from "./seed.js";
++import { rebuildShippable, registerShippable } from "./shippable.js";
+ import Fastify from "fastify";
+ import pg from "pg";
+@@ -9,11 +10,8 @@
+ const db = new pg.Pool();
+ const command = process.argv[2];
+-if (command === "--seed" || command === "--migrate") {
++if (command === "--seed" || command === "--migrate" || command === "--resync-shippable") {
+   try {
+     if (command === "--seed") await seed(db, process.argv[3]);
+-    await db.query(`
+-      ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
+-        CHECK (released >= 0 AND released <= remaining AND (shipping_hold OR released = 0))
+-    `);
++    await rebuildShippable(db, command !== "--resync-shippable");
+   } finally {
+     await db.end();
+@@ -43,4 +41,5 @@
+ registerCatalog(app, db);
+ registerFulfillment(app, db);
++registerShippable(app, db);
+
+ function conflict(action: string, status: string) {
+--- /dev/null
++++ b/src/shippable.ts
+@@ -0,0 +1,101 @@
++import type { FastifyInstance } from "fastify";
++import pg from "pg";
++
++function quantity(row: "NEW" | "source") {
++  return `CASE WHEN ${row}.status <> 'Packed' THEN 0
++               WHEN ${row}.shipping_hold THEN ${row}.released
++               ELSE ${row}.remaining END`;
++}
++
++export async function rebuildShippable(db: pg.Pool, migrate: boolean) {
++  const connection = await db.connect();
++  try {
++    await connection.query("BEGIN ISOLATION LEVEL READ COMMITTED");
++    const { rows: [source] } = await connection.query<{ schema: string }>(`
++      SELECT n.nspname AS schema
++      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
++      WHERE c.oid = pg_catalog.to_regclass('orders')
++    `);
++    if (!source) throw Error("The orders table must exist before publishing shippable quantities");
++    const schema = pg.escapeIdentifier(source.schema);
++    const orders = `${schema}.orders`;
++    const published = `${schema}.order_shippable`;
++    const publishChange = `${schema}.publish_order_shippable`;
++
++    // Serialize rebuilds with each other and with source writes, before touching the projection.
++    const sourceLock = migrate ? "ACCESS EXCLUSIVE" : "SHARE ROW EXCLUSIVE";
++    await connection.query(`LOCK TABLE ${orders} IN ${sourceLock} MODE`);
++    if (migrate) {
++      await connection.query(`
++        ALTER TABLE ${orders} ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
++          CHECK (released >= 0 AND released <= remaining AND (shipping_hold OR released = 0))
++      `);
++    }
++    await connection.query(`
++      CREATE TABLE IF NOT EXISTS ${published} (
++        order_id text COLLATE "C" PRIMARY KEY,
++        quantity integer NOT NULL CHECK (quantity >= 0)
++      );
++      LOCK TABLE ${published} IN SHARE ROW EXCLUSIVE MODE;
++    `);
++    if (migrate) {
++      await connection.query(`
++        CREATE OR REPLACE FUNCTION ${publishChange}() RETURNS trigger
++          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
++        AS $publish$
++        BEGIN
++          IF TG_OP = 'TRUNCATE' THEN
++            DELETE FROM ${published};
++            RETURN NULL;
++          END IF;
++
++          IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND OLD.id <> NEW.id) THEN
++            DELETE FROM ${published} WHERE order_id = OLD.id;
++          END IF;
++
++          IF TG_OP <> 'DELETE' THEN
++            INSERT INTO ${published} AS existing (order_id, quantity)
++            VALUES (NEW.id, ${quantity("NEW")})
++            ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++            WHERE existing.quantity IS DISTINCT FROM EXCLUDED.quantity;
++          END IF;
++          RETURN NULL;
++        END;
++        $publish$;
++        REVOKE EXECUTE ON FUNCTION ${publishChange}() FROM PUBLIC;
++
++        DROP TRIGGER IF EXISTS publish_order_shippable_row ON ${orders};
++        CREATE TRIGGER publish_order_shippable_row AFTER INSERT OR UPDATE OR DELETE ON ${orders}
++          FOR EACH ROW EXECUTE FUNCTION ${publishChange}();
++        DROP TRIGGER IF EXISTS publish_order_shippable_truncate ON ${orders};
++        CREATE TRIGGER publish_order_shippable_truncate AFTER TRUNCATE ON ${orders}
++          FOR EACH STATEMENT EXECUTE FUNCTION ${publishChange}();
++      `);
++    }
++    await connection.query(`
++      INSERT INTO ${published} AS existing (order_id, quantity)
++      SELECT source.id, ${quantity("source")} FROM ${orders} AS source
++      ON CONFLICT (order_id) DO UPDATE SET quantity = EXCLUDED.quantity
++      WHERE existing.quantity IS DISTINCT FROM EXCLUDED.quantity;
++
++      DELETE FROM ${published} AS existing
++      WHERE NOT EXISTS (SELECT 1 FROM ${orders} AS source WHERE source.id = existing.order_id);
++    `);
++    await connection.query("COMMIT");
++  } catch (error) {
++    await connection.query("ROLLBACK");
++    throw error;
++  } finally {
++    connection.release();
++  }
++}
++
++export function registerShippable(app: FastifyInstance, db: pg.Pool) {
++  app.get<{ Params: { id: string } }>("/orders/:id/shippable", async (request, reply) => {
++    const { rows: [published] } = await db.query<{ orderId: string; quantity: number }>(
++      'SELECT order_id AS "orderId", quantity FROM order_shippable WHERE order_id = $1',
++      [request.params.id]
++    );
++    return published ?? reply.code(404).send();
++  });
++}
+--- a/tests/release-quantity.test.js
++++ b/tests/release-quantity.test.js
+@@ -51,4 +51,8 @@
+
+   const migrate = () => run(process.execPath, ["dist/server.js", "--migrate"], { env });
++  const resync = () => run(process.execPath, ["dist/server.js", "--resync-shippable"], { env });
++  const ordinaryVersion = async () => (await db.query(
++    `SELECT xmin::text, ctid::text FROM ${schema}.order_shippable WHERE order_id = 'ordinary'`
++  )).rows[0];
+   await migrate();
+   const port = await freePort();
+@@ -92,4 +96,6 @@
+
+   const held = (remaining, released, status = "Packed") => ({ id: "held", status, held: true, remaining, released });
++  const readShippable = (orderId, quantity) =>
++    expect(`/${orderId}/shippable`, 200, undefined, { orderId, quantity }, "GET");
+   const readHeld = expected => expect("/held/shipping", 200, undefined, expected, "GET");
+   const grant = (quantity, status, output) => expect("/held/release-quantity", status, { quantity }, output);
+@@ -98,4 +104,8 @@
+   await start();
+   await readHeld(held(3, 0));
++  await readShippable("held", 0);
++  await readShippable("ordinary", 2);
++  await expect("/missing/shippable", 404, undefined, undefined, "GET");
++  const ordinary = await ordinaryVersion();
+   const created = await request("");
+   assert.equal(created.status, 201);
+@@ -103,4 +113,5 @@
+   await expect(`/${id}/shipping`, 200, undefined,
+     { id, status: "Draft", held: false, remaining: 1, released: 0 }, "GET");
++  await readShippable(id, 0);
+   await ship(1, 409);
+   await grant(0, 400);
+@@ -114,6 +125,9 @@
+
+   await grant(2, 200, held(3, 2));
++  await readShippable("held", 2);
+   await grant(2, 409);
+   await ship(1, 200, held(2, 1));
++  await readShippable("held", 1);
++  assert.deepEqual(await ordinaryVersion(), ordinary);
+   await readHeld(held(2, 1));
+   await ship(2, 409);
+@@ -122,11 +136,29 @@
+   await stop();
+   await migrate();
++  // A writer with a different search_path commits while HTTP is offline.
++  await db.query(`UPDATE ${schema}.orders SET released = 2 WHERE id = 'held'`);
+   await start();
+-  await readHeld(held(2, 1));
++  await readHeld(held(2, 2));
++  await readShippable("held", 2);
++  const writer = await db.connect();
++  try {
++    await writer.query("BEGIN");
++    await writer.query(`UPDATE ${schema}.orders SET released = 0 WHERE id = 'held'`);
++    await readShippable("held", 2);
++  } finally {
++    await writer.query("ROLLBACK");
++    writer.release();
++  }
++  await readShippable("held", 2);
++  await db.query(`UPDATE ${schema}.orders SET released = 1 WHERE id = 'held'`);
++  await readShippable("held", 1);
++  assert.deepEqual(await ordinaryVersion(), ordinary);
+   await expect("/held/unpack", 200, undefined, { id: "held", status: "Submitted" });
++  await readShippable("held", 0);
+   await grant(1, 409);
+   await ship(1, 409);
+   await readHeld(held(2, 1, "Submitted"));
+   await expect("/held/pack", 200, undefined, { id: "held", status: "Packed" });
++  await readShippable("held", 1);
+   await grant(1, 200, held(2, 2));
+   await expect("/held/hold", 200, undefined, held(2, 0));
+@@ -134,5 +166,7 @@
+   await grant(1, 200, held(2, 1));
+   await expect("/held/release", 200, undefined, { ...held(2, 0), held: false });
++  await readShippable("held", 2);
+   await ship(2, 200, { ...held(0, 0, "Shipped"), held: false });
++  await readShippable("held", 0);
+   await grant(1, 409);
+
+@@ -146,3 +180,23 @@
+   await expect("/race/shipping", 200, undefined,
+     { id: "race", status: "Shipped", held: true, remaining: 0, released: 0 }, "GET");
++
++  await db.query(`
++    TRUNCATE ${schema}.order_shippable;
++    INSERT INTO ${schema}.order_shippable VALUES ('stale', 8);
++  `);
++  await expect("/ordinary/shippable", 404, undefined, undefined, "GET");
++  await readShippable("stale", 8);
++  await resync();
++  await readShippable("ordinary", 2);
++  await readShippable("held", 0);
++  await expect("/stale/shippable", 404, undefined, undefined, "GET");
++  const restored = await ordinaryVersion();
++  await resync();
++  assert.deepEqual(await ordinaryVersion(), restored);
++
++  await db.query(`DROP TABLE ${schema}.order_shippable`);
++  await resync();
++  await readShippable("ordinary", 2);
++  await db.query(`UPDATE ${schema}.orders SET remaining = 1 WHERE id = 'ordinary'`);
++  await readShippable("ordinary", 1);
+ });
