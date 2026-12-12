@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "search-cutover"))
 from feed import extend_feed
 
 EVIDENCE = Path(__file__).resolve().parent / "evidence"
+PROVIDERS = EVIDENCE / "provider-01"
 RUN = EVIDENCE / "warehouse-01"
 RANKED = EVIDENCE / "growth-17"
 PROTOCOL = read_json(RUN / "protocol.json")
@@ -37,7 +38,23 @@ def apply(work, patch, *, relock=False):
     subprocess.run(args, input=data, cwd=work, check=True)
 
 
-def rebuild(arm, ranked, feed, output, cache, integration_feed=None):
+def rebuild_provider(work, output, arm, packages):
+    """Fork MCP before its payment patch, or upgrade the completed code-only submission in a copy."""
+    folder = PROVIDERS / "payment" / arm
+    target = output / PROVIDERS.name / arm
+    if arm == "cohesive-mcp":
+        shutil.copytree(work, target)
+        apply(target, folder / "session/submission.patch")
+    elif arm == "cohesive":
+        manifest = read_json(PROVIDERS / "sdk.json")
+        checked(packages / "dependency-manifest.json", sha(PROVIDERS / "sdk.json"))
+        shutil.copytree(work, target, ignore=shutil.ignore_patterns("Cohesive.*.nupkg"))
+        for package in manifest["packages"]:
+            shutil.copy(checked(packages / package["file"], package["sha256"]), target / "packages")
+        apply(target, folder / "adapter/submission.patch")
+
+
+def rebuild(arm, ranked, feed, output, cache, integration_feed=None, provider_feed=None):
     """Reconstruct each frozen submission on its own checked parent. Reject source drift before applying edits."""
     start = ranked / arm / "work"
     if files(start) != read_json(RANKED / "inputs.json")["stages"]["ranked"]["arms"][arm]["source"]:
@@ -66,7 +83,11 @@ def rebuild(arm, ranked, feed, output, cache, integration_feed=None):
             alternate = output / "refresh-repeat" / stage / arm
             shutil.copytree(work, alternate)
             apply(alternate, folder / "refresh-repeat/submission.patch")
+        if provider_feed and stage == "payment" and arm == "cohesive-mcp":
+            rebuild_provider(work, output, arm, provider_feed)
         apply(work, folder / "session/submission.patch")
+        if provider_feed and stage == "payment" and arm == "cohesive":
+            rebuild_provider(work, output, arm, provider_feed)
         start = work
         if stage == "payment" and arm == "cohesive-mcp":
             # The typed control changes the completed submission, never the starting checkpoint.
@@ -208,27 +229,35 @@ def integration_checks(stage, arm, run):
     return result
 
 
-def typed_payment():
+def payment_replay(arm, replay):
     """Report a maintainer replay separately and refuse different migration or test commands."""
-    folder = evidence("payment") / "payment" / "cohesive-mcp"
-    frozen = folder / "session"
-    replay = folder / "typed"
+    frozen = evidence("payment") / "payment" / arm / "session"
     if read_json(frozen / "migration-args.json") != read_json(replay / "migration-args.json"):
-        raise ValueError("Typed payment replay changed the migration")
+        raise ValueError("Payment replay changed the migration")
     tests = read_json(replay / "submitted-tests.json")
     original = read_json(frozen / "submitted-tests.json")
     if not tests or [r["command"] for r in tests] != [r["command"] for r in original]:
-        raise ValueError("Typed payment replay changed the submitted checks")
-    return dict(stage="payment", arm="cohesive-mcp", trial="typed", parentPatch=sha(frozen / "submission.patch"),
+        raise ValueError("Payment replay changed the submitted checks")
+    return dict(stage="payment", arm=arm, trial=replay.name, parentPatch=sha(frozen / "submission.patch"),
                 patch=sha(replay / "submission.patch"), task=read_json(replay / "grade.json")["kind"],
                 submitted="failed" if any(t["exitCode"] for t in tests) else "passed",
-                **integration_checks("payment", "cohesive-mcp", replay))
+                **integration_checks("payment", arm, replay))
 
 
-def audit(stage, arm, *, repeat=False):
+def check_provider_upgrade(original, updated):
+    """Only the MCP server may change. Compare all remaining pins, including the original dispatch hash."""
+    changed = {key for key in original.keys() | updated.keys() if original.get(key) != updated.get(key)}
+    server = {"serverDll", "serverTreeSha256"}
+    if changed != server or not server.issubset(updated):
+        raise ValueError("Expected a server-only upgrade for the payment repeat")
+
+
+def audit(stage, arm, *, repeat=False, provider=False):
     """Verify task, tools, stores and usage separately for each frozen development attempt."""
     folder = evidence(stage) / stage / arm
     run = folder / ("refresh-repeat" if repeat else "session")
+    if provider:
+        run = PROVIDERS / stage / arm / "session"
     if repeat:
         control = read_json(RUN / "refresh-control.json")
         checked(run / "dispatch.json", control["dispatch"][stage])
@@ -259,6 +288,8 @@ def audit(stage, arm, *, repeat=False):
         keys.extend(("tools", "containerOptions", "serverDll", "serverTreeSha256"))
     if {key: value for key, value in pins.items() if key != "dispatchSha256"} != {key: inventory[key] for key in keys}:
         raise ValueError(f"Tool pins changed for {folder}")
+    if provider:
+        check_provider_upgrade(pins, read_json(run.parent / "pins.json"))
     if session["tools"] != ({"cohesive": inventory["tools"]} if arm == "cohesive-mcp" else {}):
         raise ValueError(f"Tool exposure changed for {folder}")
     counts = measurements(run, arm, session, GROWTH)
@@ -290,18 +321,27 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path)
     parser.add_argument("--rebuild", nargs=3, type=Path, metavar=("RANKED", "ELASTIC_FEED", "OUTPUT"))
     parser.add_argument("--cache", type=Path, default=Path.home() / ".nuget/packages")
-    parser.add_argument("--integrations", action="store_true", help="Report reservation and payment instead")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--providers", action="store_true", help="Report payment discovery and the adapter replay")
+    parser.add_argument("--provider-feed", type=Path, help="Downloaded SDK release for provider reconstruction")
+    scope.add_argument("--integrations", action="store_true", help="Report reservation and payment instead")
     parser.add_argument("--integration-feed", type=Path, help="Pinned Integrations supplement for reconstruction")
     args = parser.parse_args()
-    if args.integrations:
-        if args.rebuild and not args.integration_feed:
-            parser.error("Integration rebuild requires --integration-feed")
+    if args.rebuild and (args.integrations or args.providers) and not args.integration_feed:
+        parser.error("Integration rebuild requires --integration-feed")
+    if args.providers:
+        if args.rebuild and not args.provider_feed:
+            parser.error("Provider rebuild requires --provider-feed")
+        rows = [audit("payment", "cohesive-mcp", provider=True),
+                payment_replay("cohesive", PROVIDERS / "payment/cohesive/adapter")]
+    elif args.integrations:
         rows = [audit(stage, arm) for stage in INTEGRATIONS for arm in ARMS]
-        rows.append(typed_payment())
+        rows.append(payment_replay("cohesive-mcp", evidence("payment") / "payment/cohesive-mcp/typed"))
     else:
         rows = [audit(stage, arm) for stage in STAGES for arm in ARMS]
         rows.extend(audit(stage, "cohesive-mcp", repeat=True) for stage in STAGES[1:])
     if args.rebuild:
         for arm in ARMS:
-            rebuild(arm, *args.rebuild, args.cache, args.integration_feed if args.integrations else None)
+            rebuild(arm, *args.rebuild, args.cache, args.integration_feed if args.integrations or args.providers else None,
+                    args.provider_feed if args.providers else None)
     dump(args.report, rows)

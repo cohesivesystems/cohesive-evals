@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll --migrate-only && python3 tests/verify-payment-authorization.py && python3 tests/verify-partner-reservation.py"
+    ],
+    "exitCode": 0
+  }
+]
