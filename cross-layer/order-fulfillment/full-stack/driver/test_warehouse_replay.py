@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from cohesive_evals.evidence import dump, sha
-from warehouse_replay import check_control, check_stores
+from warehouse_replay import check_control, check_stores, publication_checks
 
 
 class StoreTests(unittest.TestCase):
@@ -29,6 +29,27 @@ class StoreTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         check_stores(root, True)
                     store.write_bytes(contents)
+
+    def test_version_only_failure_preserves_the_distinct_task_grade(self):
+        """A version-only handoff failure needs separate task evidence and identical page contents."""
+        with TemporaryDirectory() as directory:
+            run = Path(directory)
+            stores = run / "restore-control"
+            stores.mkdir()
+            for name in ("database.dump", "search.tar.gz"):
+                (stores / name).write_bytes(name.encode())
+            dump(run / "restart.json", dict(databaseSha256=sha(stores / "database.dump"),
+                 searchSha256=sha(stores / "search.tar.gz"), before={"H": 1}, after={"H": 2}, exactPages=True))
+            grade = dict(kind="behavioral", assertion="restore-documents-and-versions",
+                         expected={"H": dict(version=1, source=["first"])},
+                         observed={"H": dict(version=2, source=["first"])})
+            with self.assertRaises(FileNotFoundError):
+                publication_checks(run, "cohesive-mcp", True, grade)
+            dump(run / "task-only.json", dict(kind="passed"))
+            self.assertEqual(publication_checks(run, "cohesive-mcp", True, grade), ("passed", "behavioral"))
+            grade["observed"]["H"]["source"] = []
+            with self.assertRaises(ValueError):
+                publication_checks(run, "cohesive-mcp", True, grade)
 
     def test_setup_error_is_not_a_negative_control(self):
         """An unreachable app cannot establish that a control detected a missing requirement."""

@@ -33,6 +33,13 @@ The original MCP search author added the official client. The application built,
 
 We repeated each task with the corrected exporter on its original checkpoint. The [repeat search author](search-cutover/cohesive-mcp/refresh-repeat/submission.patch) retained the official client and finished at 55,449. The [cutover task passed](search-cutover/cohesive-mcp/refresh-repeat/task-only.json), but the [version handoff failed](search-cutover/cohesive-mcp/refresh-repeat/restart.json). The publisher keeps previous values in memory, so regaining ownership republishes all pages. Two seconds after restart, A/B/H advanced from 3/4/2 to 4/5/3 with identical contents. All three original applications preserved 2/3/1. This extra observation shows how a valid choice today can create work at the next request.
 
+| MCP task | Original | Corrected exporter | Product checks | Additional version handoff |
+|---|---:|---:|---|---|
+| Cutover | 60,374 · stopped | [55,449 · completed](search-cutover/cohesive-mcp/refresh-repeat/) | Both passed | Original passed, repeat failed |
+| Reassignment | 60,146 · stopped | [48,454 · completed](reassignment/cohesive-mcp/refresh-repeat/) | Both passed | Both preserved the unrelated page |
+
+The [reassignment repeat](reassignment/cohesive-mcp/refresh-repeat/submission.patch) began on the original qualified two-store checkpoint. It retained the official client, completed seven semantic calls and passed independent pause, recovery and replay checks. Neither repeat encountered the exporter lock failure. The cutover repeat made one invalid document inspection and recovered. These are fresh sessions, so the token differences cannot be attributed solely to the exporter.
+
 ## Evidence
 
 - Each unchanged starter failed its named negative control. Each submission was frozen before grading and rebuilt from its patch. The next author inherited the independent grader's restored stores.

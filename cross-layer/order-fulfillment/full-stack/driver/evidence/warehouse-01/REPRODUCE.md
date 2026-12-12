@@ -4,7 +4,7 @@ Each stage directory contains one folder per arm. The `input` folder holds the l
 
 ## Check evidence without authoring
 
-From the repository root with Python 3.13:
+Run from the repository root with Python 3.13.
 
 ```sh
 d=cross-layer/order-fulfillment/full-stack/driver
@@ -17,7 +17,26 @@ The audit checks the dispatch, tool inventory, usage updates, first budget cross
 
 ## Rebuild frozen sources
 
-Use the neutral ranked starters rebuilt with [the SDK and MCP from #181](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-bfed4d41). The `ranked` directory must contain `ARM/work` for each arm with the source hashes in [growth-17](../growth-17/inputs.json). Download [the matching search adapter and combined manifest](https://github.com/cohesivesystems/cohesive/releases/tag/eval-elastic-bfed4d41) to a separate folder. The local NuGet cache needs Elastic.Clients.Elasticsearch 8.19.13, Elastic.Transport 0.10.1 and Microsoft.CSharp 4.7.0.
+Set `output` to a new directory and `elastic` to the separate adapter feed. Use the neutral ranked starters rebuilt with [the SDK and MCP from #181](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-bfed4d41). The `ranked` directory must contain `ARM/work` for each arm with the source hashes in [growth-17](../growth-17/inputs.json). Download [the matching search adapter and combined manifest](https://github.com/cohesivesystems/cohesive/releases/tag/eval-elastic-bfed4d41) to a separate folder. The local NuGet cache needs Elastic.Clients.Elasticsearch 8.19.13, Elastic.Transport 0.10.1 and Microsoft.CSharp 4.7.0.
+
+To prepare the ranked starters from a verified [budget-02](../budget-02/) input tree, put the pinned Codex controller on PATH and use the existing growth driver. Set `PARENT` to the input tree, `SDK` to the downloaded #181 feed and `READY` to a new directory.
+
+```sh
+PYTHONPATH="$PYTHONPATH:$PWD/$d/../remainder:$PWD/$d/../ranked" python3.13 - "$PARENT" "$SDK" "$READY" <<'PY'
+"""Prepare the verified ranked starters without invoking an author."""
+from pathlib import Path
+import sys
+from growth import ROOT, REPEAT, Trial, prepare, read_json, verify_starts
+
+source, feed, out = map(lambda name: Path(name).resolve(), sys.argv[1:])
+pins = read_json(ROOT.with_name("growth-17") / "inputs.json")
+trial = Trial(ROOT.with_name("growth-08"), pins["sdk"], pins["manifest"], pins["tools"],
+              ("ranked",), REPEAT.exporter_patch)
+prepare(source, feed, out, trial, server_feed=feed)
+verify_starts(out, trial)
+PY
+ranked="$READY/ranked"
+```
 
 ```sh
 python3.13 "$d/warehouse_replay.py" /tmp/warehouse.json --rebuild "$ranked" "$elastic" "$output"
@@ -27,7 +46,7 @@ The conventional and code-only parents come from [#169](../growth-09/README.md).
 
 ## Grade one reconstruction
 
-Use Docker with the pinned author, PostgreSQL and Elasticsearch images. For example, from the same shell:
+Use Docker with the pinned author, PostgreSQL and Elasticsearch images. The following example uses the original MCP import.
 
 ```sh
 stage=historical
