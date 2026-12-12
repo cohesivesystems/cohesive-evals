@@ -1,0 +1,99 @@
+{
+  "parent": "growth-11",
+  "parentInputsSha256": "92bbb955a6bae7d31c46a8794ffeeb89946804a7790738914c6d0341f78abf0f",
+  "sdk": {
+    "sourceRevision": "c59c6ab57d344dc6f6d9e12818bcb9e3c8624140",
+    "tag": "eval-sdk-c59c6ab5",
+    "manifestSha256": "a694583f33475323e4d6417a76188a57bcdee568b8b35b419d4141bcaff446c9",
+    "toolsSha256": "98723e956bbed2a724b2cf6e665cb1ed0a127b61d2bfaa9f0ea35b99aa53f0e9"
+  },
+  "dispatchSha256": {
+    "cohesive-mcp": "adb9b7d6518898a06ed196121f04dfe161f48e6b3f76e0d354b4b38ca032f08c"
+  },
+  "exporter": {
+    "Fulfillment.Development.csproj": "29612442614671aabeb31251dd3f7d5ab7745dede666ea64153e73fe243bae93",
+    "Program.cs": "12cc15d2b0838235410bd82512a2df96a8a1e47fdde3e6ec2f3efafd8ae06e37",
+    "packages.lock.json": "fd89e9d56e1492f2066420b961fabd124499ed4c1e206437086087c1fdf8c859"
+  },
+  "execServer": "f8fa755640761ebe3d235b3c0e2f71fabbce008194595e7ec3f5a1126ebcf93d",
+  "serverTreeSha256": "d52f738d3606053cb0c9c2b234886a54b4ff7806713d3431aa041696922b31f3",
+  "containerOptions": [
+    "docker",
+    "run",
+    "--rm",
+    "-i",
+    "--network",
+    "none",
+    "--read-only",
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--tmpfs",
+    "/tmp",
+    "-v",
+    "/tool:ro",
+    "-v",
+    "/work/artifacts:ro",
+    "-v",
+    "/work/src:ro",
+    "-v",
+    "/work/packages:ro",
+    "-v",
+    "/work/global.json:ro",
+    "-v",
+    "/work/Directory.Build.props:ro",
+    "-v",
+    "/work/NuGet.config:ro",
+    "-v",
+    "/work/Development:ro",
+    "-v",
+    "/work/dependency-manifest.json:ro",
+    "-v",
+    "/work/DEVELOPMENT.md:ro",
+    "mcr.microsoft.com/dotnet/aspnet@sha256:f1126d438ccc359f51cc6d4701a8deae513856cf10f5fe645d29ea6403dcac6b",
+    "dotnet",
+    "/tool/Cohesive.Adapters.Mcp.Development.dll",
+    "/work",
+    "artifacts/development.json"
+  ],
+  "parentPinsSha256": "414401f138bb8ef6c0ae851c3a4d63510092104e1ae4fd3b755f7640b5c243dd",
+  "serverRevision": "e0a7140d7fc1d070c3d7f1996d378b8dacca50f0",
+  "serverPackage": "d88ced4170827c258a9bf1999816ebcba3cc713ed021ef113b72ec97a6e19c32",
+  "serverDll": "241ebf4571a474c6b0cf6f5547452bdee3c7ad54b6f71d4ee4c2296fc08c53cb",
+  "responseSha256": "b3af43e3e1d11b1a6acc53c22ad4b3f5e2d1fe1b5578e09378f5681079f499b7",
+  "responseCharacters": 4260,
+  "topic": "external-postgres",
+  "tools": [
+    "check",
+    "compare",
+    "compatibility",
+    "impact",
+    "inspect",
+    "learn",
+    "references",
+    "resolve",
+    "workspace"
+  ],
+  "matchedServerInstructions": true,
+  "matchedDefaultGuideContent": true,
+  "matchedExceptWorkspaceOutputSchema": true,
+  "initialAuthoringCapabilities": [
+    {
+      "kind": "relation-query",
+      "exportedCount": 2,
+      "guidance": "Typed PostgreSQL relations over external tables. ReadTable, composite keys, LeftJoin, missing rows, composed GroupBy, Sum and All.",
+      "learnTopic": "external-postgres"
+    },
+    {
+      "kind": "transition",
+      "exportedCount": 12,
+      "guidance": "Transition Assurance for offline execution and generated cases. Simulation for generated inputs."
+    },
+    {
+      "kind": "process",
+      "exportedCount": 1,
+      "guidance": "Typed process composition and durable execution with a configured adapter."
+    }
+  ]
+}
