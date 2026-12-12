@@ -58,3 +58,31 @@ need separate explicit failure models.
 Hold, cancellation, quantity-limit and quarantine invariants enter the cumulative
 oracle only at their declared milestones. A concurrent last-unit contention
 scenario is a separately admitted extension, not a new hidden G0 requirement.
+
+## TypeScript applications
+
+Run from the order-fulfillment directory with a fresh output path.
+
+```sh
+python3.13 verification/typescript.py /tmp/fulfillment-ts-baseline
+python3.13 verification/typescript.py /tmp/fulfillment-effect --condition effect
+python3.13 verification/typescript.py /tmp/fulfillment-alchemy --condition alchemy
+```
+
+Use a trusted checkout with Node 24 or later, npm and Docker. The verifier builds
+a temporary copy on the host and uses a disposable PostgreSQL container. The
+shared HTTP suite and persisted invariant observer run against the conventional
+table layout. The packing table checks command responses and settled status.
+The lifecycle oracle supplies every path, each on its own three-unit order.
+After each HTTP command the verifier reads the stored state, verifies the
+actual order ID and maps that ID to the offline oracle's single-order identity.
+
+The verifier also runs the shared evolution profiles for quantity limits, cancellation
+and packing. The original G0 consumer checks that new inventory fields have their
+neutral values before projecting them out. The evolution checks see the full
+responses. They compare persisted facts after each command and repeat checks
+after a clean host restart without reseeding. Two packing races admit either
+legal serial ordering. Local trace files preserve the observed winners.
+
+The [campaign reports](../campaigns/typescript-preview-01/evidence) record this scope. Crash recovery and model authoring are outside this run. The separate [shipping replay](../campaigns/typescript-preview-01)
+uses disconnected Node containers and the inherited .NET database snapshot.

@@ -1,0 +1,28 @@
+▶ the API resumes and retains PostgreSQL-backed fulfillment across SIGKILL
+  ✔ an interrupted admission transaction rolls back (36882.494976ms)
+  ✔ after-admission-commit (36926.823767ms)
+  ✔ before-dispatch (821.726584ms)
+  ✔ after-reserve (72900.096908ms)
+  ✔ after-submit (36813.918892ms)
+  ✔ after-reservation (36868.500559ms)
+  ✔ after-release (36852.834766ms)
+  ✔ before-result-commit (894.362459ms)
+  ✔ terminal failure, concurrent duplicates and later work (36991.681475ms)
+  ✔ capacity survives restart and existing identities are checked first (610.195167ms)
+✔ the API resumes and retains PostgreSQL-backed fulfillment across SIGKILL (297244.36826ms)
+ℹ Error: Test "terminal failure, concurrent duplicates and later work" at tests/recovery.test.js:218:11 generated asynchronous activity after the test ended. This activity created the error "error: terminating connection due to administrator command" and would have caused the test to fail, but instead triggered an uncaughtException event.
+✖ tests/recovery.test.js (297438.641178ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 297441.338052
+
+✖ failing tests:
+
+test at tests/recovery.test.js:1:1
+✖ tests/recovery.test.js (297438.641178ms)
+  'test failed'

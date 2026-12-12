@@ -11,6 +11,10 @@ How well can a coding agent extend an existing fulfillment system while preservi
 
 The [development pilot](full-stack/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.
 
+## Development campaigns
+
+The [TypeScript shipping replay](campaigns/typescript-preview-01) exercises conventional TypeScript, Effect and Alchemy. All three applications run the shared submission, inventory and lifecycle checks. The [multi-model plan](campaigns/multi-model-preview-01) separates the author, condition and available tools. The matched G0 fixtures below remain the two .NET applications.
+
 ## Baseline fixtures
 
 These are the matched G0 starting applications for the [pilot protocol](protocol.md).

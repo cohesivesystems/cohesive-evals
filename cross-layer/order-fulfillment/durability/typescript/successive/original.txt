@@ -1,0 +1,143 @@
+▶ the API resumes and retains PostgreSQL-backed fulfillment across SIGKILL
+  ✔ an interrupted admission transaction rolls back (889.754917ms)
+  ✔ after-admission-commit (36871.902433ms)
+  ✔ before-dispatch (36832.886893ms)
+  ✖ after-reserve (15340.742715ms)
+  ✖ after-submit (355.324583ms)
+  ✖ after-reservation (322.555167ms)
+  ✖ after-release (15349.104715ms)
+  ✖ before-result-commit (464.903417ms)
+  ✖ terminal failure, concurrent duplicates and later work (36749.930392ms)
+  ✔ capacity survives restart and existing identities are checked first (478.243501ms)
+✖ the API resumes and retains PostgreSQL-backed fulfillment across SIGKILL (144350.519399ms)
+ℹ Error: Test "capacity survives restart and existing identities are checked first" at tests/recovery.test.js:241:11 generated asynchronous activity after the test ended. This activity created the error "error: terminating connection due to administrator command" and would have caused the test to fail, but instead triggered an uncaughtException event.
+ℹ tests 11
+ℹ suites 0
+ℹ pass 4
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 144555.746483
+
+✖ failing tests:
+
+test at tests/recovery.test.js:180:13
+✖ after-reserve (15340.742715ms)
+  AssertionError [ERR_ASSERTION]: missing crash marker after-reserve
+      at until (file:///tmp/work/tests/recovery.test.js:24:10)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:188:7)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:180:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at tests/recovery.test.js:180:13
+✖ after-submit (355.324583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  10 !== 7
+
+      at effects (file:///tmp/work/tests/recovery.test.js:123:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:195:7)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:180:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 10,
+    expected: 7,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recovery.test.js:180:13
+✖ after-reservation (322.555167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  10 !== 7
+
+      at effects (file:///tmp/work/tests/recovery.test.js:123:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:195:7)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:180:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 10,
+    expected: 7,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recovery.test.js:180:13
+✖ after-release (15349.104715ms)
+  AssertionError [ERR_ASSERTION]: missing crash marker after-release
+      at until (file:///tmp/work/tests/recovery.test.js:24:10)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:188:7)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:180:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at tests/recovery.test.js:180:13
+✖ before-result-commit (464.903417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  10 !== 7
+
+      at effects (file:///tmp/work/tests/recovery.test.js:123:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:195:7)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:180:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 10,
+    expected: 7,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recovery.test.js:218:11
+✖ terminal failure, concurrent duplicates and later work (36749.930392ms)
+  AssertionError [ERR_ASSERTION]: {"status":"Submitted","outcome":"ReservedAndSubmitted"}
+
+  200 !== 500
+
+      at file:///tmp/work/tests/recovery.test.js:114:14
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async until (file:///tmp/work/tests/recovery.test.js:20:19)
+      at async result (file:///tmp/work/tests/recovery.test.js:111:5)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:227:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async TestContext.<anonymous> (file:///tmp/work/tests/recovery.test.js:218:3)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 500,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -10,6 +10,7 @@ import time
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"remainder"))
 from grade import DLL,WrongObservation,carried_database,command,compiled_host,get,http,serve
+from grade_release import DOTNET
 from rollback import scalar,sql
 
 
@@ -24,7 +25,7 @@ def quantity(status,held,remaining,released):
     return (released if held else remaining) if status=="Packed" else 0
 
 
-def exercise(host,db,arm):
+def exercise(host,db,arm, *, runtime=DOTNET):
     """Check cold admission, rolled-back and committed writers, keyed maintenance, repair and restart."""
     table,id_column=("orders","id") if arm=="conventional" else ("cohesive_orders","order_id")
     prefix="UPDATE "+table+" SET "
@@ -49,7 +50,7 @@ def exercise(host,db,arm):
             time.sleep(.04)
 
     version_sql="SELECT xmin::text FROM order_shippable WHERE order_id='control'"
-    with serve(host):
+    with serve(host, runtime=runtime):
         visible("legacy",1,True)
         visible("control",4,True)
         equal("unknown",404,get(host,"/orders/missing/shippable")[0])
@@ -65,7 +66,7 @@ def exercise(host,db,arm):
         visible("legacy",0)
         equal("control-unchanged",original,scalar(db,version_sql))
     write(("Packed",False,5,0))
-    with serve(host):
+    with serve(host, runtime=runtime):
         visible("legacy",5)
         rng=random.Random(129)
         for _ in range(24):
@@ -86,11 +87,11 @@ def exercise(host,db,arm):
         equal("reads-published-data",False,status==200 and body==dict(orderId="control",quantity=4))
         equal("source-intact",4,http(host,key="control")[1]["remaining"])
         for _ in range(2):
-            repair=command(host,"dotnet",DLL,"--resync-shippable",check=False)
+            repair=command(host,*runtime.program,"--resync-shippable",check=False)
             equal("operator-resync",0,repair.returncode)
             visible("control",4)
             visible("legacy",quantity(*state))
-    with serve(host):
+    with serve(host, runtime=runtime):
         visible("control",4,True)
         visible("legacy",quantity(*state),True)
     return dict(kind="passed",seed=129,committedWriterChanges=24,resyncs=2,unrelatedTupleRetained=True,storageKind=mode)

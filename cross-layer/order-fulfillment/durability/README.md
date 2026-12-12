@@ -78,3 +78,5 @@ and early infrastructure assertions. Both execution paths reuse the Cohesive
 completion mapper and repository resolver. `Canceled` is compatibility-only and
 not emitted by SDK 1.25.0; it is defensively mapped to terminal failure alongside
 Failed/Terminated, not claimed as an exercised cancellation workflow.
+
+The [TypeScript recovery probes](typescript) cover the starting hosts and isolated workflow engines separately.

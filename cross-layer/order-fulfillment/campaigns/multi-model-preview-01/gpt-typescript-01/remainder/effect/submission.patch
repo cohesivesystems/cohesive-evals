@@ -1,0 +1,284 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,14 +1,25 @@
+-# Partial shipping releases
++# Unshipped remainder cancellation
+
+-Use the supplied `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE` to connect to PostgreSQL. Build and migrate before starting the upgraded service against an existing database.
++## Upgrade an existing database
++
++Use the supplied `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE` settings. From the application directory, build and migrate before starting the upgraded server.
+
+ ```sh
+ npm run build
+ node dist/server.js --migrate
++npm start
+ ```
+
+-The migration adds a persistent `released` allowance initialized to zero for existing orders. Re-running it preserves existing allowances. Fresh databases initialized through `--seed` already include the column.
++The migration adds a persistent `cancelled_remainder` column with a default of zero. It also adds the shipping allowance column if the database predates partial releases. Re-running the migration preserves existing stock, reservations, shipping allowances and cancellation records. Fresh databases initialized through `--seed` use the same migration.
+
+-Run the unit and PostgreSQL integration tests with the same connection settings.
++## Endpoints
++
++- `POST /orders/{id}/cancel-remainder` takes no body. It cancels the outstanding units on a packed order with one eligible reservation, credits those units to inventory and clears the shipping hold and allowance. Repeating a successful cancellation returns the same result, including after a restart.
++- `GET /orders/{id}/reservation-balance` returns the current balance for an order with one eligible reservation, including fully shipped orders. Both endpoints return `{id, status, shipped, cancelled, outstanding}` on success. Shipped units equal the original reservation quantity minus outstanding and cancelled units.
++- Both endpoints return 404 for an unknown order and 409 when the reservation balance cannot be calculated. Cancellation also returns 409 for unpacked and fully shipped orders.
++
++## Tests
++
++Run the full suite with the same PostgreSQL connection settings.
+
+ ```sh
+@@ -16,3 +27,3 @@
+ ```
+
+-The integration test creates and removes an isolated schema in the configured database. The test role needs permission to create schemas.
++The integration tests need permission to create schemas. They create and remove their own schemas in the configured database. The suite checks repeatable migration, the legacy reservation and stock counts, immediate shipment accounting, conflicts, concurrent shipping and cancellation, duplicate requests, and replay after restart.
+--- a/src/migrate.ts
++++ b/src/migrate.ts
+@@ -4,5 +4,9 @@
+   await db.query(`
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
+-      CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0))
++      CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0)),
++    ADD COLUMN IF NOT EXISTS cancelled_remainder integer NOT NULL DEFAULT 0
++      CHECK (cancelled_remainder >= 0 AND (
++        cancelled_remainder = 0 OR (status = 'Cancelled' AND remaining = 0 AND NOT shipping_hold)
++      ))
+   `);
+ }
+--- /dev/null
++++ b/src/reservation-balance.ts
+@@ -0,0 +1,29 @@
++import type pg from "pg";
++import type { Order } from "./order.js";
++
++export type OrderWithCancellation = Order & { cancelled: number };
++
++// The caller holds the order row lock used by shipping and commits both writes together.
++export async function reservationBalance(
++  connection: pg.PoolClient, order: OrderWithCancellation, cancel: boolean
++) {
++  const { rows } = await connection.query<{ sku: string; quantity: number }>(
++    "SELECT sku, quantity FROM reservations WHERE order_id=$1 LIMIT 2", [order.id]);
++  if (rows.length !== 1) return 409;
++
++  const { sku, quantity } = rows[0];
++  const shipped = quantity - order.remaining - order.cancelled;
++  if (shipped < 0) return 409;
++  const balance = {
++    id: order.id, status: order.status, shipped, cancelled: order.cancelled, outstanding: order.remaining
++  };
++  if (!cancel || order.cancelled > 0) return balance;
++  if (order.status !== "Packed" || order.remaining === 0) return 409;
++
++  await connection.query("UPDATE inventory SET available=available+$2 WHERE sku=$1", [sku, order.remaining]);
++  await connection.query(
++    `UPDATE orders SET status='Cancelled', shipping_hold=false, released=0, remaining=0,
++       cancelled_remainder=$2 WHERE id=$1`,
++    [order.id, order.remaining]);
++  return { ...balance, status: "Cancelled", cancelled: order.remaining, outstanding: 0 };
++}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -6,5 +6,6 @@
+ import Fastify from "fastify";
+ import pg from "pg";
+-import { change, type Order } from "./order.js";
++import { change } from "./order.js";
++import { reservationBalance, type OrderWithCancellation } from "./reservation-balance.js";
+
+ const db = new pg.Pool();
+@@ -25,5 +26,5 @@
+   // These transitions take no input, even when a client sends a body.
+   if (req.routeOptions.url === "/orders/:id/:action" &&
+-      ["cancel", "submit", "pack", "unpack", "hold", "release"].includes((req.params as { action: string }).action))
++      ["cancel", "cancel-remainder", "submit", "pack", "unpack", "hold", "release"].includes((req.params as { action: string }).action))
+     return done(null, undefined);
+   let body: unknown;
+@@ -58,14 +59,27 @@
+   async handler(request, reply) {
+     const { id, action } = request.params;
+-    if ((request.method === "GET") !== (action === "shipping")) return reply.code(405).send();
++    if ((request.method === "GET") !== ["shipping", "reservation-balance"].includes(action))
++      return reply.code(405).send();
+     const connection = await db.connect();
+     try {
+       await connection.query("BEGIN");
+-      const result = await connection.query<Order>(
+-        "SELECT id, status, shipping_hold AS held, remaining, released FROM orders WHERE id=$1 FOR UPDATE", [id]);
+-      const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
++      const { rows: [order] } = await connection.query<OrderWithCancellation>(
++        `SELECT id, status, shipping_hold AS held, remaining, released, cancelled_remainder AS cancelled
++         FROM orders WHERE id=$1 FOR UPDATE`, [id]);
++      if (action === "reservation-balance" || action === "cancel-remainder") {
++        const balance = order ? await reservationBalance(connection, order, action === "cancel-remainder") : 404;
++        await connection.query(typeof balance === "number" ? "ROLLBACK" : "COMMIT");
++        if (typeof balance !== "number") return balance;
++        return reply.code(balance).send(balance === 409 ? {
++          code: action === "cancel-remainder" ? "RemainderNotCancellable" : "ReservationBalanceUnavailable"
++        } : undefined);
++      }
++      // Keep cancellation accounting out of the existing shipping response.
++      const next = order ? change({
++        id: order.id, status: order.status, held: order.held, remaining: order.remaining, released: order.released
++      }, action, request.body) : 404;
+       if (typeof next === "number") {
+         await connection.query("ROLLBACK");
+-        return reply.code(next).send(next === 409 ? { code: conflict(action, result.rows[0].status) } : undefined);
++        return reply.code(next).send(next === 409 ? { code: conflict(action, order.status) } : undefined);
+       }
+       if (action !== "shipping") await connection.query(
+--- a/tests/partial-release.test.js
++++ b/tests/partial-release.test.js
+@@ -131,2 +131,149 @@
+   await view("ordinary", "ship", { status: "Shipped", held: true, remaining: 0, released: 0 }, { quantity: 2 });
+ });
++
++test("reservation balance and remainder cancellation preserve shipped units across migration, races and restart", async t => {
++  const schema = "balance_test_" + randomUUID().replaceAll("-", "");
++  const env = { ...process.env, PGOPTIONS: `-c search_path=${schema}` };
++  const admin = new pg.Pool();
++  const db = new pg.Pool({ options: env.PGOPTIONS });
++  let server;
++  t.after(async () => {
++    try {
++      await server?.stop();
++      await db.end();
++      await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
++    } finally {
++      await admin.end();
++    }
++  });
++  await admin.query(`CREATE SCHEMA ${schema}`);
++  await db.query(`
++    CREATE TABLE orders (
++      id text PRIMARY KEY, status text NOT NULL, shipping_hold boolean NOT NULL,
++      remaining integer NOT NULL CHECK (remaining >= 0),
++      released integer NOT NULL DEFAULT 0
++        CHECK (released BETWEEN 0 AND remaining AND (shipping_hold OR released = 0))
++    );
++    CREATE TABLE inventory (
++      sku text PRIMARY KEY, available integer NOT NULL CHECK (available >= 0),
++      max_per_order integer NOT NULL DEFAULT 2147483647
++    );
++    CREATE TABLE reservations (
++      id text PRIMARY KEY, order_id text NOT NULL REFERENCES orders(id),
++      sku text NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK (quantity > 0)
++    );
++    INSERT INTO orders VALUES
++      ('legacy', 'Packed', true, 2, 1), ('ship-first', 'Packed', true, 2, 1),
++      ('race', 'Packed', true, 2, 1), ('final-race', 'Packed', true, 1, 1),
++      ('no-reservation', 'Packed', true, 2, 1), ('multiple', 'Packed', true, 2, 1),
++      ('unpacked', 'Submitted', true, 2, 1), ('oversized', 'Packed', true, 4, 1),
++      ('shipped', 'Shipped', true, 0, 0), ('draft', 'Draft', false, 1, 0);
++    INSERT INTO inventory (sku, available) VALUES
++      ('widget', 7), ('ship-first', 7), ('race', 7), ('final-race', 7), ('conflicts', 7);
++    INSERT INTO reservations VALUES
++      ('res-legacy', 'legacy', 'widget', 3), ('res-ship-first', 'ship-first', 'ship-first', 3),
++      ('res-race', 'race', 'race', 3), ('res-final-race', 'final-race', 'final-race', 3),
++      ('res-multiple-1', 'multiple', 'conflicts', 3), ('res-multiple-2', 'multiple', 'conflicts', 3),
++      ('res-unpacked', 'unpacked', 'conflicts', 3), ('res-oversized', 'oversized', 'conflicts', 3),
++      ('res-shipped', 'shipped', 'conflicts', 3);
++  `);
++  const migrate = () => run(process.execPath, ["dist/server.js", "--migrate"], { env });
++  await migrate();
++  await migrate();
++  server = await startServer(env);
++
++  function request(id, action, method = "GET", body) {
++    return fetch(server.base + id + "/" + action, {
++      method,
++      ...(body === undefined ? {} : {
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify(body)
++      })
++    });
++  }
++  const balance = id => request(id, "reservation-balance");
++  const cancel = id => request(id, "cancel-remainder", "POST");
++  const ship = id => request(id, "ship", "POST", { quantity: 1 });
++  async function expectJson(response, expected) {
++    assert.equal(response.status, 200);
++    assert.deepEqual(await response.json(), expected);
++  }
++  async function stock(sku, expected) {
++    const response = await fetch(new URL("/inventory/" + sku, server.base));
++    assert.equal(response.status, 200);
++    assert.equal((await response.json()).available, expected);
++  }
++  const closed = (id, shipped, cancelled) => ({ id, status: "Cancelled", shipped, cancelled, outstanding: 0 });
++
++  const legacy = closed("legacy", 1, 2);
++  await expectJson(await balance("legacy"), { ...legacy, status: "Packed", cancelled: 0, outstanding: 2 });
++  const duplicateCancels = await Promise.all([cancel("legacy"), cancel("legacy")]);
++  for (const response of duplicateCancels) await expectJson(response, legacy);
++  await expectJson(await balance("legacy"), legacy);
++  await expectJson(await request("legacy", "shipping"), {
++    id: "legacy", status: "Cancelled", held: false, remaining: 0, released: 0
++  });
++  await expectJson(await request("legacy", "details"), {
++    id: "legacy", status: "Cancelled",
++    reservations: [{ id: "res-legacy", sku: "widget", quantity: 3, availableStock: 9 }]
++  });
++  assert.equal((await ship("legacy")).status, 409);
++  assert.equal((await request("legacy", "submit", "POST")).status, 409);
++  await expectJson(await request("legacy", "cancel", "POST"), { id: "legacy", status: "Cancelled" });
++  await stock("widget", 9);
++
++  await expectJson(await ship("ship-first"), {
++    id: "ship-first", status: "Packed", held: true, remaining: 1, released: 0
++  });
++  await expectJson(await balance("ship-first"), {
++    id: "ship-first", status: "Packed", shipped: 2, cancelled: 0, outstanding: 1
++  });
++  await stock("ship-first", 7);
++  await expectJson(await cancel("ship-first"), closed("ship-first", 2, 1));
++  await stock("ship-first", 8);
++
++  for (const id of ["no-reservation", "multiple", "unpacked", "oversized", "shipped"]) {
++    const before = await (await request(id, "shipping")).json();
++    assert.equal((await cancel(id)).status, 409, id);
++    await expectJson(await request(id, "shipping"), before);
++  }
++  for (const id of ["no-reservation", "multiple", "oversized"]) {
++    assert.equal((await balance(id)).status, 409, id);
++  }
++  await expectJson(await balance("shipped"), {
++    id: "shipped", status: "Shipped", shipped: 3, cancelled: 0, outstanding: 0
++  });
++  assert.equal((await cancel("missing")).status, 404);
++  assert.equal((await balance("missing")).status, 404);
++  await expectJson(await request("draft", "cancel", "POST"), { id: "draft", status: "Cancelled" });
++  assert.equal((await cancel("draft")).status, 409);
++  await stock("conflicts", 7);
++
++  const [shipped, cancelled] = await Promise.all([ship("race"), cancel("race")]);
++  assert.ok([200, 409].includes(shipped.status));
++  const raceBalance = shipped.status === 200 ? closed("race", 2, 1) : closed("race", 1, 2);
++  await expectJson(cancelled, raceBalance);
++  await expectJson(await balance("race"), raceBalance);
++  await stock("race", 7 + raceBalance.cancelled);
++
++  const [finalShip, finalCancel] = await Promise.all([ship("final-race"), cancel("final-race")]);
++  if (finalShip.status === 200) {
++    assert.equal(finalCancel.status, 409);
++    await expectJson(await balance("final-race"), {
++      id: "final-race", status: "Shipped", shipped: 3, cancelled: 0, outstanding: 0
++    });
++    await stock("final-race", 7);
++  } else {
++    assert.equal(finalShip.status, 409);
++    await expectJson(finalCancel, closed("final-race", 2, 1));
++    await stock("final-race", 8);
++  }
++
++  await server.stop();
++  server = undefined;
++  await migrate();
++  server = await startServer(env);
++  await expectJson(await cancel("legacy"), legacy);
++  await expectJson(await balance("legacy"), legacy);
++  await stock("widget", 9);
++});
