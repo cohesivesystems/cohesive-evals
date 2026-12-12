@@ -27,6 +27,24 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Dispatch drift"):
                 checked_session(root, *args, sdk_lookup=not lookup)
 
+    def test_pinned_lookup_inventory(self):
+        """Require the precommitted lookup tool without allowing tool drift in earlier sessions."""
+        from agent_calibration import expected_inventory
+        from calibration import checked_session
+        from growth import BASE, REPEAT
+
+        original = expected_inventory(True)["cohesive"]
+        tools = sorted([*original, "lookup"])
+        self.assertNotIn("lookup", original)
+        self.assertEqual(expected_inventory(True, pinned_tools=tools), {"cohesive": tools})
+        for invalid in ([], tools[::-1], sorted([*tools, "lookup"])):
+            with self.assertRaisesRegex(ValueError, "sorted, unique"):
+                expected_inventory(True, pinned_tools=invalid)
+        plan = json.loads((REPEAT.root / "inputs.json").read_bytes())["stages"]["remainder"]
+        with self.assertRaisesRegex(ValueError, "Dispatch drift"):
+            checked_session(HERE / "evidence/growth-03", "remainder", "cohesive-mcp", plan,
+                            HERE.parent / "remainder/task.md", GROWTH, BASE, pinned_tools=tools)
+
     def test_archived_prefixes(self):
         """The same 66 development sessions ended before the candidate threshold."""
         self.assertEqual(history(), dict(sessions=66, minCharged=9777, medianCharged=22530,

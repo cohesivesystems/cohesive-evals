@@ -168,9 +168,11 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, sdk_lookup=False, dispatch_pins=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
+    pinned_tools = None
     if dispatch_pins is not None:
         pins = json.loads(dispatch_pins.read_bytes())
         checked(binary, pins["execServer"])
+        pinned_tools = pins.get("tools")
     if sdk_lookup and arm != "cohesive-mcp":
         raise ValueError("SDK lookup requires the MCP arm")
     if expiry and not partner:
@@ -257,7 +259,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     try:
         async with controller(work, binary, MODEL, mcp, writable=True, extra_args=extra,
-                              image=image, sdk_lookup=sdk_lookup) as (app, container, thread, env, exposed):
+                              image=image, sdk_lookup=sdk_lookup, pinned_tools=pinned_tools) as (app, container, thread, env, exposed):
             paused = False
             try:
                 with session_services(
