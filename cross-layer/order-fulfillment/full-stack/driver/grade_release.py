@@ -1,10 +1,11 @@
 """Build a frozen submission and grade public commands against the independent partial-release oracle."""
 import argparse
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import secrets
+import shlex
 import subprocess
 import time
 
@@ -16,6 +17,23 @@ PROJECT = "src/Fulfillment.Application"
 DLL = f"{PROJECT}/bin/Debug/net10.0/Fulfillment.Application.dll"
 
 
+@dataclass(frozen=True)
+class Runtime:
+    """Trusted commands for compiling, migrating and serving a frozen workspace."""
+
+    build: tuple[str, ...]
+    program: tuple[str, ...]
+    listen: tuple[str, ...] = ()
+    prepare: tuple[str, ...] = ()
+
+
+DOTNET = Runtime(
+    ("dotnet", "build", PROJECT, "-m:1", "-p:RestoreLockedMode=true"),
+    ("dotnet", DLL),
+    ("--urls", "http://127.0.0.1:5088"),
+)
+
+
 def command(name, *args, check=True):
     """Run a bounded command in the candidate container and retain output for classification."""
     return subprocess.run(["docker", "exec", "-w", "/tmp/work", name, *args], text=True,
@@ -23,9 +41,10 @@ def command(name, *args, check=True):
 
 
 @contextmanager
-def serve(name):
+def serve(name, *, runtime=DOTNET):
     """Start the frozen binary and wait for HTTP readiness, preserving setup errors separately."""
-    command(name, "sh", "-ec", f"dotnet {DLL} --urls http://127.0.0.1:5088 >/tmp/web.log 2>&1 & echo $! >/tmp/web.pid")
+    launch = shlex.join(runtime.program + runtime.listen)
+    command(name, "sh", "-ec", f"{launch} >/tmp/web.log 2>&1 & echo $! >/tmp/web.pid")
     try:
         for _ in range(80):
             if command(name, "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:5088/orders/legacy/shipping",
@@ -50,7 +69,7 @@ def http(name, operation="shipping", quantity=None, key="legacy"):
     return int(status), json.loads(body) if body else None
 
 
-def exercise(name, migrate):
+def exercise(name, migrate, *, runtime=DOTNET):
     """Compare each command response and persisted read, and restart midway through the release example."""
     actual = Order()
     checks = []
@@ -71,8 +90,8 @@ def exercise(name, migrate):
             [("release-quantity", 0), ("release-quantity", -1), ("release-quantity", 2147483647),
              ("unpack", None), ("pack", None), ("hold", None), ("ship", 1), ("release", None), ("ship", 2)]]):
         if migrate:
-            command(name, "dotnet", DLL, *migrate)
-        with serve(name):
+            command(name, *runtime.program, *migrate)
+        with serve(name, runtime=runtime):
             equal(f"open-{i}", http(name), (200, view()))
             for index, (op, qty) in enumerate(sequence):
                 expected, actual = step(actual, op, qty)
@@ -87,7 +106,7 @@ def exercise(name, migrate):
 
 
 @contextmanager
-def compiled_host(work, *, environment=None, image=SDK):
+def compiled_host(work, *, environment=None, image=SDK, runtime=DOTNET):
     """Build a participant in an isolated SDK container and yield the host and its build result."""
     name = "release-grade-" + secrets.token_hex(6)
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "none", "--read-only",
@@ -99,7 +118,9 @@ def compiled_host(work, *, environment=None, image=SDK):
     try:
         subprocess.run(["docker", "exec", name, "mkdir", "/tmp/work"], check=True)
         command(name, "cp", "-R", "/input/.", ".")
-        build = command(name, "dotnet", "build", PROJECT, "-m:1", "-p:RestoreLockedMode=true", check=False)
+        if runtime.prepare:
+            command(name, *runtime.prepare)
+        build = command(name, *runtime.build, check=False)
         yield name, build
     finally:
         subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)

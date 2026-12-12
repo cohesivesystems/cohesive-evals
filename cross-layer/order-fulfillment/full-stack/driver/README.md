@@ -49,3 +49,5 @@ All three fresh turns stopped at the first usage notification of at least 100,00
 The conventional submission added a release command and idempotent startup migration. The evaluator used its `--migrate-only=true` switch twice around a host restart. Both Cohesive submissions retained the starting app and returned 404 for the requested release endpoint. No arm submitted new tests or the requested submission instructions. These public HTTP grades cover the worked example, rejection, readback, migration and restart. They do not establish complete deliverables or comparative efficacy. The small sample and input-heavy accounting matter when interpreting the outcome.
 
 The [frozen evidence](evidence/partial-release-01/) contains the exact packets, starting manifests, source deltas, final database archives, controller events and independent observations. The oracle and fixture predate dispatch. The executable HTTP grader was written during the development run.
+
+[TypeScript runtime preview](preview/README.md) describes the disconnected partial-release replay and remaining qualification work.
