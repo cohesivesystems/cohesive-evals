@@ -58,3 +58,24 @@ need separate explicit failure models.
 Hold, cancellation, quantity-limit and quarantine invariants enter the cumulative
 oracle only at their declared milestones. A concurrent last-unit contention
 scenario is a separately admitted extension, not a new hidden G0 requirement.
+
+## Conventional TypeScript
+
+Run from the order-fulfillment directory with a fresh output path.
+
+```sh
+python3.13 verification/typescript.py /tmp/fulfillment-ts-baseline
+```
+
+Use a trusted checkout with Node 24 or later, npm and Docker. The verifier builds
+a temporary copy on the host and uses a disposable PostgreSQL container. The
+shared HTTP suite and persisted invariant observer run against the conventional
+table layout. The packing table checks command responses and settled status.
+The lifecycle oracle supplies every path, each on its own three-unit order.
+After each HTTP command the verifier reads the stored state, verifies the
+actual order ID and maps that ID to the offline oracle's single-order identity.
+
+The [baseline report](../campaigns/typescript-preview-01/evidence/conventional-baseline.json)
+records this scope. It does not cover the quantity-limit evolution, crash recovery,
+or model authoring. The separate [shipping replay](../campaigns/typescript-preview-01)
+uses disconnected Node containers and the inherited .NET database snapshot.

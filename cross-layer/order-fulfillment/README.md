@@ -13,7 +13,7 @@ The [development pilot](full-stack/README.md) contains the current task packets,
 
 ## Development campaigns
 
-The [TypeScript shipping replay](campaigns/typescript-preview-01) exercises three shipping-only applications. The [multi-model plan](campaigns/multi-model-preview-01) separates the author, condition and available tools. The matched G0 fixtures below remain the two .NET applications.
+The [TypeScript shipping replay](campaigns/typescript-preview-01) exercises three shipping applications. The conventional TypeScript application also runs the shared submission, inventory and lifecycle checks. The [multi-model plan](campaigns/multi-model-preview-01) separates the author, condition and available tools. The matched G0 fixtures below remain the two .NET applications.
 
 ## Baseline fixtures
 

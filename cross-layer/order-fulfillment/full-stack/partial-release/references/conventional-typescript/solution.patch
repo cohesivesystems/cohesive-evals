@@ -23,7 +23,7 @@
  }
 --- a/src/server.ts
 +++ b/src/server.ts
-@@ -1,7 +1,7 @@
+@@ -4,7 +4,7 @@
  import Fastify from "fastify";
  import pg from "pg";
  import { z } from "zod";
@@ -31,8 +31,8 @@
 +import { authorize, ship, type Order } from "./order.js";
 
  const db = new pg.Pool();
- const app = Fastify();
-@@ -12,12 +12,13 @@
+ const app = Fastify({ routerOptions: { maxParamLength: 2048 } });
+@@ -27,12 +27,13 @@
      return { ...order, status: "Packed" };
    if (action === "unpack" && order.status === "Submitted") return order;
    const input = z.object({ quantity: z.int32().positive() }).safeParse(body);
@@ -48,7 +48,7 @@
      case "ship": return ship(order, input.data!.quantity);
      default: return 404;
    }
-@@ -32,15 +33,15 @@
+@@ -47,15 +48,15 @@
      try {
        await connection.query("BEGIN");
        const result = await connection.query<Order>(
@@ -57,7 +57,7 @@
        const next = result.rowCount ? change(result.rows[0], action, request.body) : 404;
        if (typeof next === "number") {
          await connection.query("ROLLBACK");
-         return reply.code(next).send();
+         return reply.code(next).send(next === 409 ? { code: conflict(action, result.rows[0].status) } : undefined);
        }
        if (action !== "shipping") await connection.query(
 -        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4 WHERE id=$1",
@@ -65,16 +65,16 @@
 +        "UPDATE orders SET status=$2, shipping_hold=$3, remaining=$4, released=$5 WHERE id=$1",
 +        [id, next.status, next.held, next.remaining, next.released]);
        await connection.query("COMMIT");
+       if (["pack", "unpack", "submit", "cancel"].includes(action)) return { id, status: next.status };
        return next;
-     } catch (error) {
-@@ -52,4 +53,9 @@
+@@ -68,4 +69,9 @@
    }
  });
 
--await app.listen({ host: "127.0.0.1", port: 5088 });
+-await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 5088) });
 +if (process.argv.includes("--migrate")) {
 +  await db.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0");
 +  await db.end();
 +} else {
-+  await app.listen({ host: "127.0.0.1", port: 5088 });
++  await app.listen({ host: "127.0.0.1", port: Number(process.env.PORT ?? 5088) });
 +}

@@ -12,4 +12,6 @@ python3.13 preview_release.py /tmp/shipping-preview-01
 
 Each application compiles offline and runs its visible tests. The grader checks the inherited held order, rejection and persistence across restart. After that passes, it applies the private [reference patch](../../full-stack/partial-release/references) to a temporary copy and runs the 33 partial-release assertions against a fresh restore. Output includes source and reference hashes. Keep references, campaign files, graders and evidence outside participant workspaces.
 
-The [replay results](evidence) cover shipping only. Submission, request identity, stock conservation and the full lifecycle suite remain prerequisites for authoring under [#166](https://github.com/cohesivesystems/cohesive-evals/issues/166) and [#167](https://github.com/cohesivesystems/cohesive-evals/issues/167).
+The [replay results](evidence) cover shipping on all three stacks. The [conventional baseline](evidence/conventional-baseline.json) additionally passed 52 HTTP checks, 180 inventory and request-identity commands, 20 packing route checks and 130 lifecycle paths with 450 persisted steps. See [verification instructions](../../verification/README.md) for the separate baseline run.
+
+Effect and Alchemy still need those broader checks under [#167](https://github.com/cohesivesystems/cohesive-evals/issues/167). These are development results from maintained applications. No model authored a change in these runs.
