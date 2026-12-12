@@ -1,0 +1,433 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,4 +1,4 @@
+-# Pick-list upgrade
++# Picking history import
+ 
+ `GET /locations/{id}/pick-list` returns up to 50 ready orders as objects with
+ `orderId` and integer `priority`. Entries are ordered by descending priority and
+@@ -38,3 +38,29 @@
+ curl -fsS "$base_url/inventory/widget" |
+   jq -e '.available == 9'
+ ```
++
++## Historical picking import
++
++The warehouse also provisions the read-only `public.picking_history` source.
++The same migration creates the application-owned `public.picking_import`
++checkpoint table. The application role needs read access to history and
++insert access to the warehouse assignment and line tables.
++
++Start a batch with `PUT /picking-imports/{batch}` and a JSON body such as
++`{"rowsPerSecond":16}`. Send another PUT to set the rate. A PUT during a pause
++updates the configured rate and leaves the batch paused. Use
++`POST /picking-imports/{batch}/pause` to wait for any in-flight write and
++`POST /picking-imports/{batch}/resume` to continue at the configured rate.
++`GET /picking-imports/{batch}` reports the committed progress after the first
++PUT. Completed batches retain their final status and rate.
++
++Each ticket commits its assignment, line, and progress in one PostgreSQL
++transaction. Existing warehouse assignments and lines with the same keys are
++preserved. The worker schedules tickets individually and resumes running
++batches from their committed ordinal after a restart.
++
++The executable test command above also runs the 1,024-ticket import against the
++disposable database. It exercises the 16, 4, and 128 rows/s rate windows, repeated
++controls, restart while paused, and a blocked warehouse write that must settle
++before pause returns. It also checks warehouse data, live stock visibility
++during import, and the exact first 50 at the history location.
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -28,6 +28,15 @@
+                 sku text COLLATE "C" NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK(quantity > 0));
+             CREATE INDEX IF NOT EXISTS reservations_order_id_idx ON reservations(order_id);
+             CREATE TABLE IF NOT EXISTS operation_receipts(operation_key text COLLATE "C" PRIMARY KEY, input text NOT NULL, result jsonb NOT NULL);
++            CREATE TABLE IF NOT EXISTS public.picking_import (
++                batch_id text COLLATE "C" PRIMARY KEY,
++                state text NOT NULL DEFAULT 'Running' CHECK (state IN ('Running', 'Paused', 'Completed')),
++                imported integer NOT NULL DEFAULT 0 CHECK (imported BETWEEN 0 AND total),
++                total integer NOT NULL CHECK (total > 0),
++                rows_per_second integer NOT NULL CHECK (rows_per_second BETWEEN 1 AND 128),
++                last_ordinal integer,
++                last_imported_at timestamptz NOT NULL DEFAULT '-infinity'
++            );
+             """);
+         await command.ExecuteNonQueryAsync();
+     }
+--- /dev/null
++++ b/src/Fulfillment.Application/PickingImports.cs
+@@ -0,0 +1,153 @@
++using System.Text.Json.Serialization;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++public enum PickingImportState { Running, Paused, Completed }
++
++public sealed record PickingImportRate(
++    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int RowsPerSecond);
++
++public sealed record PickingImportStatus(
++    string BatchId, PickingImportState State, int Imported, int Total, int RowsPerSecond);
++
++public sealed class PickingImports(NpgsqlDataSource database, ILogger<PickingImports> logger) : BackgroundService
++{
++    public static void MapEndpoints(WebApplication app)
++    {
++        app.MapPut("/picking-imports/{batch}", async (
++            string batch, PickingImportRate input, PickingImports imports, CancellationToken cancellationToken) =>
++        {
++            if (input.RowsPerSecond is < 1 or > 128)
++                return Results.BadRequest();
++            return Reply(await imports.SetRate(batch, input.RowsPerSecond, cancellationToken));
++        });
++        app.MapGet("/picking-imports/{batch}", async (
++            string batch, PickingImports imports, CancellationToken cancellationToken) =>
++            Reply(await imports.Get(batch, cancellationToken)));
++        app.MapPost("/picking-imports/{batch}/pause", async (
++            string batch, PickingImports imports, CancellationToken cancellationToken) =>
++            Reply(await imports.SetState(batch, PickingImportState.Paused, cancellationToken)));
++        app.MapPost("/picking-imports/{batch}/resume", async (
++            string batch, PickingImports imports, CancellationToken cancellationToken) =>
++            Reply(await imports.SetState(batch, PickingImportState.Running, cancellationToken)));
++    }
++
++    static IResult Reply(PickingImportStatus? status) =>
++        status is null ? Results.NotFound() : Results.Ok(status);
++
++    const string StatusColumns = "batch_id, state, imported, total, rows_per_second";
++
++    Task<PickingImportStatus?> SetRate(string batch, int rate, CancellationToken cancellationToken) =>
++        ReadStatus($"""
++            INSERT INTO public.picking_import(batch_id, total, rows_per_second)
++            SELECT $1, count(*)::integer, $2
++            FROM public.picking_history WHERE batch_id = $1
++            HAVING count(*) > 0
++            ON CONFLICT (batch_id) DO UPDATE
++                SET rows_per_second = CASE WHEN picking_import.state = 'Completed'
++                    THEN picking_import.rows_per_second ELSE EXCLUDED.rows_per_second END
++            RETURNING {StatusColumns}
++            """, batch, rate, cancellationToken);
++
++    Task<PickingImportStatus?> Get(string batch, CancellationToken cancellationToken) =>
++        ReadStatus($"SELECT {StatusColumns} FROM public.picking_import WHERE batch_id = $1",
++            batch, null, cancellationToken);
++
++    // This update waits for the same row lock held by a ticket write until commit.
++    Task<PickingImportStatus?> SetState(string batch, PickingImportState state, CancellationToken cancellationToken) =>
++        ReadStatus($"""
++            UPDATE public.picking_import
++            SET state = CASE WHEN state = 'Completed' THEN state ELSE $2 END
++            WHERE batch_id = $1
++            RETURNING {StatusColumns}
++            """, batch, state.ToString(), cancellationToken);
++
++    async Task<PickingImportStatus?> ReadStatus(string sql, string batch, object? value, CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand(sql);
++        command.Parameters.AddWithValue(batch);
++        if (value is not null)
++            command.Parameters.AddWithValue(value);
++
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        PickingImportStatus? status = null;
++        if (await reader.ReadAsync(cancellationToken))
++            status = new(reader.GetString(0), Enum.Parse<PickingImportState>(reader.GetString(1)),
++                reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4));
++
++        // Consume completion before acknowledging a control mutation.
++        await reader.NextResultAsync(cancellationToken);
++        return status;
++    }
++
++    // Schedule from the last write so idle time and downtime never accumulate a burst.
++    const string DelayUntilNext = """
++        SELECT LEAST(100, CEIL(EXTRACT(epoch FROM (
++            GREATEST(min(last_imported_at + interval '1 second' / rows_per_second), statement_timestamp())
++            - statement_timestamp()
++        )) * 1000))::integer
++        FROM public.picking_import WHERE state = 'Running'
++        HAVING count(*) > 0
++        """;
++
++    // A single statement commits both warehouse writes and the ordinal checkpoint.
++    const string ImportNext = """
++        WITH selected AS MATERIALIZED (
++            SELECT i.batch_id, i.last_ordinal
++            FROM public.picking_import i
++            WHERE i.state = 'Running'
++                AND i.last_imported_at + interval '1 second' / i.rows_per_second <= statement_timestamp()
++            ORDER BY i.last_imported_at + interval '1 second' / i.rows_per_second, i.batch_id
++            LIMIT 1 FOR UPDATE OF i SKIP LOCKED
++        ), ticket AS MATERIALIZED (
++            SELECT h.* FROM selected i CROSS JOIN LATERAL (
++                SELECT * FROM public.picking_history h
++                WHERE h.batch_id = i.batch_id AND (i.last_ordinal IS NULL OR h.ordinal > i.last_ordinal)
++                ORDER BY h.ordinal LIMIT 1
++            ) h
++        ), assignment AS (
++            INSERT INTO public.picking_assignment(order_id, location, priority)
++            SELECT order_id, location, priority FROM ticket
++            ON CONFLICT (order_id) DO NOTHING
++            RETURNING order_id
++        ), line AS (
++            INSERT INTO public.picking_line(id, order_id, sku, quantity)
++            SELECT order_id, order_id, sku, quantity FROM ticket
++            ON CONFLICT (id) DO NOTHING
++            RETURNING id
++        )
++        UPDATE public.picking_import i
++        SET imported = i.imported + 1, last_ordinal = t.ordinal, last_imported_at = clock_timestamp(),
++            state = CASE WHEN i.imported + 1 = i.total THEN 'Completed' ELSE 'Running' END
++        FROM ticket t, (SELECT count(*) FROM assignment) a, (SELECT count(*) FROM line) l
++        WHERE i.batch_id = t.batch_id
++        """;
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            var delay = 100;
++            try
++            {
++                await using var schedule = database.CreateCommand(DelayUntilNext);
++                delay = (int?)await schedule.ExecuteScalarAsync(stoppingToken) ?? 100;
++                if (delay == 0)
++                {
++                    await using var import = database.CreateCommand(ImportNext);
++                    if (await import.ExecuteNonQueryAsync(stoppingToken) == 0)
++                        delay = 1;
++                }
++            }
++            catch (NpgsqlException exception) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.LogWarning(exception, "Picking import attempt failed. Retrying from the committed checkpoint.");
++                delay = 1000;
++            }
++
++            if (delay > 0)
++                await Task.Delay(delay, stoppingToken);
++        }
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -14,6 +14,8 @@
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
++builder.Services.AddSingleton<PickingImports>();
++builder.Services.AddHostedService(provider => provider.GetRequiredService<PickingImports>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
+@@ -35,6 +37,7 @@
+     return;
+ }
+ HostSetup.Configure(app);
++PickingImports.MapEndpoints(app);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+ app.MapPost("/orders", async (IFulfillmentBackend backend) =>
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -16,7 +16,8 @@
+ try
+ {
+     await Verify(settings.ConnectionString);
+-    Console.WriteLine("Pick-list integration checks passed.");
++    await VerifyImport(settings.ConnectionString);
++    Console.WriteLine("Pick-list and picking import integration checks passed.");
+ }
+ finally
+ {
+@@ -133,6 +134,189 @@
+     var reservation = await restarted.Client.GetFromJsonAsync<OrderDetailsView>("/orders/order-000/details");
+     if (reservation?.Reservations.Single() != new ReservationView("ledger", "ledger", 3, 9))
+         throw new InvalidOperationException("The original reservation ledger changed.");
++}
++
++static async Task VerifyImport(string connectionString)
++{
++    await using var database = NpgsqlDataSource.Create(connectionString);
++    await Execute(database, """
++        CREATE TABLE public.picking_history (
++            batch_id text NOT NULL, ordinal integer NOT NULL, order_id text NOT NULL,
++            location text NOT NULL, priority integer NOT NULL, sku text NOT NULL, quantity integer NOT NULL,
++            PRIMARY KEY (batch_id, ordinal)
++        );
++        INSERT INTO orders(id, status, remaining)
++            SELECT 'history-' || lpad(i::text, 4, '0'),
++                CASE WHEN i % 3 = 0 THEN 'Shipped' ELSE 'Packed' END,
++                CASE WHEN i % 3 = 0 THEN 0 ELSE 1 END
++            FROM generate_series(0, 1022) i;
++        INSERT INTO picking_history
++            SELECT 'recovered', 3 * i - 32, 'history-' || lpad(i::text, 4, '0'),
++                'archive', i % 17, 'shared', 1
++            FROM generate_series(0, 1022) i
++            UNION ALL SELECT 'recovered', 10000, 'order-001', 'archive', 1000, 'shared', 1;
++        INSERT INTO picking_stock VALUES ('archive', 'shared', 1);
++        """);
++
++    var north = Enumerable.Range(1, 59).Select(i => new PickListEntry(
++        i switch { 49 => "order-𐀀", 50 => "order-\uE000", _ => $"order-{i:D3}" },
++        i < 49 ? 1 : i <= 50 ? 0 : -1)).ToList();
++    // Promote an order that enters and leaves the entire page with its dedicated stock.
++    await Execute(database, """
++        UPDATE picking_line SET sku='page-probe' WHERE id='order-002';
++        INSERT INTO picking_stock VALUES ('north', 'page-probe', 1);
++        """);
++
++    const string url = "/picking-imports/recovered";
++    PickingImportStatus paused;
++    using (var host = await StartHost(connectionString))
++    {
++        var client = host.Client;
++        using var unknown = await client.PutAsJsonAsync("/picking-imports/missing", new { rowsPerSecond = 16 });
++        Require(unknown.StatusCode == HttpStatusCode.NotFound, "Unknown batch was accepted.");
++        foreach (var invalid in new object[] { 0, 129, 1.5, "16" })
++        {
++            using var response = await client.PutAsJsonAsync(url, new { rowsPerSecond = invalid });
++            Require(response.StatusCode == HttpStatusCode.BadRequest, $"Invalid rate was accepted: {invalid}");
++        }
++
++        var started = await Rate(client, url, 16);
++        Require(started == new PickingImportStatus("recovered", PickingImportState.Running, 0, 1024, 16),
++            "Unexpected initial batch state.");
++        await Window(client, url, 16, async () =>
++        {
++            await Page(client, "north", north);
++            await Execute(database, "UPDATE picking_stock SET units=0 WHERE location='north' AND sku='page-probe'");
++            north.RemoveAll(entry => entry.OrderId == "order-002");
++            await Page(client, "north", north);
++        });
++
++        var repeated = await Rate(client, url, 16);
++        Require(repeated.Imported > 0, "Repeating PUT reset progress.");
++        await Rate(client, url, 4);
++        await Window(client, url, 4);
++        paused = await Status(client.PostAsync(url + "/pause", null));
++        Require(paused.State == PickingImportState.Paused && paused.RowsPerSecond == 4, "Pause failed.");
++        await Task.Delay(600);
++        Require(paused == await Status(client.GetAsync(url)), "Progress continued after pause.");
++        Require(paused == await Status(client.PostAsync(url + "/pause", null)), "Pause is not idempotent.");
++    }
++
++    using var restarted = await StartHost(connectionString);
++    Require(paused == await Status(restarted.Client.GetAsync(url)), "Paused state did not survive restart.");
++    await Task.Delay(600);
++    Require(paused == await Status(restarted.Client.GetAsync(url)), "Restart resumed a paused batch.");
++    var resumed = await Status(restarted.Client.PostAsync(url + "/resume", null));
++    Require(resumed == paused with { State = PickingImportState.Running }, "Resume did not preserve rate and progress.");
++    var repeatedResume = await Status(restarted.Client.PostAsync(url + "/resume", null));
++    Require(repeatedResume.State == PickingImportState.Running && repeatedResume.Imported >= resumed.Imported,
++        "Repeating resume changed state or reset progress.");
++    var fast = await Rate(restarted.Client, url, 128);
++    Require(fast.RowsPerSecond == 128, "Rate increase failed.");
++    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
++    await Window(restarted.Client, url, 128);
++    PickingImportStatus completed;
++    do
++    {
++        await Task.Delay(100, deadline.Token);
++        completed = await Status(restarted.Client.GetAsync(url, deadline.Token));
++    } while (completed.State != PickingImportState.Completed);
++    Require(completed.Imported == 1024, "Final progress did not match the batch size.");
++
++    await Page(restarted.Client, "north", north);
++    await Page(restarted.Client, "archive", Enumerable.Range(0, 1023)
++        .Where(i => i % 3 != 0).Select(i => new PickListEntry($"history-{i:D4}", i % 17)));
++
++    await using var check = database.CreateCommand("""
++        SELECT count(*) FROM picking_history h
++        JOIN picking_assignment a ON a.order_id = h.order_id
++        JOIN picking_line l ON l.id = h.order_id
++        WHERE l.order_id = h.order_id AND l.sku = h.sku AND l.quantity = h.quantity
++            AND ((a.location = h.location AND a.priority = h.priority)
++                OR (h.order_id = 'order-001' AND a.location = 'north' AND a.priority = 1))
++        """);
++    Require((long)(await check.ExecuteScalarAsync())! == 1024, "Warehouse ticket data did not match history.");
++    await VerifyPauseBarrier(database, restarted.Client);
++}
++
++static async Task VerifyPauseBarrier(NpgsqlDataSource database, HttpClient client)
++{
++    await Execute(database, """
++        INSERT INTO orders(id, status) VALUES ('blocked-1', 'Packed'), ('blocked-2', 'Packed');
++        INSERT INTO picking_history VALUES
++            ('blocked', 1, 'blocked-1', 'archive', 0, 'shared', 1),
++            ('blocked', 2, 'blocked-2', 'archive', 0, 'shared', 1);
++        """);
++
++    await using var writer = await database.OpenConnectionAsync();
++    await using var transaction = await writer.BeginTransactionAsync();
++    // Hold the key for the first line until the worker has started the ticket.
++    await using var lockLine = new NpgsqlCommand(
++        "INSERT INTO picking_line VALUES ('blocked-1', 'blocked-1', 'shared', 1)", writer, transaction);
++    await lockLine.ExecuteNonQueryAsync();
++
++    const string url = "/picking-imports/blocked";
++    await Rate(client, url, 1);
++    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++    await using var blocked = database.CreateCommand("""
++        SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()
++            AND wait_event_type = 'Lock' AND query LIKE 'WITH selected AS MATERIALIZED%')
++        """);
++    while (!(bool)(await blocked.ExecuteScalarAsync(deadline.Token))!)
++        await Task.Delay(20, deadline.Token);
++
++    await using var visible = database.CreateCommand("""
++        SELECT EXISTS (SELECT FROM picking_assignment WHERE order_id = 'blocked-1')
++        """);
++    Require(!(bool)(await visible.ExecuteScalarAsync(deadline.Token))!, "An incomplete ticket became visible.");
++    Require((await Status(client.GetAsync(url, deadline.Token))).Imported == 0,
++        "Progress became visible before the ticket committed.");
++
++    var pause = Status(client.PostAsync(url + "/pause", null, deadline.Token));
++    await Task.Delay(150, deadline.Token);
++    Require(!pause.IsCompleted, "Pause acknowledged an in-flight write.");
++    await transaction.RollbackAsync(deadline.Token);
++    var paused = await pause;
++    Require(paused.State == PickingImportState.Paused && paused.Imported == 1,
++        "Pause did not settle the in-flight ticket.");
++    Require((bool)(await visible.ExecuteScalarAsync(deadline.Token))!, "Committed assignment was missing.");
++    await Task.Delay(1100, deadline.Token);
++    Require(paused == await Status(client.GetAsync(url, deadline.Token)), "A second ticket started after pause.");
++}
++
++static async Task Window(HttpClient client, string url, int rate, Func<Task>? during = null)
++{
++    var before = await Status(client.GetAsync(url));
++    var elapsed = Stopwatch.StartNew();
++    if (during is not null)
++        await during();
++    await Task.Delay(TimeSpan.FromSeconds(6) - elapsed.Elapsed);
++    var after = await Status(client.GetAsync(url));
++    var count = after.Imported - before.Imported;
++    Require(after.RowsPerSecond == rate && count >= 3 * rate && count <= 6 * rate + 2,
++        $"At {rate} rows/s, {count} tickets completed in six seconds.");
++}
++
++static Task<PickingImportStatus> Rate(HttpClient client, string url, int rate) =>
++    Status(client.PutAsJsonAsync(url, new { rowsPerSecond = rate }));
++
++static async Task<PickingImportStatus> Status(Task<HttpResponseMessage> request)
++{
++    using var response = await request;
++    Require(response.StatusCode == HttpStatusCode.OK, $"Expected HTTP 200, got {response.StatusCode}.");
++    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
++    var root = json.RootElement;
++    Require(root.EnumerateObject().Count() == 5, "Unexpected import status fields.");
++    return new(root.GetProperty("batchId").GetString()!,
++        Enum.Parse<PickingImportState>(root.GetProperty("state").GetString()!),
++        root.GetProperty("imported").GetInt32(), root.GetProperty("total").GetInt32(),
++        root.GetProperty("rowsPerSecond").GetInt32());
++}
++
++static void Require(bool condition, string message)
++{
++    if (!condition)
++        throw new InvalidOperationException(message);
+ }
+ 
+ static async Task Page(HttpClient client, string location, IEnumerable<PickListEntry> eligible)
