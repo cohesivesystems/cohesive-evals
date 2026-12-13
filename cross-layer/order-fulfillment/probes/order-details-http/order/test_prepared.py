@@ -1,8 +1,12 @@
 """Check native verification without requiring a Docker daemon."""
 
 import unittest
+from pathlib import Path
 
-from compare_hot import BATCH, PROVIDER, WARM, checked_hosts, schedule
+from cohesive_evals.evidence import read_json, sha
+from compare_hot import BATCH, PROVIDER, WARM, checked_hosts, report, schedule
+
+HERE = Path(__file__).resolve().parent
 
 
 class PreparedChecks(unittest.TestCase):
@@ -64,6 +68,51 @@ class PreparedChecks(unittest.TestCase):
         del self.data["hosts"]["direct"]["after"]
         with self.assertRaisesRegex(ValueError, "Missing"):
             checked_hosts(self.data, self.keys)
+
+
+class ArchivedComparison(unittest.TestCase):
+    """Check the saved native run against the independent PGlite protocol capture."""
+
+    def test_native_evidence(self):
+        """Verify the exact inputs, prepared lookups and workload recorded for #208."""
+        native = HERE / "native"
+        validation = HERE / "validation"
+        for folder, engine in ((native, "native"), (validation, "pglite")):
+            summary = report(folder)
+            self.assertEqual(summary["engine"], engine)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+
+        sdk = read_json(native / "sdk.json")
+        self.assertEqual(sdk, read_json(validation / "sdk.json"))
+        self.assertEqual(sdk["orderingPatchSha256"], sha(HERE / "fusion.patch"))
+        self.assertEqual(
+            read_json(native / "boundaries/checked.json")["observations"],
+            read_json(validation / "boundaries/checked.json")["observations"],
+        )
+
+        # The trial verifier already requires stable hosts across all three trials.
+        # Pin this archive to the inspected image without constraining fresh runs.
+        reference = read_json(validation / "first/prepared.json")["hosts"]
+        timed = 0
+        for trial in ("first", "second", "third"):
+            data = read_json(native / trial / "prepared.json")
+            for label, host in data["hosts"].items():
+                with self.subTest(trial=trial, reader=label):
+                    self.assertEqual(
+                        host["version"],
+                        "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+                    )
+                    captured = reference[label]
+                    self.assertEqual(host["seed"], captured["seed"])
+                    before = host["before"]
+                    self.assertEqual([before["sql"]], captured["initial"]["statements"])
+                    self.assertEqual(before["types"], captured["before"]["types"])
+                    executions = sum(
+                        host["after"][kind] - before[kind] for kind in ("generic", "custom")
+                    )
+                    self.assertEqual(executions, 10_800)
+                    timed += executions
+        self.assertEqual(timed, 97_200)
 
 
 if __name__ == "__main__":

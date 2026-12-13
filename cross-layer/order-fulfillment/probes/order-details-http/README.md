@@ -1,8 +1,8 @@
 # Order Details over HTTP
 
-[Native PostgreSQL qualification](order/native.md) remains blocked by host permissions. The prepared-statement counters were validated on PGlite across 97,200 timed requests.
+**[Native PostgreSQL 17.10 results](order/native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
 
-**Latest experiment.** [Ordering children during JSON projection](order/README.md) cut isolated ordering and JSON time by 40–48% for 512 children. Prepared HTTP latency fell 3.8–4.9% versus the previous Cohesive reader on PGlite. The random-ID comparison with conventional C# was close.
+**Earlier PGlite results.** [Ordering children during JSON projection](order/README.md) cut isolated ordering and JSON time by 40–48% for 512 children. Prepared HTTP latency fell 3.8–4.9% versus the previous Cohesive reader on PGlite. The random-ID comparison with conventional C# was close.
 
 [Fusing prepared child decoding](hot/README.md) failed to reduce latency and used more application CPU in all three PGlite trials. The SDK retains the previous decoder.
 
@@ -16,7 +16,7 @@
 
 [Parent factoring](factor/README.md) cut prepared 512-child result bytes by 34.6% and application CPU by 24.7% relative to flat JSON. HTTP latency rose 66.9% on PGlite. The flat reader remains the default.
 
-[Application CPU and managed stacks](cpu/README.md) shows that direct JSON saved 39 KiB per prepared 512-child request while application CPU stayed flat. Native PostgreSQL qualification remains open.
+[Application CPU and managed stacks](cpu/README.md) shows that direct JSON saved 39 KiB per prepared 512-child request while application CPU stayed flat.
 
 [Direct Web JSON projection](json/README.md) reduced managed allocations by 24–32% for 512 children. HTTP latency varied with warmup, so the writer remains opt-in.
 
@@ -34,7 +34,7 @@
 
 **The biggest opportunity on large orders is how Cohesive turns PostgreSQL rows into the response.** With 512 reservations, a handwritten reader reduced warmed HTTP latency by 67–71% while retaining Cohesive's generated SQL and bindings. It still took 1.25–1.66× as long as conventional C#. With eight reservations, the reduction was only 8–13%.
 
-These are local, single-client measurements using PostgreSQL 19.0 in PGlite 0.6.3 (WebAssembly). Docker access was denied and native PostgreSQL 17.10 could not allocate shared memory in the sandbox. The ASP.NET services and Npgsql ran normally over loopback. The database version, execution engine and socket bridge limit what these numbers predict about native PostgreSQL. The native runner below remains unverified.
+These are local, single-client measurements using PostgreSQL 19.0 in PGlite 0.6.3 (WebAssembly). Docker access was denied and native PostgreSQL 17.10 could not allocate shared memory in the sandbox. The ASP.NET services and Npgsql ran normally over loopback. The database version, execution engine and socket bridge limit what these numbers predict about native PostgreSQL. The later [native comparison](order/native.md) uses a different set of readers and a larger fixture.
 
 ## Warm request latency
 
@@ -55,7 +55,7 @@ The direct reader beat pinned Cohesive in all 48 paired large-order rounds and c
 
 ## What changed
 
-The [conventional store](../../conditions/conventional/src/Fulfillment.Application/OrderStore.cs) reads six columns into response objects. The [Cohesive query](../../conditions/cohesive/src/Fulfillment.Application/FulfillmentQueries.cs) already fuses the two joins into one SQL statement. The [pinned packages](../../conditions/cohesive/dependency-manifest.json) use SDK revision `b0af008`. This endpoint uses the PostgreSQL reader and nested result assembler, a separate execution path from the [in-memory mapper](../order-details-mapping/README.md).
+The [conventional store](../../conditions/conventional/src/Fulfillment.Application/OrderStore.cs) reads six columns into response objects. The [Cohesive query](../../conditions/cohesive/src/Fulfillment.Application/FulfillmentQueries.cs) already fuses the two joins into one SQL statement. The [pinned packages](../../conditions/cohesive/dependency-manifest.json) use SDK revision `b0af008`. This endpoint uses the PostgreSQL reader and nested result assembler, a separate execution path from the in-memory mapper.
 
 The [diagnostic patch](direct.patch) changes only `GetDetails` in a scratch copy. It binds the compiled query, retains its projection, presence columns and outer limit, reads typed fields into the final DTOs, checks parent consistency and joined keys, then sorts once in ordinal order. It bypasses generic row storage, observation assembly, JSON-mediated materialization and the [application's](../../conditions/cohesive/src/Fulfillment.Application/FulfillmentBackend.cs) second sort and projection. The measurement covers these changes together.
 

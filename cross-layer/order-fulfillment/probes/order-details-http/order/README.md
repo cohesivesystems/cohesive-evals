@@ -1,10 +1,10 @@
 # Ordering children during JSON projection
 
-[Native PostgreSQL qualification](native.md) remains blocked by host permissions. The prepared-statement counters were validated on PGlite across 97,200 timed requests.
+**[Native PostgreSQL 17.10 results](native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
 
-**For 512 children, compact ordering cut ordering and JSON time by 40–48% and warm HTTP latency by 3.8–4.9% versus the previous Cohesive reader.** This change is integrated into the existing opt-in PostgreSQL Web JSON reader. The default DTO path is unchanged.
+**For 512 children, compact ordering cut ordering and JSON time by 40–48% and warm PGlite HTTP latency by 3.8–4.9% versus the previous Cohesive reader.** This change is integrated into the existing opt-in PostgreSQL Web JSON reader. The default DTO path is unchanged.
 
-## End-to-end results
+## End-to-end results on PGlite
 
 Percentages are median paired changes in HTTP latency over 36 rounds. Negative numbers mean lower latency. Each round compares the median latency of each reader's 300-request batch.
 
@@ -38,9 +38,9 @@ A collision causes the whole collection to use the existing comparator and dupli
 
 Both 512-child fixtures had 512 distinct compact prefixes. Sequential IDs shared eight leading characters. Random hexadecimal IDs shared none. The control with eight children exercises the original comparison sort. Tests also cover identical and conflicting duplicates, non-Latin text, truncated prefixes, embedded zeroes and the lower size threshold.
 
-## Measurement
+## PGlite measurement
 
-Each of three trials started fresh .NET 10 Kestrel services with Npgsql auto-prepare and separate PGlite 0.6.3 instances running PostgreSQL 19 WebAssembly. All used the same 35,805 shuffled reservations and plain order ID indexes. The two Cohesive services used the same inferred-presence SQL, parameter bindings and DLLs except for the PostgreSQL adapter. All readers returned the same PostgreSQL DataRow byte counts for each case. Native PostgreSQL performance remains unverified.
+Each of three trials started fresh .NET 10 Kestrel services with Npgsql auto-prepare and separate PGlite 0.6.3 instances running PostgreSQL 19 WebAssembly. All used the same 35,805 shuffled reservations and plain order ID indexes. The two Cohesive services used the same inferred-presence SQL, parameter bindings and DLLs except for the PostgreSQL adapter. All readers returned the same PostgreSQL DataRow byte counts for each case.
 
 Each host warmed for 3,000 requests. Twelve rounds per trial rotated and reversed the three readers, with 300 serial requests per batch for each size. The 97,200 timed responses were checked against shared HTTP status and byte references backed by independent expected objects. Checks outside timing covered transaction reads, row and byte budgets, generic fallback, 1,025 children and public response size boundaries.
 

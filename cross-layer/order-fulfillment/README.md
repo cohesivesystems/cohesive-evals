@@ -28,6 +28,10 @@ The [async availability evolution](async-availability/README.md) exercises worke
 
 The [offline lifecycle sequence pilot](lifecycle-sequences/README.md) compares multi-command test suites on matched order defects.
 
+The [Order Details HTTP probe](probes/order-details-http/order/native.md) compares
+prepared reads in conventional C# and two Cohesive readers on PostgreSQL 17.10.
+It separates warm HTTP latency from application CPU and managed allocations.
+
 ## Run and verify
 
 Each condition contains its own setup README, public contract, schemas, package
