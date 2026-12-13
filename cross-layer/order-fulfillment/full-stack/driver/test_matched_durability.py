@@ -10,11 +10,13 @@ import tempfile
 from threading import Event
 import unittest
 import zipfile
+from xml.etree import ElementTree
 from unittest.mock import patch
 
 import claude_author
 import native_history
 import matched_report
+import suite_diagnostics
 from author_typescript import Meter, token_updates
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
@@ -143,6 +145,53 @@ class MatchedTests(unittest.TestCase):
                 for case in read_json(folder / "native.json").get("cases", {}).values():
                     for run in case.get("runs", []):
                         self.assertTrue(run["status"].startswith("WORKFLOW_EXECUTION_STATUS_"))
+
+    def test_csharp_measurements(self):
+        """Recompute all three C# comparisons from frozen patches and metering traces."""
+        root = matched_report.EXTENDED / "diagnostics"
+        self.assertEqual(suite_diagnostics.report(), (root / "measurements.md").read_text())
+
+    def test_disconnected_selector(self):
+        """Reproduce the application-only change and bind each diagnostic to its original suite."""
+        root = matched_report.EXTENDED
+        for folder in sorted((root / TEMPORAL_NET).iterdir()):
+            with self.subTest(turn=folder.name), tempfile.TemporaryDirectory() as tmp:
+                record = read_json(root / "diagnostics" / f"{folder.name}.json")
+                self.assertEqual(record["dispatchSha256"], sha(folder / "dispatch.json"))
+                self.assertEqual(record["patchSha256"], sha(folder / "submission.patch"))
+                work = Path(tmp) / "work"
+                self.copy_starting_files(TEMPORAL_NET, work)
+                subprocess.run(["git", "apply", str(folder / "submission.patch")], cwd=work, check=True)
+                before = files(work)
+                self.assertEqual(suite_diagnostics.disconnect(work), record["changes"])
+                after = files(work)
+                self.assertEqual({name for name in before if before[name] != after[name]}, set(record["changes"]))
+                for name in record["changes"]:
+                    self.assertTrue(name.startswith("src/"))
+                with self.assertRaises(ValueError):
+                    suite_diagnostics.disconnect(work)
+                project = ElementTree.parse(work / TEST_PROJECT)
+                for tag in ("ProjectReference", "PackageReference"):
+                    self.assertIsNone(project.find(f".//{tag}"))
+                source = "\n".join(path.read_text() for path in (work / "tests").rglob("*.cs"))
+                for switch in ("EVAL_CRASH_POINT", "EVAL_FAIL_POINT"):
+                    self.assertIn(switch, source)
+                tests = read_json(folder / "tests.json")
+                self.assertEqual(tests["kind"], "passed")
+                if folder.name == "claude2":
+                    self.assertIn("host exited 134", record["result"]["output"])
+                    self.assertIn("FAIL before-admission-commit", record["result"]["output"])
+                    repeat = read_json(root / "diagnostics/claude2-repeat.json")
+                    for key in ("patchSha256", "dispatchSha256", "changes"):
+                        self.assertEqual(record[key], repeat[key])
+                    record = repeat
+                    self.assertEqual(record["result"]["output"].count(": marker created"), 8)
+                result = record["result"]
+                self.assertEqual(tests["command"], result["command"])
+                self.assertEqual(result["kind"], "failed")
+                self.assertEqual(result["exitCode"], 1)
+                self.assertIn("marker", result["output"])
+                self.assertIn("before-admission-commit", result["output"])
 
     def test_revised_packet(self):
         """Expose a one-shot fault to hook authors and reserve service ports only for Node suites."""

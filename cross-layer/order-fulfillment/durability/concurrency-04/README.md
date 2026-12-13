@@ -8,6 +8,8 @@ All six Temporal .NET submissions passed recovery, concurrent admissions, native
 
 Temporal .NET averaged 85,516 charged tokens per submission. Relative to Durable Task on the same C# starter, Claude used more (80,914 vs 74,964) and GPT used less (90,117 vs 100,572). The two Durable Task joint failures were both Claude inventory cases. Temporal TypeScript averaged 67,901 charged tokens and passed jointly in five of six turns.
 
+See the [C# budget and test investigation](diagnostics) for the input breakdown, submitted test designs and isolated crash hook replays.
+
 ## What is held constant
 
 Temporal .NET uses the conventional C# application, .NET 10 SDK, PostgreSQL seed interface, participant test command, evaluator hooks, one-host constraint and 45-minute or 100,000-token budget. Its [project overlay and lock](../reference/temporal-dotnet) replace the Durable Task packages with [Temporalio 1.23.0](https://www.nuget.org/packages/Temporalio/1.23.0). The remaining C# starter files have identical hashes. A fresh blank database export for each turn carries its own timestamp and digest.
