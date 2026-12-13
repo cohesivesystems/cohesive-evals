@@ -3,7 +3,7 @@
 import re
 
 from cohesive_evals.evidence import read_json
-from cohesive_evals.order_details.experiments import ADAPTER, PROVIDER, REGISTRY, ROUNDS
+from cohesive_evals.order_details.experiments import ADAPTER, PROVIDER, REGISTRY
 from cohesive_evals.order_details.fixture import (
     AUTO_PREPARE_MIN_USAGES,
     COUNTS,
@@ -34,9 +34,10 @@ SERVER_VERSION = IMAGE.rsplit(":", 1)[1].split("-", 1)[0]
 def comparison(out):
     """Verify a recorded comparison against its recipe before reading trial data."""
     sdk = read_json(out / "sdk.json")
-    spec = REGISTRY.get(sdk.get("experiment"))
-    if not spec or not spec.revision:
+    experiment = REGISTRY.get(sdk.get("experiment"))
+    if not experiment or not experiment.study.lookups:
         raise ValueError("Unknown prepared comparison")
+    spec = experiment.study
     # Published pairs are clean Git exports. The earlier single-revision builds
     # must retain the source edits that distinguished them from their base.
     requires_edits = not spec.baseline
@@ -81,16 +82,40 @@ def collect(root, out, engine):
         )
 
 
-def checked_hosts(data, keys, rounds=ROUNDS):
+def check_lookup(sql, expected):
+    """Check the physical sources and parameter contract of this probe's generated SELECT."""
+    # SELECT wrappers have a parenthesized source. Only base relations belong to
+    # the contract. Ignore comments and literals so they cannot stand in for a table.
+    statement = re.sub(r"(?s)/\*.*?\*/|--[^\n]*|'(?:''|[^'])*'", " ", sql)
+    tables = re.findall(
+        r'\b(?:FROM|JOIN)\s+(?:(?:"public"|public)\.)?"?(\w+)"?(?=\s|\)|$)',
+        statement,
+        re.IGNORECASE,
+    )
+    positions = {int(n) for n in re.findall(r"\$(\d+)", statement)}
+    if (
+        not re.match(r"\s*SELECT\b", statement, re.IGNORECASE)
+        or sorted(tables) != sorted(expected.tables)
+        or positions != set(range(1, len(expected.types) + 1))
+    ):
+        raise ValueError("Unexpected lookup SQL or parameter types")
+
+
+def checked_hosts(data, study):
     """Check one prepared execution per timed request before comparing stable inputs."""
     engine = data["engine"]
     if engine not in ("pglite", "native"):
         raise ValueError("Unknown database engine")
+    expected = dict(zip(study.labels, study.lookups, strict=True))
     result = {}
     for label, raw in data["hosts"].items():
+        if label not in expected:
+            raise ValueError("Unexpected reader label")
         host = dict(raw)
         # Earlier WebAssembly trials recorded protocol frames alone.
         if engine == "pglite" and "before" not in host and "after" not in host:
+            (sql,) = host["initial"]["statements"]
+            check_lookup(sql, expected[label])
             result[label] = host
             continue
         if "before" not in host or "after" not in host:
@@ -100,7 +125,7 @@ def checked_hosts(data, keys, rounds=ROUNDS):
         end = [after.pop(k) for k in ("generic", "custom")]
         calls = BATCH * sum(
             reader == label
-            for reader, _ in schedule(tuple(data["hosts"]), keys, rounds)
+            for reader, _ in schedule(study.labels, study.keys, study.rounds)
         )
         if (
             before != after
@@ -110,17 +135,9 @@ def checked_hosts(data, keys, rounds=ROUNDS):
             or sum(end) - sum(start) != calls
         ):
             raise ValueError("Prepared execution count mismatch")
-        # The statement was selected by tracing a real lookup. Check the server's
-        # type vector against its positional bindings without assuming a schema.
-        sql = before["sql"]
-        types = before["types"].split(",")
-        positions = {int(n) for n in re.findall(r"\$(\d+)", sql)}
-        if (
-            not sql.lstrip().upper().startswith("SELECT ")
-            or not all(types)
-            or positions != set(range(1, len(types) + 1))
-        ):
-            raise ValueError("Unexpected lookup SQL or parameter types")
+        check_lookup(before["sql"], expected[label])
+        if before["types"] != ",".join(expected[label].types):
+            raise ValueError("Unexpected lookup parameter types")
         if engine == "native":
             image = host["version"]
             if not before["server"].startswith(
@@ -231,7 +248,7 @@ def report(out):
     conventional, control, candidate = study.labels
     against_control, against_conventional, control_ratio = study.ratios
     keys = study.keys
-    hosts = checked_hosts(first, keys, study.rounds)
+    hosts = checked_hosts(first, study)
     check_hosts(out, hosts, engine, study)
     times = {key: {label: [] for label in study.labels} for key in keys}
     trials = {}
@@ -241,7 +258,7 @@ def report(out):
             partition_scans(read_json(out / trial / "plans.json"), study.labels)
         samples = data["samples"]
         if (
-            checked_hosts(data, keys, study.rounds) != hosts
+            checked_hosts(data, study) != hosts
             or not data["prepared"]
             or data["engine"] != engine
             or [(s["label"], s["key"]) for s in samples]

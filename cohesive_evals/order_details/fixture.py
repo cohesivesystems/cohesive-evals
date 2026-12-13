@@ -209,7 +209,7 @@ def services(conditions):
     manifest = conditions.parent / "sdk.json"
     if not manifest.exists():
         return LABELS
-    return REGISTRY[read_json(manifest)["experiment"]].labels
+    return REGISTRY[read_json(manifest)["experiment"]].study.labels
 
 
 def checked(connection, key, reference):

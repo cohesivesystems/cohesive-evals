@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY, inherited
+from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY
 from cohesive_evals.order_details.fixture import (
     CHUNK_COUNT,
     COUNTS,
@@ -24,7 +24,7 @@ def verify(work, engine):
     folder = output / "service"
     conditions = work / "conditions"
     name = read_json(work / "sdk.json")["experiment"]
-    candidate = conditions / REGISTRY[name].labels[-1]
+    candidate = conditions / REGISTRY[name].study.labels[-1]
     shutil.copytree(candidate, folder, ignore=shutil.ignore_patterns("bin", "obj"))
     run("git", "apply", work / "guard.patch", cwd=folder)
     shutil.copy2(work / "ReadGuard.cs", folder / "src/Fulfillment.Application")
@@ -41,7 +41,7 @@ def verify(work, engine):
         cwd=folder,
     )
     counts = dict(COUNTS)
-    if inherited(name, "chunks"):
+    if REGISTRY[name].build.chunks:
         counts["chunks"] = CHUNK_COUNT
     seed, expected = fixture(counts)
     seed_path = output / "seed.json"

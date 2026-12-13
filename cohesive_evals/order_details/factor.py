@@ -1,7 +1,7 @@
 """Verify grouped, keyed or compact projection trials against their matched controls."""
 
 from cohesive_evals.evidence import read_json
-from cohesive_evals.order_details.experiments import REGISTRY
+from cohesive_evals.order_details.experiments import REGISTRY, Projection
 from cohesive_evals.order_details.factor_plans import replay, summarize_plans
 from cohesive_evals.order_details.fixture import (
     COUNTS,
@@ -21,7 +21,7 @@ from cohesive_evals.paired import metrics
 def collect(root, out, engine):
     """Retain identity and guard results together with both untraced trials."""
     stage_evidence(root, out)
-    spec = REGISTRY[read_json(out / "sdk.json")["experiment"]]
+    spec = REGISTRY[read_json(out / "sdk.json")["experiment"]].study
     reference = {}
     for prepared in (True, False):
         measure(
@@ -43,11 +43,11 @@ def report(out):
     """Verify host identities, limits, physical layouts and sample schedules."""
     base = read_json(out / "prepared.json")
     engine = base["engine"]
-    spec = REGISTRY[read_json(out / "sdk.json")["experiment"]]
+    spec = REGISTRY[read_json(out / "sdk.json")["experiment"]].study
     flatten = spec.flatten
     labels = spec.labels
-    keyed = spec.projection == "keyed"
-    provider = spec.projection == "compact"
+    keyed = spec.projection is Projection.KEYED
+    provider = spec.projection is Projection.COMPACT
     grouped = "grouped" if keyed else "direct"
     direct = base["hosts"]["direct"]
     check_guards(out, engine, direct, labels)

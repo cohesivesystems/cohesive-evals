@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
-from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER
+from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
 from cohesive_evals.order_details.fixture import expanded_counts
 from cohesive_evals.order_details.prepared import (
     SERVER_VERSION,
@@ -23,13 +23,18 @@ class PreparedChecks(unittest.TestCase):
 
     def setUp(self):
         """Model one prepared lookup per timed request on a pinned fixture."""
-        self.keys = ("small", "wide", "random")
+        self.study = REGISTRY["order"].study
         self.calls = BATCH * sum(
-            label == "direct" for label, _ in schedule(PROVIDER, self.keys)
+            label == "direct" for label, _ in schedule(PROVIDER, self.study.keys)
         )
         self.before = {
             "server": f"PostgreSQL {SERVER_VERSION} on test",
-            "sql": "SELECT id FROM arbitrary WHERE id=$1 AND owner=$2 AND $3 AND $4",
+            "sql": (
+                'SELECT o.id FROM "public"."cohesive_orders" o '
+                "JOIN cohesive_reservations r ON r.order_id=o.id "
+                "JOIN cohesive_inventory i ON i.sku=r.sku "
+                "WHERE o.id=$1 AND o.partition_key=$2 AND $3 AND $4"
+            ),
             "types": "text,text,boolean,boolean",
             "custom": 5,
             "generic": WARM - 5,
@@ -50,20 +55,34 @@ class PreparedChecks(unittest.TestCase):
         """A prepared statement may receive a mix of custom and generic plans."""
         self.after["custom"] += 1
         self.after["generic"] -= 1
-        host = checked_hosts(self.data, self.keys)["direct"]
+        host = checked_hosts(self.data, self.study)["direct"]
         self.assertEqual(host["lookup"]["sql"], self.before["sql"])
 
     def test_lookup_bindings(self):
-        """Permit a different lookup shape but reject a mismatched parameter vector."""
-        for snapshot in (self.before, self.after):
-            snapshot.update(
-                sql="SELECT value FROM another_table WHERE id=$1", types="uuid"
-            )
-        checked_hosts(self.data, self.keys)
-        for snapshot in (self.before, self.after):
-            snapshot["types"] = "uuid,integer"
-        with self.assertRaisesRegex(ValueError, "parameter types"):
-            checked_hosts(self.data, self.keys)
+        """Stable counters cannot legitimize another table or a different binding layout."""
+        sql = self.before["sql"]
+        types = self.before["types"]
+        for changed, parameters in (
+            (
+                sql.replace("cohesive_orders", "other_orders")
+                + " /* FROM cohesive_orders */",
+                types,
+            ),
+            (sql.replace(" AND $3 AND $4", ""), "text,text"),
+            (sql.replace("$3", "$2"), types),
+            (sql, "uuid,text,boolean,boolean"),
+            (sql, None),
+            (
+                sql.replace('"public"."cohesive_orders"', '"cohesive_orders"."other"'),
+                types,
+            ),
+            ("SELECT id FROM another_table WHERE id=$1", "uuid"),
+        ):
+            with self.subTest(sql=changed, types=parameters):
+                for snapshot in (self.before, self.after):
+                    snapshot.update(sql=changed, types=parameters)
+                with self.assertRaisesRegex(ValueError, "parameter types"):
+                    checked_hosts(self.data, self.study)
 
     def test_counter_drift_and_query_changes_fail(self):
         """Do not accept an unmatched count, changed query or changed parameter types."""
@@ -79,16 +98,16 @@ class PreparedChecks(unittest.TestCase):
                     field: replacement,
                 }
                 with self.assertRaises(ValueError):
-                    checked_hosts(self.data, self.keys)
+                    checked_hosts(self.data, self.study)
 
     def test_native_requires_session_evidence(self):
         """A missing snapshot or embedded engine cannot establish native execution."""
         self.before["server"] = self.after["server"] = "PostgreSQL 19.0 (PGlite 0.6.3)"
         with self.assertRaisesRegex(ValueError, "native server"):
-            checked_hosts(self.data, self.keys)
+            checked_hosts(self.data, self.study)
         del self.data["hosts"]["direct"]["after"]
         with self.assertRaisesRegex(ValueError, "Missing"):
-            checked_hosts(self.data, self.keys)
+            checked_hosts(self.data, self.study)
 
 
 class ArchivedComparison(unittest.TestCase):

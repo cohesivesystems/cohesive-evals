@@ -96,7 +96,7 @@ python3.13 -B "$probe/hot/compare_hot.py" "$probe/partition/pinned" --engine nat
 python3.13 -B "$probe/order/test_prepared.py"
 ```
 
-For fresh trials, use a [local copy of the published SDK history](../README.md#published-sdk-inputs), Docker with `postgres:17.10-alpine3.24`, Node and .NET 10. The launcher uses disposable copies of the baseline services and writes to a fresh directory.
+Fresh trials use two later revisions that share the strict compiled projection API. The archived measurements above retain their original SDK pins. Use a [local copy of the published SDK history](../README.md#published-sdk-inputs), Docker with `postgres:17.10-alpine3.24`, Node and .NET 10. The launcher uses disposable copies of the baseline services and writes to a fresh directory.
 
 ```sh
 python3.13 -B "$probe/order/run_native.py" --sdk "$COHESIVE_SDK" --partition

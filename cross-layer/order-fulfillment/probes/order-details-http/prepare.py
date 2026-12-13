@@ -12,9 +12,6 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import (
     ADAPTER,
     REGISTRY,
-    inherited,
-    lineage,
-    service_patches,
 )
 from cohesive_evals.order_details.fixture import (
     BACKGROUND_ORDERS,
@@ -88,7 +85,8 @@ def export_sdk(sdk, revision, dest):
 
 def build_inputs(work, sdk, name):
     """Prepare SDK inputs and provenance before touching service sources."""
-    spec = REGISTRY[name]
+    spec = REGISTRY[name].study
+    build = REGISTRY[name].build
     if not sdk:
         if name != "locked":
             raise ValueError(f"{name} requires --sdk")
@@ -105,47 +103,45 @@ def build_inputs(work, sdk, name):
         "labels": spec.labels,
         "changes": {},
     }
-    if spec.prototype:
-        patch = HERE / spec.prototype
+    if build.prototype:
+        patch = HERE / build.prototype
         run("git", "apply", patch, cwd=prototype)
         inputs["prototypePatchSha256"] = sha(patch)
     dump(work / "sdk.json", inputs)
     return prototype
 
 
-def stage_files(work, steps):
+def stage_files(work, spec):
     """Copy each recipe's support files, allowing a child to replace a control."""
-    for step in steps:
-        for relative in REGISTRY[step].files:
-            source = HERE / relative
-            if source.is_dir():
-                shutil.copytree(
-                    source,
-                    work / source.name,
-                    ignore=shutil.ignore_patterns("obj", "bin"),
-                )
-            else:
-                shutil.copy2(source, work / source.name)
-        spec = REGISTRY[step]
-        if spec.layout:
-            (work / "fixture.mjs").write_text(
-                f"export const backgroundOrders = {BACKGROUND_ORDERS};\n"
+    for relative in spec.files:
+        source = HERE / relative
+        if source.is_dir():
+            shutil.copytree(
+                source,
+                work / source.name,
+                ignore=shutil.ignore_patterns("obj", "bin"),
             )
-        if spec.tool:
-            run("dotnet", "build", work / spec.tool, *BUILD, cwd=work)
+        else:
+            shutil.copy2(source, work / source.name)
+    if spec.layout:
+        (work / "fixture.mjs").write_text(
+            f"export const backgroundOrders = {BACKGROUND_ORDERS};\n"
+        )
+    if spec.tool:
+        run("dotnet", "build", work / spec.tool, *BUILD, cwd=work)
 
 
 def render_guard(work, name):
     """Generate a standalone check from the selected SDK API and fixture limits."""
     exact = guard_limits()["transaction"]
-    reader = inherited(name, "guard")
-    chunks = inherited(name, "chunks")
+    build = REGISTRY[name].build
+    reader = build.guard
     template = Template((HERE / "generated/ReadGuard.cs.in").read_text())
     source = template.substitute(
         json="#define JSON_READER" if reader else "",
-        chunks="#define CHECK_CHUNKS" if chunks else "",
-        query=inherited(name, "query"),
-        reader=reader or "",
+        chunks="#define CHECK_CHUNKS" if build.chunks else "",
+        query=build.query,
+        reader=reader,
         rows=exact["rows"],
         bytes=exact["bytes"],
         chunk_count=CHUNK_COUNT,
@@ -182,9 +178,10 @@ def build_service(work, name, label, sdk):
         for item in read_json(folder / "dependency-manifest.json")["packages"]:
             if sha(folder / "packages" / item["file"]) != item["sha256"]:
                 raise ValueError(f"Package mismatch {item['file']}")
-    for patch in service_patches(name, label):
+    build = REGISTRY[name].build
+    for patch in build.service_patches(label):
         run("git", "apply", HERE / patch, cwd=folder)
-    lookup = inherited(name, "lookup")
+    lookup = build.lookup
     if lookup:
         probe = (HERE / lookup).read_text()
         call = (
@@ -207,12 +204,13 @@ def build_service(work, name, label, sdk):
 def adapters(work, sdk, spec):
     """Swap only the PostgreSQL DLL in cloned services and record each variant."""
     copy = work / "adapter-source"
-    variants = spec.variants
-    manifest = spec.manifest
-    if spec.baseline:
-        export_sdk(sdk, spec.baseline, copy)
-        _, control, candidate = spec.labels
-        variants = ((candidate, spec.revision, ""), (control, spec.baseline, ""))
+    variants = spec.build.variants
+    manifest = spec.build.manifest
+    study = spec.study
+    if study.baseline:
+        export_sdk(sdk, study.baseline, copy)
+        _, control, candidate = study.labels
+        variants = ((candidate, study.revision, ""), (control, study.baseline, ""))
         manifest = "readers.json"
     else:
         copy_sdk(sdk, copy)
@@ -220,7 +218,7 @@ def adapters(work, sdk, spec):
     data = {}
     for label, version, patch in variants:
         target = work / "conditions" / label / BIN / ADAPTER
-        if label != spec.labels[-1]:
+        if label != study.labels[-1]:
             if patch:
                 flags = ["--reverse"] if patch.startswith("-") else []
                 run("git", "apply", *flags, HERE / patch.lstrip("-"), cwd=copy)
@@ -233,7 +231,7 @@ def adapters(work, sdk, spec):
                 timeout=300,
             )
             shutil.copy2(project / "bin/Release/net10.0" / ADAPTER, target)
-        field = "revision" if spec.baseline else "version"
+        field = "revision" if study.baseline else "version"
         data[label] = {field: version, "adapterSha256": sha(target)}
     dump(work / manifest, data)
 
@@ -246,22 +244,21 @@ def prepare(work, sdk=None, experiment=None):
     spec = REGISTRY[name]
     if experiment and not spec.selectable:
         raise ValueError(f"{name} is not a selectable experiment")
-    steps = lineage(name)
     work.mkdir()
     source = build_inputs(work, sdk, name)
-    stage_files(work, steps)
+    stage_files(work, spec.build)
     if source:
         render_guard(work, name)
-    candidate = spec.labels[-1]
-    builds = ("conventional", candidate, *dict(spec.builds))
+    candidate = spec.study.labels[-1]
+    builds = ("conventional", candidate, *dict(spec.build.controls))
     for label in builds:
         build_service(work, name, label, source)
 
     conditions = work / "conditions"
-    for label in spec.labels:
+    for label in spec.study.labels:
         if label not in builds:
             shutil.copytree(conditions / candidate, conditions / label)
-    if spec.variants or spec.baseline:
+    if spec.build.variants or spec.study.baseline:
         adapters(work, sdk, spec)
 
 

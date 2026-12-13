@@ -1,6 +1,7 @@
 --- a/src/Fulfillment.Application/FulfillmentBackend.cs
 +++ b/src/Fulfillment.Application/FulfillmentBackend.cs
-@@ -57,3 +57,4 @@
+@@ -57,3 +57,5 @@
++        details = details.RequireCompiledProjection();
 +        await ReadGuard.Verify(persistence, details, database);
          var process = new FulfillmentProcess(domain);
          hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)

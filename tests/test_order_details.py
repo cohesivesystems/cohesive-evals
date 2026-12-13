@@ -4,18 +4,18 @@ import runpy
 import shutil
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from cohesive_evals.evidence import dump
 from cohesive_evals.order_details.experiments import (
     COLLATIONS,
     REGISTRY,
-    ROUNDS,
-    inherited,
-    service_patches,
+    Build,
 )
 from cohesive_evals.order_details.fixture import expanded_counts, guard_limits
-from cohesive_evals.order_details.prepared import comparison
+from cohesive_evals.order_details.prepared import collect, comparison
 from cohesive_evals.order_details.sampling import schedule
 from cohesive_evals.paired import batch_medians, compare
 from cohesive_evals.runtime import run
@@ -59,11 +59,7 @@ class OrderDetailsTests(unittest.TestCase):
 
     def test_published_pair(self):
         """Require the preceding SDK commit and semantic labels for a new comparison."""
-        spec = REGISTRY["partition"]
-        self.assertEqual(spec.baseline, REGISTRY["order"].revision)
-        self.assertEqual(REGISTRY["order"].baseline, REGISTRY["hot"].baseline)
-        self.assertTrue(spec.plans)
-        self.assertFalse(REGISTRY["order"].plans)
+        spec = REGISTRY["partition"].study
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             sdk = {
@@ -77,38 +73,78 @@ class OrderDetailsTests(unittest.TestCase):
             self.assertEqual(comparison(out).labels, COLLATIONS)
             for field, value in (
                 ("revision", spec.baseline),
+                ("baseline", spec.revision),
+                ("labels", list(reversed(COLLATIONS))),
                 ("changes", {"extra": "edit"}),
             ):
                 dump(out / "sdk.json", {**sdk, field: value})
                 with self.assertRaises(ValueError):
                     comparison(out)
 
-    def test_recipe_settings(self):
-        """The same label set can have different schedules and schema diagnostics."""
-        keyed = REGISTRY["keyed"]
-        self.assertEqual(
-            len(list(schedule(keyed.labels, ("small",)))), ROUNDS * len(keyed.labels)
+    def test_reader_override_preserves_patch_order_and_siblings(self):
+        """Each child keeps shared patches and replaces only the final reader."""
+        parent = Build(files=("base",), patches=("sdk.patch",), reader="original.patch")
+        child = parent.extend(
+            files=("extra",), common=("{label}.patch",), reader="child.patch"
         )
         self.assertEqual(
-            len(list(schedule(keyed.labels, ("small",), keyed.rounds))), 50
+            child.service_patches("c_collation"),
+            ["sdk.patch", "direct.patch", "child.patch"],
         )
-        self.assertTrue(REGISTRY["flatten"].flatten)
-        self.assertFalse(REGISTRY["provider"].flatten)
-        self.assertEqual(inherited("order", "lookup"), "hot/LookupProbe.cs.in")
-        self.assertTrue(REGISTRY["archive-partition"].plans)
-        self.assertFalse(REGISTRY["archive-order"].plans)
-        self.assertFalse(REGISTRY["archive-order"].selectable)
+        self.assertEqual(child.service_patches("conventional"), ["conventional.patch"])
+        self.assertEqual(
+            parent.service_patches("direct"), ["sdk.patch", "original.patch"]
+        )
+        self.assertEqual(child.files, ("base", "extra"))
+
+    def test_collection_obeys_study_when_labels_are_unchanged(self):
+        """Change the study independently of the build and inspect all three dispatched trials."""
+        source = PROBE / "partition/pinned"
+        original = REGISTRY["archive-pinned"]
+        modified = replace(
+            original,
+            study=replace(original.study, plans=False, rounds=2, keys=("small",)),
+        )
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch("cohesive_evals.order_details.prepared.measure") as measure,
+        ):
+            with self.assertRaisesRegex(ValueError, "native"):
+                collect(source, Path(temp) / "refused", "pglite")
+            measure.assert_not_called()
+            with patch.dict(REGISTRY, {"archive-pinned": modified}):
+                collect(source, Path(temp) / "trials", "pglite")
+            self.assertEqual(measure.call_count, 3)
+            for invocation in measure.call_args_list:
+                self.assertFalse(invocation.kwargs["inspect_plans"])
+                self.assertEqual(invocation.kwargs["keys"], ("small",))
+                self.assertEqual(invocation.kwargs["rounds"], 2)
+                self.assertEqual(invocation.args[5], COLLATIONS)
+
+    def test_keyed_schedule_rotates_every_reader(self):
+        """The five-reader crossover gives each host every position twice per case."""
+        study = REGISTRY["keyed"].study
+        for key in study.keys:
+            labels = [
+                reader
+                for reader, case in schedule(study.labels, study.keys, study.rounds)
+                if case == key
+            ]
+            self.assertEqual(len(labels), 50)
+            for position in range(5):
+                self.assertCountEqual(labels[position::5], list(study.labels) * 2)
 
     def test_service_recipes(self):
         """Apply every registered service and rendered guard to fresh frozen sources."""
         render_guard = runpy.run_path(str(PROBE / "prepare.py"))["render_guard"]
         for name, spec in REGISTRY.items():
-            if spec.reader_identity:
+            build = spec.build
+            if build is None:
                 continue
-            for path in spec.files:
+            for path in build.files:
                 self.assertTrue((PROBE / path).exists(), path)
-            candidate = spec.labels[-1]
-            for label in ("conventional", candidate, *dict(spec.builds)):
+            candidate = spec.study.labels[-1]
+            for label in ("conventional", candidate, *dict(build.controls)):
                 with (
                     self.subTest(experiment=name, service=label),
                     tempfile.TemporaryDirectory() as temp,
@@ -118,22 +154,20 @@ class OrderDetailsTests(unittest.TestCase):
                     shutil.copytree(
                         PROBE.parents[1] / "conditions" / kind / "src", work / "src"
                     )
-                    for patch in service_patches(name, label):
+                    for patch in build.service_patches(label):
                         run("git", "apply", PROBE / patch, cwd=work)
-                    if label == candidate and inherited(name, "query"):
+                    if label == candidate and build.query:
                         shutil.copy2(PROBE / "generated/guard.patch", work)
                         render_guard(work, name)
                         guard = (work / "ReadGuard.cs").read_text()
                         self.assertNotIn("$", guard)
-                        self.assertIn(
-                            "persistence." + inherited(name, "query") + "(", guard
-                        )
+                        self.assertIn("persistence." + build.query + "(", guard)
                         self.assertEqual(
                             "#define CHECK_CHUNKS" in guard,
-                            bool(inherited(name, "chunks")),
+                            bool(build.chunks),
                         )
                         self.assertEqual(
                             "#define JSON_READER" in guard,
-                            bool(inherited(name, "guard")),
+                            bool(build.guard),
                         )
                         run("git", "apply", "guard.patch", cwd=work)

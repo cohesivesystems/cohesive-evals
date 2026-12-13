@@ -1,9 +1,6 @@
 $json
 $chunks
-using System.Collections.Immutable;
-using System.Reflection;
 using Cohesive.Adapters.Postgres;
-using Cohesive.Model;
 using Npgsql;
 
 namespace Fulfillment.Application;
@@ -18,13 +15,9 @@ static class ReadGuard
         PostgresQueryReader<string, OrderDetails?> details, NpgsqlDataSource database)
     {
         var query = details.Definition;
-        var callback = query.GetType().GetField("project", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("Missing projection callback");
-        callback.SetValue(query, new Func<ImmutableArray<ObservationValue>, OrderDetails?>(
-            _ => throw new InvalidOperationException("Unexpected canonical fallback")));
         if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") == "1") return;
 
-        var exact = persistence.$query(query, Rows, Bytes);
+        var exact = persistence.$query(query, Rows, Bytes).RequireCompiledProjection();
         await using (var connection = await database.OpenConnectionAsync())
         await using (var transaction = await connection.BeginTransactionAsync())
         {
@@ -41,16 +34,16 @@ static class ReadGuard
 #endif
         try
         {
-            await Read(persistence.$query(query, Rows - 1, rowBudget));
+            await Read(persistence.$query(query, Rows - 1, rowBudget).RequireCompiledProjection());
             throw new InvalidOperationException("Row limit was ignored");
         }
-        catch (InvalidOperationException e) when (e.Message.Contains("complete-result row bound", StringComparison.Ordinal)) { }
+        catch (PostgresNpgsqlResultRowLimitExceededException e) when (e.MaximumRows == Rows - 1) { }
         try
         {
-            await Read(persistence.$query(query, Rows, Bytes - 1));
+            await Read(persistence.$query(query, Rows, Bytes - 1).RequireCompiledProjection());
             throw new InvalidOperationException("Byte limit was ignored");
         }
-        catch (InvalidOperationException e) when (e.GetType().Name == "PostgresNpgsqlResultByteLimitExceededException") { }
+        catch (PostgresNpgsqlResultByteLimitExceededException e) when (e.MaximumBytes == Bytes - 1) { }
 
 #if JSON_READER
         if (await exact.$reader("small", default) is not { ChildCount: Rows })

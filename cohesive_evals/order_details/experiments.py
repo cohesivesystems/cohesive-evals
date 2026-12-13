@@ -1,10 +1,13 @@
 """Order Details build recipes and the published SDK revisions they compare."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import Enum, auto
 
-TUPLE = "514bf0b827d58740b1dc368d51e3ada4c1b4a0fe"
-COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
-ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
+TUPLE = "550a40d97bc95cbad11369de5976aadd64859530"
+COMPACT = "ed04848ac937bf6c83d760d47982827ed1150115"
+ALIGNED = "4024a974392e9cca6f083af596f39264a38785f6"
+ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
+ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
 LABELS = ("conventional", "cohesive", "direct")
 STREAMING = ("conventional", "cohesive", "stream", "direct")
@@ -16,43 +19,47 @@ COLLATIONS = ("conventional", "default_collation", "c_collation")
 KEYED = "PrepareKeyedWebJson(omitRepeatedFields: false, inferPresence: true)"
 
 
-@dataclass(frozen=True)
-class Experiment:
-    """Accumulate files and patches along the lineage. Each recipe sets its own labels and schedule."""
+class Projection(Enum):
+    """Distinguish the wire formats verified by the projection study."""
 
-    parent: str | None = None
-    files: tuple[str, ...] = ()
-    # Common patches apply to both hosts. Other patches affect only the SDK service.
-    common: tuple[str, ...] = ()
-    patches: tuple[str, ...] = ()
-    # Independently built controls use the frozen application and their own patch.
-    builds: tuple[tuple[str, str], ...] = ()
-    reader: str | None = None
-    guard: str | None = None
-    query: str | None = None
-    chunks: bool | None = None
-    layout: bool = False
-    tool: str = ""
-    lookup: str | None = None
-    projection: str = ""
-    flatten: bool = False
-    rounds: int = ROUNDS
+    GROUPED = auto()
+    KEYED = auto()
+    COMPACT = auto()
+
+
+@dataclass(frozen=True)
+class Lookup:
+    """Expected SQL sources and positional parameter types for one host."""
+
+    tables: tuple[str, ...]
+    types: tuple[str, ...]
+
+
+CONVENTIONAL = Lookup(("orders", "reservations", "inventory"), ("text",))
+COHESIVE = Lookup(
+    ("cohesive_orders", "cohesive_reservations", "cohesive_inventory"),
+    ("text", "text", "boolean", "boolean"),
+)
+
+
+@dataclass(frozen=True)
+class Study:
+    """Describe an ordered comparison, its independent expectations and SDK provenance."""
+
+    labels: tuple[str, ...] = LABELS
     keys: tuple[str, ...] = KEYS
+    rounds: int = ROUNDS
+    projection: Projection | None = None
+    flatten: bool = False
     plans: bool = False
+    lookups: tuple[Lookup, ...] = ()
     ratios: tuple[str, str, str] = (
         "vsPrevious",
         "vsConventional",
         "previousVsConventional",
     )
-    selectable: bool = True
-    # Each adapter step gives the output label, manifest name and incremental patch.
-    variants: tuple[tuple[str, str, str], ...] = ()
-    manifest: str = ""
     revision: str = ""
     baseline: str = ""
-    prototype: str = ""
-    labels: tuple[str, ...] = LABELS
-    # A historical manifest names its treatment field and two values explicitly.
     reader_identity: tuple[str, str, str] | None = None
     same_adapter: bool = False
 
@@ -67,231 +74,238 @@ class Experiment:
         return {self.labels[1]: {field: control}, self.labels[2]: {field: candidate}}
 
 
-# Historical SDK sources included local edits. These metadata-only recipes are
-# available for verification and cannot be selected by the build CLI.
-DEVELOPMENT = "dd90c20983d7e85d94ca18d5c8a6f9c231cf5be0"
-VERSIONS = ("version", "baseline", "fused")
+@dataclass(frozen=True)
+class Build:
+    """Resolved files and patches for a service, its controls and its guard."""
+
+    files: tuple[str, ...] = ()
+    conventional: tuple[str, ...] = ()
+    patches: tuple[str, ...] = ()
+    controls: tuple[tuple[str, str], ...] = ()
+    reader: str = ""
+    guard: str = ""
+    query: str = ""
+    chunks: bool = False
+    layout: bool = False
+    tool: str = ""
+    lookup: str = ""
+    # Each adapter step gives the output label, manifest name and incremental patch.
+    variants: tuple[tuple[str, str, str], ...] = ()
+    manifest: str = ""
+    prototype: str = ""
+
+    def extend(self, *, files=(), common=(), patches=(), **overrides):
+        """Append each host's patches in application order. Inherit all other settings unless overridden."""
+        return replace(
+            self,
+            files=self.files + files,
+            conventional=self.conventional + common,
+            patches=self.patches + common + patches,
+            **overrides,
+        )
+
+    def service_patches(self, label):
+        """Resolve standalone controls or append the selected SDK reader last."""
+        controls = dict(self.controls)
+        if label in controls:
+            return [controls[label]] if controls[label] else []
+        if label == "conventional":
+            return [path.format(label=label) for path in self.conventional]
+        patches = [path.format(label="direct") for path in self.patches]
+        if self.reader:
+            patches.append(self.reader)
+        return patches
+
+
+@dataclass(frozen=True)
+class Experiment:
+    """Pair fully resolved build and measurement recipes. Archives have no build."""
+
+    build: Build | None
+    study: Study
+    selectable: bool = True
+
+
+# Resolve the build tree at import. Replacing a reader never stacks competing readers.
+LOCKED = Build(
+    files=("postgres.mjs", "runprobe.py", "limits.py", "summarize.py"),
+    reader="direct.patch",
+    controls=(("cohesive", ""),),
+)
+GENERATED = LOCKED.extend(
+    files=("generated/guard.py", "generated/guard.patch"),
+    query="Query",
+    reader="generated/compiled.patch",
+    controls=(("cohesive", "generated/generic.patch"),),
+)
+STREAM = GENERATED.extend(
+    files=("streaming/allocations.py", "streaming/allocations.patch"),
+    query="QueryWithStreamingProjection",
+    patches=("streaming/stream.patch", "streaming/fuse.patch"),
+    reader="",
+    controls=(
+        ("cohesive", "generated/compiled.patch"),
+        ("stream", "streaming/stream.patch"),
+    ),
+)
+FUSED = replace(STREAM, controls=())
+INDEXED = FUSED.extend(
+    files=(
+        "indexes/layout.mjs",
+        "indexes/measure.py",
+        "indexes/diagnose.py",
+        "sql/plans.py",
+    ),
+    common=("indexes/{label}.patch",),
+    layout=True,
+)
+WEB = INDEXED.extend(
+    files=("json/compare_json.py", "json/allocations.patch"),
+    patches=("json/writer.patch",),
+    guard="PrepareWebJson()",
+)
+PROFILE = WEB.extend(
+    files=(
+        "cpu/Stacks",
+        "cpu/profile_readers.py",
+        "cpu/native.mjs",
+        "cpu/parent_cost.py",
+        "cpu/recheck.patch",
+        "cpu/summary_cpu.py",
+    ),
+    common=("cpu/counter.patch",),
+    tool="Stacks",
+)
+FACTOR = PROFILE.extend(
+    files=("factor/compare_factor.py", "factor/wire.mjs"),
+    reader="factor/factor.patch",
+    chunks=True,
+    guard="PrepareWebJson(factorParent: true)",
+)
+COMPACT_READER = FACTOR.extend(
+    files=("provider/sample.py", "covering/study_cover.py", "covering/covering.mjs"),
+    reader="provider/provider.patch",
+    guard=KEYED,
+)
+PREPARED = COMPACT_READER.extend(
+    files=("hot/compare_hot.py",),
+    common=("hot/prepared.patch",),
+    reader="hot/reader.patch",
+    lookup="hot/LookupProbe.cs.in",
+)
+
+# Study derivation is independent of how the binaries are built.
+DEFAULT = Study()
+FOUR_READERS = Study(labels=STREAMING)
+PROVIDER_STUDY = Study(labels=PROVIDER, projection=Projection.COMPACT)
+PREPARED_STUDY = replace(PROVIDER_STUDY, lookups=(CONVENTIONAL, COHESIVE, COHESIVE))
+ORDER_STUDY = replace(PREPARED_STUDY, keys=ALL_KEYS)
+PARTITION_STUDY = replace(
+    ORDER_STUDY,
+    labels=COLLATIONS,
+    plans=True,
+    ratios=("cVsDefault", "cVsConventional", "defaultVsConventional"),
+)
+ARCHIVE = replace(
+    PREPARED_STUDY,
+    revision="dd90c20983d7e85d94ca18d5c8a6f9c231cf5be0",
+    reader_identity=("version", "baseline", "fused"),
+)
+ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
 REGISTRY = {
-    "archive-hot": Experiment(
-        selectable=False,
-        revision=DEVELOPMENT,
-        labels=PROVIDER,
-        reader_identity=VERSIONS,
-    ),
-    "archive-order": Experiment(
-        selectable=False,
-        revision=DEVELOPMENT,
-        labels=PROVIDER,
-        keys=ALL_KEYS,
-        reader_identity=VERSIONS,
-    ),
+    "archive-hot": Experiment(None, ARCHIVE, selectable=False),
+    "archive-order": Experiment(None, ARCHIVE_ORDER, selectable=False),
     "archive-partition": Experiment(
-        selectable=False,
-        revision=DEVELOPMENT,
-        labels=PROVIDER,
-        keys=ALL_KEYS,
-        plans=True,
-        reader_identity=("partitionCollation", "default", "C"),
-        same_adapter=True,
-    ),
-    "locked": Experiment(
-        selectable=False,
-        files=("postgres.mjs", "runprobe.py", "limits.py", "summarize.py"),
-        reader="direct.patch",
-        builds=(("cohesive", ""),),
-    ),
-    "generated": Experiment(
-        "locked",
-        files=("generated/guard.py", "generated/guard.patch"),
-        query="Query",
-        selectable=False,
-        reader="generated/compiled.patch",
-        builds=(("cohesive", "generated/generic.patch"),),
-    ),
-    "streaming": Experiment(
-        "generated",
-        files=("streaming/allocations.py", "streaming/allocations.patch"),
-        labels=STREAMING,
-        query="QueryWithStreamingProjection",
-        patches=("streaming/stream.patch", "streaming/fuse.patch"),
-        reader="",
-        builds=(
-            ("cohesive", "generated/compiled.patch"),
-            ("stream", "streaming/stream.patch"),
+        None,
+        replace(
+            ARCHIVE_ORDER,
+            plans=True,
+            reader_identity=("partitionCollation", "default", "C"),
+            same_adapter=True,
         ),
+        selectable=False,
     ),
+    "archive-pinned": Experiment(
+        None,
+        replace(PARTITION_STUDY, revision=ORIGINAL_ALIGNED, baseline=ORIGINAL_COMPACT),
+        selectable=False,
+    ),
+    "locked": Experiment(LOCKED, DEFAULT, selectable=False),
+    "generated": Experiment(GENERATED, DEFAULT, selectable=False),
+    "streaming": Experiment(STREAM, FOUR_READERS),
     "commands": Experiment(
-        "streaming",
-        files=("fixed-cost/stages.patch",),
-        manifest="variants.json",
-        labels=STREAMING,
-        variants=(
-            ("direct", "positional", ""),
-            ("stream", "cached", "fixed-cost/cached.patch"),
-            ("cohesive", "baseline", "fixed-cost/baseline.patch"),
+        FUSED.extend(
+            files=("fixed-cost/stages.patch",),
+            manifest="variants.json",
+            variants=(
+                ("direct", "positional", ""),
+                ("stream", "cached", "fixed-cost/cached.patch"),
+                ("cohesive", "baseline", "fixed-cost/baseline.patch"),
+            ),
         ),
+        FOUR_READERS,
     ),
     "sql": Experiment(
-        "streaming",
-        files=("sql/plans.py",),
-        manifest="sql-variants.json",
-        variants=(
-            ("direct", "folded", ""),
-            ("cohesive", "baseline", "sql/baseline.patch"),
+        FUSED.extend(
+            files=("sql/plans.py",),
+            manifest="sql-variants.json",
+            variants=(
+                ("direct", "folded", ""),
+                ("cohesive", "baseline", "sql/baseline.patch"),
+            ),
         ),
+        DEFAULT,
     ),
-    "indexes": Experiment(
-        "streaming",
-        files=(
-            "indexes/layout.mjs",
-            "indexes/measure.py",
-            "indexes/diagnose.py",
-            "sql/plans.py",
-        ),
-        common=("indexes/{label}.patch",),
-        layout=True,
-        labels=("conventional", "direct"),
-    ),
+    "indexes": Experiment(INDEXED, Study(labels=("conventional", "direct"))),
     "lowering": Experiment(
-        "indexes",
-        files=("lowering/compare.py",),
-        manifest="lowering.json",
-        labels=("conventional", "prior", "equality", "limit", "direct"),
-        variants=(
-            ("direct", "both", ""),
-            ("equality", "equality", "lowering/parameter.patch"),
-            ("prior", "prior", "lowering/nullsafe.patch"),
-            ("limit", "limit", "-lowering/parameter.patch"),
+        INDEXED.extend(
+            files=("lowering/compare.py",),
+            manifest="lowering.json",
+            variants=(
+                ("direct", "both", ""),
+                ("equality", "equality", "lowering/parameter.patch"),
+                ("prior", "prior", "lowering/nullsafe.patch"),
+                ("limit", "limit", "-lowering/parameter.patch"),
+            ),
         ),
+        Study(labels=("conventional", "prior", "equality", "limit", "direct")),
     ),
-    "web-json": Experiment(
-        "indexes",
-        files=("json/compare_json.py", "json/allocations.patch"),
-        patches=("json/writer.patch",),
-        guard="PrepareWebJson()",
-    ),
-    "profile": Experiment(
-        "web-json",
-        files=(
-            "cpu/Stacks",
-            "cpu/profile_readers.py",
-            "cpu/native.mjs",
-            "cpu/parent_cost.py",
-            "cpu/recheck.patch",
-            "cpu/summary_cpu.py",
-        ),
-        common=("cpu/counter.patch",),
-        tool="Stacks",
-    ),
+    "web-json": Experiment(WEB, DEFAULT),
+    "profile": Experiment(PROFILE, DEFAULT),
     "factor": Experiment(
-        "profile",
-        files=("factor/compare_factor.py", "factor/wire.mjs"),
-        reader="factor/factor.patch",
-        projection="grouped",
-        labels=("conventional", "cohesive", "flat", "direct"),
-        chunks=True,
-        guard="PrepareWebJson(factorParent: true)",
+        FACTOR,
+        Study(
+            labels=("conventional", "cohesive", "flat", "direct"),
+            projection=Projection.GROUPED,
+        ),
     ),
     "keyed": Experiment(
-        "factor",
-        reader="keyed/keyed.patch",
-        projection="keyed",
-        labels=("conventional", "flat", "grouped", "decode", "direct"),
-        rounds=10,
-        guard="PrepareKeyedWebJson()",
-    ),
-    "provider": Experiment(
-        "factor",
-        files=(
-            "provider/sample.py",
-            "covering/study_cover.py",
-            "covering/covering.mjs",
+        replace(FACTOR, reader="keyed/keyed.patch", guard="PrepareKeyedWebJson()"),
+        Study(
+            labels=("conventional", "flat", "grouped", "decode", "direct"),
+            rounds=10,
+            projection=Projection.KEYED,
         ),
-        reader="provider/provider.patch",
-        projection="compact",
-        labels=PROVIDER,
-        guard=KEYED,
     ),
+    "provider": Experiment(COMPACT_READER, PROVIDER_STUDY),
     "flatten": Experiment(
-        "provider",
-        files=("flatten/compare_rounds.py",),
-        reader="flatten/flatten.patch",
-        projection="compact",
-        labels=PROVIDER,
-        flatten=True,
-        guard="PrepareKeyedWebJson(omitRepeatedFields: false, inferPresence: true, flattenJoins: true)",
-    ),
-    "prepared": Experiment(
-        "provider",
-        files=("hot/compare_hot.py",),
-        common=("hot/prepared.patch",),
-        reader="hot/reader.patch",
-        lookup="hot/LookupProbe.cs.in",
-        selectable=False,
-        labels=PROVIDER,
+        COMPACT_READER.extend(
+            files=("flatten/compare_rounds.py",),
+            reader="flatten/flatten.patch",
+            guard="PrepareKeyedWebJson(omitRepeatedFields: false, inferPresence: true, flattenJoins: true)",
+        ),
+        replace(PROVIDER_STUDY, flatten=True),
     ),
     "hot": Experiment(
-        "prepared",
-        revision=TUPLE,
-        baseline=TUPLE,
-        prototype="hot/fusion.patch",
-        labels=PROVIDER,
+        replace(PREPARED, prototype="hot/fusion.patch"),
+        replace(PREPARED_STUDY, revision=TUPLE, baseline=TUPLE),
     ),
     "order": Experiment(
-        "prepared",
-        files=("order/compare_finish.py", "order/Finish"),
-        revision=COMPACT,
-        labels=PROVIDER,
-        keys=ALL_KEYS,
-        baseline=TUPLE,
+        PREPARED.extend(files=("order/compare_finish.py", "order/Finish")),
+        replace(ORDER_STUDY, revision=COMPACT, baseline=TUPLE),
     ),
     "partition": Experiment(
-        "prepared",
-        revision=ALIGNED,
-        baseline=COMPACT,
-        labels=COLLATIONS,
-        keys=ALL_KEYS,
-        plans=True,
-        ratios=("cVsDefault", "cVsConventional", "defaultVsConventional"),
+        PREPARED, replace(PARTITION_STUDY, revision=ALIGNED, baseline=COMPACT)
     ),
 }
-
-
-def lineage(name):
-    """Return parent-first steps for a known recipe. Reject cycles before building."""
-    chain = []
-    while name:
-        if name in chain:
-            raise ValueError("Cyclic experiment inheritance")
-        chain.append(name)
-        name = REGISTRY[name].parent
-    return tuple(reversed(chain))
-
-
-def inherited(name, field):
-    """Resolve an inherited option from the nearest explicit declaration."""
-    for step in reversed(lineage(name)):
-        value = getattr(REGISTRY[step], field)
-        if value is not None:
-            return value
-    return None
-
-
-def service_patches(name, label):
-    """Resolve the patches for a standalone control or either main service."""
-    builds = dict(REGISTRY[name].builds)
-    if label in builds:
-        return [builds[label]] if builds[label] else []
-    conventional = label == "conventional"
-    role = "conventional" if conventional else "direct"
-    patches = []
-    for step in lineage(name):
-        spec = REGISTRY[step]
-        patches.extend(path.format(label=role) for path in spec.common)
-        if not conventional:
-            patches.extend(spec.patches)
-    reader = inherited(name, "reader")
-    if reader and not conventional:
-        patches.append(reader)
-    return patches
