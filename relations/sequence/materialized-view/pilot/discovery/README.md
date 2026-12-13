@@ -23,7 +23,7 @@ Read each cell from original to repeat. Charged tokens include uncached input an
 * **The extension shows different results.** Claude's Cohesive charge fell from 39,804 to 8,745 tokens. GPT's fell just 1%, and uncached input increased by 919 tokens. GPT supplied a bounded Facility reader and optional traversal before its turn was interrupted.
 * **The controls varied too.** Both conventional repeats passed at both stages. GPT's combined conventional charge rose from 46,860 to 61,203 tokens. Claude's fell from 23,457 to 21,438. With one repeat per cell, these comparisons cannot separate a documentation effect from run-to-run variation.
 
-GPT's sixth shell command returned the guide header in both Cohesive turns. The collector records this as `firstGuideOutput`. Claude's redacted shell events retain lengths and categories only, so its exposure is verified at the workspace level. A useful next test would compare the same example delivered only through the package with the workspace copy.
+GPT's sixth shell command returned the guide header in both Cohesive turns. The collector records this as `firstGuideOutput`. Claude's redacted shell events retain lengths and categories only, so its exposure is verified at the workspace level. The [package-only follow-up](../package-only/README.md) compares the same example delivered only through NuGet with the workspace copy.
 
 ## Design and reproduction
 

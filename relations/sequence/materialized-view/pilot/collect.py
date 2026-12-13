@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from author import ARMS, GUIDE, HERE, ROOT, STUB, materialize, packet
+from author import ARMS, GUIDE, HERE, PACKAGE, ROOT, STUB, application_lock, materialize, packet
 from budget import CALIBRATION, Meter, token_update
 from cohesive_evals.evidence import dump, read_json, sha
 from grade import classify
@@ -61,12 +61,12 @@ def counters(folder, session):
                 charged=meter.charged, commands=tools["commandExecution"], fileChanges=tools["fileChange"])
 
 
-def collect(folder, stage, arm, provider, destination, *, quickstart=False):
+def collect(folder, stage, arm, provider, destination, *, followup=False):
     """Reject mismatched prompts, baselines, grades and hashes before archiving a submission."""
     dispatch = read_json(folder / "dispatch.json")
     session = read_json(folder / "session.json")
     original = read_json(folder / "grade/grade.json")
-    grade = original if quickstart else read_json(folder / "final/grade.json")
+    grade = original if followup else read_json(folder / "final/grade.json")
     for key in ("stage", "arm", "source", "images", "calibration"):
         if original[key] != grade[key]:
             raise ValueError(f"Changed replay input {key} at {folder}")
@@ -95,34 +95,46 @@ def collect(folder, stage, arm, provider, destination, *, quickstart=False):
                 originalKind=original["kind"], kind=grade["kind"], verdicts=grade.get("verdicts"))
 
 
-def verify_followup(dispatch, baseline):
-    """Reject any change to a baseline dispatch except the standalone Cohesive guide."""
+def lock_hash(package_only):
+    """Hash the exact UTF-8 lockfile staged by the offline author."""
+    lock = application_lock("Cohesive", package_only)
+    return sha256((json.dumps(lock, indent=2, ensure_ascii=False) + "\n").encode()).hexdigest()
+
+
+def verify_followup(dispatch, baseline, package_only=False):
+    """Reject any change to a baseline dispatch except the selected guide delivery."""
     arm = dispatch["arm"]
     stage = dispatch["stage"]
     previous = next(r for r in baseline["runs"] if r["arm"] == arm and r["stage"] == stage)
     inputs = dispatch["inputs"].copy()
-    if arm == "Cohesive" and inputs.pop(GUIDE.name, None) != sha(GUIDE):
+    if arm == "Cohesive" and package_only:
+        if inputs[PACKAGE.name] != sha(PACKAGE) or inputs["packages.lock.json"] != lock_hash(True):
+            raise ValueError("Unexpected documentation package or lock")
+        inputs[PACKAGE.name] = sha(ROOT / "sdk" / PACKAGE.name)
+        inputs["packages.lock.json"] = lock_hash(False)
+    elif arm == "Cohesive" and inputs.pop(GUIDE.name, None) != sha(GUIDE):
         raise ValueError("Missing or altered quickstart")
     if fingerprint(inputs) != previous["inputs"] or fingerprint(dispatch["prompt"]) != previous["prompt"]:
         raise ValueError("Prompt or baseline workspace changed")
 
 
-def campaign(root, destination, *, quickstart=False):
+def campaign(root, destination, *, quickstart=False, package_only=False):
     """Require the complete original or follow-up matrix and matched provider inputs."""
-    baseline = read_json(HERE / "results/results.json") if quickstart else None
+    followup = quickstart or package_only
+    baseline = read_json(HERE / "results/results.json") if followup else None
     destination.mkdir()
     runs = []
     images = None
     binary = None
-    for stage in range(1, 3 if quickstart else 7):
+    for stage in range(1, 3 if followup else 7):
         for arm in ARMS:
             for provider in MODELS:
                 folder = root / f"{stage}-{provider}-{arm}"
-                runs.append(collect(folder, stage, arm, provider, destination, quickstart=quickstart))
+                runs.append(collect(folder, stage, arm, provider, destination, followup=followup))
                 dispatch = read_json(folder / "dispatch.json")
                 current = read_json(folder / "grade/grade.json")["images"]
-                if quickstart:
-                    verify_followup(dispatch, baseline)
+                if followup:
+                    verify_followup(dispatch, baseline, package_only)
                     if current != baseline["images"] or baseline["models"] != MODELS:
                         raise ValueError("Pilot images or models changed")
                     if provider == "gpt" and dispatch["binary"] != baseline["execServer"]:
@@ -137,8 +149,10 @@ def campaign(root, destination, *, quickstart=False):
                 if runs[-1][field] != runs[-2][field]:
                     raise ValueError(f"Unmatched {field} at {stage} {arm}")
     report = dict(models=MODELS, images=images, execServer=binary, runs=runs)
-    if quickstart:
+    if followup:
         report.update(guide=sha(GUIDE), baseline=sha(HERE / "results/results.json"))
+    if package_only:
+        report["package"] = sha(PACKAGE)
     dump(destination / "results.json", report)
 
 
@@ -146,6 +160,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--quickstart", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--quickstart", action="store_true")
+    mode.add_argument("--package-only", action="store_true")
     args = parser.parse_args()
-    campaign(args.root, args.destination, quickstart=args.quickstart)
+    campaign(args.root, args.destination, quickstart=args.quickstart, package_only=args.package_only)

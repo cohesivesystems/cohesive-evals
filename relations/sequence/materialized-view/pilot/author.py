@@ -1,6 +1,8 @@
 """Prepare an independent checkpoint and run one pinned, offline author turn."""
 import argparse
 import asyncio
+import base64
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -15,6 +17,8 @@ from cohesive_evals.evidence import dump, sha
 STAGES = {"FACILITIES": 2, "CHANGES": 3, "FANOUT": 4, "RECOVERY": 5, "CARRIERS": 6}
 ARMS = ("Conventional", "Cohesive")
 GUIDE = HERE / "discovery/PostgresRootedView.cs.txt"
+ADAPTER = "Cohesive.Adapters.Postgres"
+PACKAGE = HERE / "package-only" / f"{ADAPTER}.0.1.0-eval.90f30c6b.nupkg"
 STUB = """using MongoDB.Driver;
 using Npgsql;
 
@@ -57,9 +61,20 @@ def packet(arm, stage):
     return "\n## ".join(tasks[:stage + 1]) + "\n" + stack
 
 
-def prepare(folder, arm, stage, *, quickstart=False):
+def application_lock(arm, package_only):
+    """Pin the author feed without the private scorer dependency."""
+    lock = json.loads((ROOT / "locks" / f"{arm}.json").read_text())
+    lock["dependencies"]["net10.0"].pop("Cohesive.Adapters.Postgres.Testing", None)
+    if package_only and arm == "Cohesive":
+        # Only the documentation changes. Update the isolated feed's NuGet integrity pin.
+        digest = hashlib.sha512(PACKAGE.read_bytes()).digest()
+        lock["dependencies"]["net10.0"][ADAPTER]["contentHash"] = base64.b64encode(digest).decode()
+    return lock
+
+
+def prepare(folder, arm, stage, *, quickstart=False, package_only=False):
     """Stage only the previous solution, current contract and locked application packages."""
-    if quickstart and stage not in (1, 2):
+    if (quickstart or package_only) and stage not in (1, 2):
         raise ValueError("The discovery follow-up covers stages 1 and 2")
     work = folder / "work"
     feed = folder / "feed"
@@ -85,12 +100,13 @@ def prepare(folder, arm, stage, *, quickstart=False):
     ET.SubElement(group, "NuGetAudit").text = "false"
     ET.SubElement(group, "RestoreLockedMode").text = "true"
     project.write(work / "Search.csproj")
-    lock = json.loads((ROOT / "locks" / f"{arm}.json").read_text())
-    lock["dependencies"]["net10.0"].pop("Cohesive.Adapters.Postgres.Testing", None)
+    lock = application_lock(arm, package_only)
     dump(work / "packages.lock.json", lock)
     from participant import stage_packages
     stage_packages(work / "packages.lock.json", ROOT / "sdk", Path.home() / ".nuget/packages", feed)
-    if quickstart and arm == "Cohesive":
+    if package_only and arm == "Cohesive":
+        shutil.copyfile(PACKAGE, feed / PACKAGE.name)
+    elif quickstart and arm == "Cohesive":
         shutil.copyfile(GUIDE, work / GUIDE.name)
     return work, feed
 
@@ -104,7 +120,8 @@ async def run(args):
     from participant import SDK
 
     folder = args.folder.resolve()
-    work, feed = prepare(folder, args.arm, args.stage, quickstart=args.quickstart)
+    work, feed = prepare(folder, args.arm, args.stage, quickstart=args.quickstart,
+                         package_only=args.package_only)
     claude = args.provider == "claude"
     controller = claude_author.controller if claude else agent_calibration.controller
     model = claude_author.MODEL if claude else author_session.MODEL
@@ -138,5 +155,7 @@ if __name__ == "__main__":
     parser.add_argument("arm", choices=ARMS)
     parser.add_argument("stage", type=int, choices=range(1, 7))
     parser.add_argument("--binary", type=Path)
-    parser.add_argument("--quickstart", action="store_true", help="Expose the packaged example on Cohesive only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--package-only", action="store_true", help="Ship the guide only in the NuGet package")
+    mode.add_argument("--quickstart", action="store_true", help="Expose the packaged example on Cohesive only")
     asyncio.run(run(parser.parse_args()))
