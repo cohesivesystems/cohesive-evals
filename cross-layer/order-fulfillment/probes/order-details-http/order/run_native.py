@@ -12,8 +12,8 @@ from cohesive_evals.runtime import run
 PROBE = Path(__file__).resolve().parents[1]
 
 
-def benchmark(sdk, work):
-    """Fail before compilation if the pinned image is unavailable. Never substitute PGlite."""
+def benchmark(sdk, work, partition=False):
+    """Build the chosen comparison in fresh work space and stop on any native failure."""
     run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
     env = dict(os.environ, PYTHONPATH=str(PROBE.parents[3]))
     python = (sys.executable, "-B")
@@ -21,7 +21,7 @@ def benchmark(sdk, work):
         *python,
         PROBE / "prepare.py",
         work,
-        "--order",
+        "--partition" if partition else "--order",
         "--sdk",
         sdk,
         env=env,
@@ -43,8 +43,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument(
+        "--partition",
+        action="store_true",
+        help="Compare partition collations instead of sorting",
+    )
+    parser.add_argument(
         "--work", type=Path, help="Fresh directory outside the evaluation checkout"
     )
     args = parser.parse_args()
     work = args.work or Path(mkdtemp(prefix="order-native-")) / "trial"
-    benchmark(args.sdk.resolve(), work.resolve())
+    benchmark(args.sdk.resolve(), work.resolve(), args.partition)

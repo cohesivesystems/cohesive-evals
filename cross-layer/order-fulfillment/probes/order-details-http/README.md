@@ -1,5 +1,7 @@
 # Order Details over HTTP
 
+**[Matching the partition collation](partition/README.md)** let PostgreSQL use the existing composite primary key for Order Details. In a new native comparison the eight-child latency gap with conventional C# fell from 30.2% to 2.9%. Warm latency improved by 19.3% at eight children and 6.5–8.1% at 512 against the same compact reader using default partition collation.
+
 **[Native PostgreSQL 17.10 results](order/native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
 
 **Earlier PGlite results.** [Ordering children during JSON projection](order/README.md) cut isolated ordering and JSON time by 40–48% for 512 children. Prepared HTTP latency fell 3.8–4.9% versus the previous Cohesive reader on PGlite. The random-ID comparison with conventional C# was close.

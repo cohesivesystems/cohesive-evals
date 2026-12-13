@@ -1,0 +1,12 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -34,4 +34,9 @@
+             storage.Schema(PostgresSchemaInitialization.CreateIfMissing, schema =>
+             {
++                // Keep both sides of each composite foreign key compatible.
++                if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "decode-control")))
++                    schema.Collation(domain.Orders, item => item.Partition, "C")
++                        .Collation(domain.Reservations, item => item.Partition, "C")
++                        .Collation(domain.Inventory, item => item.Partition, "C");
+                 mappings.ConfigureOrderSchema(schema);
+                 schema.ForeignKey(domain.ReservationItem)

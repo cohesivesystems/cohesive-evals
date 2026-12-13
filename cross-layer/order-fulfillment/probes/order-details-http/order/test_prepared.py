@@ -4,9 +4,10 @@ import unittest
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
-from compare_hot import BATCH, PROVIDER, WARM, checked_hosts, report, schedule
+from compare_hot import BATCH, PROVIDER, WARM, checked_hosts, partition_scans, report, schedule
 
 HERE = Path(__file__).resolve().parent
+PARTITION = HERE.parent / "partition"
 
 
 class PreparedChecks(unittest.TestCase):
@@ -72,6 +73,65 @@ class PreparedChecks(unittest.TestCase):
 
 class ArchivedComparison(unittest.TestCase):
     """Check the saved native run against the independent PGlite protocol capture."""
+
+    def test_partition_evidence(self):
+        """Check the observed plan change against the original native lookup inputs."""
+        out = PARTITION / "native"
+        self.assertEqual(report(out), read_json(out / "summary.json"))
+        sdk = read_json(out / "sdk.json")
+        previous = read_json(HERE / "native/sdk.json")
+        self.assertEqual(
+            sdk,
+            {
+                **previous,
+                "experiment": "partition",
+                "schemaPatchSha256": sha(PARTITION / "schema.patch"),
+                "planPatchSha256": sha(PARTITION / "plan.patch"),
+            },
+        )
+        self.assertEqual(
+            read_json(out / "boundaries/checked.json"),
+            read_json(HERE / "native/boundaries/checked.json"),
+        )
+        reference = read_json(HERE / "native/first/prepared.json")["hosts"]
+        contract = read_json(out / "contract.json")
+        suite = HERE.parents[2] / "conditions/cohesive/tests/contract_tests.py"
+        self.assertEqual(contract["suiteSha256"], sha(suite))
+        self.assertEqual(len(contract["observations"]), 52)
+        for trial in ("first", "second", "third"):
+            with self.subTest(trial=trial):
+                data = read_json(out / trial / "prepared.json")
+                candidate = data["hosts"]["direct"]
+                self.assertEqual(contract["image"], candidate["version"])
+                self.assertEqual(
+                    contract["applicationSha256"],
+                    candidate["binaries"]["Fulfillment.Application.dll"],
+                )
+                for label, host in data["hosts"].items():
+                    self.assertEqual(host["seed"], reference[label]["seed"])
+                    self.assertEqual(
+                        host["before"]["sql"], reference[label]["before"]["sql"]
+                    )
+                    self.assertEqual(host["after"]["custom"], host["before"]["custom"])
+                scans = partition_scans(read_json(out / trial / "plans.json"))
+                self.assertEqual(scans["conventional"]["Index Name"], "orders_pkey")
+                self.assertEqual(scans["decode"]["Node Type"], "Seq Scan")
+                self.assertEqual(scans["decode"]["Rows Removed by Filter"], 4102)
+                self.assertEqual(scans["direct"]["Index Name"], "cohesive_orders_pkey")
+                self.assertEqual(scans["decode"]["Shared Hit Blocks"], 31)
+                self.assertEqual(scans["direct"]["Shared Hit Blocks"], 3)
+                for key in ("partition_key", "order_id"):
+                    self.assertIn(key, scans["direct"]["Index Cond"])
+
+    def test_partition_mismatch(self):
+        """Reject swapped treatments and plans for the wrong result size."""
+        plans = read_json(PARTITION / "native/first/plans.json")
+        swapped = {**plans, "direct": plans["decode"]}
+        with self.assertRaisesRegex(ValueError, "collations"):
+            partition_scans(swapped)
+        plans["direct"]["plan"][0]["Plan"]["Actual Rows"] = 512
+        with self.assertRaisesRegex(ValueError, "cardinality"):
+            partition_scans(plans)
 
     def test_native_evidence(self):
         """Verify the exact inputs, prepared lookups and workload recorded for #208."""

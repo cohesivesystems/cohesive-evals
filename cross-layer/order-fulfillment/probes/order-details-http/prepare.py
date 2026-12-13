@@ -172,8 +172,6 @@ def adapter_variants(work, sdk, sql, lowering, hot=False):
         data[label] = {"version": version, "adapterSha256": sha(target)}
     if hot:
         dump(work / "readers.json", data)
-        shutil.copy2(HERE / "hot/compare_hot.py", work / "compare_hot.py")
-        shutil.copy2(HERE / "flatten/compare_rounds.py", work / "compare_rounds.py")
         return
     if lowering:
         dump(work / "lowering.json", data)
@@ -203,6 +201,7 @@ def prepare(
     flatten=False,
     hot=False,
     order=False,
+    partition=False,
 ):
     """Use fresh scratch copies, checking pinned package hashes before compiling."""
     if work.is_relative_to(HERE.parents[3]):
@@ -222,10 +221,11 @@ def prepare(
         flatten,
         hot,
         order,
+        partition,
     )
     if sum(experiments) > 1:
         raise ValueError("Choose one adapter experiment")
-    hot = hot or order
+    hot = hot or order or partition
     provider = provider or flatten or hot
     factor = factor or keyed or provider
     profile = profile or factor
@@ -241,7 +241,11 @@ def prepare(
             # Apply experimental readers only to a disposable SDK copy.
             prototype = work / "prototype"
             copy_sdk(sdk, prototype)
-            if order:
+            if partition:
+                inputs["experiment"] = "partition"
+                inputs["schemaPatchSha256"] = sha(HERE / "partition/schema.patch")
+                inputs["planPatchSha256"] = sha(HERE / "partition/plan.patch")
+            elif order:
                 inputs["experiment"] = "order"
                 shutil.copy2(
                     HERE / "order/compare_finish.py", work / "compare_finish.py"
@@ -300,6 +304,10 @@ def prepare(
             run("git", "apply", HERE / "cpu/counter.patch", cwd=folder)
         if hot:
             run("git", "apply", HERE / "hot/prepared.patch", cwd=folder)
+        if partition:
+            run("git", "apply", HERE / "partition/plan.patch", cwd=folder)
+            if label == "direct":
+                run("git", "apply", HERE / "partition/schema.patch", cwd=folder)
         if sdk and label != "conventional":
             local_project(
                 folder,
@@ -426,8 +434,25 @@ def prepare(
             "-p:NuGetAudit=false",
             cwd=work,
         )
-    if hot:
+    if partition:
+        # The existing decode-control marker selects the unmodified schema.
+        # Neither reader reverses compact ordering in this experiment.
+        dll = Path("src/Fulfillment.Application/bin/Release/net10.0") / "Cohesive.Adapters.Postgres.dll"
+        dump(
+            work / "readers.json",
+            {
+                label: {
+                    "partitionCollation": collation,
+                    "adapterSha256": sha(conditions / label / dll),
+                }
+                for label, collation in (("decode", "default"), ("direct", "C"))
+            },
+        )
+    elif hot:
         adapter_variants(work, sdk, sql, lowering, hot=True)
+    if hot:
+        shutil.copy2(HERE / "hot/compare_hot.py", work / "compare_hot.py")
+        shutil.copy2(HERE / "flatten/compare_rounds.py", work / "compare_rounds.py")
     if commands or sql or lowering:
         controls = (
             ("equality", "prior", "limit")
@@ -520,6 +545,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Compare projected ordinal keys against full tuple sorting",
     )
+    parser.add_argument(
+        "--partition",
+        action="store_true",
+        help="Compare default and C partition collations with identical compact readers",
+    )
     args = parser.parse_args()
     prepare(
         args.work.resolve(),
@@ -537,4 +567,5 @@ if __name__ == "__main__":
         args.flatten,
         args.hot,
         args.order,
+        args.partition,
     )

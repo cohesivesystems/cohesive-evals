@@ -14,7 +14,7 @@ from plans import explain
 from profile_readers import WARM, batch, counters
 from summary_cpu import summarize
 
-from probe import control
+from probe import control, plan_nodes
 from runprobe import COUNTS, check, checked
 
 SIZE = 150
@@ -121,24 +121,17 @@ def collect(root, out):
             dump(out / f"{name}.json", result)
 
 
-def nodes(plan):
-    """Walk an EXPLAIN tree, including bitmap index children."""
-    yield plan
-    for child in plan.get("Plans", []):
-        yield from nodes(child)
-
-
 def scan_metrics(explanation, table, key, prepared):
     """Validate cardinalities and record the planner's actual reservation access path."""
     root = explanation["Plan"]
-    (scan,) = [node for node in nodes(root) if node.get("Relation Name") == table]
+    (scan,) = [node for node in plan_nodes(root) if node.get("Relation Name") == table]
     if any(
         n["Actual Rows"] != COUNTS[key] or n["Actual Loops"] != 1 for n in (root, scan)
     ):
         raise ValueError("Unexpected query cardinality")
     if prepared and explanation["generic"] < 1:
         raise ValueError("Expected a warmed generic statement")
-    if not any(n.get("Index Name") == "reservations_by_order" for n in nodes(scan)):
+    if not any(n.get("Index Name") == "reservations_by_order" for n in plan_nodes(scan)):
         raise ValueError("Reservation index unused")
     return {
         "scan": scan["Node Type"],

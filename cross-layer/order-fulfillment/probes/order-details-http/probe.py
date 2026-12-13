@@ -16,6 +16,13 @@ from cohesive_evals.runtime import capture, host, kestrel_url, run
 AUTO_PREPARE_MIN_USAGES = 12
 
 
+def plan_nodes(plan):
+    """Walk an EXPLAIN tree, including bitmap index children."""
+    yield plan
+    for child in plan.get("Plans", []):
+        yield from plan_nodes(child)
+
+
 def control(process, command=None):
     """Ask the database helper for one bounded reply, failing on timeout or exit."""
     if command:

@@ -1,4 +1,4 @@
-"""Compare two prepared decoders and conventional C# with identical indexed fixtures."""
+"""Compare prepared Order Details readers or partition collations with conventional C#."""
 
 import argparse
 import shutil
@@ -10,17 +10,17 @@ from compare_factor import PROVIDER, check_protocol, metrics
 from compare_rounds import TRIALS, compare
 from profile_readers import BATCH, KEYS, WARM, measure, schedule
 
-from probe import AUTO_PREPARE_MIN_USAGES
+from probe import AUTO_PREPARE_MIN_USAGES, plan_nodes
 from runprobe import COUNTS
 
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
 
 
 def cases(out):
-    """Include random hex IDs when comparing ordinal sort strategies."""
+    """Include random hex IDs for ordering and partition experiments."""
     return (
         (*KEYS, "random")
-        if read_json(out / "sdk.json").get("experiment") == "order"
+        if read_json(out / "sdk.json").get("experiment") in ("order", "partition")
         else KEYS
     )
 
@@ -37,6 +37,9 @@ def collect(root, out, engine):
         (out / name).parent.mkdir(exist_ok=True)
         shutil.copy2(root / name, out / name)
     reference = {}
+    partition = read_json(out / "sdk.json").get("experiment") == "partition"
+    if partition and engine != "native":
+        raise ValueError("Partition comparison requires native PostgreSQL")
     for name in TRIALS:
         folder = out / name
         folder.mkdir()
@@ -49,6 +52,7 @@ def collect(root, out, engine):
             PROVIDER,
             wire=True,
             keys=cases(out),
+            inspect_plans=partition,
         )
 
 
@@ -102,7 +106,7 @@ def checked_hosts(data, keys):
 
 
 def check_hosts(out, hosts, engine="pglite"):
-    """Require the same queries, bindings, versions and service DLLs apart from the adapter."""
+    """Require matched fixtures and binaries, allowing only the selected treatment."""
     manifest = read_json(out / "readers.json")
     base = hosts["direct"]
     guard = read_json(out / "guard/checked.json")
@@ -153,6 +157,16 @@ def check_hosts(out, hosts, engine="pglite"):
                 or wire["commands"][-1] != f"SELECT {COUNTS[key]}"
             ):
                 raise ValueError("Invalid result transfer")
+    if read_json(out / "sdk.json").get("experiment") == "partition":
+        if engine != "native" or hosts["decode"] != base:
+            raise ValueError("Partition comparison requires identical native readers")
+        for label, collation in (("decode", "default"), ("direct", "C")):
+            if manifest[label] != {
+                "partitionCollation": collation,
+                "adapterSha256": base["binaries"][ADAPTER],
+            }:
+                raise ValueError("Wrong partition reader configuration")
+        return
     for label, version in (("direct", "fused"), ("decode", "baseline")):
         digest = hosts[label]["binaries"][ADAPTER]
         if manifest[label] != {"version": version, "adapterSha256": digest}:
@@ -165,10 +179,44 @@ def check_hosts(out, hosts, engine="pglite"):
         raise ValueError("The two builds must differ only in their reader adapter")
 
 
+def partition_scans(plans):
+    """Check live collations and cardinalities, returning each reader's order scan.
+
+    The access path is an observation. A planner that chooses a different scan
+    on a fresh run must still be able to produce an honest timing report.
+    """
+    expected = {
+        "conventional": None,
+        "decode": "default,default,default",
+        "direct": "C,C,C",
+    }
+    if set(plans) != set(expected):
+        raise ValueError("Missing or unexpected partition plan")
+    scans = {}
+    for label, collations in expected.items():
+        entry = plans[label]
+        if entry["partitions"] != collations:
+            raise ValueError(f"Wrong partition collations for {label}")
+        (explanation,) = entry["plan"]
+        root = explanation["Plan"]
+        table = "orders" if label == "conventional" else "cohesive_orders"
+        (scan,) = [n for n in plan_nodes(root) if n.get("Relation Name") == table]
+        if (
+            root["Actual Rows"] != COUNTS["small"]
+            or root["Actual Loops"] != 1
+            or scan["Actual Rows"] != 1
+            or scan["Actual Loops"] != 1
+        ):
+            raise ValueError(f"Unexpected order lookup cardinality for {label}")
+        scans[label] = scan
+    return scans
+
+
 def report(out):
     """Verify balanced trials, retaining latency ratios paired by rotation and CPU counters."""
     first = read_json(out / "first/prepared.json")
     engine = first["engine"]
+    partition = read_json(out / "sdk.json").get("experiment") == "partition"
     keys = cases(out)
     hosts = checked_hosts(first, keys)
     check_hosts(out, hosts, engine)
@@ -176,6 +224,8 @@ def report(out):
     trials = {}
     for trial in TRIALS:
         data = read_json(out / trial / "prepared.json")
+        if partition:
+            partition_scans(read_json(out / trial / "plans.json"))
         samples = data["samples"]
         if (
             checked_hosts(data, keys) != hosts

@@ -1,0 +1,42 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -49,4 +49,39 @@
+     return result;
+ });
++// Inspect the actual prepared lookup only after the final counter snapshot.
++app.MapGet("/__probe/plan", async (NpgsqlDataSource database) =>
++{
++    await using var connection = await database.OpenConnectionAsync();
++    await using var lookup = new NpgsqlCommand("""
++        SELECT quote_ident(name), cardinality(parameter_types),
++               (SELECT string_agg(c.collname, ',' ORDER BY t.relname)
++                  FROM pg_attribute a JOIN pg_class t ON a.attrelid=t.oid
++                  JOIN pg_collation c ON c.oid=a.attcollation
++                 WHERE t.relnamespace='public'::regnamespace AND a.attname='partition_key'
++                   AND t.relname IN ('cohesive_orders','cohesive_reservations','cohesive_inventory'))
++        FROM pg_prepared_statements
++        WHERE generic_plans + custom_plans > 1000 AND NOT from_sql
++        """, connection);
++    string name, arguments;
++    string? partitions;
++    await using (var reader = await lookup.ExecuteReaderAsync())
++    {
++        if (!await reader.ReadAsync()) throw new InvalidOperationException("Missing lookup");
++        name = reader.GetString(0);
++        arguments = reader.GetInt32(1) switch
++        {
++            1 => "'small'",
++            4 => "'small','local',true,true",
++            _ => throw new InvalidOperationException("Unexpected binding layout")
++        };
++        partitions = reader.IsDBNull(2) ? null : reader.GetString(2);
++        if (await reader.ReadAsync()) throw new InvalidOperationException("Ambiguous lookup");
++    }
++    await using var explain = new NpgsqlCommand(
++        $"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE {name}({arguments})", connection);
++    var plan = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
++        (string)(await explain.ExecuteScalarAsync())!);
++    return new { partitions, plan };
++});
+ // Loopback diagnostic in disposable builds only. Never called inside timed requests.
+ app.MapGet("/__probe/counters", () =>

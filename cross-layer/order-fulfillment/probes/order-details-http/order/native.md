@@ -1,5 +1,7 @@
 # Prepared Order Details reads on PostgreSQL 17.10
 
+**Follow-up.** The [partition collation comparison](../partition/README.md) found a sequential scan on the parent order. Matching the column and query collations reduced eight-child latency by 19.3% in a fresh paired trial series. The ordering results below use the original schema.
+
 **Compact ordering narrowed the latency gap at 512 children. Conventional C# remained faster in all three trials.** With sequential IDs, the gap fell from 14.3% to 9.5%. With random hexadecimal IDs, it fell from 13.8% to 10.6%. The small lead over C# in the [PGlite validation](#validation-on-pglite) did not carry over to native PostgreSQL on Docker Desktop.
 
 At eight children, Cohesive took 32.4% longer than C#. Both Cohesive builds use the original comparison sort below 32 children, so the difference between them in this control cannot be attributed to compact sorting. The small-order gap warrants a separate measurement of fixed request costs.

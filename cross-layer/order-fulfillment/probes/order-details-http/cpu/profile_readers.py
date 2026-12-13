@@ -140,7 +140,8 @@ def schedule(labels=LABELS, keys=KEYS):
 
 
 def measure(
-    root, out, engine, prepared, reference, labels=LABELS, wire=False, keys=KEYS
+    root, out, engine, prepared, reference, labels=LABELS, wire=False, keys=KEYS,
+    inspect_plans=False,
 ):
     """Time only untraced hosts. Keep all samples and CPU deltas for paired review."""
     name = "prepared" if prepared else "default"
@@ -179,6 +180,16 @@ def measure(
             if inspect:
                 meta["after"] = prepared_snapshot(client)
             check(client, fixture(COUNTS)[1], reference)
+        if inspect_plans:
+            # EXPLAIN ANALYZE executes the lookup. Keep it outside both snapshots.
+            plans = {}
+            for label, (client, _) in hosts.items():
+                client.request("GET", "/__probe/plan")
+                response = client.getresponse()
+                if response.status != 200:
+                    raise RuntimeError(f"Prepared plan unavailable for {label}")
+                plans[label] = json.loads(response.read())
+            dump(out / "plans.json", plans)
         dump(
             out / f"{name}.json",
             {

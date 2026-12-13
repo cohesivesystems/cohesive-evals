@@ -30,7 +30,8 @@ The [offline lifecycle sequence pilot](lifecycle-sequences/README.md) compares m
 
 The [Order Details HTTP probe](probes/order-details-http/order/native.md) compares
 prepared reads in conventional C# and two Cohesive readers on PostgreSQL 17.10.
-It separates warm HTTP latency from application CPU and managed allocations.
+The [partition collation experiment](probes/order-details-http/partition/README.md)
+shows how the order lookup can use both columns of the existing primary key.
 
 ## Run and verify
 
