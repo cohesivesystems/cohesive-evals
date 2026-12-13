@@ -1,6 +1,6 @@
 # Order Details over HTTP
 
-**[Matching the partition collation](partition/README.md)** let PostgreSQL use the existing composite primary key for Order Details. In a new native comparison the eight-child latency gap with conventional C# fell from 30.2% to 2.9%. Warm latency improved by 19.3% at eight children and 6.5–8.1% at 512 against the same compact reader using default partition collation.
+**[Matching the partition collation](partition/README.md)** let PostgreSQL use the existing composite primary key for Order Details. In the initial native comparison the eight-child latency gap with conventional C# fell from 30.2% to 2.9%. Warm latency improved by 19.3% at eight children and 6.5–8.1% at 512 against the same compact reader using default partition collation. The [published SDK rerun](partition/README.md#rerun-from-published-sdk-commits) reproduced the plan change and reduced eight-child latency by 16.8%.
 
 **[Native PostgreSQL 17.10 results](order/native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
 
@@ -68,7 +68,7 @@ An untimed eight-reservation request captured one Execute per application. Cohes
 ## Method and checks
 
 - macOS arm64, .NET SDK 10.0.402, Release, Npgsql 10.0.3, Node 26.3.1. Each application has its own freshly seeded database followed by `ANALYZE`. Each uses a pool of one. Auto-prepare uses a capacity of 32 and a threshold of 12 uses.
-- The [fixture](probe.py) shuffles 3,037 reservations across seven orders with 64 inventory items using seed 635. Random IDs are 32 hexadecimal characters. The sequential case uses shorter, common-prefix keys, so the fixtures differ in payload size too.
+- The [fixture](../../../../cohesive_evals/order_details/fixture.py) shuffles 3,037 reservations across seven orders with 64 inventory items using seed 635. Random IDs are 32 hexadecimal characters. The sequential case uses shorter, common-prefix keys, so the fixtures differ in payload size too.
 - One outstanding GET at a time on a persistent HTTP/1.1 connection per service. The [runner](runprobe.py) warms each service for at least three seconds and 800 requests. Timing covers the request through reading the full body. Startup, initial compilation, protocol tracing and validation are outside the timed interval.
 - Four launches in default, prepared, prepared, default order. Each launch rotates fixture order and uses all six permutations of the three implementations, with 60 requests per batch. The 17,280 individual timings are repeated observations within processes. This measures steady-state latency and says little about cold starts, saturation or concurrent throughput.
 - Before and after timing, the runner checks independent expected hierarchies and compares status and body bytes across all three applications. It also checks every timed response after stopping the clock. Cases include missing orders, empty children, UTF-16 ordinal ordering, 1,000 accepted reservations and rejection of 1,001 with HTTP 422.
@@ -100,3 +100,18 @@ python3.13 limits.py conditions boundaries --engine pglite
 ```
 
 For native PostgreSQL, use a new work directory, skip npm installation and omit every `--engine pglite` flag. The repository Docker helper requires the local `postgres:17.10-alpine3.24` image. Only the [PGlite bridge](postgres.mjs) records protocol traces. Keep each engine's results separate.
+
+
+## Published SDK inputs
+
+For `--order`, `--partition` and `--hot`, start with Python 3.13, .NET 10, Node and a local Git repository containing the SDK commits in [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686). For example, from the eval checkout run
+
+```sh
+export COHESIVE_SDK="$(mktemp -d)/cohesive"
+git clone --no-checkout https://github.com/cohesivesystems/cohesive.git "$COHESIVE_SDK"
+git -C "$COHESIVE_SDK" fetch origin refs/pull/686/head
+```
+
+[Preparation](prepare.py) uses `git archive` with the exact revisions in the [experiment registry](../../../../cohesive_evals/order_details/experiments.py). It ignores checkout edits. Ordering compares the tuple and compact readers. Partitioning compares compact ordering before and after the collation change. Only the rejected hot decoder prototype still applies a forward patch to a disposable tuple-reader tree. Older experiments outside this group continue to accept a development checkout and record its changes.
+
+The [native launcher](order/run_native.py) runs guards and three fresh trials. The [fixture](../../../../cohesive_evals/order_details/fixture.py), [collector](../../../../cohesive_evals/order_details/sampling.py) and [paired statistics](../../../../cohesive_evals/paired.py) are shared by the probe commands. Set `PYTHONPATH` to the evaluation checkout root.

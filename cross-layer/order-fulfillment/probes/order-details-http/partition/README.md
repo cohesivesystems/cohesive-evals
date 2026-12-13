@@ -46,21 +46,13 @@ The [prior native benchmark](../order/native.md) found the largest relative gap 
 
 In a [separate replay](screen/replay.json) on fresh copies of the indexed fixture, PostgreSQL took a median 41 µs for conventional C#, 122 µs for the nested query and 129.5 µs for the flattened query. These are server execution times for the eight-child case. The replay used the captured SQL and parameter types with `plan_cache_mode=force_generic_plan` and `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)`, discarding the first execution and retaining 40 per reader. This diagnostic motivated the schema experiment. Its samples are excluded from the comparison above.
 
-The compiled query compares both key fields under `COLLATE "C"`. The original primary key starts with `partition_key` in the database default collation, followed by `order_id` in `"C"`. The [schema change](schema.patch) applies the same collation to the leading key. Orders, reservations and inventory all declare it because both ends of each composite foreign key must agree. The experiment retains the partition predicate and the plain reservation index. It adds no index.
+The compiled query compares both key fields under `COLLATE "C"`. The original primary key starts with `partition_key` in the database default collation, followed by `order_id` in `"C"`. [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686) makes the leading mapped text partition column use the same collation by default. Explicit schema choices take precedence. The query retains the partition predicate and the plain reservation index.
 
-For new databases with this key comparison policy, the existing SDK supports the change directly in the schema declaration.
-
-```csharp
-schema.Collation(domain.Orders, item => item.Partition, "C")
-    .Collation(domain.Reservations, item => item.Partition, "C")
-    .Collation(domain.Inventory, item => item.Partition, "C");
-```
-
-This fixture has one fixed partition, `local`. The experiment does not assess other collation policies or migration costs. `CreateIfMissing` leaves an existing database unchanged. Changing an existing column, its dependent keys and indexes requires a separate migration.
+This fixture has one fixed partition, `local`. The experiment does not assess other collation policies or migration costs. `CreateIfMissing` leaves an existing database unchanged. For an existing database-default partition, explicitly request `"default"` in the mapping to retain it, or migrate the column and its dependent keys and indexes separately.
 
 ## Verification and evidence
 
-Both Cohesive services used the same [binaries](native/readers.json), [SDK sources](native/sdk.json), compact reader, query text and parameters. The marker file `decode-control` selected the default schema at startup. In this experiment `decode` means default collation, `direct` means C collation and `conventional` means handwritten C#. The [plan endpoint](plan.patch) inspected catalog collations and ran one eight-child `EXPLAIN ANALYZE EXECUTE` on each service's pooled connection after the final prepared counter snapshot. No plan inspection ran inside the timed batches.
+The original comparison at [1a820607](https://github.com/cohesivesystems/cohesive-evals/tree/1a820607b606661ce6982903316267f75a237adf/cross-layer/order-fulfillment/probes/order-details-http/partition) selected the schema at startup with identical [binaries](native/readers.json) and [SDK sources](native/sdk.json). In this archive alone, `decode` means default collation and `direct` means C collation. The published SDK comparison below uses distinct adapter builds and names each collation.
 
 All 97,200 timed HTTP statuses and bodies matched shared references validated against independent expected objects. Each of nine sessions recorded 10,800 additional generic plans and no additional custom plans. The [guard](native/guard/checked.json) checked transaction reads, row and byte budgets, fallback and 1,025 children. The [boundary responses](native/boundaries/checked.json) matched the earlier run. In a separate fresh database, the optimized service passed the [fulfillment contract](../../../conditions/cohesive/tests/contract_tests.py), including submission, stock compensation and replay. The [52 observations](native/contract.json) include the service and test hashes.
 
@@ -72,18 +64,39 @@ The [summary](native/summary.json) uses the same [host, database image and metho
 | 2 | [Samples](native/second/prepared.json) | [Plans](native/second/plans.json) |
 | 3 | [Samples](native/third/prepared.json) | [Plans](native/third/plans.json) |
 
+## Rerun from published SDK commits
+
+The [pinned run](pinned/sdk.json) compares [compact ordering](https://github.com/cohesivesystems/cohesive/commit/dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8) with [matching partition collation](https://github.com/cohesivesystems/cohesive/commit/f5239409b514c98ccaea8feaaaf8e0b5ee057075). Only the [PostgreSQL adapter](pinned/readers.json) differs between the two Cohesive hosts. They share the application, SQL and parameter types. Neither service selects its schema with a marker file.
+
+The [summary](pinned/summary.json) covers another 97,200 checked responses. The eight-child gap to C# narrowed from 21.0% to 2.9%. The starting gap varied between runs. Each row below summarizes 36 within-round ratios from this rerun alone.
+
+| Children | C vs default | Rounds faster | C vs conventional C# |
+|---|---:|---:|---:|
+| 8 sequential | −16.8% | 28/36 | +2.9% |
+| 512 sequential | −7.3% | 29/36 | −1.3% |
+| 512 random hex | −7.4% | 27/36 | +0.8% |
+
+The [diagnostic](../hot/LookupProbe.cs.in) traces one untimed lookup before the initial counter snapshot. It matches the SQL in the pooled session and keeps the bound values in memory for a single `EXPLAIN ANALYZE EXECUTE` after the last snapshot. It discovers partition collations from primary keys in the catalog. All three runs again showed a sequential order scan for `default_collation` and an index scan using both key columns for `c_collation`.
+
+| Trial | HTTP samples and counters | Plans and partition columns |
+|---|---|---|
+| 1 | [Samples](pinned/first/prepared.json) | [Plans](pinned/first/plans.json) |
+| 2 | [Samples](pinned/second/prepared.json) | [Plans](pinned/second/plans.json) |
+| 3 | [Samples](pinned/third/prepared.json) | [Plans](pinned/third/plans.json) |
+
 ## Reproduce
 
 From the evaluation repository, check the saved measurements and plan evidence without Docker.
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu:$probe/factor:$probe/flatten:$probe/hot"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/hot/compare_hot.py" "$probe/partition/native" --engine native --verify
+python3.13 -B "$probe/hot/compare_hot.py" "$probe/partition/pinned" --engine native --verify
 python3.13 -B "$probe/order/test_prepared.py"
 ```
 
-For fresh trials, supply the matching development SDK checkout including local changes, Docker with `postgres:17.10-alpine3.24`, Node and .NET 10. The launcher uses disposable copies of the baseline services and writes to a fresh directory.
+For fresh trials, use a [local copy of the published SDK history](../README.md#published-sdk-inputs), Docker with `postgres:17.10-alpine3.24`, Node and .NET 10. The launcher uses disposable copies of the baseline services and writes to a fresh directory.
 
 ```sh
 python3.13 -B "$probe/order/run_native.py" --sdk "$COHESIVE_SDK" --partition

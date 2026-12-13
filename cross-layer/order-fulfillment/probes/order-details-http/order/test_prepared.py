@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
-from cohesive_evals.order_details.experiments import PROVIDER
+from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER
 from cohesive_evals.order_details.fixture import expanded_counts
 from cohesive_evals.order_details.prepared import checked_hosts, partition_scans, report
 from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
@@ -76,6 +76,20 @@ class PreparedChecks(unittest.TestCase):
 
 class ArchivedComparison(unittest.TestCase):
     """Check the saved native run against the independent PGlite protocol capture."""
+
+    def test_pinned_evidence(self):
+        """Verify the repeated scans and reject missing catalog evidence on a new run."""
+        out = PARTITION / "pinned"
+        self.assertEqual(report(out), read_json(out / "summary.json"))
+        for trial in ("first", "second", "third"):
+            plans = read_json(out / trial / "plans.json")
+            scans = partition_scans(plans, COLLATIONS)
+            self.assertEqual(scans["default_collation"]["Node Type"], "Seq Scan")
+            for column in ("partition_key", "order_id"):
+                self.assertIn(column, scans["c_collation"]["Index Cond"])
+            plans["c_collation"]["partitions"].clear()
+            with self.assertRaisesRegex(ValueError, "collations"):
+                partition_scans(plans, COLLATIONS)
 
     def test_partition_evidence(self):
         """Check the observed plan change against the original native lookup inputs."""
