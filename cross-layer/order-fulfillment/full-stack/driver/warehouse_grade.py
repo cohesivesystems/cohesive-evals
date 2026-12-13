@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from author_database import POSTGRES_ENV, carried_database
-from grade_release import DLL, command, compiled_host, serve
+from grade_release import DLL, PROJECT, command, compiled_host, serve
 from warehouse_search import warehouse_search
 from reservation_partner import ledger, vendor
 from sdk_release import checked
@@ -20,13 +20,13 @@ STAGES = ("historical", "search-cutover", "reassignment")
 INTEGRATIONS = ("partner-reservation", "payment")
 
 
-def scenario(stage, commit_fault, fuzz, decline_fault, *, pending_retry=False):
+def scenario(stage, commit_fault, fuzz, decline_fault, *, pending_retry=False, upgrade_after=None):
     """Load one existing oracle per process. The historical and search graders both use the module name verify."""
     sys.path.insert(0, str(ROOT / stage))
     if stage == "settlement":
         from verify_settlement import exercise, fuzz as replay
-        if pending_retry:
-            return partial(exercise, pending_retry=True)
+        if pending_retry or upgrade_after:
+            return partial(exercise, pending_retry=True, upgrade_after=upgrade_after)
         return replay if fuzz else exercise
     if stage == "partner-reservation":
         if fuzz:
@@ -95,11 +95,15 @@ def verify_handoff(host, output, result, documents, items):
 def grade(args):
     """Apply the declared migration to the input fixture, never the author's private test database."""
     exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault,
-                        pending_retry=args.pending_refund_retry)
+                        pending_retry=args.pending_refund_retry, upgrade_after=args.settlement_upgrade_after)
     from qualify import sql
 
     seed = read_json(args.archive / "checkpoint.json")
     with compiled_host(args.work.resolve(), image=seed["authorImage"], environment=POSTGRES_ENV) as (host, build):
+        if not build.returncode and args.settlement_upgrade_after:
+            # The predecessor migrates and starts. Build the replacement before the first fault.
+            build = command(host, "dotnet", "build", f"replacement/{PROJECT}", "-m:1",
+                            "-p:RestoreLockedMode=true", check=False)
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
         # The contexts only dump the stores on a normal exit. Keep failed grades out of later inputs.
@@ -171,8 +175,10 @@ def main():
     parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
     parser.add_argument("--pending-refund-retry", action="store_true",
                         help="Repeat a refund during a lost reply, then kill the app a third time")
+    parser.add_argument("--settlement-upgrade-after", choices=("capture", "refund"),
+                        help="Switch to the app staged under replacement/ after losing this reply. Includes pending retries.")
     args = parser.parse_args()
-    if args.pending_refund_retry and (args.stage != "settlement" or args.fuzz):
+    if (args.pending_refund_retry or args.settlement_upgrade_after) and (args.stage != "settlement" or args.fuzz):
         parser.error("Pending refund retries require a separate settlement restore")
     if args.decline_fault and (args.stage != "payment" or args.fuzz):
         parser.error("Loss of a decline requires its own payment restore")

@@ -1,0 +1,321 @@
+diff --git a/src/Fulfillment.Application/PaymentSettlementEndpoints.cs b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+index 82b1413..a90c883 100644
+--- a/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
++++ b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+@@ -4,6 +4,7 @@ using Cohesive.Adapters.Postgres;
+ using Cohesive.Api.Execution.Services;
+ using Cohesive.Api.Services;
+ using Cohesive.Prelude;
++using Cohesive.Storage;
+ using Microsoft.AspNetCore.Authorization.Policy;
+ using Microsoft.AspNetCore.Authorization;
+ using Npgsql;
+@@ -20,9 +21,10 @@ internal static class PaymentSettlementEndpoints
+     {
+         var domain = new FulfillmentDomain();
+         services.AddSingleton(domain);
+-        services.AddSingleton(provider => PaymentSettlementStore.Bind(
++        services.AddSingleton(provider => SettlementStorage.Bind(
+             provider.GetRequiredService<NpgsqlDataSource>(), domain));
+-        services.AddSingleton<PaymentSettlementStore>();
++        services.AddSingleton(provider => provider.GetRequiredService<PostgresPersistenceRegistration>()
++            .Repository(domain.PaymentSettlements));
+
+         var process = new RefundAdmission(domain);
+         var refund = Service.Define(new("settlement"), new("1"), process.Provenance)
+@@ -59,11 +61,16 @@ internal static class PaymentSettlementEndpoints
+     public static void MapPaymentSettlements(this WebApplication app)
+     {
+         var orders = app.MapGroup("/orders/{id}");
+-        orders.MapPost("/capture", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
+-            Reply(await store.AdmitCapture(id, ct)));
++        orders.MapPost("/capture", async (string id, NpgsqlDataSource database, CancellationToken ct) =>
++            Reply(await SettlementStorage.AdmitCapture(database, id, ct)));
+         MapRefund(app);
+-        orders.MapGet("/settlement", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
+-            await store.Read(id, ct) is { } settlement ? Results.Ok(settlement) : Results.NotFound());
++        orders.MapGet("/settlement", async (string id, IEntityRepository<PaymentSettlement> settlements,
++            OperationContext context) =>
++        {
++            var row = await settlements.TryGetEntity(context, id, new(partitionKey: FulfillmentStoragePolicy.LocalPartition));
++            return row == null ? Results.NotFound() : Results.Ok(PaymentSettlementView.From(
++                row.CaptureReference, row.RefundRequested, row.RefundReference));
++        });
+     }
+
+     static void MapRefund(WebApplication app)
+diff --git a/src/Fulfillment.Application/PaymentSettlementWorker.cs b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+index 798af2c..a567941 100644
+--- a/src/Fulfillment.Application/PaymentSettlementWorker.cs
++++ b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+@@ -1,63 +1,97 @@
+ using System.Text.Json;
++using Cohesive.Adapters.Postgres;
++using Cohesive.Identity;
+ using Cohesive.Integrations.Authoring;
++using Cohesive.Prelude;
+ using Npgsql;
+
+ namespace Fulfillment.Application;
+
+-internal sealed class PaymentSettlementWorker(
+-    PaymentSettlementStore store, IHttpClientFactory clients, ILogger<PaymentSettlementWorker> logger) : BackgroundService
++internal sealed class PaymentSettlementWorker(NpgsqlDataSource database, PostgresPersistenceRegistration storage,
++    FulfillmentDomain domain, IHttpClientFactory clients, ILogger<PaymentSettlementWorker> logger) : BackgroundService
+ {
+-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    const int BatchSize = 32;
++    sealed record Attempt(string Id, bool Capture, string Key, string Source);
++
++    protected override async Task ExecuteAsync(CancellationToken ct)
+     {
+         using var client = clients.CreateClient("payment-processor");
+         var processor = new PaymentSettlementProcessor();
+         var capture = processor.Capture.BindIdempotentJson(client, "captures", "captures/by-key");
+         var refund = processor.Refund.BindIdempotentJson(client, "refunds", "refunds/by-key");
+-        while (!stoppingToken.IsCancellationRequested)
++        var recordCapture = storage.PrepareTransition(domain.PaymentSettlements, domain.SettlementTransitions.RecordCapture);
++        var recordRefund = storage.PrepareTransition(domain.PaymentSettlements, domain.SettlementTransitions.RecordRefund);
++        var options = new ParallelOptions { MaxDegreeOfParallelism = BatchSize, CancellationToken = ct };
++        while (!ct.IsCancellationRequested)
+         {
+             try
+             {
+-                var pending = await store.Pending(stoppingToken);
+-                await Parallel.ForEachAsync(pending, new ParallelOptions
+-                {
+-                    MaxDegreeOfParallelism = 32,
+-                    CancellationToken = stoppingToken
+-                }, (row, ct) => Deliver(capture, refund, row, ct));
++                await Parallel.ForEachAsync(await Claim(ct), options, Deliver);
+             }
+-            catch (NpgsqlException ex)
++            catch (NpgsqlException error) when (error.IsTransient)
+             {
+-                logger.LogWarning(ex, "Could not access payment settlements");
++                logger.LogWarning(error, "Settlement database unavailable");
+             }
+-
+-            await Task.Delay(TimeSpan.FromMilliseconds(100), stoppingToken);
++            await Task.Delay(TimeSpan.FromMilliseconds(100), ct);
+         }
+-    }
+
+-    async ValueTask Deliver(IdempotentJsonRequest<CapturePayment, SettlementReceipt> capture,
+-        IdempotentJsonRequest<RefundPayment, SettlementReceipt> refund, PendingSettlement pending, CancellationToken ct)
+-    {
+-        SettlementReceipt receipt;
+-        using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct))
++        async ValueTask Deliver(Attempt row, CancellationToken token)
+         {
+-            attempt.CancelAfter(TimeSpan.FromSeconds(1));
++            SettlementReceipt receipt;
+             try
+             {
+-                receipt = pending.Operation == SettlementOperation.Capture
+-                    ? await capture.ExecuteAsync(pending.ProviderKey, new(pending.SourceReference), attempt.Token)
+-                    : await refund.ExecuteAsync(pending.ProviderKey, new(pending.SourceReference), attempt.Token);
++                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
++                timeout.CancelAfter(TimeSpan.FromSeconds(1));
++                receipt = row.Capture
++                    ? await capture.ExecuteAsync(row.Key, new(row.Source), timeout.Token)
++                    : await refund.ExecuteAsync(row.Key, new(row.Source), timeout.Token);
+                 if (string.IsNullOrEmpty(receipt.Reference))
+-                    throw new JsonException("The processor response has no settlement reference.");
++                    throw new JsonException("Missing processor receipt.");
+             }
+-            catch (Exception ex) when (!ct.IsCancellationRequested &&
+-                ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
++            catch (Exception error) when (!token.IsCancellationRequested &&
++                error is HttpRequestException or IOException or JsonException or OperationCanceledException)
+             {
+-                logger.LogDebug(ex, "{Operation} outcome is unresolved for order {OrderId}",
+-                    pending.Operation, pending.OrderId);
+-                await store.Retry(pending, ct);
++                logger.LogDebug(error, "Settlement unresolved for order {OrderId}", row.Id);
+                 return;
+             }
++
++            // Never hold a transaction across HTTP. A concurrent completion must agree on the exact receipt.
++            var transition = row.Capture ? recordCapture : recordRefund;
++            var context = OperationContext.Create(cancellationToken: token).WithIdentityContext(FulfillmentDemoIdentity.Context);
++            await storage.InTransactionAsync(async tx =>
++            {
++                var result = await transition.ApplyAsync(tx, context, FulfillmentStoragePolicy.LocalPartition,
++                    row.Id, receipt, new(row.Key));
++                var saved = row.Capture ? result?.State.CaptureReference : result?.State.RefundReference;
++                if (saved != receipt.Reference)
++                    throw new InvalidOperationException("Inconsistent settlement receipt.");
++                return true;
++            }, token);
+         }
++    }
+
+-        await store.Complete(pending, receipt, ct);
++    // Move the retry time before dispatch. A crash makes the same key eligible again without a cleanup write.
++    async Task<List<Attempt>> Claim(CancellationToken ct)
++    {
++        await using var claim = database.CreateCommand("""
++            WITH due AS (
++                SELECT partition_key, order_id FROM public.cohesive_payment_settlements
++                WHERE partition_key = $1 AND next_attempt <= statement_timestamp()
++                    AND (capture_reference = '' OR (refund_requested AND refund_reference = ''))
++                ORDER BY next_attempt, order_id LIMIT $2 FOR UPDATE SKIP LOCKED
++            )
++            UPDATE public.cohesive_payment_settlements s SET next_attempt = clock_timestamp() + interval '1 second'
++            FROM due WHERE (s.partition_key, s.order_id) = (due.partition_key, due.order_id)
++            RETURNING s.order_id, s.capture_reference = '',
++                CASE WHEN s.capture_reference = '' THEN s.capture_key ELSE s.refund_key END,
++                CASE WHEN s.capture_reference = '' THEN s.authorization_reference ELSE s.capture_reference END
++            """);
++        claim.Parameters.AddWithValue(FulfillmentStoragePolicy.LocalPartition);
++        claim.Parameters.AddWithValue(BatchSize);
++        await using var reader = await claim.ExecuteReaderAsync(ct);
++        var pending = new List<Attempt>();
++        while (await reader.ReadAsync(ct))
++            pending.Add(new(reader.GetString(0), reader.GetBoolean(1), reader.GetString(2), reader.GetString(3)));
++        return pending;
+     }
+ }
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index a8d22f8..e4cc9b6 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -61,7 +61,7 @@ if (prepareSchema)
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+     await app.Services.GetRequiredService<PartnerReservationStore>().Initialize();
+     await app.Services.GetRequiredService<PaymentAuthorizationStore>().Initialize();
+-    await app.Services.GetRequiredService<PaymentSettlementStore>().Initialize();
++    await SettlementStorage.Initialize(app.Services.GetRequiredService<NpgsqlDataSource>());
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
+ }
+diff --git a/src/Fulfillment.Application/PaymentSettlementStore.cs b/src/Fulfillment.Application/SettlementStorage.cs
+similarity index 47%
+rename from src/Fulfillment.Application/PaymentSettlementStore.cs
+rename to src/Fulfillment.Application/SettlementStorage.cs
+index c3bd121..5f4edeb 100644
+--- a/src/Fulfillment.Application/PaymentSettlementStore.cs
++++ b/src/Fulfillment.Application/SettlementStorage.cs
+@@ -1,22 +1,11 @@
+ using Cohesive.Adapters.Postgres;
+-using Cohesive.Identity;
+-using Cohesive.Prelude;
+ using Npgsql;
+
+ namespace Fulfillment.Application;
+
+-internal enum SettlementOperation { Capture, Refund }
+-
+-internal sealed record PendingSettlement(
+-    string OrderId, SettlementOperation Operation, string ProviderKey, string SourceReference);
+-
+-internal sealed class PaymentSettlementStore
++// The SDK applies transitions to existing rows. Capture admits a new row from an authorized payment.
++internal static class SettlementStorage
+ {
+-    readonly NpgsqlDataSource database;
+-    readonly PostgresPersistenceRegistration persistence;
+-    readonly PostgresLocalTransition<PaymentSettlement, SettlementReceipt, bool> recordCapture;
+-    readonly PostgresLocalTransition<PaymentSettlement, SettlementReceipt, bool> recordRefund;
+-
+     public static PostgresPersistenceRegistration Bind(NpgsqlDataSource database, FulfillmentDomain domain)
+     {
+         var settlements = domain.PaymentSettlements;
+@@ -35,17 +24,7 @@ internal sealed class PaymentSettlementStore
+         }).Bind(database, authority: "fulfillment");
+     }
+
+-    public PaymentSettlementStore(NpgsqlDataSource database, FulfillmentDomain domain,
+-        PostgresPersistenceRegistration persistence)
+-    {
+-        this.database = database;
+-        this.persistence = persistence;
+-        var settlements = domain.PaymentSettlements;
+-        recordCapture = persistence.PrepareTransition(settlements, domain.SettlementTransitions.RecordCapture);
+-        recordRefund = persistence.PrepareTransition(settlements, domain.SettlementTransitions.RecordRefund);
+-    }
+-
+-    public async Task Initialize()
++    public static async Task Initialize(NpgsqlDataSource database)
+     {
+         await using var command = database.CreateCommand("""
+             CREATE TABLE IF NOT EXISTS public.cohesive_payment_settlements (
+@@ -71,7 +50,7 @@ internal sealed class PaymentSettlementStore
+         await command.ExecuteNonQueryAsync();
+     }
+
+-    public async Task<PaymentAdmission> AdmitCapture(string id, CancellationToken ct)
++    public static async Task<PaymentAdmission> AdmitCapture(NpgsqlDataSource database, string id, CancellationToken ct)
+     {
+         await using (var insert = database.CreateCommand("""
+             INSERT INTO public.cohesive_payment_settlements
+@@ -104,68 +83,4 @@ internal sealed class PaymentSettlementStore
+             _ => PaymentAdmission.Conflict
+         };
+     }
+-
+-    public async Task<PaymentSettlementView?> Read(string id, CancellationToken ct)
+-    {
+-        await using var command = database.CreateCommand("""
+-            SELECT capture_reference, refund_requested, refund_reference
+-            FROM public.cohesive_payment_settlements
+-            WHERE order_id = $1 AND partition_key = 'local'
+-            """);
+-        command.Parameters.AddWithValue(id);
+-        await using var reader = await command.ExecuteReaderAsync(ct);
+-        return await reader.ReadAsync(ct)
+-            ? PaymentSettlementView.From(reader.GetString(0), reader.GetBoolean(1), reader.GetString(2))
+-            : null;
+-    }
+-
+-    public async Task<IReadOnlyList<PendingSettlement>> Pending(CancellationToken ct)
+-    {
+-        await using var command = database.CreateCommand("""
+-            SELECT order_id, capture_reference = '' AS capturing,
+-                CASE WHEN capture_reference = '' THEN capture_key ELSE refund_key END,
+-                CASE WHEN capture_reference = '' THEN authorization_reference ELSE capture_reference END
+-            FROM public.cohesive_payment_settlements
+-            WHERE (capture_reference = '' OR (refund_requested AND refund_reference = ''))
+-                AND next_attempt <= clock_timestamp()
+-            ORDER BY next_attempt, order_id LIMIT 32
+-            """);
+-        await using var reader = await command.ExecuteReaderAsync(ct);
+-        var pending = new List<PendingSettlement>();
+-        while (await reader.ReadAsync(ct))
+-            pending.Add(new(reader.GetString(0),
+-                reader.GetBoolean(1) ? SettlementOperation.Capture : SettlementOperation.Refund,
+-                reader.GetString(2), reader.GetString(3)));
+-        return pending;
+-    }
+-
+-    public Task Complete(PendingSettlement pending, SettlementReceipt receipt, CancellationToken ct) =>
+-        persistence.InTransactionAsync(async tx =>
+-        {
+-            var isCapture = pending.Operation == SettlementOperation.Capture;
+-            var transition = isCapture ? recordCapture : recordRefund;
+-            var result = await transition.ApplyAsync(tx, Context(ct), FulfillmentStoragePolicy.LocalPartition,
+-                pending.OrderId, receipt, new(pending.ProviderKey));
+-            var reference = isCapture ? result?.State.CaptureReference : result?.State.RefundReference;
+-            if (reference != receipt.Reference)
+-                throw new InvalidOperationException("The settlement receipt could not be recorded.");
+-            return true;
+-        }, ct);
+-
+-    public async Task Retry(PendingSettlement pending, CancellationToken ct)
+-    {
+-        await using var command = database.CreateCommand("""
+-            UPDATE public.cohesive_payment_settlements
+-            SET next_attempt = clock_timestamp() + interval '250 milliseconds'
+-            WHERE order_id = $1 AND partition_key = 'local'
+-                AND ((capture_key = $2 AND capture_reference = '')
+-                    OR (refund_key = $2 AND capture_reference <> '' AND refund_requested AND refund_reference = ''))
+-            """);
+-        command.Parameters.AddWithValue(pending.OrderId);
+-        command.Parameters.AddWithValue(pending.ProviderKey);
+-        await command.ExecuteNonQueryAsync(ct);
+-    }
+-
+-    static OperationContext Context(CancellationToken ct) =>
+-        OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
+ }
