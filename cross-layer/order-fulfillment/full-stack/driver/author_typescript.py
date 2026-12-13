@@ -97,7 +97,8 @@ def audit_events(source, target):
             audit.write(json.dumps(dict(method=method, params=observed)) + "\n")
 
 
-def assess(arm, output, destination, *, stage=None, grader=grade, policy=CALIBRATION, sdk=None, native_audit=None):
+def assess(arm, output, destination, *, stage=None, grader=grade, policy=CALIBRATION, sdk=None, native_audit=None,
+           caller_audit=None):
     """Freeze only source changes, reapply them and grade the exact reconstructed submission."""
     source = output / "trees" / arm / "work" if stage else output / "inputs" / arm
     session = output / "session"
@@ -156,6 +157,11 @@ def assess(arm, output, destination, *, stage=None, grader=grade, policy=CALIBRA
             record(frozen / "native.json", dict(patchSha256=sha(patch),
                    dispatchSha256=sha(frozen / "dispatch.json"), **history))
             print(arm, "native.json", history["compliance"], history["kind"], flush=True)
+        if caller_audit is not None:
+            callers = caller_audit(replay, dispatch, stage)
+            record(frozen / "callers.json", dict(patchSha256=sha(patch),
+                   dispatchSha256=sha(frozen / "dispatch.json"), **callers))
+            print(arm, "callers.json", callers["kind"], flush=True)
         shutil.copytree(frozen, destination)
 
 

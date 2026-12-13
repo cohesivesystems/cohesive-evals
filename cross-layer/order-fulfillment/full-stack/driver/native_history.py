@@ -10,7 +10,7 @@ import time
 from author_typescript import NODE, POSTGRES_ENV, temporal_service
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, PILOT, SCHEDULER, SDK, carried_database, command, compiled_host,
-    dotnet_stage, durable_task_scheduler, expose_guides, files, read_json, record, sha, stage_inputs,
+    dotnet_stage, durable_task_scheduler, expose_guides, files, fixture_flags, read_json, record, sha, stage_inputs,
 )
 
 sys.path.insert(0, str(PILOT))
@@ -30,10 +30,12 @@ def archive(provider, arm):
 def restore(root, arm, dispatch, patch):
     """Reapply the archived delta only to the verified starting files and matching services."""
     if arm in DOTNET_ARMS:
-        options = dict(retention=True, observer=True, fixed_core=True) if arm == "cohesive" else {}
+        flags = fixture_flags(dispatch["source"]) if arm == "cohesive" else {}
+        options = dict(retention=flags.get("service_retention", False), observer=flags.get("observer", False),
+                       fixed_core=flags.get("fixed_core", False), policies=flags.get("policies", False))
         stage = dotnet_stage(arm, root, **options)
-        if options:
-            expose_guides(root, **options)
+        if flags.get("package_guides"):
+            expose_guides(root, example=flags["example"], **options)
     else:
         stage, _ = stage_inputs(arm, root, dispatch.get("temporalImage"), image=dispatch["authorImage"])
     work = root / "trees" / arm / "work"

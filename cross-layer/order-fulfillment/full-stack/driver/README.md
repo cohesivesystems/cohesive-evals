@@ -6,7 +6,15 @@ For matched durability trials, see the [recovery test command and replay evidenc
 
 See the [runnable example comparison](../../durability/example-01) for paired shell telemetry, setup failures, task outcomes and instructions for `--example`.
 
-The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. Omitting `--policies` preserves the original adapter and example for historical replay.
+The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. New matched Cohesive turns include the named policy adapter, package guides, fixed core, observer and runnable example by default. Use `--guides-only` to omit just the example. To reproduce an earlier authoring command, add `--legacy-fixture` to its historical flags. Grading an existing output infers the original fixture from its manifest.
+
+```sh
+# New output directory. The first invocation spends one author turn.
+python3.13 matched_durability.py cohesive "$provider" "$out"
+python3.13 matched_durability.py cohesive "$provider" "$out" --grade-to "$out/evidence"
+```
+
+[Caller contract v1](../../durability/callers-01) varies trusted read and write grants in a separate host. The [shared-stock investigation](../../durability/shared-stock-01) exercises overlapping admissions separately from the sequential contract.
 
 ### Matched durability task versions
 
@@ -15,13 +23,14 @@ The [30-session comparison](../../durability/matched-02) used the original task.
 Only the first reserve fails. The same identity must retain its failure after restart,
 and a different valid order must succeed before restart with the hook still enabled.
 TypeScript authors also receive [listener guidance](../../durability/matched-02/ports).
-Cohesive's evaluator-owned observer has unchanged instructions. The standard matched
+Cohesive keeps evaluator-owned crash injection. The standard matched
 grader accepts archived v1 tasks for replay. Keep v2 author results separate from v1.
 
 ### Matched durability outputs
 
 - `grade.json` holds the independent HTTP and recovery cases.
 - `tests.json` holds the participant suite result.
+- `callers.json` records the independent authorization grade for new Cohesive caller-contract turns.
 - `native.json` links to the same patch and dispatch by SHA-256. It contains fresh fulfillment and compensation observations, each with its own scheduler and database. These probes use no model calls.
 
 The native compliance field is `passed` when both paths have a completed workflow with multiple distinct completed activity requests. A completed workflow with zero or one activity on either path gives `failed`. Otherwise the verdict is `unverified`. Check the individual case kinds for setup errors, failed business assertions or missing, ambiguous or incomplete history. A build failure also leaves compliance unverified. An HTTP pass alone cannot establish native execution. The diagnostic does not identify which mutation ran in each activity.

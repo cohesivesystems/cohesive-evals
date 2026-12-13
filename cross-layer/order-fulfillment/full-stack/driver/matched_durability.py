@@ -157,6 +157,23 @@ Your tests should run against the ordinary application without evaluator code.
 """ + source[source.index("Add tests and explain"):]
 
 
+def caller_packet():
+    """Extend only the new Cohesive fixture with independently varied trusted caller grants."""
+    return observer_packet().rstrip() + """
+
+Caller contract v1 (supersedes the fixed caller for the separate authorization grade).
+Keep the normal local identity for ordinary recovery. In a separate host the evaluator supplies
+authenticated callers in the same local demo scope via the configureHost callback. Retain
+AddRequestOperationContext and UseRequestOperationContext. A final IHttpOperationContextEnricher
+sets the current caller and grants. HttpContext.User carries the same permission claims.
+Never take grants from the request body. Require fulfillment.write for POST /fulfillment and
+fulfillment.read for GET of a result. A writer may admit and replay but without read permission
+cannot poll. A reader may poll another caller's operation in the same scope. Missing permission
+must return 403 without disclosing a receipt or outcome or changing state, including on duplicates
+and conflicts. Keep these rules after restart. Do not implement authentication or test tokens.
+"""
+
+
 def packet(arm, *, legacy=False):
     """Use revised hooks for new authors while preserving exact historical prompts for replay."""
     original = original_packet(arm)
@@ -283,11 +300,17 @@ def prepare_observer(root, *, core_replay=False, historical=False, policies=Fals
     return files(root)
 
 
-def install_observer(host, *, core_replay=False, policies=False):
+def install_observer(host, *, core_replay=False, policies=False, entry=None):
     """Build the hidden host after a successful production build. Distinguish incompatible bindings."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         hashes = prepare_observer(root, core_replay=core_replay, policies=policies)
+        if entry:
+            # Dedicated diagnostics need only the caller-supplied entry point and locked project.
+            for name in ("EffectHooks.cs", "SchedulerHooks.cs"):
+                (root / OBSERVER_PROJECT / name).unlink()
+            shutil.copyfile(entry, root / OBSERVER_PROJECT / "Program.cs")
+            hashes = files(root)
         command(host, "mkdir", "-p", "tests")
         command(host, "mkdir", str(OBSERVER_PROJECT))
         for name in hashes:
@@ -409,7 +432,12 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         raise ValueError("Exec server differs from dispatch")
     if arm in ARMS and (matched_image or binary == Path("claude")):
         verify_matched_fixture(arm, dispatch, claude=binary == Path("claude"))
+    caller_grade = None
     tasks = (observer_packet(),) if observer else (packet(arm), packet(arm, legacy=True))
+    if policies and dispatch["packet"].startswith(POLICY.prompt(caller_packet())):
+        from caller_audit import audit as caller_grade
+
+        tasks = (caller_packet(),)
     if (not dispatch["packet"].startswith(tuple(map(POLICY.prompt, tasks))) or dispatch["tokens"] != POLICY.limit
             or dispatch.get("temporalImage") != temporal_image):
         raise ValueError("Wrong task or budget")
@@ -422,7 +450,39 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
     else:
         grader = partial(grade, temporal_image=temporal_image, native=True)
     assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY,
-           sdk=SDK if dotnet else None, native_audit=audit)
+           sdk=SDK if dotnet else None, native_audit=audit, caller_audit=caller_grade)
+
+
+def fixture_flags(source):
+    """Identify historical Cohesive options by their pinned source files, independent of CLI defaults."""
+    adapter, = read_json(POLICIES / "dependency-manifest.json")["packages"]
+    retention, = read_json(RETENTION / "dependency-manifest.json")["packages"]
+    core, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
+    entry = read_json(DURABLE / "observer-01/source.json")
+    return dict(package_guides=any(name.startswith("docs/") for name in source),
+                service_retention="packages/" + retention["file"] in source,
+                observer=all(source.get(key) == digest for key, digest in entry.items()),
+                fixed_core=f"packages/{core.name}" in source,
+                policies="packages/" + adapter["file"] in source,
+                example=f"{EXAMPLE.name}/Program.cs" in source)
+
+
+def select_fixture(args, source=None):
+    """Default new Cohesive turns to the qualified fixture and reject conflicting replay switches."""
+    if args.arm != "cohesive":
+        if args.guides_only or args.legacy_fixture:
+            raise ValueError("Cohesive fixture switches require the cohesive arm")
+        return
+    if source is not None:
+        for name, enabled in fixture_flags(source).items():
+            if getattr(args, name) and not enabled:
+                raise ValueError(f"Archived fixture did not use --{name.replace('_', '-')}")
+            setattr(args, name, enabled)
+    elif not args.legacy_fixture:
+        args.package_guides = args.service_retention = args.observer = args.fixed_core = args.policies = True
+        args.example = not args.guides_only
+    if args.guides_only and (args.example or args.legacy_fixture or not args.package_guides):
+        raise ValueError("Guide-only selection conflicts with the requested fixture")
 
 
 def main():
@@ -439,12 +499,22 @@ def main():
     parser.add_argument("--observer", action="store_true", help="Use evaluator-owned native crash injection")
     parser.add_argument("--fixed-core", action="store_true", help="Author with the concurrent replay fix")
     parser.add_argument("--policies", action="store_true", help="Use the named ASP.NET policy adapter")
-    parser.add_argument("--example", action="store_true", help="Add the standalone durable echo example")
+    examples = parser.add_mutually_exclusive_group()
+    examples.add_argument("--example", action="store_true", help="Include runnable echo (Cohesive default)")
+    examples.add_argument("--guides-only", action="store_true", help="Omit echo from the current Cohesive fixture")
+    parser.add_argument("--legacy-fixture", action="store_true", help="Use explicitly selected historical Cohesive inputs")
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
     arm = args.arm
     claude = args.binary == Path("claude")
     output = args.output.resolve()
+    source = None
+    if args.grade_to and arm == "cohesive":
+        source = read_json(output / "stage/evidence/cohesive/checkpoint.json")["source"]
+    try:
+        select_fixture(args, source)
+    except ValueError as error:
+        parser.error(str(error))
     if args.matched_image and arm not in ARMS:
         parser.error("Only TypeScript trials use a matched Node image")
     if bool(args.temporal_image) != (arm == "conventional-typescript"):
@@ -460,21 +530,6 @@ def main():
     if (args.example or args.policies) and not args.fixed_core:
         parser.error("The example and policy adapter require the fixed core and package guides")
     if args.grade_to:
-        if arm == "cohesive":
-            source = read_json(output / "stage/evidence/cohesive/checkpoint.json")["source"]
-            adapter, = read_json(POLICIES / "dependency-manifest.json")["packages"]
-            if ("packages/" + adapter["file"] in source) != args.policies:
-                parser.error("Use the original policy adapter option for grading")
-            if (f"{EXAMPLE.name}/Program.cs" in source) != args.example:
-                parser.error("Use the original example option for grading")
-            core, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
-            if (f"packages/{core.name}" in source) != args.fixed_core:
-                parser.error("Use the original core option for grading")
-            package, = read_json(RETENTION / "dependency-manifest.json")["packages"]
-            if (f"packages/{package['file']}" in source) != args.service_retention:
-                parser.error("Use the original adapter option for grading")
-            if any(name.startswith("docs/") for name in source) != args.package_guides:
-                parser.error("Use the same package guide option for grading and authoring")
         evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary,
                  observer=args.observer, fixed_core=args.fixed_core, matched_image=args.matched_image, policies=args.policies)
         return
@@ -493,7 +548,10 @@ def main():
         if args.package_guides:
             expose_guides(output, example=args.example, **options)
         image = None
-    (stage / "task.md").write_text(observer_packet() if args.observer else packet(arm))
+    task_text = observer_packet() if args.observer else packet(arm)
+    if args.policies and not args.legacy_fixture:
+        task_text = caller_packet()
+    (stage / "task.md").write_text(task_text)
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
                        None, None, stage=stage, policy=POLICY, node_image=image,
                        dotnet_test_instructions=test_instructions(), claude=claude))
