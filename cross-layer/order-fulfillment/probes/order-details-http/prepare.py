@@ -206,12 +206,14 @@ def build_service(work, name, label, sdk):
         run("dotnet", "build", "--no-restore", *BUILD, cwd=folder)
 
 
-def adapters(work, sdk, spec):
-    """Swap only the PostgreSQL DLL in cloned services and record each variant."""
+def adapters(work, sdk, spec, *, instrument=None):
+    """Swap only the PostgreSQL DLL. Diagnostic hosts can instrument the exported control too."""
     copy = work / "adapter-source"
     study = spec.study
     if study.baseline:
         export_sdk(sdk, study.baseline, copy)
+        if instrument is not None:
+            instrument(copy)
         _, control, candidate = study.labels
         variants = ((candidate, study.revision, ""), (control, study.baseline, ""))
         manifest = "readers.json"

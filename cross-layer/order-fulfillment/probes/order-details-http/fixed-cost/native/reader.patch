@@ -1,0 +1,48 @@
+--- a/PostgresQueryRowsReader.cs
++++ b/PostgresQueryRowsReader.cs
+@@ -246,4 +246,5 @@
+         PostgresFactoredProjection? factor, PostgresSingletonProjection? singleton = null)
+     {
++        StageProbe.BeginBind();
+         var command = CreateCommand(reader.Definition.BindParameters(input), token, singleton?.ParameterCount);
+         var stream = writer.Begin();
+--- a/PostgresNpgsqlExecution.cs
++++ b/PostgresNpgsqlExecution.cs
+@@ -209,7 +209,9 @@
+         BindParameters(command, sourceCommand.Parameters, sourceCommand.ResultTypes, sourceCommand.PermitTemporalValues);
+ 
++        StageProbe.EndBind();
+         await using var reader = await command
+             .ExecuteReaderAsync(behavior, cancellationToken)
+             .ConfigureAwait(false);
++        var decodeStart = StageProbe.Start();
+         var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+         if (reader.FieldCount != expected)
+@@ -228,4 +230,5 @@
+             count++;
+         }
++        StageProbe.Decode.Record(decodeStart);
+     }
+ 
+--- a/PostgresNestedProjection.Streaming.cs
++++ b/PostgresNestedProjection.Streaming.cs
+@@ -178,4 +178,5 @@
+                 }
+             }
++            var orderStart = StageProbe.Start();
+             items.Sort((a, b) => string.CompareOrdinal(key(a), key(b)));
+             // Keep every occurrence intact until we know no conflict needs canonical assembly.
+@@ -199,4 +200,5 @@
+             }
+             token.ThrowIfCancellationRequested();
++            StageProbe.Order.Record(orderStart);
+             result = parent(first, items);
+             return true;
+--- a/PostgresNestedProjection.Json.cs
++++ b/PostgresNestedProjection.Json.cs
+@@ -200,4 +200,5 @@
+         PostgresWebJson? Finish(Row row, List<T> items, ReadOnlySpan<ulong> order)
+         {
++            using var timing = StageProbe.Json.Measure();
+             var parent = construct(row, [], 0);
+             var bytes = new ArrayBufferWriter<byte>(256 + Math.Min(items.Count, 4096) * 96);

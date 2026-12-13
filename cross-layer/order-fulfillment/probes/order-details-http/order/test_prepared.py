@@ -1,5 +1,6 @@
 """Check native verification without requiring a Docker daemon."""
 
+import runpy
 import unittest
 from dataclasses import replace
 from hashlib import sha256
@@ -20,6 +21,7 @@ from cohesive_evals.paired import TRIALS
 
 HERE = Path(__file__).resolve().parent
 PARTITION = HERE.parent / "partition"
+FIXED = HERE.parent / "fixed-cost/native"
 
 
 class PreparedChecks(unittest.TestCase):
@@ -184,7 +186,20 @@ class ArchivedComparison(unittest.TestCase):
                         self.assertEqual(host["version"], reference[control]["version"])
                         self.assertEqual(host["seed"], reference[control]["seed"])
                         lookup = host["before"]
-                        if label == "column_equality":
+                        if name == "buffered" and label != "conventional":
+                            baseline = (
+                                HERE.parent
+                                / "column/equality"
+                                / trial
+                                / "prepared.json"
+                            )
+                            self.assertEqual(
+                                lookup["sql"],
+                                read_json(baseline)["hosts"]["column_equality"][
+                                    "before"
+                                ]["sql"],
+                            )
+                        elif label == "column_equality":
                             self.assertIn(" = $1)", lookup["sql"])
                             self.assertIn(" = $2)", lookup["sql"])
                             self.assertNotIn("$2 COLLATE", lookup["sql"])
@@ -204,10 +219,44 @@ class ArchivedComparison(unittest.TestCase):
         for trial in TRIALS:
             plans = read_json(root / treatment / trial / "plans.json")
             scans = partition_scans(plans, study.lookups)
-            self.assertEqual(scans[control]["Node Type"], "Seq Scan")
+            if treatment == "buffered":
+                self.assertEqual(
+                    scans[control]["Index Cond"], scans[candidate]["Index Cond"]
+                )
+                self.assertEqual(scans[control]["Index Name"], "cohesive_orders_pkey")
+            else:
+                self.assertEqual(scans[control]["Node Type"], "Seq Scan")
             self.assertEqual(scans[candidate]["Index Name"], "cohesive_orders_pkey")
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
+
+    def test_buffered_comparisons(self):
+        """Verify fresh native timings against the unchanged lookup and guard evidence."""
+        self.check_native_comparisons(FIXED, "buffered")
+
+    def test_stage_profiles(self):
+        """Replay independent diagnostics and reject missed calls or altered timing code."""
+        probe = runpy.run_path(str(HERE.parent / "profile_stages.py"))
+        initial = read_json(FIXED / "before.json")
+        trials = [read_json(FIXED / name / "stages.json") for name in TRIALS]
+        expected = read_json(FIXED / "profile.json")
+        manifest = read_json(FIXED / "readers.json")
+        self.assertEqual(probe["summary"](initial, trials, manifest), expected)
+        with self.assertRaisesRegex(ValueError, "Wrong reader configuration"):
+            probe["paired"](trials, {})
+        baseline = read_json(FIXED / "buffered/first/prepared.json")["hosts"]
+        for record in [initial, *trials]:
+            for label, host in record["hosts"].items():
+                reference = baseline[label]
+                for key in ("seed", "version", "layout"):
+                    self.assertEqual(host[key], reference[key])
+                self.assertEqual(host["before"]["sql"], reference["before"]["sql"])
+        initial["samples"][0]["decode"]["calls"] -= 1
+        with self.assertRaisesRegex(ValueError, "Incomplete stage"):
+            probe["report"](initial)
+        trials[0]["probes"].clear()
+        with self.assertRaisesRegex(ValueError, "Instrumentation"):
+            probe["paired"](trials, manifest)
 
     def test_partition_comparisons(self):
         """Keep the earlier schema change reproducible from its own SDK commits."""

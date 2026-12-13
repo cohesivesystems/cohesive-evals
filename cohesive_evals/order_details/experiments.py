@@ -9,6 +9,7 @@ TUPLE = "ac68738e382bec15c1dbdc54b8ed12b1c35f4b43"
 COMPACT = "631a137a29934a606004a97283fd5f83ba140026"
 ALIGNED = "5067a6653fe349135beba517eef6d6499e5585ec"
 COLUMN_EQUALITY = "8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246"
+BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
@@ -385,6 +386,21 @@ REGISTRY = {
     "order": Experiment(
         PREPARED.extend(files=("order/compare_finish.py", "order/Finish")),
         replace(ORDER_STUDY, revision=COMPACT, baseline=TUPLE),
+    ),
+    "buffered": Experiment(
+        PREPARED,
+        replace(
+            ORDER_STUDY,
+            labels=("conventional", "column_equality", "buffered"),
+            lookups={
+                "conventional": CONVENTIONAL,
+                "column_equality": COLUMN_LOOKUP,
+                "buffered": COLUMN_LOOKUP,
+            },
+            plans=True,
+            revision=BUFFERED,
+            baseline=COLUMN_EQUALITY,
+        ),
     ),
     "equality": Experiment(
         PREPARED,

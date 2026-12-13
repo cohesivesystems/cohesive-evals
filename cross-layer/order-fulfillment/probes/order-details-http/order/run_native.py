@@ -44,6 +44,13 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--buffered",
+        dest="study",
+        action="store_const",
+        const="buffered",
+        help="Compare the original and single-pass buffered child decoders",
+    )
+    study.add_argument(
         "--equality",
         dest="study",
         action="store_const",

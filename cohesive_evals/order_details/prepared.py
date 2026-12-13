@@ -158,7 +158,7 @@ def checked_hosts(data, study):
 def check_hosts(out, hosts, engine, study):
     """Require matched fixtures and binaries, allowing only the selected treatment."""
     manifest = read_json(out / "readers.json")
-    _, control, candidate = study.labels
+    candidate = study.labels[-1]
     if tuple(hosts) != study.labels:
         raise ValueError("Unexpected reader labels")
     base = hosts[candidate]
@@ -186,6 +186,13 @@ def check_hosts(out, hosts, engine, study):
                 raise ValueError("Invalid result transfer")
     if study.plans and engine != "native":
         raise ValueError("Partition comparison requires native PostgreSQL")
+    check_readers(manifest, hosts, study)
+
+
+def check_readers(manifest, hosts, study):
+    """Require pinned SDKs with only the declared adapter and query differences."""
+    _, control, candidate = study.labels
+    base = hosts[candidate]
     expected = {
         label: {**reader, "adapterSha256": hosts[label]["binaries"][ADAPTER]}
         for label, reader in study.readers.items()

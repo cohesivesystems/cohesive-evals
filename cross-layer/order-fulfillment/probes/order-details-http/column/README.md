@@ -1,5 +1,7 @@
 # Native Order Details with column equality
 
+The [subsequent decoder study](../fixed-cost/native/README.md) keeps this query and compares two revisions of the buffered reader. The 4.2% gap below belongs to `8fd5bc5c` in the column comparison.
+
 **Column equality reduced eight-child latency by 18.7% and won all 36 rounds against forced `C`.** The gap to conventional C# narrowed from 27.6% to 4.2% without a schema change. At 512 children the remaining gaps were 1.0% for sequential IDs and 1.9% for random IDs.
 
 The [query change](https://github.com/cohesivesystems/cohesive/pull/686) leaves partition DDL alone. Schema preparation checks that mapped text columns have deterministic collations. Direct comparisons with parameters or literals can then use the column's own equality rules. Joins retain an explicit common collation. Ordering still requires separate evidence.

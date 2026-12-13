@@ -1,0 +1,34 @@
+--- a/OrderStore.cs
++++ b/OrderStore.cs
+@@ -45,4 +45,5 @@
+     public async Task<OrderDetailsView?> Details(string id)
+     {
++        StageProbe.BeginBind();
+         await using var command = database.CreateCommand("""
+             SELECT o.id,o.status,r.id,r.sku,r.quantity,i.available FROM orders o
+@@ -50,9 +51,14 @@
+             WHERE o.id=$1
+             """);
+-        command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();
++        command.Parameters.AddWithValue(id);
++        StageProbe.EndBind();
++        await using var reader = await command.ExecuteReaderAsync();
++        var decodeStart = StageProbe.Start();
+         if (!await reader.ReadAsync()) return null;
+         var status = reader.GetString(1); var rows = new List<ReservationView>();
+         do { if (!reader.IsDBNull(2)) rows.Add(new(reader.GetString(2), reader.GetString(3), reader.GetInt32(4), reader.GetInt32(5))); }
+         while (await reader.ReadAsync());
++        StageProbe.Decode.Record(decodeStart);
++        using var timing = StageProbe.Order.Measure();
+         return new(id, status, rows.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray());
+     }
+--- a/ReadResults.cs
++++ b/ReadResults.cs
+@@ -15,5 +15,7 @@
+         if (reservationCount > MaximumReservations)
+             return TooLarge();
++        var jsonStart = StageProbe.Start();
+         var bytes = JsonSerializer.SerializeToUtf8Bytes(value, Json);
++        StageProbe.Json.Record(jsonStart);
+         return bytes.Length > MaximumBytes
+             ? TooLarge()

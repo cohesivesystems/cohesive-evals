@@ -2,6 +2,8 @@
 
 **Empty-order allocations fell 77% and eight-row allocations fell 71%.** The main cost was creating the same 8,496-character SQL string for every call. Reusing it and binding a supported scalar at its compiled position removed 18,920 bytes from command construction. The HTTP measurements show no consistent speedup. Conventional C# remained faster on every fixture average.
 
+See the [native stage profiles](native/README.md) for the later prepared reader, including binding, decoding, ordering and JSON costs. The command measurements below describe an earlier implementation.
+
 ## Where the fixed cost went
 
 Median managed bytes per call from the [isolated stages](evidence/allocations/stages.json).
