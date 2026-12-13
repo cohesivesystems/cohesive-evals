@@ -23,6 +23,8 @@ DOTNET_ARMS = ("conventional", "cohesive")
 POLICY = replace(CALIBRATION, limit=100_000)
 EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
 POLICIES = DURABLE / "example-02"
+STORAGE = DURABLE / "shared-stock-02"
+CONCURRENCY = DURABLE / "concurrency-01"
 RETENTION = DURABLE / "retention-01"
 CORE_REPLAY = DURABLE / "observer-01/replay"
 SCHEDULER = read_json(DURABLE / "dependency-manifest.json")["schedulerImage"]
@@ -74,7 +76,20 @@ def apply_policies(work):
     shutil.copyfile(POLICIES / package["file"], work / "packages" / package["file"])
 
 
-def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=False, policies=False):
+def install_storage(work):
+    """Pin the published Storage build after verifying its published digest."""
+    manifest = read_json(STORAGE / "dependency-manifest.json")
+    package, = manifest["packages"]
+    source = STORAGE / package["file"]
+    if sha(source) != package["sha256"]:
+        raise ValueError("Storage package digest mismatch")
+    shutil.copyfile(source, work / "packages" / source.name)
+    overlay = STORAGE / "storage.patch"
+    subprocess.run(["git", "apply", "--include=src/*", str(overlay)], cwd=work, check=True)
+    return dict(storage=manifest, storagePatchSha256=sha(overlay))
+
+
+def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=False, policies=False, concurrency=False):
     """Require a cold locked build and export a blank database for the original G0 seed CLI."""
     work = output / "trees" / arm / "work"
     dotnet_inputs(arm, work, retention=retention)
@@ -88,6 +103,10 @@ def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=Fal
     if policies:
         previous, = (work / "packages").glob("Cohesive.Adapters.AspNet.*.nupkg")
         apply_policies(work)
+        previous.unlink()
+    if concurrency:
+        previous, = (work / "packages").glob("Cohesive.Storage.*.nupkg")
+        install_storage(work)
         previous.unlink()
     stage = output / "stage"
     folder = stage / "evidence" / arm
@@ -103,7 +122,7 @@ def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=Fal
     return stage
 
 
-def expose_guides(output, *, retention=False, observer=False, fixed_core=False, example=False, policies=False):
+def expose_guides(output, *, retention=False, observer=False, fixed_core=False, example=False, policies=False, concurrency=False):
     """Expose all pinned Cohesive package READMEs, rejecting any drift in the original inputs."""
     work = output / "trees/cohesive/work"
     seed = output / "stage/evidence/cohesive"
@@ -125,6 +144,10 @@ def expose_guides(output, *, retention=False, observer=False, fixed_core=False, 
         previous, = (key for key in expected if key.startswith("packages/Cohesive.Adapters.AspNet."))
         del expected[previous]
         expected.update(read_json(POLICIES / "source.json"))
+    if concurrency:
+        previous, = (key for key in expected if key.startswith("packages/Cohesive.Storage."))
+        del expected[previous]
+        expected.update(read_json(CONCURRENCY / "source.json"))
     if files(work) != expected or sha(original) != baseline["databaseSha256"]:
         raise ValueError("The discovery trial requires the original matched inputs")
     docs = work / "docs"
@@ -171,6 +194,21 @@ fulfillment.read for GET of a result. A writer may admit and replay but without 
 cannot poll. A reader may poll another caller's operation in the same scope. Missing permission
 must return 403 without disclosing a receipt or outcome or changing state, including on duplicates
 and conflicts. Keep these rules after restart. Do not implement authentication or test tokens.
+"""
+
+
+def concurrency_packet():
+    """Give new authors the independent contention contract without changing archived tasks."""
+    return caller_packet().replace("sequential independent intents", "concurrent independent intents").rstrip() + """
+
+Concurrency contract v1 (graded separately).
+Handle up to six simultaneous admissions with different request IDs and distinct draft orders
+sharing one SKU. Acknowledge each valid request, even when stock is scarce. Any serial ordering
+is acceptable. Reserve and submit exactly once for each order that fits. Otherwise return the
+retained HTTP 200 Rejected / InsufficientStock result and leave the order in Draft without a
+reservation or debit. Never oversell or fail an order because of contention. These rules apply
+across abrupt restarts after acknowledgment and after completion. Preserve every original receipt,
+result and conflict response on replay.
 """
 
 
@@ -346,7 +384,7 @@ def replay_observer(work, stage, *, core_replay=False, capacity_only=False):
 
 
 def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False,
-                 legacy_tests=False, policies=False):
+                 legacy_tests=False, policies=False, concurrency=False):
     """Use the shared crash oracle on clean PostgreSQL and scheduler instances for every case."""
     import recovery
 
@@ -359,7 +397,10 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
             return dict(kind="build", detail=(build.stdout + build.stderr)[-3200:])
         if tests:
             return run_recovery_tests(host, work, folder, digest, legacy=legacy_tests)
-        evidence = install_observer(host, core_replay=core_replay, policies=policies) if observer else {}
+        evidence = {}
+        if observer:
+            lock = STORAGE / "storage.patch" if concurrency else None
+            evidence = install_observer(host, core_replay=core_replay, policies=policies, lock_patch=lock)
         if "kind" in evidence:
             return evidence
         points = ["capacity"] if capacity_only else [*recovery.protocol.POINTS, "capacity"]
@@ -436,9 +477,15 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         raise ValueError("Exec server differs from dispatch")
     if arm in ARMS and (matched_image or binary == Path("claude")):
         verify_matched_fixture(arm, dispatch, claude=binary == Path("claude"))
-    caller_grade = None
+    concurrency = policies and fixture_flags(dispatch["source"])["concurrency"]
+    concurrency_grade = caller_grade = None
     tasks = (observer_packet(),) if observer else (packet(arm), packet(arm, legacy=True))
-    if policies and dispatch["packet"].startswith(POLICY.prompt(caller_packet())):
+    if concurrency:
+        from caller_audit import audit as caller_grade
+        from concurrency_audit import audit as concurrency_grade
+
+        tasks = (concurrency_packet(),)
+    elif policies and dispatch["packet"].startswith(POLICY.prompt(caller_packet())):
         from caller_audit import audit as caller_grade
 
         tasks = (caller_packet(),)
@@ -450,11 +497,12 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         # Historical packets did not declare an entry point. Keep their original invocation.
         legacy_tests = legacy_test_packet(dispatch["packet"])
         grader = partial(dotnet_grade, arm=arm, stage=stage, observer=observer,
-                         core_replay=fixed_core, legacy_tests=legacy_tests, policies=policies)
+                         core_replay=fixed_core, legacy_tests=legacy_tests, policies=policies, concurrency=concurrency)
     else:
         grader = partial(grade, temporal_image=temporal_image, native=True)
     assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY,
-           sdk=SDK if dotnet else None, native_audit=audit, caller_audit=caller_grade)
+           sdk=SDK if dotnet else None, native_audit=audit, caller_audit=caller_grade,
+           concurrency_audit=concurrency_grade)
 
 
 def fixture_flags(source):
@@ -463,7 +511,9 @@ def fixture_flags(source):
     retention, = read_json(RETENTION / "dependency-manifest.json")["packages"]
     core, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
     entry = read_json(DURABLE / "observer-01/source.json")
-    return dict(package_guides=any(name.startswith("docs/") for name in source),
+    storage, = read_json(STORAGE / "dependency-manifest.json")["packages"]
+    return dict(concurrency=source.get("packages/" + storage["file"]) == storage["sha256"],
+                package_guides=any(name.startswith("docs/") for name in source),
                 service_retention="packages/" + retention["file"] in source,
                 observer=all(source.get(key) == digest for key, digest in entry.items()),
                 fixed_core=f"packages/{core.name}" in source,
@@ -473,6 +523,7 @@ def fixture_flags(source):
 
 def select_fixture(args, source=None):
     """Default new Cohesive turns to the qualified fixture and reject conflicting replay switches."""
+    args.concurrency = False
     if args.arm != "cohesive":
         if args.guides_only or args.legacy_fixture:
             raise ValueError("Cohesive fixture switches require the cohesive arm")
@@ -485,6 +536,7 @@ def select_fixture(args, source=None):
     elif not args.legacy_fixture:
         args.package_guides = args.service_retention = args.observer = args.fixed_core = args.policies = True
         args.example = not args.guides_only
+        args.concurrency = True
     if args.guides_only and (args.example or args.legacy_fixture or not args.package_guides):
         raise ValueError("Guide-only selection conflicts with the requested fixture")
 
@@ -547,14 +599,15 @@ def main():
                     or checkpoint["databaseSha256"] != baseline["databaseSha256"]):
                 raise ValueError("Wrong starting fixture for the matched comparison")
     else:
-        options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core, policies=args.policies)
+        options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core,
+                       policies=args.policies, concurrency=args.concurrency)
         stage = dotnet_stage(arm, output, **options)
         if args.package_guides:
             expose_guides(output, example=args.example, **options)
         image = None
     task_text = observer_packet() if args.observer else packet(arm)
     if args.policies and not args.legacy_fixture:
-        task_text = caller_packet()
+        task_text = concurrency_packet() if args.concurrency else caller_packet()
     (stage / "task.md").write_text(task_text)
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
                        None, None, stage=stage, policy=POLICY, node_image=image,

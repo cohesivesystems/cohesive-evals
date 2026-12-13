@@ -32,7 +32,8 @@ def restore(root, arm, dispatch, patch):
     if arm in DOTNET_ARMS:
         flags = fixture_flags(dispatch["source"]) if arm == "cohesive" else {}
         options = dict(retention=flags.get("service_retention", False), observer=flags.get("observer", False),
-                       fixed_core=flags.get("fixed_core", False), policies=flags.get("policies", False))
+                       fixed_core=flags.get("fixed_core", False), policies=flags.get("policies", False),
+                       concurrency=flags.get("concurrency", False))
         stage = dotnet_stage(arm, root, **options)
         if flags.get("package_guides"):
             expose_guides(root, example=flags["example"], **options)

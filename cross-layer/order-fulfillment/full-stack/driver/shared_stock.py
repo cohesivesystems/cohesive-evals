@@ -3,33 +3,19 @@ import argparse
 from itertools import product
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
 from matched_durability import (
     DLL, DURABLE, OBSERVER_RUNTIME, POLICIES, SCHEDULER, SDK, TEST_BUILD, TEST_RUN, carried_database, command,
-    compiled_host, dotnet_grade, durable_task_scheduler, install_observer, read_json, record, sha,
+    STORAGE, install_storage, compiled_host, dotnet_grade, durable_task_scheduler, install_observer, read_json, record, sha,
 )
 from native_history import HUB, recovery, restore
 
 SOURCE = POLICIES / "guides-claude1"
 REPORT = DURABLE / "shared-stock-01"
-REFRESH = DURABLE / "shared-stock-02"
+REFRESH = STORAGE
 COUNT = 12
-
-
-def install_storage(work):
-    """Pin the diagnostic Storage build after verifying its published digest."""
-    manifest = read_json(REFRESH / "dependency-manifest.json")
-    package, = manifest["packages"]
-    source = REFRESH / package["file"]
-    if sha(source) != package["sha256"]:
-        raise ValueError("Storage package digest mismatch")
-    shutil.copyfile(source, work / "packages" / source.name)
-    overlay = REFRESH / "storage.patch"
-    subprocess.run(["git", "apply", "--include=src/*", str(overlay)], cwd=work, check=True)
-    return dict(storage=manifest, storagePatchSha256=sha(overlay))
 
 
 def fixture(root, *, submitted=False):

@@ -6,7 +6,7 @@ For matched durability trials, see the [recovery test command and replay evidenc
 
 See the [runnable example comparison](../../durability/example-01) for paired shell telemetry, setup failures, task outcomes and instructions for `--example`.
 
-The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. New matched Cohesive turns include the named policy adapter, package guides, fixed core, observer and runnable example by default. Use `--guides-only` to omit just the example. To reproduce an earlier authoring command, add `--legacy-fixture` to its historical flags. Grading an existing output infers the original fixture from its manifest.
+The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. New matched Cohesive turns include the named policy adapter, bounded Storage retry package, package guides, fixed core, observer and runnable example by default. Use `--guides-only` to omit just the example. To reproduce an earlier authoring command, add `--legacy-fixture` to its historical flags. Grading an existing output infers the original fixture from its manifest.
 
 ```sh
 # New output directory. The first invocation spends one author turn.
@@ -14,7 +14,7 @@ python3.13 matched_durability.py cohesive "$provider" "$out"
 python3.13 matched_durability.py cohesive "$provider" "$out" --grade-to "$out/evidence"
 ```
 
-[Caller contract v1](../../durability/callers-01) varies trusted read and write grants in a separate host. The [shared-stock investigation](../../durability/shared-stock-01) and its [Storage rerun](../../durability/shared-stock-02) exercise overlapping admissions separately from the sequential contract.
+[Caller contract v1](../../durability/callers-01) varies trusted read and write grants in a separate host. The [shared-stock investigation](../../durability/shared-stock-01) and its [Storage rerun](../../durability/shared-stock-02) exercise overlapping admissions under the earlier sequential contract. [Concurrency contract v1](../../durability/concurrency-01) now adds simultaneous independent admissions with ample and scarce inventory to new matched Cohesive turns. Earlier task packets retain their original grades.
 
 ### Matched durability task versions
 
@@ -31,6 +31,7 @@ grader accepts archived v1 tasks for replay. Keep v2 author results separate fro
 - `grade.json` holds the independent HTTP and recovery cases.
 - `tests.json` holds the participant suite result.
 - `callers.json` records the independent authorization grade for new Cohesive caller-contract turns.
+- `concurrency.json` records the separate ample and scarce inventory cases, receipts, outcomes and ledgers.
 - `native.json` links to the same patch and dispatch by SHA-256. It contains fresh fulfillment and compensation observations, each with its own scheduler and database. These probes use no model calls.
 
 The native compliance field is `passed` when both paths have a completed workflow with multiple distinct completed activity requests. A completed workflow with zero or one activity on either path gives `failed`. Otherwise the verdict is `unverified`. Check the individual case kinds for setup errors, failed business assertions or missing, ambiguous or incomplete history. A build failure also leaves compliance unverified. An HTTP pass alone cannot establish native execution. The diagnostic does not identify which mutation ran in each activity.
