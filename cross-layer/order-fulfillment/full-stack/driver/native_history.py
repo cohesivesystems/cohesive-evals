@@ -9,15 +9,15 @@ import time
 
 from author_typescript import NODE, POSTGRES_ENV, temporal_service
 from matched_durability import (
-    ARMS, DOTNET, DOTNET_ARMS, DURABLE, PILOT, SCHEDULER, SDK, carried_database, command, compiled_host,
-    dotnet_stage, durable_task_scheduler, expose_guides, files, fixture_flags, read_json, record, sha, stage_inputs,
+    ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, TEMPORAL_NET, DURABLE, HUB, PILOT, SDK, carried_database,
+    command, compiled_host, dotnet_engine, dotnet_environment,
+    dotnet_stage, expose_guides, files, fixture_flags, read_json, record, sha, stage_inputs,
 )
 
 sys.path.insert(0, str(PILOT))
 import recovery
 
 REPORT = DURABLE / "native-history-01"
-HUB = "Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"
 
 
 def archive(provider, arm):
@@ -43,7 +43,7 @@ def restore(root, arm, dispatch, patch):
     folder = stage / "evidence" / arm
     digest = read_json(folder / "checkpoint.json")["databaseSha256"]
     # Conventional .NET exports a fresh empty pg_dump with a new archive timestamp.
-    if arm != "conventional" and digest != dispatch["databaseSha256"]:
+    if arm not in ("conventional", TEMPORAL_NET) and digest != dispatch["databaseSha256"]:
         raise ValueError("Database differs from dispatch")
     if dispatch["arm"] != arm or files(work) != dispatch["source"]:
         raise ValueError("Source differs from dispatch")
@@ -197,7 +197,7 @@ def observe(host, db, arm, scheduler, work, compensate):
 
     def history():
         """Read the native service independently of the public receipt and application state."""
-        if dotnet:
+        if arm in DURABLE_TASK_ARMS:
             return durable_runs(host, work / "packages")
         if scheduler:
             return temporal_runs(scheduler)
@@ -268,8 +268,8 @@ def audit(work, dispatch, stage):
 def candidate_host(work, dispatch):
     """Build the dispatched runtime in an isolated container with its engine connection settings."""
     dotnet = dispatch["arm"] in DOTNET_ARMS
-    env = dict(ConnectionStrings__Scheduler=HUB) if dotnet else dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
-    if dispatch.get("temporalImage"):
+    env = dotnet_environment(dispatch["arm"]) if dotnet else dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
+    if not dotnet and dispatch.get("temporalImage"):
         env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
     return compiled_host(work, image=SDK if dotnet else dispatch["authorImage"], environment=env,
                          runtime=DOTNET if dotnet else NODE)
@@ -278,7 +278,7 @@ def candidate_host(work, dispatch):
 def scheduler_for(host, dispatch):
     """Provision the service for one case, leaving Postgres-backed engines self-contained."""
     if dispatch["arm"] in DOTNET_ARMS:
-        return durable_task_scheduler(SCHEDULER, participant=host)
+        return dotnet_engine(host, dispatch["arm"])
     return temporal_service(host, dispatch.get("temporalImage"))
 
 
@@ -312,7 +312,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("provider", choices=["gpt", "claude"])
     parser.add_argument("output", type=Path)
-    parser.add_argument("arms", nargs="+", choices=[*DOTNET_ARMS, *ARMS])
+    parser.add_argument("arms", nargs="+", choices=[*DURABLE_TASK_ARMS, *ARMS])
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     for arm in args.arms:

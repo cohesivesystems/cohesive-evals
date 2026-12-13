@@ -3,7 +3,7 @@ from unittest.mock import patch
 import unittest
 
 from native_history import (
-    ARMS, DOTNET_ARMS, REPORT, archive, audit, classify, compliance, read_json, sha, temporal_runs,
+    ARMS, DURABLE_TASK_ARMS, REPORT, archive, audit, classify, compliance, read_json, sha, temporal_runs,
 )
 
 
@@ -94,7 +94,7 @@ class NativeHistoryTests(unittest.TestCase):
     def test_archive(self):
         """Recompute both case labels and verify command outcomes and committed business state."""
         for provider in ("gpt", "claude"):
-            for arm in (*DOTNET_ARMS, *ARMS):
+            for arm in (*DURABLE_TASK_ARMS, *ARMS):
                 with self.subTest(provider=provider, arm=arm):
                     source = archive(provider, arm)
                     report = read_json(REPORT / provider / f"{arm}.json")

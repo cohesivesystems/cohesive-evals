@@ -1,12 +1,13 @@
-"""Reconcile the five-stack durability preview from frozen sessions without new model calls."""
+"""Reconcile the matched durability comparisons from frozen sessions without new model calls."""
 from hashlib import sha256
-from statistics import median
+from statistics import mean, median
 from zipfile import ZipFile
 
 from budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
-    ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, concurrency_packet, observer_packet, packet,
+    ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, TEMPORAL_IMAGE, TEMPORAL_NET,
+    concurrency_packet, observer_packet, packet, test_instructions,
 )
 from shell_activity import activity
 from native_history import REPORT, archive, classify, compliance, recovery
@@ -21,6 +22,13 @@ STACKS = {
     "effect": "Effect",
     "alchemy": "Alchemy Domain",
 }
+SIX_STACKS = {
+    **STACKS,
+    "conventional": "Conventional .NET (Durable Task)",
+    "conventional-typescript": "Temporal TypeScript",
+    TEMPORAL_NET: "Temporal .NET",
+}
+EXTENDED = DURABLE / "concurrency-04"
 PROVIDERS = {"claude": "Claude", "gpt": "GPT"}
 
 
@@ -308,6 +316,21 @@ def table(rows):
 
 def concurrency_dispatch(arm, provider, folder):
     """Reconstruct the expected packet and input hashes from the preceding qualified turn."""
+    if arm == TEMPORAL_NET:
+        # Start from the exact C# packet and inputs, including the controller suffix.
+        expected = concurrency_dispatch("conventional", provider, folder)
+        expected.update(arm=arm, temporalImage=TEMPORAL_IMAGE)
+        expected["packet"] = expected["packet"].replace(
+            POLICY.prompt(concurrency_packet("conventional")), POLICY.prompt(concurrency_packet(arm))
+        ).replace(test_instructions(), test_instructions(arm))
+        reference = DURABLE / "reference" / arm
+        source = {k: v for k, v in expected["source"].items() if not k.startswith("packages/")}
+        source.update(read_json(reference / "packages.json"))
+        for filename in ("Fulfillment.Application.csproj", "packages.lock.json"):
+            overlay = filename + ".overlay" if filename.endswith(".csproj") else filename
+            source["src/Fulfillment.Application/" + filename] = sha(reference / overlay)
+        expected["source"] = source
+        return expected
     baseline = POLICIES / f"example-{provider}1" if arm == "cohesive" else folder_for(arm, provider, 2)
     expected = read_json(baseline / "dispatch.json")
     previous = observer_packet() if arm == "cohesive" else packet(arm, legacy=True)
@@ -393,14 +416,21 @@ def budget_landmarks(path):
     return first
 
 
-def repeated_contention():
+def repeated_contention(*, extended=False):
     """Join first-turn replays and two new turns per pairing without changing the preview."""
     rows = []
-    for arm in STACKS:
+    for arm in (SIX_STACKS if extended else STACKS):
         for provider in PROVIDERS:
             for turn in (1, 2, 3):
-                folder = PREVIEW / arm / provider if turn == 1 else REPEATS / arm / f"{provider}{turn}"
-                history = REPEATS / arm / f"{provider}1.json" if turn == 1 else folder / "native.json"
+                if arm == TEMPORAL_NET:
+                    folder = EXTENDED / arm / f"{provider}{turn}"
+                    history = folder / "native.json"
+                elif turn == 1:
+                    folder = PREVIEW / arm / provider
+                    history = REPEATS / arm / f"{provider}1.json"
+                else:
+                    folder = REPEATS / arm / f"{provider}{turn}"
+                    history = folder / "native.json"
                 row = contention_trial(arm, provider, folder)
                 native = read_json(history)
                 cases = native.get("cases", {})
@@ -422,14 +452,15 @@ def repeated_contention():
     return rows
 
 
-def repeated_table(rows):
+def repeated_table(rows, *, extended=False):
     """Link each score to evidence and show pass counts for the same three submissions."""
-    lines = ["# Concurrent admissions across 30 turns", "",
+    stacks = SIX_STACKS if extended else STACKS
+    lines = [f"# Concurrent admissions across {len(rows)} turns", "",
              "Counts are passes out of three. Joint requires concurrency, recovery and native effects on "
              "the same turn. The submitted suite and Cohesive caller checks are separate. See the [notes](README.md).",
              "", "| Stack | Model | Concurrent | Recovery | Native effects | Joint | Suite | Median charged |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
-    for arm, stack in STACKS.items():
+    for arm, stack in stacks.items():
         for provider, model in PROVIDERS.items():
             group = [r for r in rows if (r["arm"], r["provider"]) == (arm, provider)]
             concurrent = sum(r["concurrency"] == "passed" for r in group)
@@ -439,6 +470,21 @@ def repeated_table(rows):
             suite = sum(r["suite"] == "passed" for r in group)
             lines.append(f'| {stack} | {model} | {concurrent} | {recovered} | {native} | {joint} | {suite} '
                          f'| {median(r["charged"] for r in group):,} |')
+    if extended:
+        lines.extend(["", "## Token use", "",
+                      "Means are per submission, rounded to whole tokens. Each stack has three turns per model. "
+                      "Charged tokens include uncached input and output. The last usage update can exceed the limit.",
+                      "", "| Stack | Claude mean | GPT mean | Mean input charged | Mean output | Mean charged | Cutoffs |",
+                      "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+        for arm, stack in stacks.items():
+            group = [r for r in rows if r["arm"] == arm]
+            claude, gpt = [mean(r["charged"] for r in group if r["provider"] == provider)
+                           for provider in ("claude", "gpt")]
+            uncached = mean(r["budget"]["uncachedInput"] for r in group)
+            output = mean(r["budget"]["output"] for r in group)
+            cutoffs = sum(r["stop"] == "token-budget" for r in group)
+            lines.append(f"| {stack} | {claude:,.0f} | {gpt:,.0f} | {uncached:,.0f} | {output:,.0f} "
+                         f"| {uncached + output:,.0f} | {cutoffs}/{len(group)} |")
     lines.extend(["", "## Individual trials", "",
                   "| Stack | Author | Ample | Scarce | Recovery | Activity count | Native effects | Suite | Callers | Stop | Charged |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: |"])
@@ -446,7 +492,7 @@ def repeated_table(rows):
         path = "../" + row["session"]
         ample, scarce = (row["inventory"] + [row["concurrency"]] * 2)[:2]
         caller = f'[{row["callers"]}]({path}/callers.json)' if "callers" in row else "—"
-        lines.append(f'| {STACKS[row["arm"]]} | [{PROVIDERS[row["provider"]]} {row["turn"]}]({path}/submission.patch) '
+        lines.append(f'| {stacks[row["arm"]]} | [{PROVIDERS[row["provider"]]} {row["turn"]}]({path}/submission.patch) '
                      f'| [{ample}]({path}/concurrency.json) | [{scarce}]({path}/concurrency.json) '
                      f'| [{row["recovery"]["kind"]}]({path}/grade.json) | {row["activityOnly"]} '
                      f'| [{row["native"]}](../{row["nativePath"]}) | [{row["suite"]}]({path}/tests.json) '
@@ -468,3 +514,6 @@ if __name__ == "__main__":
     repeats = repeated_contention()
     dump(REPEATS / "sessions.json", repeats)
     (REPEATS / "results.md").write_text(repeated_table(repeats))
+    expanded = repeated_contention(extended=True)
+    dump(EXTENDED / "sessions.json", expanded)
+    (EXTENDED / "results.md").write_text(repeated_table(expanded, extended=True))

@@ -1,4 +1,4 @@
-"""Run a new, equally metered G0 native authoring rehearsal across all five conditions."""
+"""Run a new, equally metered G0 native authoring rehearsal across all six conditions."""
 import argparse
 import asyncio
 from dataclasses import replace
@@ -11,6 +11,7 @@ import sys
 import tempfile
 import zipfile
 
+from author_session import temporal_service
 from author_database import carried_database, seed_for
 from author_typescript import ARMS, CALIBRATION, ROOT, assess, author, files, read_json, record, sha
 from grade_release import DLL, DOTNET, command, compiled_host
@@ -19,7 +20,11 @@ from participant import PROJECT, SDK, stage_packages
 from cohesive_evals.runtime import durable_task_scheduler
 
 DURABLE = PILOT.parent
-DOTNET_ARMS = ("conventional", "cohesive")
+DURABLE_TASK_ARMS = ("conventional", "cohesive")
+TEMPORAL_NET = "temporal-dotnet"
+HUB = "Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"
+DOTNET_ARMS = (*DURABLE_TASK_ARMS, TEMPORAL_NET)
+TEMPORAL_IMAGE = read_json(DURABLE / "matched-01/conventional-typescript/dispatch.json")["temporalImage"]
 POLICY = replace(CALIBRATION, limit=100_000)
 EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
 POLICIES = DURABLE / "example-02"
@@ -32,7 +37,7 @@ SCHEDULER = read_json(DURABLE / "dependency-manifest.json")["schedulerImage"]
 
 def dotnet_inputs(arm, work, *, retention=False):
     """Stage the pilot dependency pins, optionally replacing just the durable adapter."""
-    base = ROOT / "conditions" / arm
+    base = ROOT / "conditions" / ("conventional" if arm == TEMPORAL_NET else arm)
     work.mkdir(parents=True)
     for filename in ("global.json", "Directory.Build.props", "CONTRACT.md", "schemas.json"):
         shutil.copyfile(base / filename, work / filename)
@@ -43,7 +48,7 @@ def dotnet_inputs(arm, work, *, retention=False):
         subprocess.run(["git", "apply", f"--include={PROJECT}/{csproj}", f"--include={PROJECT}/packages.lock.json",
                         str(DURABLE / "pilot/cohesive/baseline.patch")], cwd=work, check=True)
     else:
-        reference = DURABLE / "reference/conventional"
+        reference = DURABLE / "reference" / arm
         shutil.copyfile(reference / (csproj + ".overlay"), project / csproj)
         shutil.copyfile(reference / "packages.lock.json", project / "packages.lock.json")
     pinned = base / "packages"
@@ -118,7 +123,8 @@ def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=Fal
         with carried_database(host, *seed_for("conventional")) as db, archive.open("xb") as stream:
             subprocess.run(["docker", "exec", db, "pg_dump", "-U", "postgres", "-Fc", "postgres"],
                            stdout=stream, check=True)
-    record(folder / "checkpoint.json", dict(source=files(work), databaseSha256=sha(archive), schedulerImage=SCHEDULER))
+    engine = dict(temporalImage=TEMPORAL_IMAGE) if arm == TEMPORAL_NET else dict(schedulerImage=SCHEDULER)
+    record(folder / "checkpoint.json", dict(source=files(work), databaseSha256=sha(archive), **engine))
     return stage
 
 
@@ -245,8 +251,12 @@ def original_packet(arm):
     integration = ("the native Cohesive Durable Task process interpreter and accepted process APIs"
                    if arm == "cohesive" else "a conventional Durable Task orchestrator and activities")
     source = task("effect")
-    return source[:source.index("Use Effect Workflow")] + f"""Use {integration} with Microsoft Durable Task 1.25.0.
-The local scheduler connection string is in ConnectionStrings__Scheduler and survives host kills.
+    engine = (f"Use {integration} with Microsoft Durable Task 1.25.0.\n"
+              "The local scheduler connection string is in ConnectionStrings__Scheduler and survives host kills.")
+    if arm == TEMPORAL_NET:
+        engine = ("Use Temporal .NET workflows and activities with Temporalio 1.23.0.\n"
+                  "The local Temporal service is in TEMPORAL_ADDRESS with namespace default and survives host kills.")
+    return source[:source.index("Use Effect Workflow")] + engine + """
 Keep the existing --seed command on a fresh database with FULFILLMENT_SETUP=1. Initialize schema
 automatically. The database provided for authoring is empty. Run the API and worker together via the
 existing Fulfillment.Application entry point. The offline feed contains the application dependencies.
@@ -260,8 +270,10 @@ TEST_TIMEOUT = 300
 TEST_HEADER = "Recovery test contract v1"
 
 
-def test_instructions():
+def test_instructions(arm=None):
     """Describe the exact .NET commands and disposable services provided to the submitted suite."""
+    engine = ("Temporal service in\nTEMPORAL_ADDRESS" if arm == TEMPORAL_NET
+              else "Durable Task hub in\nConnectionStrings__Scheduler")
     return f"""
 
 {TEST_HEADER}
@@ -272,22 +284,35 @@ The grader builds the production application first. From the workspace root it t
 
 Accept the absolute path to the built application DLL as the sole argument. Run your recovery
 assertions by default. Start and stop the application yourself. The test process receives a fresh
-empty PostgreSQL database in ConnectionStrings__Orders and a fresh Durable Task hub in
-ConnectionStrings__Scheduler. The evaluator does not seed data or inject faults in your suite.
+empty PostgreSQL database in ConnectionStrings__Orders and a fresh {engine}. The evaluator does not seed data or inject faults in your suite.
 Use the offline feed. Exit zero on success and nonzero on failure within {TEST_TIMEOUT} seconds.
 """
 
 
-def legacy_test_packet(text):
+def legacy_test_packet(text, arm=None):
     """Recognize the pre-contract packet and reject unfamiliar test instructions before grading."""
     if "Recovery test contract " not in text:
         return True
-    if test_instructions() not in text:
+    if test_instructions(arm) not in text:
         raise ValueError("Recovery test instructions differ from dispatch")
     return False
 
 
-def run_recovery_tests(host, work, folder, digest, *, legacy=False):
+def dotnet_environment(arm):
+    """Match the isolated author's service endpoint for all .NET evaluations."""
+    if arm == TEMPORAL_NET:
+        return dict(TEMPORAL_ADDRESS="127.0.0.1:7233")
+    return dict(ConnectionStrings__Scheduler=HUB)
+
+
+def dotnet_engine(host, arm):
+    """Start a fresh service for this .NET condition in the participant network namespace."""
+    if arm == TEMPORAL_NET:
+        return temporal_service(host, TEMPORAL_IMAGE)
+    return durable_task_scheduler(SCHEDULER, participant=host)
+
+
+def run_recovery_tests(host, work, folder, digest, *, legacy=False, arm="conventional"):
     """Run the declared test entry point once, preserving the original command for old packets."""
     if not (work / TEST_PROJECT).is_file():
         return dict(kind="ungraded", detail="No Fulfillment.RecoveryTests project in submission")
@@ -304,7 +329,7 @@ def run_recovery_tests(host, work, folder, digest, *, legacy=False):
                         output=(build.stdout + build.stderr)[-4000:])
         args = (*TEST_RUN, dll)
     with (carried_database(host, folder / "database.dump", digest),
-          durable_task_scheduler(SCHEDULER, participant=host)):
+          dotnet_engine(host, arm)):
         try:
             result = command(host, *args, check=False, timeout=TEST_TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -391,13 +416,13 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
 
     folder = stage / "evidence" / arm
     digest = read_json(folder / "checkpoint.json")["databaseSha256"]
-    env = dict(ConnectionStrings__Scheduler="Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None")
+    env = dotnet_environment(arm)
     records = []
     with compiled_host(work, image=image, environment=env) as (host, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-3200:])
         if tests:
-            return run_recovery_tests(host, work, folder, digest, legacy=legacy_tests)
+            return run_recovery_tests(host, work, folder, digest, legacy=legacy_tests, arm=arm)
         evidence = {}
         if observer:
             lock = STORAGE / "storage.patch" if concurrency else None
@@ -408,7 +433,7 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
         for point in points:
             observation = dict(dotnet=arm, point=point)
             with (carried_database(host, folder / "database.dump", digest) as db,
-                  durable_task_scheduler(SCHEDULER, participant=host)):
+                  dotnet_engine(host, arm)):
                 seed = dict(orders=[dict(id=key, status="Submitted" if key == "a" and point == "after-release"
                                          else "Draft") for key in ("a", "b", "c", "untouched")],
                             inventory=[dict(sku="stock", available=5), dict(sku="untouched", available=9)],
@@ -502,7 +527,7 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
     dotnet = arm in DOTNET_ARMS
     if dotnet:
         # Historical packets did not declare an entry point. Keep their original invocation.
-        legacy_tests = legacy_test_packet(dispatch["packet"])
+        legacy_tests = legacy_test_packet(dispatch["packet"], arm)
         grader = partial(dotnet_grade, arm=arm, stage=stage, observer=observer,
                          core_replay=fixed_core, legacy_tests=legacy_tests, policies=policies, concurrency=concurrency)
     else:
@@ -580,7 +605,11 @@ def main():
         parser.error(str(error))
     if args.matched_image and arm not in ARMS:
         parser.error("Only TypeScript trials use a matched Node image")
-    if bool(args.temporal_image) != (arm == "conventional-typescript"):
+    if arm == TEMPORAL_NET:
+        if args.temporal_image and args.temporal_image != TEMPORAL_IMAGE:
+            parser.error("Temporal .NET requires the pinned Temporal image")
+        args.temporal_image = TEMPORAL_IMAGE
+    elif bool(args.temporal_image) != (arm == "conventional-typescript"):
         parser.error("Only the Temporal condition requires --temporal-image")
     if args.package_guides and arm != "cohesive":
         parser.error("Package guide replay requires the matched Cohesive fixture")
@@ -618,7 +647,7 @@ def main():
     (stage / "task.md").write_text(task_text)
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
                        None, None, stage=stage, policy=POLICY, node_image=image,
-                       dotnet_test_instructions=test_instructions(), claude=claude))
+                       dotnet_test_instructions=test_instructions(arm), claude=claude))
 
 
 if __name__ == "__main__":

@@ -410,7 +410,11 @@ class RepeatTests(unittest.TestCase):
         self.assertEqual((root / "results.md").read_text(), matched_report.repeated_table(rows))
         self.assertEqual([(r["arm"], r["provider"], r["turn"]) for r in rows],
                          list(product(matched_report.STACKS, matched_report.PROVIDERS, (1, 2, 3))))
-        for row in rows:
+        expanded = read_json(matched_report.EXTENDED / "sessions.json")
+        self.assertEqual(expanded[:len(rows)], rows)
+        self.assertEqual([(r["arm"], r["provider"], r["turn"]) for r in expanded],
+                         list(product(matched_report.SIX_STACKS, matched_report.PROVIDERS, (1, 2, 3))))
+        for row in expanded:
             with self.subTest(session=row["session"]):
                 folder = driver.DURABLE / row["session"]
                 if row["native"] == "passed":

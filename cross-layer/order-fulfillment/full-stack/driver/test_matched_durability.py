@@ -17,8 +17,9 @@ import native_history
 import matched_report
 from author_typescript import Meter, token_updates
 from matched_durability import (
-    ARMS, DOTNET, DOTNET_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
-    TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, apply_policies, files, legacy_test_packet, observer_packet, packet,
+    ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
+    TEMPORAL_IMAGE, TEMPORAL_NET, TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, apply_policies,
+    dotnet_environment, files, legacy_test_packet, observer_packet, packet,
     prepare_observer, read_json, replay_observer, run_recovery_tests, sha, test_instructions as recovery_instructions,
     evaluate, record, verify_matched_fixture,
 )
@@ -104,6 +105,45 @@ class RecoveryContractTests(unittest.TestCase):
 class MatchedTests(unittest.TestCase):
     """Check the five independent starting points and their frozen, possibly incomplete, turns."""
 
+    def test_temporal_dotnet_services(self):
+        """Use the Temporal server with the .NET runtime, CLI seed convention and test command."""
+        instructions = recovery_instructions(TEMPORAL_NET)
+        self.assertNotIn("ConnectionStrings__Scheduler", instructions)
+        self.assertIn("TEMPORAL_ADDRESS", instructions)
+        self.assertFalse(legacy_test_packet(instructions, TEMPORAL_NET))
+        with self.assertRaises(ValueError):
+            legacy_test_packet(recovery_instructions(), TEMPORAL_NET)
+        dispatch = dict(arm=TEMPORAL_NET, temporalImage=TEMPORAL_IMAGE)
+        with (patch("native_history.compiled_host") as build,
+              patch("matched_durability.temporal_service") as temporal,
+              patch("matched_durability.durable_task_scheduler") as durable):
+            native_history.candidate_host(Path("work"), dispatch)
+            self.assertEqual(build.call_args.kwargs["environment"], {"TEMPORAL_ADDRESS": "127.0.0.1:7233"})
+            self.assertIs(build.call_args.kwargs["runtime"], DOTNET)
+            native_history.scheduler_for("participant", dispatch)
+            temporal.assert_called_once_with("participant", TEMPORAL_IMAGE)
+            durable.assert_not_called()
+            self.assertNotIn("TEMPORAL_ADDRESS", dotnet_environment("conventional"))
+
+    def test_temporal_dotnet_archive(self):
+        """Replay six C# patches and confirm the previously reported thirty trials are unchanged."""
+        root = matched_report.EXTENDED
+        rows = matched_report.repeated_contention(extended=True)
+        self.assertEqual(rows[:30], read_json(matched_report.REPEATS / "sessions.json"))
+        self.assertEqual(len(rows), 36)
+        self.assertEqual(rows, read_json(root / "sessions.json"))
+        self.assertEqual(matched_report.repeated_table(rows, extended=True), (root / "results.md").read_text())
+        for row in rows[30:]:
+            folder = DURABLE / row["session"]
+            with self.subTest(session=folder), tempfile.TemporaryDirectory() as tmp:
+                dispatch = read_json(folder / "dispatch.json")
+                self.assertEqual(dispatch["temporalImage"], TEMPORAL_IMAGE)
+                self.assertNotIn("Durable Task", dispatch["packet"])
+                self.check_starting_files(folder, dispatch, TEMPORAL_NET, Path(tmp) / "work")
+                for case in read_json(folder / "native.json").get("cases", {}).values():
+                    for run in case.get("runs", []):
+                        self.assertTrue(run["status"].startswith("WORKFLOW_EXECUTION_STATUS_"))
+
     def test_revised_packet(self):
         """Expose a one-shot fault to hook authors and reserve service ports only for Node suites."""
         for arm in (*ARMS, *DOTNET_ARMS):
@@ -168,7 +208,7 @@ class MatchedTests(unittest.TestCase):
     def test_dispatch(self):
         """All arms must use the same budget, model and controller with no shared solution."""
         settings = set()
-        for arm in [*ARMS, *DOTNET_ARMS]:
+        for arm in [*ARMS, *DURABLE_TASK_ARMS]:
             with self.subTest(arm=arm), tempfile.TemporaryDirectory() as tmp:
                 folder = DURABLE / "matched-01" / arm
                 dispatch = read_json(folder / "dispatch.json")

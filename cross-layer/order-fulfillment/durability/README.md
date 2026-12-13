@@ -3,6 +3,10 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [six-condition comparison](concurrency-04) covers 36 sessions across two models.
+It includes concurrent inventory admissions, recovery, native effects, submitted
+tests and charged tokens for Temporal .NET and the five earlier conditions.
+
 See the [30-session native durability comparison](matched-02) for recovery,
 activity history and submitted tests across five stacks and two models.
 
