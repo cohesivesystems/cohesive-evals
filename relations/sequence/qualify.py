@@ -26,10 +26,10 @@ BASELINE = "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2"
 DOTNET = os.environ.get("DOTNET_CLI", "dotnet")
 INDEXED_SETUP = ROOT / "relations/sequence/setup/01-indexed"
 SDK_HASHES = {
-    "Cohesive.0.1.0-eval.978f6ebd.nupkg":
-        "713f522fd127e488da5240ff91797146b0adf7d2cfda1401a18c207682d46722",
-    "Cohesive.Relations.0.1.0-eval.978f6ebd.nupkg":
-        "d6871523b611c0cac3efaa8fb459edf72bc17b96ce7f8370d17f22da6cf2245f",
+    "Cohesive.0.1.0-eval.90f30c6b.nupkg":
+        "1201320d1c29ba7a3c2312f2decca880b3aa70b4d4d78f3b292e12f427e4b8d4",
+    "Cohesive.Relations.0.1.0-eval.90f30c6b.nupkg":
+        "500ede7a9e4302e506f4627ddc8ac573796f0762dcbf1bc5c8a5ef97ebc91dd4",
 }
 
 
