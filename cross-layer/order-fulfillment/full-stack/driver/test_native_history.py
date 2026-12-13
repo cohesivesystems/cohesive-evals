@@ -3,7 +3,7 @@ from unittest.mock import patch
 import unittest
 
 from native_history import (
-    ARMS, DOTNET_ARMS, REPORT, archive, classify, read_json, sha, temporal_runs,
+    ARMS, DOTNET_ARMS, REPORT, archive, audit, classify, compliance, read_json, sha, temporal_runs,
 )
 
 
@@ -22,6 +22,29 @@ class NativeHistoryTests(unittest.TestCase):
         self.assertEqual(classify([workflow()]), "workflow-only")
         self.assertEqual(classify([workflow(1, 1)]), "single-activity")
         self.assertEqual(classify([workflow(0, 1)]), "separate-activities")
+
+    def test_compliance(self):
+        """Both paths must qualify, and a missing observation is never a behavioral failure."""
+        for kind in ("build", "setup", "unsupported"):
+            self.assertEqual(compliance(dict(kind=kind)), "unverified")
+        cases = dict(fulfillment=dict(kind="separate-activities"))
+        self.assertEqual(compliance(dict(cases=cases)), "unverified")
+        for outcome in ("ambiguous", "incomplete", "no-workflow", "setup", "behavior"):
+            cases["compensation"] = dict(kind=outcome)
+            self.assertEqual(compliance(dict(cases=cases)), "unverified")
+        for outcome in ("workflow-only", "single-activity"):
+            cases["compensation"] = dict(kind=outcome)
+            self.assertEqual(compliance(dict(cases=cases)), "failed")
+        cases["compensation"] = dict(kind="separate-activities")
+        self.assertEqual(compliance(dict(cases=cases)), "passed")
+
+    def test_audit_setup(self):
+        """Infrastructure errors preserve both the setup detail and the unverified verdict."""
+        dispatch = dict(arm="effect", databaseSha256="digest")
+        with patch("native_history.probe", side_effect=RuntimeError("offline")) as probe:
+            result = audit("work", dispatch, REPORT)
+        probe.assert_called_once_with("work", dispatch, REPORT / "evidence/effect/database.dump", "digest")
+        self.assertEqual(result, dict(kind="setup", detail="offline", compliance="unverified"))
 
     def test_sibling_workflows(self):
         """An admission workflow is allowed, but one activity in each of two runs cannot pass."""
@@ -61,6 +84,7 @@ class NativeHistoryTests(unittest.TestCase):
                     self.assertEqual(report["patchSha256"], sha(source / "submission.patch"))
                     negative = provider == "claude" and arm == "effect"
                     self.assertEqual(report["kind"], "workflow-only" if negative else "separate-activities")
+                    self.assertEqual(compliance(report), "failed" if negative else "passed")
                     self.assertEqual(set(report["cases"]), {"fulfillment", "compensation"})
                     for name, case in report["cases"].items():
                         self.assertEqual(case["baseline"], [])

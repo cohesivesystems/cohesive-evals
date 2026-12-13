@@ -1,5 +1,6 @@
 """Reconcile native author budgets and successive-crash observations without invoking models."""
 from contextlib import contextmanager
+import gzip
 import hashlib
 from pathlib import Path
 import shutil
@@ -12,12 +13,13 @@ import zipfile
 from unittest.mock import patch
 
 import claude_author
+import native_history
 from author_typescript import Meter, token_updates
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
     TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, files, legacy_test_packet, observer_packet, packet,
     prepare_observer, read_json, replay_observer, run_recovery_tests, sha, test_instructions as recovery_instructions,
-    verify_claude_fixture,
+    evaluate, record, verify_matched_fixture,
 )
 
 sys.path.insert(0, str(PILOT))
@@ -118,8 +120,14 @@ class MatchedTests(unittest.TestCase):
 
     def check_starting_files(self, folder, dispatch, arm, work):
         """Reconstruct each provider's public files before applying its own submission."""
+        self.copy_starting_files(arm, work)
+        self.assertEqual(files(work), {name: digest for name, digest in dispatch["source"].items()
+                                       if not name.startswith("packages/")})
+        self.check_submission(folder, work)
+
+    def copy_starting_files(self, arm, work):
+        """Reconstruct public matched inputs without a local package cache."""
         if arm in DOTNET_ARMS:
-            # Reconstruct public inputs without requiring a local NuGet cache.
             with patch("matched_durability.stage_packages"):
                 dotnet_inputs(arm, work)
         else:
@@ -127,9 +135,6 @@ class MatchedTests(unittest.TestCase):
                             ignore=shutil.ignore_patterns("node_modules", "dist"))
             for name in ("package.json", "package-lock.json"):
                 shutil.copyfile(PILOT / "native" / arm / name, work / name)
-        self.assertEqual(files(work), {name: digest for name, digest in dispatch["source"].items()
-                                       if not name.startswith("packages/")})
-        self.check_submission(folder, work)
 
     def test_claude_dispatches(self):
         """Compare four new sessions with their historical GPT fixtures and replay their counters."""
@@ -141,7 +146,7 @@ class MatchedTests(unittest.TestCase):
                 self.assertEqual(dispatch["model"], claude_author.MODEL)
                 self.assertEqual(read_json(folder / "session.json")["tools"], {"participant": ["shell"]})
                 if arm in ARMS:
-                    verify_claude_fixture(arm, dispatch)
+                    verify_matched_fixture(arm, dispatch, claude=True)
                 else:
                     expected = read_json(DURABLE / "matched-01" / arm / "dispatch.json")
                     # Each cold .NET build exports its own blank PostgreSQL dump.
@@ -183,7 +188,7 @@ class MatchedTests(unittest.TestCase):
         del dispatch["execServerSha256"]
         dispatch["authorImage"] = "wrong"
         with self.assertRaises(ValueError):
-            verify_claude_fixture("effect", dispatch)
+            verify_matched_fixture("effect", dispatch, claude=True)
 
     def check_submission(self, folder, work):
         """Replay an archived patch and reconcile its metering, database and protocol grades."""
@@ -204,6 +209,82 @@ class MatchedTests(unittest.TestCase):
             self.assertEqual(grade["kind"] == "passed", all(case["kind"] == "passed" for case in grade["cases"]))
         else:
             self.assertIn(grade["kind"], {"build", "startup", "setup", "migration", "seed", "unsupported"})
+
+    def test_standard_native_grade(self):
+        """Exercise the standard evaluator on the archived negative control without starting services."""
+        prior = DURABLE / "claude-02/effect"
+        dispatch = read_json(prior / "dispatch.json")
+        report = read_json(native_history.REPORT / "claude/effect.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session = root / "session"
+            session.mkdir()
+            for name in ("session.json", "dispatch.json", "checkpoint.json", "database.dump"):
+                shutil.copyfile(prior / name, session / name)
+            (session / "events.jsonl").write_bytes(gzip.decompress((prior / "events.jsonl.gz").read_bytes()))
+            seed = root / "stage/evidence/effect"
+            seed.mkdir(parents=True)
+            record(seed / "checkpoint.json", dispatch)
+            source = root / "trees/effect/work"
+            self.copy_starting_files("effect", source)
+            work = session / "work"
+            shutil.copytree(source, work)
+            subprocess.run(["git", "apply", str(prior / "submission.patch")], cwd=work, check=True)
+            destination = root / "output"
+            with (patch.object(recovery, "grade", return_value=dict(kind="passed")),
+                  patch.object(native_history, "probe", return_value={k: report[k] for k in ("kind", "cases")}) as probe,
+                  patch("builtins.print")):
+                evaluate("effect", root, destination, None, Path("claude"))
+            probe.assert_called_once()
+            self.assertEqual(probe.call_args.args[1:], (dispatch, seed / "database.dump", dispatch["databaseSha256"]))
+            self.assertEqual(read_json(destination / "native.json"), dict(report, compliance="failed"))
+            for name in ("grade.json", "tests.json"):
+                self.assertEqual(read_json(destination / name), dict(kind="passed"))
+
+    def test_effect_repeats(self):
+        """Validate independent repeat archives, controller consistency and the pinned fixture."""
+        for provider in ("gpt", "claude"):
+            dispatches = []
+            for turn in (2, 3):
+                with self.subTest(provider=provider, turn=turn), tempfile.TemporaryDirectory() as tmp:
+                    folder = DURABLE / "effect-repeat-01" / f"{provider}{turn}"
+                    dispatch = read_json(folder / "dispatch.json")
+                    verify_matched_fixture("effect", dispatch, claude=provider == "claude")
+                    if provider == "claude":
+                        self.assertEqual(dispatch, read_json(DURABLE / "claude-02/effect/dispatch.json"))
+                    dispatches.append(dispatch)
+                    self.check_starting_files(folder, dispatch, "effect", Path(tmp) / "work")
+                    self.check_native_report(folder, read_json(folder / "native.json"))
+            self.assertEqual(dispatches[0], dispatches[1])
+
+    def check_native_report(self, folder, report):
+        """Bind a native report to its frozen inputs and reclassify all observed histories."""
+        self.assertEqual(report["dispatchSha256"], sha(folder / "dispatch.json"))
+        self.assertEqual(report["patchSha256"], sha(folder / "submission.patch"))
+        self.assertEqual(report["compliance"], native_history.compliance(report))
+        for case in report.get("cases", {}).values():
+            if "runs" in case:
+                self.assertEqual(case["baseline"], [])
+                self.assertEqual(native_history.classify(case["runs"]), case["kind"])
+
+    def test_port_diagnostics(self):
+        """Confirm the supplementary reruns used the original submissions and recorded bind failures."""
+        folder = DURABLE / "effect-repeat-01"
+        for turn in ("claude2", "claude3"):
+            with self.subTest(turn=turn):
+                diagnostic = read_json(folder / f"{turn}-ports.json")
+                self.assertEqual(diagnostic["patchSha256"], sha(folder / turn / "submission.patch"))
+                self.assertIn(dict(code="EADDRINUSE", port=int(diagnostic["postgresPort"])), diagnostic["events"])
+                self.assertEqual(diagnostic["tests"]["kind"], "failed")
+
+    def test_integrated_controls(self):
+        """Preserve both the positive and negative control independently of the submitted suites."""
+        for arm, expected in (("cohesive", "passed"), ("effect", "failed")):
+            result = read_json(DURABLE / "effect-repeat-01/controls" / f"{arm}.json")
+            self.check_native_report(native_history.archive("claude", arm), result["native"])
+            self.assertEqual(result["native"]["compliance"], expected)
+            self.assertEqual(result["grade"]["kind"], "passed" if arm == "cohesive" else "behavior")
+            self.assertEqual(result["tests"]["kind"], "passed")
 
     def test_service_retention(self):
         """Only the adapter, embedded guide and locked references may differ from the guide trial."""

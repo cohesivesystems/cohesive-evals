@@ -318,20 +318,24 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
     return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records, **evidence)
 
 
-def verify_claude_fixture(arm, dispatch):
+def verify_matched_fixture(arm, dispatch, *, claude):
     """Require exact TypeScript baseline parity except the model, controller and Codex-only binary."""
     reference = read_json(DURABLE / "matched-01" / arm / "dispatch.json")
-    del reference["execServerSha256"]
-    for key in ("controller", "model"):
-        reference[key] = dispatch[key]
+    if claude:
+        del reference["execServerSha256"]
+        reference["model"] = dispatch["model"]
+    else:
+        reference["execServerSha256"] = dispatch["execServerSha256"]
+    reference["controller"] = dispatch["controller"]
     if dispatch != reference:
-        raise ValueError("Claude inputs differ from matched TypeScript baseline")
+        raise ValueError("Inputs differ from matched TypeScript baseline")
 
 
-def evaluate(arm, output, destination, temporal_image, binary, *, observer=False, fixed_core=False):
+def evaluate(arm, output, destination, temporal_image, binary, *, observer=False, fixed_core=False, matched_image=False):
     """Reconstruct and meter the frozen turn, keeping test outcomes separate from protocol grades."""
     sys.path.insert(0, str(PILOT))
     from recovery import grade
+    from native_history import audit
 
     stage = output / "stage"
     dispatch = read_json(output / "session/dispatch.json")
@@ -340,12 +344,12 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
 
         if (dispatch["controller"], dispatch["model"]) != (claude_author.VERSION, claude_author.MODEL):
             raise ValueError("Claude controller or model differs from the pilot")
-        if arm in ARMS:
-            verify_claude_fixture(arm, dispatch)
     elif dispatch["controller"].endswith("(Claude Code)"):
         raise ValueError("Use claude to grade a Claude dispatch")
     elif arm in ARMS and sha(binary) != dispatch["execServerSha256"]:
         raise ValueError("Exec server differs from dispatch")
+    if arm in ARMS and (matched_image or binary == Path("claude")):
+        verify_matched_fixture(arm, dispatch, claude=binary == Path("claude"))
     expected = observer_packet() if observer else packet(arm)
     if (not dispatch["packet"].startswith(POLICY.prompt(expected)) or dispatch["tokens"] != POLICY.limit
             or dispatch.get("temporalImage") != temporal_image):
@@ -358,7 +362,8 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
                          core_replay=fixed_core, legacy_tests=legacy_tests)
     else:
         grader = partial(grade, temporal_image=temporal_image, native=True)
-    assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY, sdk=SDK if dotnet else None)
+    assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY,
+           sdk=SDK if dotnet else None, native_audit=audit)
 
 
 def main():
@@ -368,6 +373,8 @@ def main():
     parser.add_argument("binary", type=Path, help="Codex exec server, or the literal claude for Claude Code")
     parser.add_argument("output", type=Path)
     parser.add_argument("--temporal-image")
+    parser.add_argument("--matched-image", action="store_true",
+                        help="Reuse the original matched TypeScript image for a Codex repeat")
     parser.add_argument("--package-guides", action="store_true", help="Cohesive guide discovery diagnostic")
     parser.add_argument("--service-retention", action="store_true", help="Replay with the bounded service adapter")
     parser.add_argument("--observer", action="store_true", help="Use evaluator-owned native crash injection")
@@ -377,6 +384,8 @@ def main():
     arm = args.arm
     claude = args.binary == Path("claude")
     output = args.output.resolve()
+    if args.matched_image and arm not in ARMS:
+        parser.error("Only TypeScript trials use a matched Node image")
     if bool(args.temporal_image) != (arm == "conventional-typescript"):
         parser.error("Only the Temporal condition requires --temporal-image")
     if args.package_guides and arm != "cohesive":
@@ -399,16 +408,17 @@ def main():
             if any(name.startswith("docs/") for name in source) != args.package_guides:
                 parser.error("Use the same package guide option for grading and authoring")
         evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary,
-                 observer=args.observer, fixed_core=args.fixed_core)
+                 observer=args.observer, fixed_core=args.fixed_core, matched_image=args.matched_image)
         return
     if arm in ARMS:
-        baseline = read_json(DURABLE / "matched-01" / arm / "dispatch.json") if claude else {}
+        pinned = claude or args.matched_image
+        baseline = read_json(DURABLE / "matched-01" / arm / "dispatch.json") if pinned else {}
         stage, image = stage_inputs(arm, output, args.temporal_image, image=baseline.get("authorImage"))
-        if claude:
+        if pinned:
             checkpoint = read_json(stage / "evidence" / arm / "checkpoint.json")
             if (checkpoint["source"] != baseline["source"] or args.temporal_image != baseline.get("temporalImage")
                     or checkpoint["databaseSha256"] != baseline["databaseSha256"]):
-                raise ValueError("Wrong starting fixture for the Claude comparison")
+                raise ValueError("Wrong starting fixture for the matched comparison")
     else:
         options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core)
         stage = dotnet_stage(arm, output, **options)

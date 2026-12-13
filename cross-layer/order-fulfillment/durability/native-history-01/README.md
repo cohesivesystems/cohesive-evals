@@ -14,6 +14,8 @@ Each pair below counts completed activity requests for fulfillment and compensat
 | Effect | [0 / 0](claude/effect.json) | [4 / 4](gpt/effect.json) |
 | Alchemy Domain | [5 / 5](claude/alchemy.json) | [4 / 4](gpt/alchemy.json) |
 
+The [standard grader](../../full-stack/driver/README.md#matched-durability-outputs) now includes this audit. See the [paired Effect repeats](../effect-repeat-01) for new trials.
+
 ## Controls and interpretation
 
 Each case starts a new database and scheduler and checks for empty workflow history after the ordinary application starts. The evaluator sends one POST for three units from a stock of five, then polls its receipt. An order in Draft must finish submitted with two units left and exactly one reservation. An already submitted order must return OrderRejected with all five units and no reservation. There are no candidate crash hooks or evaluator host decorations in these runs.

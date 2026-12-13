@@ -2,7 +2,17 @@
 
 See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation and ranked picking](evidence/budget-02/README.md) for the six fixed-SDK runs. The [transcript analysis](evidence/transcripts/README.md) breaks down token use, tool calls and progress across 75 sessions. The [shared environment pilot](evidence/environment-01/README.md) tests an offline test project and common shell utilities. The [SDK discovery pilot](evidence/discovery-01/README.md) varies access to a [compiling offline example](COHESIVE-EXAMPLE.md) in that environment.
 
-For matched durability trials, see the [recovery test command and replay evidence](../../durability/test-contract-01/README.md) and [Claude Code setup and comparison](../../durability/claude-01/README.md). The [native history audit](../../durability/native-history-01) replays the archived submissions without model calls.
+For matched durability trials, see the [recovery test command and replay evidence](../../durability/test-contract-01/README.md) and [Claude Code setup and comparison](../../durability/claude-01/README.md). The [native history audit](../../durability/native-history-01) also runs during every matched_durability.py grade. It uses the verified submission and original staged database. See the [Effect repeats](../../durability/effect-repeat-01) for examples.
+
+### Matched durability outputs
+
+- `grade.json` holds the independent HTTP and recovery cases.
+- `tests.json` holds the participant suite result.
+- `native.json` links to the same patch and dispatch by SHA-256. It contains fresh fulfillment and compensation observations, each with its own scheduler and database. These probes use no model calls.
+
+The native compliance field is `passed` when both paths have a completed workflow with multiple distinct completed activity requests. A completed workflow with zero or one activity on either path gives `failed`. Otherwise the verdict is `unverified`. Check the individual case kinds for setup errors, failed business assertions or missing, ambiguous or incomplete history. A build failure also leaves compliance unverified. An HTTP pass alone cannot establish native execution. The diagnostic does not identify which mutation ran in each activity.
+
+Use `--matched-image` with a Codex TypeScript repeat to reuse the locally cached image from matched-01 and check the original inputs at grading. Claude TypeScript already uses that image. Supply the same options for authoring and grading.
 
 The first participant packet asks a supervisor to release part of a held order. The three ordinary authoring shells receive only their own application and a local NuGet feed. Both Cohesive arms receive the identical source and verification libraries. The evaluator keeps the semantic exporter, MCP server, and grader outside those shells.
 

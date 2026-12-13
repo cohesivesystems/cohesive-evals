@@ -45,11 +45,6 @@ def restore(root, arm, dispatch, patch):
     if dispatch["arm"] != arm or files(work) != dispatch["source"]:
         raise ValueError("Source differs from dispatch")
     subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
-    if arm in DOTNET_ARMS:
-        # The independent history client must only restore packages from the verified feed.
-        feed = {f"packages/{name}": value for name, value in files(work / "packages").items()}
-        if feed != {k: v for k, v in dispatch["source"].items() if k.startswith("packages/")}:
-            raise ValueError("Submission changed the offline feed")
     return work, folder / "database.dump", digest
 
 
@@ -183,6 +178,40 @@ def observe(host, db, arm, scheduler, work, compensate):
 def replay(root, arm, dispatch, patch):
     """Use fresh infrastructure per submission and keep setup, build and behavioral failures distinct."""
     work, snapshot, digest = restore(root, arm, dispatch, patch)
+    return probe(work, dispatch, snapshot, digest)
+
+
+def compliance(result):
+    """Report only demonstrated activity separation or a completed workflow violating it."""
+    cases = result.get("cases", {})
+    if set(cases) != {"fulfillment", "compensation"}:
+        return "unverified"
+    kinds = {case["kind"] for case in cases.values()}
+    if kinds == {"separate-activities"}:
+        return "passed"
+    if kinds & {"workflow-only", "single-activity"}:
+        return "failed"
+    return "unverified"
+
+
+def audit(work, dispatch, stage):
+    """Run the native checks on the exact replay and seed admitted by the matched grader."""
+    snapshot = stage / "evidence" / dispatch["arm"] / "database.dump"
+    try:
+        result = probe(work, dispatch, snapshot, dispatch["databaseSha256"])
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        result = dict(kind="setup", detail=str(error)[-1600:])
+    return dict(compliance=compliance(result), **result)
+
+
+def probe(work, dispatch, snapshot, digest):
+    """Build a verified replay and provision separate databases and schedulers for both probes."""
+    arm = dispatch["arm"]
+    if arm in DOTNET_ARMS:
+        # The independent history client must only restore packages from the verified feed.
+        feed = {f"packages/{name}": value for name, value in files(work / "packages").items()}
+        if feed != {k: v for k, v in dispatch["source"].items() if k.startswith("packages/")}:
+            raise ValueError("Submission changed the offline feed")
     dotnet = arm in DOTNET_ARMS
     temporal = dispatch.get("temporalImage")
     env = dict(ConnectionStrings__Scheduler=HUB) if dotnet else dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
