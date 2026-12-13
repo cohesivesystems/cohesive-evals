@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import claude_author
 import native_history
+import matched_report
 from author_typescript import Meter, token_updates
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
@@ -448,18 +449,53 @@ class MatchedTests(unittest.TestCase):
                     self.assertEqual(read_json(run / "session.json")["tools"], {"participant": ["shell"]})
                 else:
                     self.assertEqual(dispatch, expected if legacy else contract)
-                work = Path(tmp) / "work"
-                with patch("matched_durability.stage_packages"):
-                    dotnet_inputs("cohesive", work, retention=True)
-                subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
-                apply_fixed_core(work)
-                self.assertEqual(files(work), {k: v for k, v in source.items()
-                                               if not k.startswith(("packages/", "docs/")) or k in delta})
-                self.check_submission(run, work)
+                self.check_fixed_core_submission(run, Path(tmp) / "work", source)
                 grade = read_json(run / "grade.json")
                 if grade["kind"] in ("passed", "behavior"):
                     self.assertEqual(grade["observer"], observer)
                     self.assertRegex(grade["applicationSha256"], "^[a-f0-9]{64}$")
+
+    def check_fixed_core_submission(self, run, work, source):
+        """Apply the observer entry point and core fix before replaying an archived Cohesive turn."""
+        prior = DURABLE / "observer-01"
+        delta = read_json(DURABLE / "observer-02/source.json")
+        with patch("matched_durability.stage_packages"):
+            dotnet_inputs("cohesive", work, retention=True)
+        subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
+        apply_fixed_core(work)
+        self.assertEqual(files(work), {k: v for k, v in source.items()
+                                       if not k.startswith(("packages/", "docs/")) or k in delta})
+        self.check_submission(run, work)
+
+    def test_remaining_repeats(self):
+        """Reconstruct the other sixteen fresh submissions and prove they match the comparison fixtures."""
+        for arm in ("conventional", "cohesive", "conventional-typescript", "alchemy"):
+            for provider in matched_report.PROVIDERS:
+                for turn in (2, 3):
+                    folder = matched_report.folder_for(arm, provider, turn)
+                    with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
+                        dispatch = read_json(folder / "dispatch.json")
+                        matched_report.verify_repeat(dispatch, arm, provider)
+                        work = Path(tmp) / "work"
+                        if arm == "cohesive":
+                            self.check_fixed_core_submission(folder, work, dispatch["source"])
+                        else:
+                            self.check_starting_files(folder, dispatch, arm, work)
+                        self.check_native_report(folder, read_json(folder / "native.json"))
+
+    def test_comparison_report(self):
+        """Reconcile every published count and link with the selected sessions and historical regrades."""
+        rows = matched_report.matrix()
+        self.assertEqual(len(rows), 30)
+        self.assertEqual(rows, read_json(matched_report.OUTPUT / "sessions.json"))
+        self.assertEqual(matched_report.table(rows), (matched_report.OUTPUT / "results.md").read_text())
+
+    def test_partial_grading(self):
+        """An interrupted schedule cannot be scored as a behavioral failure or a complete pass."""
+        grade = dict(kind="startup", point="after-reserve", cases=[dict(point="none", kind="passed")])
+        self.assertEqual(matched_report.recovery_score(grade), dict(kind="startup", point="after-reserve", observed=1))
+        with self.assertRaises(ValueError):
+            matched_report.recovery_score(dict(grade, kind="passed"))
 
     def test_paired_observer_replay(self):
         """Tie both regrades to unchanged submissions and the same corrected observer."""

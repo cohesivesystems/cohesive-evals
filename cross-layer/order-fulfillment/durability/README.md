@@ -3,6 +3,9 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+See the [30-session native durability comparison](matched-02) for recovery,
+activity history and submitted tests across five stacks and two models.
+
 ```sh
 python3 durability/build.py
 python3 durability/verify.py

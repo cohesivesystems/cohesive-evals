@@ -1,0 +1,146 @@
+"""Reconcile the five-stack durability preview from frozen sessions without new model calls."""
+from statistics import median
+
+from budget import Meter, token_updates
+from cohesive_evals.evidence import dump, read_json, sha
+from matched_durability import ARMS, DURABLE, POLICY
+from native_history import REPORT, archive, classify, compliance, recovery
+
+OUTPUT = DURABLE / "matched-02"
+STACKS = {
+    "cohesive": "Cohesive .NET",
+    "conventional": "Conventional .NET",
+    "conventional-typescript": "Temporal",
+    "effect": "Effect",
+    "alchemy": "Alchemy Domain",
+}
+PROVIDERS = {"claude": "Claude", "gpt": "GPT"}
+
+
+def folder_for(arm, provider, turn):
+    """Resolve each independent author turn once, excluding control replays and diagnostics."""
+    if turn == 1:
+        return archive(provider, arm)
+    base = DURABLE / "effect-repeat-01" if arm == "effect" else OUTPUT / arm
+    return base / f"{provider}{turn}"
+
+
+def recovery_score(grade):
+    """Count only complete ordered recovery schedules and preserve partial setup classifications."""
+    kind = grade["kind"]
+    cases = grade.get("cases", [])
+    if kind not in ("passed", "behavior"):
+        return dict(kind=kind, point=grade.get("point"), observed=len(cases))
+    if [case["point"] for case in cases] != [*recovery.protocol.POINTS, "capacity"]:
+        raise ValueError("Incomplete recovery schedule")
+    if any(case["kind"] not in ("behavior", "passed") for case in cases):
+        raise ValueError("Unexpected case classification")
+    failures = [case["point"] for case in cases if case["kind"] == "behavior"]
+    if bool(failures) != (kind == "behavior"):
+        raise ValueError("Inconsistent recovery verdict")
+    return dict(kind=kind, passed=len(cases) - len(failures), failures=failures)
+
+
+def verify_repeat(dispatch, arm, provider):
+    """Require the fixed Claude-era fixture and the controller versions from the Effect repeats."""
+    expected = read_json(archive("claude", arm) / "dispatch.json")
+    controller = read_json(folder_for("effect", provider, 2) / "dispatch.json")
+    for key in ("controller", "model"):
+        expected[key] = controller[key]
+    if arm in ARMS and provider == "gpt":
+        expected["execServerSha256"] = controller["execServerSha256"]
+    if arm == "conventional":
+        # Each invocation dumps a new blank database. Its archive includes the export time.
+        expected["databaseSha256"] = dispatch["databaseSha256"]
+    if dispatch != expected:
+        changes = sorted(k for k in set(dispatch) | set(expected) if dispatch.get(k) != expected.get(k))
+        raise ValueError(f"Unexpected {arm} {provider} dispatch changes: {changes}")
+
+
+def trial(arm, provider, turn):
+    """Verify usage and evidence provenance, including the original corrected observer replay."""
+    folder = folder_for(arm, provider, turn)
+    dispatch = read_json(folder / "dispatch.json")
+    session = read_json(folder / "session.json")
+    patch = sha(folder / "submission.patch")
+    if dispatch["arm"] != arm or dispatch["tokens"] != POLICY.limit or dispatch["tokenPolicy"] != POLICY.name:
+        raise ValueError(f"Wrong condition or token policy at {folder}")
+    if turn > 1:
+        verify_repeat(dispatch, arm, provider)
+    meter = Meter(POLICY)
+    for update in token_updates(folder / "events.jsonl.gz"):
+        meter.update(*update)
+    if meter.summary() != session["budget"] or meter.usage != session["usage"]:
+        raise ValueError(f"Usage mismatch at {folder}")
+    if session["stop"] not in ("completed", "token-budget", "wall-budget"):
+        raise ValueError(f"Provider failure at {folder}")
+    grade_path = folder / "grade.json"
+    tests_path = folder / "tests.json"
+    if turn == 1 and arm == "cohesive":
+        grade_path = tests_path = DURABLE / "claude-01" / f"{provider}.json"
+        replay = read_json(grade_path)
+        if replay["patchSha256"] != patch:
+            raise ValueError("Cohesive observer replay is for a different submission")
+        grade, tests = replay["grade"], replay["tests"]
+    else:
+        grade, tests = read_json(grade_path), read_json(tests_path)
+    history_path = REPORT / provider / f"{arm}.json" if turn == 1 else folder / "native.json"
+    history = read_json(history_path)
+    if history["patchSha256"] != patch or history["dispatchSha256"] != sha(folder / "dispatch.json"):
+        raise ValueError(f"History provenance mismatch at {folder}")
+    for case in history.get("cases", {}).values():
+        if "runs" in case and (case["baseline"] or classify(case["runs"]) != case["kind"]):
+            raise ValueError(f"Invalid activity classification at {folder}")
+    verdict = compliance(history)
+    if turn > 1 and history["compliance"] != verdict:
+        raise ValueError(f"Invalid native verdict at {folder}")
+    return dict(arm=arm, provider=provider, turn=turn, model=dispatch["model"], controller=dispatch["controller"],
+                session=str(folder.relative_to(DURABLE)), patchSha256=patch, stop=session["stop"],
+                charged=meter.charged, seconds=session["elapsedSeconds"], recovery=recovery_score(grade),
+                native=verdict, historyKind=history["kind"], suite=tests["kind"],
+                gradePath=str(grade_path.relative_to(DURABLE)), suitePath=str(tests_path.relative_to(DURABLE)),
+                historyPath=str(history_path.relative_to(DURABLE)))
+
+
+def matrix():
+    """Require all thirty independent sessions before computing per-configuration counts."""
+    rows = [trial(arm, provider, turn) for arm in STACKS for provider in PROVIDERS for turn in (1, 2, 3)]
+    if len({sha(DURABLE / row["session"] / "events.jsonl.gz") for row in rows}) != len(rows):
+        raise ValueError("Repeated author transcript")
+    return rows
+
+
+def table(rows):
+    """Render per-turn links and counts, retaining explicit non-behavior outcomes."""
+    lines = ["# Verified durability sessions", "",
+             "Each row below summarizes three independent turns. Recovery requires all eleven cases. "
+             "Native requires separate completed activities on both paths. Joint requires both. "
+             "The submitted suite is scored separately. The [comparison notes](README.md) describe the controls.",
+             "", "| Stack | Model | Recovery | Native | Joint | Suite | Median charged tokens |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    for arm, stack in STACKS.items():
+        for provider, model in PROVIDERS.items():
+            group = [r for r in rows if (r["arm"], r["provider"]) == (arm, provider)]
+            http = sum(r["recovery"]["kind"] == "passed" for r in group)
+            native = sum(r["native"] == "passed" for r in group)
+            joint = sum(r["recovery"]["kind"] == r["native"] == "passed" for r in group)
+            suite = sum(r["suite"] == "passed" for r in group)
+            tokens = median(r["charged"] for r in group)
+            lines.append(f"| {stack} | {model} | {http}/3 | {native}/3 | {joint}/3 | {suite}/3 | {tokens:,} |")
+    lines.extend(["", "## Evidence by turn", "",
+                  "| Stack | Session | Recovery | Native | Suite | Stop | Charged tokens |",
+                  "| --- | --- | --- | --- | --- | --- | ---: |"])
+    for row in rows:
+        score = row["recovery"]
+        label = f'{score["passed"]}/11' if "passed" in score else score["kind"]
+        name = f'{PROVIDERS[row["provider"]]} {row["turn"]}'
+        lines.append(f'| {STACKS[row["arm"]]} | [{name}](../{row["session"]}) | [{label}](../{row["gradePath"]}) '
+                     f'| [{row["native"]}](../{row["historyPath"]}) | [{row["suite"]}](../{row["suitePath"]}) '
+                     f'| {row["stop"]} | {row["charged"]:,} |')
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    rows = matrix()
+    dump(OUTPUT / "sessions.json", rows)
+    (OUTPUT / "results.md").write_text(table(rows))
