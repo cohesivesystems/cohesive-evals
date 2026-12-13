@@ -37,8 +37,10 @@ sealed class Probe : IDisposable
         var builder = new NpgsqlDataSourceBuilder(connection);
         builder.ConfigureTracing(t => t.ConfigureCommandEnrichmentCallback((_, command) =>
         {
-            var text = Regex.Replace(command.CommandText.Replace("\"public\".", "").Replace("\"", "")
+            // Explicit public.loads and "public"."loads" refer to the same fixture table.
+            var text = Regex.Replace(command.CommandText.Replace("\"", "")
                 .ToLowerInvariant().Trim(), @"\s+", " ");
+            text = Regex.Replace(text, @"\b(from|join|into) public\.", "$1 ");
             if (text.StartsWith("insert into documents ") || text.StartsWith("insert into cohesive_root_documents "))
                 Writes++;
             if (!text.StartsWith("select ") || !Regex.IsMatch(text, @"\b(from|join) (loads|stops|carriers)\b"))
@@ -64,6 +66,13 @@ sealed class Probe : IDisposable
             if (values.Length == 0)
             {
                 Scans.Add(int.MaxValue);
+                return;
+            }
+            // A reverse scan can bind extra predicates after key, cursor and page size.
+            // Require the outer LIMIT to use the declared third parameter in that case.
+            if (values is [string, string, int pageSize, _, ..] && Regex.IsMatch(text, @"\blimit \$3;?$"))
+            {
+                ReverseLimits.Add(pageSize);
                 return;
             }
             if (values.LastOrDefault() is int limit && text.Contains("limit "))

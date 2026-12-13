@@ -1,0 +1,122 @@
+"""Reconcile the independent pilot and publish only code, counters and grades."""
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+from author import ARMS, ROOT, STUB, materialize, packet
+from budget import CALIBRATION, Meter, token_update
+from cohesive_evals.evidence import dump, read_json, sha
+from grade import classify
+
+MODELS = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
+
+
+def fingerprint(value):
+    """Hash a canonical manifest or task without serializing any provider transcript."""
+    return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def counters(folder, session):
+    """Replay usage and count completed shell and edit events without exposing their content."""
+    meter = Meter(CALIBRATION)
+    tools = Counter()
+    first = None
+    shell_bytes = 0
+    missing = 0
+    with (folder / "events.jsonl").open() as events:
+        for line in events:
+            event = json.loads(line)
+            usage = token_update(event)
+            if usage:
+                meter.update(*usage)
+                if first is None:
+                    first = meter.usage["inputTokens"] - meter.usage["cachedInputTokens"]
+            if event["method"] == "item/completed":
+                item = event["params"]["item"]
+                tools[item["type"]] += 1
+                if item["type"] == "commandExecution":
+                    # Claude's redacted log already measures the visible UTF-8 response.
+                    if item.get("outputBytes") is not None:
+                        shell_bytes += item["outputBytes"]
+                    elif item.get("aggregatedOutput") is not None:
+                        shell_bytes += len(item["aggregatedOutput"].encode())
+                    else:
+                        missing += 1
+    if meter.usage != session["usage"] or meter.summary() != session["budget"]:
+        raise ValueError(f"Usage differs from the session in {folder}")
+    inputs = meter.usage["inputTokens"]
+    cached = meter.usage["cachedInputTokens"]
+    return dict(openingUncached=first, shellBytes=shell_bytes, missingOutputs=missing,
+                uncached=inputs - cached, cached=cached, output=meter.usage["outputTokens"],
+                charged=meter.charged, commands=tools["commandExecution"], fileChanges=tools["fileChange"])
+
+
+def collect(folder, stage, arm, provider, destination):
+    """Reject mismatched prompts, baselines, grades and hashes before archiving a submission."""
+    dispatch = read_json(folder / "dispatch.json")
+    session = read_json(folder / "session.json")
+    original = read_json(folder / "grade/grade.json")
+    grade = read_json(folder / "final/grade.json")
+    for key in ("stage", "arm", "source", "images", "calibration"):
+        if original[key] != grade[key]:
+            raise ValueError(f"Changed replay input {key} at {folder}")
+    initial = folder / "initial.cs"
+    source = folder / "submission.cs"
+    expected = STUB if stage == 1 else materialize(ROOT / "references" / f"{arm}.cs", stage - 1)
+    if (dispatch["model"] != MODELS[provider] or dispatch["prompt"] != CALIBRATION.prompt(packet(arm, stage))
+            or initial.read_text() != expected or sha(initial) != dispatch["inputs"]["Search.cs"]
+            or grade["source"] != sha(source) or grade["calibration"]):
+        raise ValueError(f"Invalid provenance at {folder}")
+    for record in (dispatch, grade):
+        if (record["stage"], record["arm"]) != (stage, arm):
+            raise ValueError(f"Wrong checkpoint at {folder}")
+    if grade["kind"] in ("behavior", "passed") and classify(grade["verdicts"], stage)["kind"] != grade["kind"]:
+        raise ValueError(f"Inconsistent verdicts at {folder}")
+    diff = subprocess.run(["git", "diff", "--no-index", "--numstat", initial, source],
+                          capture_output=True, text=True)
+    if diff.returncode not in (0, 1):
+        diff.check_returncode()
+    added, removed = (map(int, diff.stdout.split()[:2]) if diff.returncode else (0, 0))
+    if added or removed:
+        shutil.copyfile(source, destination / f"{folder.name}.cs")
+    return dict(stage=stage, arm=arm, provider=provider, stop=session["stop"], seconds=session["elapsedSeconds"],
+                **counters(folder, session), added=added, removed=removed, initial=sha(initial), source=sha(source),
+                inputs=fingerprint(dispatch["inputs"]), prompt=fingerprint(dispatch["prompt"]),
+                originalKind=original["kind"], kind=grade["kind"], verdicts=grade.get("verdicts"))
+
+
+def campaign(root, destination):
+    """Require all 24 cells and matching author inputs across the two providers."""
+    destination.mkdir()
+    runs = []
+    images = None
+    binary = None
+    for stage in range(1, 7):
+        for arm in ARMS:
+            for provider in MODELS:
+                folder = root / f"{stage}-{provider}-{arm}"
+                runs.append(collect(folder, stage, arm, provider, destination))
+                dispatch = read_json(folder / "dispatch.json")
+                current = read_json(folder / "grade/grade.json")["images"]
+                if images is None:
+                    images = current
+                    binary = dispatch["binary"]
+                if (current != images or dispatch["image"] not in images
+                        or dispatch["binary"] != (binary if provider == "gpt" else None)):
+                    raise ValueError(f"Runtime changed at {folder}")
+            for field in ("inputs", "prompt", "initial"):
+                if runs[-1][field] != runs[-2][field]:
+                    raise ValueError(f"Unmatched {field} at {stage} {arm}")
+    dump(destination / "results.json", dict(models=MODELS, images=images, execServer=binary, runs=runs))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    campaign(args.root, args.destination)
