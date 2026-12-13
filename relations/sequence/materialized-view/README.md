@@ -4,6 +4,10 @@
 
 **Example.** A dispatcher renames a Facility used by five Loads. With a page size of two, all five documents must change, including the last one. An unrelated Load must stay untouched. If one Load visits that Facility twice, both Stops must change in the same document.
 
+## Matched agent pilot
+
+[Results and frozen submissions](pilot/README.md) cover 24 independent GPT and Claude attempts. Each model passed five of six stages per stack. Both missed the initial Cohesive setup and the conventional Facility fan-out check. Both passed fan-out and recovery on the supplied Cohesive reference without changes. These trials measure separate checkpoints. In the [eight-run discovery follow-up](pilot/discovery/README.md), both models passed stages 1 and 2 on both stacks with an SDK quickstart available to the Cohesive authors.
+
 ## Reference qualification
 
 Both references passed all 15 obligations on PostgreSQL 17 and MongoDB 8. The scorer detected ten application defects and two injected storage faults at the intended checks. The [recorded results](qualified.json) include every stage, input fingerprints and image IDs.
