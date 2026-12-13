@@ -132,19 +132,26 @@ def classify(runs):
     return "separate-activities" if len(ids) >= 2 else "single-activity"
 
 
+def seed_orders(host, db, arm, orders, stock):
+    """Seed the same fresh stock bucket through the .NET CLI or the TypeScript migration boundary."""
+    if arm in DOTNET_ARMS:
+        seed = dict(orders=[dict(id=key, status=status) for key, status in orders.items()],
+                    inventory=[dict(sku="stock", available=stock)], reservations=[])
+        command(host, "sh", "-ec", 'echo "$1" >/tmp/seed.json', "seed", json.dumps(seed))
+        command(host, "env", "FULFILLMENT_SETUP=1", *DOTNET.program, "--seed", "/tmp/seed.json")
+    else:
+        # All identities and statuses are fixed evaluator literals, independent of the submission.
+        values = ",".join(f"('{key}','{status}')" for key, status in orders.items())
+        recovery.sql(db, f"""INSERT INTO orders(id,status) VALUES {values};
+                            INSERT INTO inventory(sku,available) VALUES ('stock',{stock});""")
+        command(host, *NODE.program, "--migrate")
+
+
 def observe(host, db, arm, scheduler, work, compensate):
     """Compare a blank scheduler with history after one successful or compensated operation."""
     status = "Submitted" if compensate else "Draft"
     dotnet = arm in DOTNET_ARMS
-    if dotnet:
-        seed = dict(orders=[dict(id="a", status=status)], inventory=[dict(sku="stock", available=5)],
-                    reservations=[])
-        command(host, "sh", "-ec", 'echo "$1" >/tmp/seed.json', "seed", json.dumps(seed))
-        command(host, "env", "FULFILLMENT_SETUP=1", *DOTNET.program, "--seed", "/tmp/seed.json")
-    else:
-        recovery.sql(db, f"""INSERT INTO orders(id,status) VALUES ('a','{status}');
-                            INSERT INTO inventory(sku,available) VALUES ('stock',5);""")
-        command(host, *NODE.program, "--migrate")
+    seed_orders(host, db, arm, {"a": status}, 5)
 
     def history():
         """Read the native service independently of the public receipt and application state."""
@@ -207,6 +214,23 @@ def audit(work, dispatch, stage):
     return dict(compliance=compliance(result), **result)
 
 
+def candidate_host(work, dispatch):
+    """Build the dispatched runtime in an isolated container with its engine connection settings."""
+    dotnet = dispatch["arm"] in DOTNET_ARMS
+    env = dict(ConnectionStrings__Scheduler=HUB) if dotnet else dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
+    if dispatch.get("temporalImage"):
+        env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
+    return compiled_host(work, image=SDK if dotnet else dispatch["authorImage"], environment=env,
+                         runtime=DOTNET if dotnet else NODE)
+
+
+def scheduler_for(host, dispatch):
+    """Provision the service for one case, leaving Postgres-backed engines self-contained."""
+    if dispatch["arm"] in DOTNET_ARMS:
+        return durable_task_scheduler(SCHEDULER, participant=host)
+    return temporal_service(host, dispatch.get("temporalImage"))
+
+
 def probe(work, dispatch, snapshot, digest):
     """Build a verified replay and provision separate databases and schedulers for both probes."""
     arm = dispatch["arm"]
@@ -215,18 +239,12 @@ def probe(work, dispatch, snapshot, digest):
         feed = {f"packages/{name}": value for name, value in files(work / "packages").items()}
         if feed != {k: v for k, v in dispatch["source"].items() if k.startswith("packages/")}:
             raise ValueError("Submission changed the offline feed")
-    dotnet = arm in DOTNET_ARMS
-    temporal = dispatch.get("temporalImage")
-    env = dict(ConnectionStrings__Scheduler=HUB) if dotnet else dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
-    if temporal:
-        env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
-    with compiled_host(work, image=SDK if dotnet else dispatch["authorImage"], environment=env,
-                       runtime=DOTNET if dotnet else NODE) as (host, build):
+    with candidate_host(work, dispatch) as (host, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-1600:])
         cases = {}
         for case in ("fulfillment", "compensation"):
-            service = durable_task_scheduler(SCHEDULER, participant=host) if dotnet else temporal_service(host, temporal)
+            service = scheduler_for(host, dispatch)
             try:
                 with carried_database(host, snapshot, digest) as db, service as scheduler:
                     cases[case] = observe(host, db, arm, scheduler, work, case == "compensation")

@@ -197,9 +197,10 @@ and conflicts. Keep these rules after restart. Do not implement authentication o
 """
 
 
-def concurrency_packet():
+def concurrency_packet(arm="cohesive"):
     """Give new authors the independent contention contract without changing archived tasks."""
-    return caller_packet().replace("sequential independent intents", "concurrent independent intents").rstrip() + """
+    base = caller_packet() if arm == "cohesive" else packet(arm)
+    return base.replace("sequential independent intents", "concurrent independent intents").rstrip() + """
 
 Concurrency contract v1 (graded separately).
 Handle up to six simultaneous admissions with different request IDs and distinct draft orders
@@ -453,7 +454,9 @@ def verify_matched_fixture(arm, dispatch, *, claude):
     if not reference["packet"].startswith(old):
         raise ValueError("Unrecognized historical task")
     if dispatch["packet"] != reference["packet"]:
-        reference["packet"] = POLICY.prompt(packet(arm)) + reference["packet"][len(old):]
+        current = concurrency_packet(arm)
+        task_text = current if dispatch["packet"].startswith(POLICY.prompt(current)) else packet(arm)
+        reference["packet"] = POLICY.prompt(task_text) + reference["packet"][len(old):]
     if dispatch != reference:
         raise ValueError("Inputs differ from matched TypeScript baseline")
 
@@ -485,6 +488,10 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         from concurrency_audit import audit as concurrency_grade
 
         tasks = (concurrency_packet(),)
+    elif arm != "cohesive" and dispatch["packet"].startswith(POLICY.prompt(concurrency_packet(arm))):
+        from concurrency_audit import audit as concurrency_grade
+
+        tasks = (concurrency_packet(arm),)
     elif policies and dispatch["packet"].startswith(POLICY.prompt(caller_packet())):
         from caller_audit import audit as caller_grade
 
@@ -606,8 +613,8 @@ def main():
             expose_guides(output, example=args.example, **options)
         image = None
     task_text = observer_packet() if args.observer else packet(arm)
-    if args.policies and not args.legacy_fixture:
-        task_text = concurrency_packet() if args.concurrency else caller_packet()
+    if arm != "cohesive" or args.concurrency:
+        task_text = concurrency_packet(arm)
     (stage / "task.md").write_text(task_text)
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",
                        None, None, stage=stage, policy=POLICY, node_image=image,

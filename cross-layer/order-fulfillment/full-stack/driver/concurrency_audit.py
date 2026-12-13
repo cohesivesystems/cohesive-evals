@@ -9,10 +9,10 @@ from threading import Barrier
 import time
 
 from matched_durability import (
-    CONCURRENCY, DOTNET, POLICIES, SCHEDULER, SDK, carried_database, command, compiled_host,
-    durable_task_scheduler, install_storage, read_json, record, sha,
+    CONCURRENCY, DOTNET, DOTNET_ARMS, POLICIES, carried_database,
+    install_storage, read_json, record, sha,
 )
-from native_history import HUB, recovery, restore
+from native_history import NODE, candidate_host, recovery, restore, scheduler_for, seed_orders
 
 REPORT = CONCURRENCY
 ORDERS = tuple("abcdef")
@@ -21,18 +21,20 @@ SUCCESS = (200, dict(status="Submitted", outcome="ReservedAndSubmitted"))
 REJECTED = (200, dict(status="Rejected", outcome="InsufficientStock"))
 
 
-def ledger(db):
+def ledger(db, arm):
     """Read all order, reservation and inventory facts together outside the application."""
-    return json.loads(recovery.scalar(db, """
+    prefix = "cohesive_" if arm == "cohesive" else ""
+    order_id = "order_id" if prefix else "id"
+    return json.loads(recovery.scalar(db, f"""
         SELECT json_build_object(
-          'stock',(SELECT json_object_agg(sku, available) FROM cohesive_inventory),
-          'orders',(SELECT json_object_agg(order_id, status) FROM cohesive_orders),
+          'stock',(SELECT json_object_agg(sku, available) FROM {prefix}inventory),
+          'orders',(SELECT json_object_agg({order_id}, status) FROM {prefix}orders),
           'rows',(SELECT coalesce(json_agg(json_build_array(order_id,sku,quantity)
-                   ORDER BY order_id),'[]') FROM cohesive_reservations))
+                   ORDER BY order_id),'[]') FROM {prefix}reservations))
     """))
 
 
-def verify(stock, replies, facts):
+def verify(stock, replies, facts, *, inherited=False):
     """Allow any winner set that fills capacity and exactly matches all durable effects."""
     recovery.expect(set(replies), set(ORDERS), "complete-results")
     winners = []
@@ -44,8 +46,11 @@ def verify(stock, replies, facts):
     recovery.expect(len(winners), min(len(ORDERS), stock // QUANTITY), "winner-count")
     recovery.expect(facts["stock"], {"stock": stock - QUANTITY * len(winners)}, "stock-balance")
     recovery.expect(facts["rows"], [[key, "stock", QUANTITY] for key in winners], "reservations")
-    recovery.expect(facts["orders"], {key: "Submitted" if key in winners else "Draft" for key in ORDERS},
-                    "order-states")
+    expected = {key: "Submitted" if key in winners else "Draft" for key in ORDERS}
+    if inherited:
+        # The TypeScript arms inherit the verified shipping fixture before their migrations.
+        expected["legacy"] = "Packed"
+    recovery.expect(facts["orders"], expected, "order-states")
     return winners
 
 
@@ -81,48 +86,47 @@ def complete(host, receipts):
         return dict(zip(ORDERS, pool.map(poll, ORDERS), strict=True))
 
 
-def scenario(host, db, case):
+def scenario(host, db, case, arm):
     """Crash after acknowledgments and again after convergence, then challenge every identity."""
     stock = case["initial"]
-    seed = dict(orders=[dict(id=key, status="Draft") for key in ORDERS],
-                inventory=[dict(sku="stock", available=stock)], reservations=[])
-    command(host, "sh", "-ec", 'echo "$1" >/tmp/seed.json', "seed", json.dumps(seed))
-    command(host, "env", "FULFILLMENT_SETUP=1", *DOTNET.program, "--seed", "/tmp/seed.json")
+    runtime = DOTNET if arm in DOTNET_ARMS else NODE
+    seed_orders(host, db, arm, {key: "Draft" for key in ORDERS}, stock)
     client = recovery.Client(host)
-    with recovery.serve(host, runtime=DOTNET):
+    with recovery.serve(host, runtime=runtime):
         saved = admit(client)
         case["receipts"] = saved
         recovery.kill(host)
-    with recovery.serve(host, runtime=DOTNET):
+    with recovery.serve(host, runtime=runtime):
         replies = complete(host, saved)
-        case.update(results=replies, ledger=ledger(db))
-        case["winners"] = verify(stock, replies, case["ledger"])
+        case.update(results=replies, ledger=ledger(db, arm))
+        case["winners"] = verify(stock, replies, case["ledger"], inherited=arm not in DOTNET_ARMS)
         recovery.kill(host)
-    with recovery.serve(host, runtime=DOTNET):
+    with recovery.serve(host, runtime=runtime):
         for key, receipt in saved.items():
             recovery.expect(recovery.get(host, receipt["resultUrl"]), replies[key], "retained-" + key)
             recovery.expect(client.post(recovery.intent(key, QUANTITY)), (202, receipt), "replay-" + key)
             recovery.expect(client.post(recovery.intent(key, QUANTITY + 1)),
                             (409, {"code": "RequestIdentityConflict"}), "conflict-" + key)
-        case["afterReplay"] = ledger(db)
+        case["afterReplay"] = ledger(db, arm)
         recovery.expect(case["afterReplay"], case["ledger"], "stable-effects")
 
 
 def audit(work, dispatch, stage):
     """Isolate both supply levels and keep infrastructure errors outside behavioral failures."""
-    snapshot = stage / "evidence/cohesive/database.dump"
+    arm = dispatch["arm"]
+    snapshot = stage / "evidence" / arm / "database.dump"
     cases = []
     try:
-        with compiled_host(work, image=SDK, environment=dict(ConnectionStrings__Scheduler=HUB)) as (host, build):
+        with candidate_host(work, dispatch) as (host, build):
             if build.returncode:
                 return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
             for initial in (12, 5):
                 case = dict(initial=initial)
                 cases.append(case)
                 with (carried_database(host, snapshot, dispatch["databaseSha256"]) as db,
-                      durable_task_scheduler(SCHEDULER, participant=host)):
+                      scheduler_for(host, dispatch)):
                     try:
-                        scenario(host, db, case)
+                        scenario(host, db, case, arm)
                         case["kind"] = "passed"
                     except AssertionError as error:
                         case.update(kind="behavior", failure=getattr(error, "assertion", "protocol"))

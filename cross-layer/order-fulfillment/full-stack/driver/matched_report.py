@@ -5,11 +5,14 @@ from zipfile import ZipFile
 
 from budget import Meter, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
-from matched_durability import ARMS, DURABLE, EXAMPLE, POLICIES, POLICY
+from matched_durability import (
+    ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, concurrency_packet, observer_packet, packet,
+)
 from shell_activity import activity
 from native_history import REPORT, archive, classify, compliance, recovery
 
 OUTPUT = DURABLE / "matched-02"
+PREVIEW = DURABLE / "concurrency-02"
 STACKS = {
     "cohesive": "Cohesive .NET",
     "conventional": "Conventional .NET",
@@ -113,10 +116,10 @@ def command_summary(path):
     return totals
 
 
-def example_trial(folder, expected):
-    """Verify one frozen guide or example turn against its complete expected dispatch."""
+def verified_trial(folder, expected):
+    """Verify one frozen author turn against its complete expected dispatch."""
     if read_json(folder / "dispatch.json") != expected:
-        raise ValueError(f"Unmatched example fixture at {folder}")
+        raise ValueError(f"Unmatched author fixture at {folder}")
     session = read_json(folder / "session.json")
     meter = verified_meter(folder, session)
     path = folder / "events.jsonl.gz"
@@ -136,17 +139,17 @@ def example_trial(folder, expected):
                 native=history["compliance"], suite=read_json(folder / "tests.json")["kind"])
 
 
-def policy_source(source):
-    """Replace just the ASP.NET adapter, bundled README and production restore inputs."""
-    package, = read_json(POLICIES / "dependency-manifest.json")["packages"]
-    path = POLICIES / package["file"]
+def updated_source(source, release, pins, package_id):
+    """Check the published package and update only its feed entry, guide and project pins."""
+    package, = read_json(release / "dependency-manifest.json")["packages"]
+    path = release / package["file"]
     if sha(path) != package["sha256"]:
-        raise ValueError("Policy package mismatch")
+        raise ValueError("Published package mismatch")
     result = source.copy()
     for prefix in ("packages/", "docs/"):
-        old, = (name for name in result if name.startswith(prefix + "Cohesive.Adapters.AspNet."))
+        old, = (name for name in result if name.startswith(prefix + package_id + "."))
         del result[old]
-    result.update(read_json(POLICIES / "source.json"))
+    result.update(read_json(pins / "source.json"))
     with ZipFile(path) as archive:
         result[f"docs/{path.stem}.md"] = sha256(archive.read("README.md")).hexdigest()
     return result
@@ -160,14 +163,14 @@ def example_comparison(*, policies=False):
     for provider in PROVIDERS:
         expected = read_json(folder_for("cohesive", provider, 2) / "dispatch.json")
         if policies:
-            expected["source"] = policy_source(expected["source"])
+            expected["source"] = updated_source(expected["source"], POLICIES, POLICIES, "Cohesive.Adapters.AspNet")
         for condition in ("guides", "example"):
             if condition == "example":
                 for name in ("Program.cs", "Echo.csproj"):
                     expected["source"][f"{EXAMPLE.name}/{name}"] = sha(root / EXAMPLE.name / name)
             for turn in turns:
                 folder = root / f"{condition}-{provider}{turn}"
-                rows.append(example_trial(folder, expected))
+                rows.append(verified_trial(folder, expected))
     if len({row["traceSha256"] for row in rows}) != len(rows):
         raise ValueError("Repeated author transcript")
     return rows
@@ -302,6 +305,72 @@ def table(rows):
     return "\n".join(lines) + "\n"
 
 
+def concurrency_dispatch(arm, provider, folder):
+    """Reconstruct the expected packet and input hashes from the preceding qualified turn."""
+    baseline = POLICIES / f"example-{provider}1" if arm == "cohesive" else folder_for(arm, provider, 2)
+    expected = read_json(baseline / "dispatch.json")
+    previous = observer_packet() if arm == "cohesive" else packet(arm, legacy=True)
+    old = POLICY.prompt(previous)
+    if not expected["packet"].startswith(old):
+        raise ValueError(f"Unexpected prior packet for {arm}")
+    expected["packet"] = POLICY.prompt(concurrency_packet(arm)) + expected["packet"][len(old):]
+    if arm == "cohesive":
+        expected["source"] = updated_source(expected["source"], STORAGE, CONCURRENCY, "Cohesive.Storage")
+    elif arm == "conventional":
+        # Each new pg_dump embeds its export time. The live grader validates it against the staged seed.
+        expected["databaseSha256"] = read_json(folder / "dispatch.json")["databaseSha256"]
+    return expected
+
+
+def concurrency_trials():
+    """Verify budget, dispatch, grade provenance and all ten distinct author turns."""
+    rows = []
+    for arm in STACKS:
+        for provider in PROVIDERS:
+            folder = PREVIEW / arm / provider
+            expected = concurrency_dispatch(arm, provider, folder)
+            row = verified_trial(folder, expected)
+            if sha(folder / "database.dump") != read_json(folder / "checkpoint.json")["databaseSha256"]:
+                raise ValueError(f"Final database archive mismatch at {folder}")
+            patch = sha(folder / "submission.patch")
+            for name in ("concurrency", "callers") if arm == "cohesive" else ("concurrency",):
+                evidence = read_json(folder / f"{name}.json")
+                if evidence["patchSha256"] != patch or evidence["dispatchSha256"] != sha(folder / "dispatch.json"):
+                    raise ValueError(f"Unmatched {name} evidence at {folder}")
+                row[name] = evidence["kind"]
+                if name == "concurrency":
+                    cases = evidence.get("cases", [])
+                    if evidence["kind"] in ("passed", "behavior"):
+                        if [c["initial"] for c in cases] != [12, 5]:
+                            raise ValueError(f"Incomplete concurrency schedule at {folder}")
+                        passed = all(c["kind"] == "passed" for c in cases)
+                        if passed != (evidence["kind"] == "passed"):
+                            raise ValueError(f"Inconsistent concurrency verdict at {folder}")
+                    row["inventory"] = [c.get("failure", c.get("kind", "setup")) for c in cases]
+            row.update(arm=arm, model=expected["model"], patchSha256=patch, session=f"{arm}/{provider}")
+            rows.append(row)
+    if len({row["traceSha256"] for row in rows}) != len(rows):
+        raise ValueError("Repeated author transcript")
+    return rows
+
+
+def concurrency_table(rows):
+    """Render links to the independent grades and keep unobserved cases explicit."""
+    lines = ["# Concurrent admissions by author turn", "",
+             "Each row links to one frozen submission. The [notes](README.md) describe the task and limits.", "",
+             "| Stack | Author | Ample | Scarce | Recovery | Native | Suite | Callers | Stop | Charged tokens |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: |"]
+    for row in rows:
+        path = row["session"]
+        ample, scarce = (row["inventory"] + [row["concurrency"]] * 2)[:2]
+        caller = f'[{row["callers"]}]({path}/callers.json)' if "callers" in row else "—"
+        lines.append(f'| {STACKS[row["arm"]]} | [{row["model"]}]({path}/submission.patch) '
+                     f'| [{ample}]({path}/concurrency.json) | [{scarce}]({path}/concurrency.json) '
+                     f'| [{row["recovery"]["kind"]}]({path}/grade.json) | [{row["native"]}]({path}/native.json) '
+                     f'| [{row["suite"]}]({path}/tests.json) | {caller} | {row["stop"]} | {row["charged"]:,} |')
+    return "\n".join(lines) + "\n"
+
+
 if __name__ == "__main__":
     rows = matrix()
     dump(OUTPUT / "sessions.json", rows)
@@ -310,3 +379,6 @@ if __name__ == "__main__":
     trials = example_comparison(policies=True)
     dump(POLICIES / "sessions.json", trials)
     (POLICIES / "results.md").write_text(policy_table(trials))
+    preview = concurrency_trials()
+    dump(PREVIEW / "sessions.json", preview)
+    (PREVIEW / "results.md").write_text(concurrency_table(preview))

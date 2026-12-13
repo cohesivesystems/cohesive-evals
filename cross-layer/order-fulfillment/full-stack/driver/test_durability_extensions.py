@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import caller_audit
 import concurrency_audit as contention
 import matched_durability as driver
+import matched_report
 import shared_stock
 from cohesive_evals.evidence import read_json, sha
 
@@ -59,6 +60,36 @@ class FixtureTests(unittest.TestCase):
                 self.assertIs(assess.call_args.kwargs["concurrency_audit"], contention.audit if concurrent else None)
                 self.assertEqual(assess.call_args.kwargs["grader"].keywords["concurrency"], concurrent)
                 self.assertTrue(assess.call_args.kwargs["grader"].keywords["observer"])
+
+
+    def test_cross_stack_task_selection(self):
+        """Select the concurrency audit only on the expanded task, keeping historical grades intact."""
+        for arm in (*driver.ARMS, "conventional"):
+            for expanded in (False, True):
+                with self.subTest(arm=arm, expanded=expanded), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    dispatch = matched_report.concurrency_dispatch(arm, "claude",
+                                                                  matched_report.folder_for(arm, "claude", 2))
+                    if not expanded:
+                        dispatch["packet"] = dispatch["packet"].replace(
+                            driver.POLICY.prompt(driver.concurrency_packet(arm)),
+                            driver.POLICY.prompt(driver.packet(arm)))
+                    (root / "session").mkdir()
+                    driver.record(root / "session/dispatch.json", dispatch)
+                    with patch.object(driver, "assess") as assess:
+                        driver.evaluate(arm, root, root / "evidence", dispatch.get("temporalImage"), Path("claude"))
+                    self.assertIs(assess.call_args.kwargs["concurrency_audit"],
+                                  contention.audit if expanded else None)
+                    self.assertIsNone(assess.call_args.kwargs["caller_audit"])
+
+    def test_same_admission_exercise(self):
+        """All five conditions receive the same grade contract and retain their engine instructions."""
+        for arm in (*driver.ARMS, *driver.DOTNET_ARMS):
+            task = driver.concurrency_packet(arm)
+            self.assertNotIn("sequential independent intents", task)
+            self.assertEqual(task.split("Concurrency contract v1")[1],
+                             driver.concurrency_packet().split("Concurrency contract v1")[1])
+            self.assertEqual("Failure injection v2" in task, arm != "cohesive")
 
 
 class CallerTests(unittest.TestCase):
@@ -230,6 +261,21 @@ class ConcurrencyTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "terminal-a"):
             contention.verify(5, dict(replies, a=(500, {"code": "ExecutionFailed"})), facts)
 
+    def test_inherited_shipping_state(self):
+        """The inherited Packed order must remain untouched in all TypeScript arms."""
+        keys = "abcdef"
+        replies = {key: contention.SUCCESS for key in keys}
+        facts = dict(stock={"stock": 0}, rows=[[key, "stock", 2] for key in keys],
+                     orders=dict.fromkeys(keys, "Submitted"))
+        self.assertEqual(contention.verify(12, replies, facts), list(keys))
+        with self.assertRaisesRegex(AssertionError, "order-states"):
+            contention.verify(12, replies, facts, inherited=True)
+        facts["orders"]["legacy"] = "Packed"
+        self.assertEqual(contention.verify(12, replies, facts, inherited=True), list(keys))
+        facts["orders"]["legacy"] = "Submitted"
+        with self.assertRaisesRegex(AssertionError, "order-states"):
+            contention.verify(12, replies, facts, inherited=True)
+
     def test_colliding_receipts(self):
         """A candidate cannot reuse one result URL for all orders."""
         client = Mock()
@@ -290,3 +336,49 @@ class ConcurrencyTests(unittest.TestCase):
             for grade in ("grade", "caller"):
                 self.assertEqual(smoke[grade]["kind"], "passed")
                 self.assertEqual(smoke[grade]["observer"][str(lock)], sha(root / lock))
+
+
+class PreviewTests(unittest.TestCase):
+    """Reconcile the ten new grades with their immutable inputs and independent ledgers."""
+
+    def test_concurrency_preview(self):
+        """Keep scores, service histories, usage, and rendered links in sync with the archived turns."""
+        root = matched_report.PREVIEW
+        rows = matched_report.concurrency_trials()
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(read_json(root / "sessions.json"), rows)
+        self.assertEqual((root / "results.md").read_text(), matched_report.concurrency_table(rows))
+        for row in rows:
+            folder = root / row["session"]
+            with self.subTest(session=row["session"]):
+                history = read_json(folder / "native.json")
+                for case in history.get("cases", {}).values():
+                    if "runs" in case:
+                        self.assertFalse(case["baseline"])
+                        self.assertEqual(matched_report.classify(case["runs"]), case["kind"])
+                for case in read_json(folder / "concurrency.json").get("cases", []):
+                    if case.get("kind") != "passed":
+                        continue
+                    self.assertEqual(set(case["receipts"]), set("abcdef"))
+                    self.assertEqual(len({r["operationId"] for r in case["receipts"].values()}), 6)
+                    replies = {key: tuple(value) for key, value in case["results"].items()}
+                    winners = contention.verify(case["initial"], replies, case["ledger"],
+                                                inherited=row["arm"] in driver.ARMS)
+                    self.assertEqual(case["winners"], winners)
+                    self.assertEqual(case["afterReplay"], case["ledger"])
+
+    def test_supplementary_history(self):
+        """Keep the follow-up tied to the conventional Claude submission outside its score."""
+        root = matched_report.PREVIEW
+        digest = sha(root / "conventional/claude/submission.patch")
+        for name in ("continuous", "early", "restart"):
+            data = read_json(root / "diagnostics" / f"{name}.json")
+            self.assertEqual(data["patchSha256"], digest)
+            final = data["observations"][-1]
+            self.assertEqual(len(final["runs"]), 6)
+            if name == "restart":
+                self.assertGreater(final["atSeconds"], 120)
+                self.assertEqual(final["statuses"]["e"], 202)
+                self.assertEqual(final["ledger"]["stock"], {"stock": 2})
+                running, = (run for run in final["runs"] if run["status"] == "Running")
+                self.assertEqual(running["activities"], [dict(id=0, name="ReserveActivity", completed=False)])
