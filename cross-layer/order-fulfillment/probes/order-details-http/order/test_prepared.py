@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 PARTITION = HERE.parent / "partition"
 FIXED = HERE.parent / "fixed-cost/native"
 BINDING = HERE.parent / "parameters"
+EXECUTION = HERE.parent / "npgsql"
 
 
 class PreparedChecks(unittest.TestCase):
@@ -187,7 +188,20 @@ class ArchivedComparison(unittest.TestCase):
                         self.assertEqual(host["version"], reference[control]["version"])
                         self.assertEqual(host["seed"], reference[control]["seed"])
                         lookup = host["before"]
-                        if name in ("buffered", "binding") and label != "conventional":
+                        if label in ("inline", "pooled", "session"):
+                            self.assertEqual(lookup["types"], "text,text")
+                            self.assertIn('"partition_key" = $2', lookup["sql"])
+                            self.assertIn('"order_id" = $1', lookup["sql"])
+                            self.assertEqual(lookup["sql"].count("LEFT JOIN"), 2)
+                            self.assertNotIn("$3", lookup["sql"])
+                            self.assertNotIn("FROM (", lookup["sql"])
+                            self.assertTrue(lookup["sql"].endswith("LIMIT 2147483647"))
+                            self.assertEqual(host["after"]["custom"], lookup["custom"])
+                            continue
+                        if (
+                            name in ("buffered", "binding", "execution")
+                            and label != "conventional"
+                        ):
                             baseline = (
                                 HERE.parent
                                 / "column/equality"
@@ -220,7 +234,7 @@ class ArchivedComparison(unittest.TestCase):
         for trial in TRIALS:
             plans = read_json(root / treatment / trial / "plans.json")
             scans = partition_scans(plans, study.lookups)
-            if study.lookups[control] == study.lookups[candidate]:
+            if treatment in ("buffered", "binding", "execution", "session"):
                 self.assertEqual(
                     scans[control]["Index Cond"], scans[candidate]["Index Cond"]
                 )
@@ -230,6 +244,32 @@ class ArchivedComparison(unittest.TestCase):
             self.assertEqual(scans[candidate]["Index Name"], "cohesive_orders_pkey")
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
+
+    def test_native_execution(self):
+        """Check both connection policies and reject a missed leased request."""
+        self.check_native_comparisons(EXECUTION, "execution")
+        self.check_native_comparisons(EXECUTION, "session")
+        data = read_json(EXECUTION / "session/first/prepared.json")
+        data["sessionCalls"]["conventional"] -= 1
+        with self.assertRaisesRegex(ValueError, "session call counts"):
+            checked_hosts(data, REGISTRY["session"].study)
+
+    def test_driver_controls(self):
+        """Recompute intervals from raw ticks and reject changes to a control or session."""
+        import gzip
+        import json
+
+        root = EXECUTION / "driver-data"
+        probe = runpy.run_path(str(EXECUTION.parent / "profile_execution.py"))
+        self.assertEqual(probe["report"](root), read_json(root / "summary.json"))
+        with gzip.open(root / "lifetime/first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        data["after"][0]["pid"] += 1
+        with self.assertRaisesRegex(ValueError, "backend"):
+            probe["check_trial"](data, "lifetime")
+        data["variants"]["padded"] += " "
+        with self.assertRaisesRegex(ValueError, "padding"):
+            probe["check_trial"](data, "lifetime")
 
     def test_buffered_comparisons(self):
         """Verify fresh native timings against the unchanged lookup and guard evidence."""

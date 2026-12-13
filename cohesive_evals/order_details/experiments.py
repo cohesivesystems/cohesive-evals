@@ -11,6 +11,7 @@ ALIGNED = "5067a6653fe349135beba517eef6d6499e5585ec"
 COLUMN_EQUALITY = "8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246"
 BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
+EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
@@ -67,6 +68,13 @@ COLUMN_LOOKUP = replace(
     COHESIVE,
     sql_sha256="a84b71cf02536de9238d411ea979cf56beb0147d262f53e1d2fa8d41b976ae56",
 )
+# Reviewed preflight capture. The flattened projection drops only the two
+# trailing boolean witnesses and retains the complete primary-key predicate.
+INLINE_LOOKUP = replace(
+    COLUMN_LOOKUP,
+    types=("text", "text"),
+    sql_sha256="399ceb938ee9b92541791c4a086e6b08f878e7fcd25b072e7360c4d023d873af",
+)
 ALIGNED_LOOKUP = replace(COHESIVE, partition_collation="C")
 
 
@@ -97,6 +105,7 @@ class PreparedStudy(Study):
     )
     reader_identity: tuple[str, str, str] | None = None
     same_adapter: bool = False
+    sessions: tuple[str, ...] = ()
 
     def __post_init__(self):
         """Require an independent lookup contract for exactly the scheduled readers."""
@@ -410,6 +419,39 @@ REGISTRY = {
     ),
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
+    "session": Experiment(
+        PREPARED.extend(shared=("npgsql/{label}.patch",)),
+        replace(
+            ORDER_STUDY,
+            labels=("conventional", "pooled", "session"),
+            lookups={
+                "conventional": CONVENTIONAL,
+                "pooled": INLINE_LOOKUP,
+                "session": INLINE_LOOKUP,
+            },
+            plans=True,
+            revision=EXECUTION,
+            baseline=EXECUTION,
+            same_adapter=True,
+            sessions=("conventional", "session"),
+            ratios=("sessionVsPooled", "sessionVsConventional", "pooledVsConventional"),
+        ),
+    ),
+    "execution": Experiment(
+        PREPARED,
+        replace(
+            ORDER_STUDY,
+            labels=("conventional", "typed_binding", "inline"),
+            lookups={
+                "conventional": CONVENTIONAL,
+                "typed_binding": COLUMN_LOOKUP,
+                "inline": INLINE_LOOKUP,
+            },
+            plans=True,
+            revision=EXECUTION,
+            baseline=TYPED_BINDING,
+        ),
+    ),
     "equality": Experiment(
         PREPARED,
         replace(

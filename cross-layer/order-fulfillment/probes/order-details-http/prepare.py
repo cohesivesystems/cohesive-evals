@@ -210,6 +210,18 @@ def adapters(work, sdk, spec, *, instrument=None):
     """Swap only the PostgreSQL DLL. Diagnostic hosts can instrument the exported control too."""
     copy = work / "adapter-source"
     study = spec.study
+    if study.baseline and study.same_adapter:
+        if study.revision != study.baseline:
+            raise ValueError("A shared adapter requires the same SDK revision")
+        manifest = {
+            label: {
+                **reader,
+                "adapterSha256": sha(work / "conditions" / label / BIN / ADAPTER),
+            }
+            for label, reader in study.readers.items()
+        }
+        dump(work / "readers.json", manifest)
+        return
     if study.baseline:
         export_sdk(sdk, study.baseline, copy)
         if instrument is not None:

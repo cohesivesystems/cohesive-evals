@@ -55,6 +55,15 @@ def batch(client, key, reference, count):
     }
 
 
+def session(client, action):
+    """Start or release a serial fixture lease outside the timed request batches."""
+    client.request("POST", f"/__probe/session/{action}", body=b"")
+    response = client.getresponse()
+    if response.status != 200:
+        raise RuntimeError(f"Session {action} failed")
+    return json.loads(response.read())
+
+
 def opened(
     stack,
     root,
@@ -67,6 +76,7 @@ def opened(
     wire=False,
     keys=KEYS,
     snapshots=False,
+    leased=False,
 ):
     """Start one disposable indexed fixture and verify both the layout and result contract."""
     folder = root / "conditions" / label
@@ -107,9 +117,14 @@ def opened(
         check(client, {"small": expected["small"]}, reference)
         meta["initial"] = control(pg, "stop")
     check(client, expected, reference)
+    if leased and session(client, "start") != 0:
+        raise ValueError("Dirty warmup session")
     for j in range(WARM):
         key = keys[j % len(keys)]
         checked(client, key, reference[key])
+    # Return the sole connector so the snapshot can inspect its prepared statements.
+    if leased and session(client, "end") != WARM:
+        raise ValueError("Missed warmup lease")
     if pg:
         control(pg, "trace")
         checked(client, "small", reference["small"])
@@ -150,6 +165,7 @@ def measure(
     inspect_plans=False,
     snapshots=False,
     rounds=ROUNDS,
+    sessions=(),
 ):
     """Time only untraced hosts. Keep all samples and CPU deltas for paired review."""
     name = "prepared" if prepared else "default"
@@ -168,6 +184,7 @@ def measure(
                 wire=wire,
                 keys=keys,
                 snapshots=snapshots,
+                leased=label in sessions,
             )
             for label in labels
         }
@@ -176,6 +193,9 @@ def measure(
             if inspect:
                 meta["before"] = prepared_snapshot(client)
             counters(client)
+        for label in sessions:
+            if session(hosts[label][0], "start") != 0:
+                raise ValueError("Dirty measured session")
         samples = []
         for label, key in schedule(labels, keys, rounds):
             samples.append(
@@ -185,6 +205,7 @@ def measure(
                     **batch(hosts[label][0], key, reference, BATCH),
                 }
             )
+        counts = {label: session(hosts[label][0], "end") for label in sessions}
         for client, meta in hosts.values():
             if inspect:
                 meta["after"] = prepared_snapshot(client)
@@ -206,6 +227,7 @@ def measure(
                 "prepared": prepared,
                 "hosts": {k: v[1] for k, v in hosts.items()},
                 "samples": samples,
+                **({"sessionCalls": counts} if sessions else {}),
             },
         )
     print(name, "verified", flush=True)

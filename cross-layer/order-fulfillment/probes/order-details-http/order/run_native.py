@@ -44,6 +44,20 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--session",
+        dest="study",
+        action="store_const",
+        const="session",
+        help="Compare connection lifetime on the same SDK with a leased C# control",
+    )
+    study.add_argument(
+        "--execution",
+        dest="study",
+        action="store_const",
+        const="execution",
+        help="Compare pooled readers with nested and inlined statements",
+    )
+    study.add_argument(
         "--binding",
         dest="study",
         action="store_const",

@@ -1,5 +1,7 @@
 # Native Order Details with direct parameter binding
 
+The [Npgsql execution study](../npgsql/README.md) uses this reader as its pooled baseline.
+
 **Direct binding saved about 289 allocated bytes per eight-child HTTP request.** Median paired HTTP latency fell 0.5% against the previous SDK, with 22 wins in 36 rounds. The reader remained 4.4% slower than conventional C#. At 512 children the new reader was within 0.5% of C# on both ID patterns. The clearest result is the consistent reduction in allocated bytes. The timing changes were small and trial results varied.
 
 ## Binding comparison

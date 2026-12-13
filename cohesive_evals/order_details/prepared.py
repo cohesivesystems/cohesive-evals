@@ -82,6 +82,7 @@ def collect(root, out, engine):
             keys=study.keys,
             inspect_plans=study.plans,
             rounds=study.rounds,
+            sessions=study.sessions,
             snapshots=True,
         )
 
@@ -110,6 +111,9 @@ def checked_hosts(data, study):
     if engine not in ("pglite", "native"):
         raise ValueError("Unknown database engine")
     expected = study.lookups
+    leases = {label: study.rounds * len(study.keys) * BATCH for label in study.sessions}
+    if data.get("sessionCalls", {}) != leases:
+        raise ValueError("Unexpected session call counts")
     result = {}
     for label, raw in data["hosts"].items():
         if label not in expected:
@@ -139,6 +143,8 @@ def checked_hosts(data, study):
         ):
             raise ValueError("Prepared execution count mismatch")
         check_lookup(before["sql"], expected[label], study.archived, before)
+        if study.sessions and before["statementSha256"] != expected[label].sql_sha256:
+            raise ValueError("Unexpected session statement")
         if engine == "native":
             image = host["version"]
             if not before["server"].startswith(
@@ -214,6 +220,8 @@ def check_readers(manifest, hosts, study):
             **prior,
             "lookup": {
                 **prior["lookup"],
+                # Both parameter vectors passed their own exact recipe checks.
+                "types": base["lookup"]["types"],
                 "sql": base["lookup"]["sql"],
                 "statementSha256": base["lookup"]["statementSha256"],
             },

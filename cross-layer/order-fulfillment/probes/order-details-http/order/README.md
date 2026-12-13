@@ -1,6 +1,6 @@
 # Ordering children during JSON projection
 
-See the [ordering rerun](../parameters/README.md#child-ordering) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
+See the [ordering rerun](../npgsql/README.md#child-ordering) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
 
 The [measured builds](evidence/sdk.json) used `archive-order` at SDK `dd90c209` plus the recorded edits. [Fresh ordering trials](../README.md#published-sdk-inputs) use later SDK revisions.
 
