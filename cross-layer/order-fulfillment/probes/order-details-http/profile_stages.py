@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import REGISTRY, ROUNDS
+from cohesive_evals.order_details.experiments import REGISTRY, ROUNDS, TYPED_BINDING
 from cohesive_evals.order_details.fixture import indexed_layout
 from cohesive_evals.order_details.prepared import check_readers, checked_hosts
 from cohesive_evals.order_details.sampling import (
@@ -24,6 +24,7 @@ from cohesive_evals.runtime import run
 
 HERE = Path(__file__).resolve().parent
 PROBES = HERE / "fixed-cost/native"
+BINDING_ENTRIES = {TYPED_BINDING: HERE / "parameters/typed-entry.patch"}
 STAGES = ("bind", "decode", "order", "json")
 
 
@@ -35,10 +36,16 @@ def readers(study):
     return conventional, candidate
 
 
-def instrument(source):
+def instrument(source, *, revision):
     """Add synchronous stage counters to an exported SDK, failing on any patch drift."""
     adapter = source / "src/adapters/Cohesive.Adapters.Postgres"
-    run("git", "apply", PROBES / "reader.patch", cwd=adapter)
+    # The typed overload changed one line of context at the binding entry.
+    # Keep the timestamp before command creation in both exports.
+    flags = []
+    if entry := BINDING_ENTRIES.get(revision):
+        run("git", "apply", entry, cwd=adapter)
+        flags.append("--exclude=PostgresQueryRowsReader.cs")
+    run("git", "apply", *flags, PROBES / "reader.patch", cwd=adapter)
     shutil.copyfile(PROBES / "StageProbe.cs.in", adapter / "StageProbe.cs")
 
 
@@ -63,7 +70,7 @@ def build(work, sdk, study):
     spec = REGISTRY[study]
     source = prepare.build_inputs(work, sdk, study)
     prepare.stage_files(work, spec.build)
-    instrument(source)
+    instrument(source, revision=spec.study.revision)
     for label in ("conventional", spec.study.labels[-1]):
         prepare.build_service(work, study, label, source)
         service = work / "conditions" / label
@@ -99,9 +106,21 @@ def snapshot(client):
     return json.loads(response.read())
 
 
-def probe_hashes():
+def probe_hashes(study):
     """Hash every change applied to the disposable reader sources."""
-    return {f.name: sha(f) for f in PROBES.iterdir() if f.suffix in (".patch", ".in")}
+    files = [
+        PROBES / name
+        for name in (
+            "reader.patch",
+            "control.patch",
+            "snapshot.patch",
+            "StageProbe.cs.in",
+        )
+    ]
+    for revision in (study.baseline, study.revision):
+        if entry := BINDING_ENTRIES.get(revision):
+            files.append(entry)
+    return {f.name: sha(f) for f in files}
 
 
 def collect(work, study, output):
@@ -129,7 +148,7 @@ def collect(work, study, output):
             hosts[label]["after"] = prepared_snapshot(client)
     return {
         "sdk": read_json(work / "sdk.json"),
-        "probes": probe_hashes(),
+        "probes": probe_hashes(spec),
         "hosts": hosts,
         "samples": samples,
     }
@@ -154,7 +173,7 @@ def report(data):
         raise ValueError("Unexpected profile revision")
     if [row["label"] for row in data["samples"]] != rotation(labels):
         raise ValueError("Unbalanced profile")
-    if data["probes"] != probe_hashes():
+    if data["probes"] != probe_hashes(study):
         raise ValueError("Instrumentation changed")
     if set(data["hosts"]) != set(labels):
         raise ValueError("Unexpected readers")
@@ -224,14 +243,17 @@ def paired(data, manifest):
     """Check each profile and compare same-round stage means across the three trials."""
     if len(data) != len(TRIALS):
         raise ValueError("Expected three paired profiles")
+    experiment = data[0]["sdk"]["experiment"]
+    study = REGISTRY[experiment].study
+    if readers(study) != study.labels:
+        raise ValueError("Expected matched SDK lookups")
     trials = [report(trial) for trial in data]
     for trial in data:
         if (
-            trial["sdk"]["experiment"] != "buffered"
+            trial["sdk"]["experiment"] != experiment
             or trial["hosts"] != data[0]["hosts"]
         ):
             raise ValueError("Changed profile inputs")
-    study = REGISTRY["buffered"].study
     conventional, control, candidate = study.labels
     scope = replace(study, keys=("small",))
     hosts = checked_hosts({"engine": "native", "hosts": data[0]["hosts"]}, scope)
@@ -246,7 +268,11 @@ def paired(data, manifest):
 
 def summary(initial, trials, manifest):
     """Replay the original two-reader diagnosis and the independent SDK comparison."""
-    if initial["sdk"]["experiment"] != "equality":
+    if (
+        initial["sdk"]["experiment"] != "equality"
+        or not trials
+        or trials[0]["sdk"]["experiment"] != "buffered"
+    ):
         raise ValueError("Unexpected initial study")
     conventional, previous = readers(REGISTRY["equality"].study)
     return {
@@ -260,7 +286,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     parser.add_argument("--sdk", type=Path)
-    parser.add_argument("--study", choices=("equality", "buffered"), default="buffered")
+    parser.add_argument(
+        "--study", choices=("equality", "buffered", "binding"), default="buffered"
+    )
     args = parser.parse_args()
     path = args.path.resolve()
     if args.sdk:
@@ -277,8 +305,9 @@ if __name__ == "__main__":
         manifest = read_json(path / "readers.json")
         if (path / "before.json").is_file():
             results = summary(read_json(path / "before.json"), trials, manifest)
-            if results != read_json(path / "profile.json"):
-                raise ValueError("Saved stage summary differs from replay")
         else:
             results = paired(trials, manifest)
+        saved = path / "profile.json"
+        if saved.exists() and results != read_json(saved):
+            raise ValueError("Saved stage summary differs from replay")
         print(json.dumps(results, indent=2))

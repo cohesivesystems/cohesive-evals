@@ -213,7 +213,7 @@ def adapters(work, sdk, spec, *, instrument=None):
     if study.baseline:
         export_sdk(sdk, study.baseline, copy)
         if instrument is not None:
-            instrument(copy)
+            instrument(copy, revision=study.baseline)
         _, control, candidate = study.labels
         variants = ((candidate, study.revision, ""), (control, study.baseline, ""))
         manifest = "readers.json"

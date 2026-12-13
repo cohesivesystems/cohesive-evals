@@ -1,5 +1,7 @@
 # Native Order Details stage costs and buffered decoding
 
+The [subsequent binding study](../../parameters/README.md) retains this decoder and compares `5c36bcde` with `187b3539`.
+
 **Eight-child row decoding took 8.1% less time in paired profiles, a median saving of 0.38 µs. The native HTTP benchmark showed no speedup.** The new reader took 1.3% longer than its predecessor and 5.1% longer than conventional C# at eight children. At 512 children, latency rose 0.8% for sequential IDs and 2.5% for random IDs relative to the previous SDK. Trial results varied in both directions.
 
 The [earlier 4.2% gap](../../column/README.md) came from a different run on `8fd5bc5c`. In this run the same revision measured 5.8% above C#. Compare the SDKs within the same rounds. Subtracting their separate gaps to C# gives a different answer.

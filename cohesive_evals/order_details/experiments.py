@@ -10,6 +10,7 @@ COMPACT = "631a137a29934a606004a97283fd5f83ba140026"
 ALIGNED = "5067a6653fe349135beba517eef6d6499e5585ec"
 COLUMN_EQUALITY = "8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246"
 BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
+TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
@@ -275,6 +276,26 @@ ARCHIVE = replace(
 )
 ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
+
+def same_lookup(control, baseline, candidate, revision):
+    """Compare two published reader implementations with identical prepared SQL."""
+    return Experiment(
+        PREPARED,
+        replace(
+            ORDER_STUDY,
+            labels=("conventional", control, candidate),
+            lookups={
+                "conventional": CONVENTIONAL,
+                control: COLUMN_LOOKUP,
+                candidate: COLUMN_LOOKUP,
+            },
+            plans=True,
+            revision=revision,
+            baseline=baseline,
+        ),
+    )
+
+
 REGISTRY = {
     "archive-hot": Experiment(None, ARCHIVE, selectable=False),
     "archive-order": Experiment(None, ARCHIVE_ORDER, selectable=False),
@@ -387,21 +408,8 @@ REGISTRY = {
         PREPARED.extend(files=("order/compare_finish.py", "order/Finish")),
         replace(ORDER_STUDY, revision=COMPACT, baseline=TUPLE),
     ),
-    "buffered": Experiment(
-        PREPARED,
-        replace(
-            ORDER_STUDY,
-            labels=("conventional", "column_equality", "buffered"),
-            lookups={
-                "conventional": CONVENTIONAL,
-                "column_equality": COLUMN_LOOKUP,
-                "buffered": COLUMN_LOOKUP,
-            },
-            plans=True,
-            revision=BUFFERED,
-            baseline=COLUMN_EQUALITY,
-        ),
-    ),
+    "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
+    "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
     "equality": Experiment(
         PREPARED,
         replace(

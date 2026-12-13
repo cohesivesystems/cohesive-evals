@@ -22,6 +22,7 @@ from cohesive_evals.paired import TRIALS
 HERE = Path(__file__).resolve().parent
 PARTITION = HERE.parent / "partition"
 FIXED = HERE.parent / "fixed-cost/native"
+BINDING = HERE.parent / "parameters"
 
 
 class PreparedChecks(unittest.TestCase):
@@ -186,7 +187,7 @@ class ArchivedComparison(unittest.TestCase):
                         self.assertEqual(host["version"], reference[control]["version"])
                         self.assertEqual(host["seed"], reference[control]["seed"])
                         lookup = host["before"]
-                        if name == "buffered" and label != "conventional":
+                        if name in ("buffered", "binding") and label != "conventional":
                             baseline = (
                                 HERE.parent
                                 / "column/equality"
@@ -219,7 +220,7 @@ class ArchivedComparison(unittest.TestCase):
         for trial in TRIALS:
             plans = read_json(root / treatment / trial / "plans.json")
             scans = partition_scans(plans, study.lookups)
-            if treatment == "buffered":
+            if study.lookups[control] == study.lookups[candidate]:
                 self.assertEqual(
                     scans[control]["Index Cond"], scans[candidate]["Index Cond"]
                 )
@@ -233,6 +234,30 @@ class ArchivedComparison(unittest.TestCase):
     def test_buffered_comparisons(self):
         """Verify fresh native timings against the unchanged lookup and guard evidence."""
         self.check_native_comparisons(FIXED, "buffered")
+
+    def test_binding_comparisons(self):
+        """Replay direct binding against the same SQL and validate the separate timers."""
+        self.check_native_comparisons(BINDING, "binding")
+        probe = runpy.run_path(str(HERE.parent / "profile_stages.py"))
+        root = BINDING / "stages"
+        trials = [read_json(root / name / "stages.json") for name in TRIALS]
+        manifest = read_json(root / "readers.json")
+        self.assertEqual(
+            probe["paired"](trials, manifest), read_json(root / "profile.json")
+        )
+        for name, data in zip(TRIALS, trials, strict=True):
+            prepared = read_json(BINDING / "binding" / name / "prepared.json")
+            self.assertEqual(data["sdk"], read_json(BINDING / "binding/sdk.json"))
+            for label, host in data["hosts"].items():
+                timed = prepared["hosts"][label]
+                self.assertNotEqual(host["binaries"], timed["binaries"])
+                for key in ("seed", "version", "layout"):
+                    self.assertEqual(host[key], timed[key])
+                self.assertEqual(host["before"]["sql"], timed["before"]["sql"])
+
+        del trials[0]["probes"]["typed-entry.patch"]
+        with self.assertRaisesRegex(ValueError, "Instrumentation"):
+            probe["paired"](trials, manifest)
 
     def test_stage_profiles(self):
         """Replay independent diagnostics and reject missed calls or altered timing code."""

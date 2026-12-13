@@ -44,6 +44,13 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--binding",
+        dest="study",
+        action="store_const",
+        const="binding",
+        help="Compare dictionary and direct scalar binding with the same decoder",
+    )
+    study.add_argument(
         "--buffered",
         dest="study",
         action="store_const",
