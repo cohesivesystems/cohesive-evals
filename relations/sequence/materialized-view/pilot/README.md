@@ -36,7 +36,7 @@ Both models needed fewer edits to extend the working Cohesive view. Across stage
 
 GPT reached the 60,000-token threshold on every Cohesive attempt. All other turns finished normally. The controller stops on the first usage report at or above the threshold, so charges can overshoot. Treat GPT's shorter Cohesive times as budget-limited. Across six stages its opening requests used 14,055 uncached tokens on Cohesive and 12,805 on conventional. Later requests accounted for 236,389 of the 237,639 additional uncached tokens on Cohesive. Recorded shell output was about 1.29 MB versus 0.17 MB. Six and five outputs respectively lacked byte counts. The association suggests testing a smaller API discovery surface. It does not establish causality.
 
-**[Follow-up design](discovery/README.md).** Test a short, domain-neutral example of the typed rooted-view API against the current documentation at stages 1 and 2. Hold the model, task, starting code, limits and scorer fixed. Compare correct submissions, uncached input and commands. This isolates the cost of learning the API before increasing the number of entities.
+**[Discovery follow-up](discovery/README.md).** All eight independent repeats of stages 1 and 2 passed with a packaged SDK example visible in the Cohesive workspaces. The two initial setup attempts improved from runtime exits to passes. GPT still reached its token limit on the Cohesive extension. The 24 original results above remain unchanged.
 
 ## Design
 

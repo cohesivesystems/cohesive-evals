@@ -6,7 +6,7 @@
 
 ## Matched agent pilot
 
-[Results and frozen submissions](pilot/README.md) cover 24 independent GPT and Claude attempts. Each model passed five of six stages per stack. Both missed the initial Cohesive setup and the conventional Facility fan-out check. Both passed fan-out and recovery on the supplied Cohesive reference without changes. These trials measure separate checkpoints.
+[Results and frozen submissions](pilot/README.md) cover 24 independent GPT and Claude attempts. Each model passed five of six stages per stack. Both missed the initial Cohesive setup and the conventional Facility fan-out check. Both passed fan-out and recovery on the supplied Cohesive reference without changes. These trials measure separate checkpoints. In the [eight-run discovery follow-up](pilot/discovery/README.md), both models passed stages 1 and 2 on both stacks with an SDK quickstart available to the Cohesive authors.
 
 ## Reference qualification
 

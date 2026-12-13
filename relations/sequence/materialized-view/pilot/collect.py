@@ -27,6 +27,8 @@ def counters(folder, session):
     first = None
     shell_bytes = 0
     missing = 0
+    guide_seen = None
+    header = GUIDE.read_text().splitlines()[0]
     with (folder / "events.jsonl").open() as events:
         for line in events:
             event = json.loads(line)
@@ -44,13 +46,17 @@ def counters(folder, session):
                         shell_bytes += item["outputBytes"]
                     elif item.get("aggregatedOutput") is not None:
                         shell_bytes += len(item["aggregatedOutput"].encode())
+                        if guide_seen is None and header in item["aggregatedOutput"]:
+                            guide_seen = tools["commandExecution"]
                     else:
                         missing += 1
     if meter.usage != session["usage"] or meter.summary() != session["budget"]:
         raise ValueError(f"Usage differs from the session in {folder}")
     inputs = meter.usage["inputTokens"]
     cached = meter.usage["cachedInputTokens"]
-    return dict(openingUncached=first, shellBytes=shell_bytes, missingOutputs=missing,
+    # The Claude controller retains output lengths only, so it cannot establish a read.
+    visibility = {"firstGuideOutput": guide_seen} if guide_seen is not None else {}
+    return dict(**visibility, openingUncached=first, shellBytes=shell_bytes, missingOutputs=missing,
                 uncached=inputs - cached, cached=cached, output=meter.usage["outputTokens"],
                 charged=meter.charged, commands=tools["commandExecution"], fileChanges=tools["fileChange"])
 
@@ -130,7 +136,10 @@ def campaign(root, destination, *, quickstart=False):
             for field in ("inputs", "prompt", "initial"):
                 if runs[-1][field] != runs[-2][field]:
                     raise ValueError(f"Unmatched {field} at {stage} {arm}")
-    dump(destination / "results.json", dict(models=MODELS, images=images, execServer=binary, runs=runs))
+    report = dict(models=MODELS, images=images, execServer=binary, runs=runs)
+    if quickstart:
+        report.update(guide=sha(GUIDE), baseline=sha(HERE / "results/results.json"))
+    dump(destination / "results.json", report)
 
 
 if __name__ == "__main__":

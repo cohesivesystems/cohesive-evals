@@ -28,10 +28,31 @@ class PilotEvidenceTests(unittest.TestCase):
 
     def test_results(self):
         """Require matched cells, trace arithmetic and complete behavioral verdicts."""
-        runs = read_json(RESULTS / "results.json")["runs"]
+        self.check_matrix(RESULTS, 6)
+
+    def test_discovery(self):
+        """Pair the eight repeats with their original prompts, runtimes and starting code."""
+        root = PILOT / "discovery/results"
+        self.check_matrix(root, 2)
+        baseline = read_json(RESULTS / "results.json")
+        followup = read_json(root / "results.json")
+        self.assertEqual(followup["guide"], sha(author.GUIDE))
+        self.assertEqual(followup["baseline"], sha(RESULTS / "results.json"))
+        for field in ("models", "images", "execServer"):
+            self.assertEqual(followup[field], baseline[field])
+        original = {(r["stage"], r["arm"], r["provider"]): r for r in baseline["runs"]}
+        for r in followup["runs"]:
+            prior = original[r["stage"], r["arm"], r["provider"]]
+            for field in ("prompt", "initial"):
+                self.assertEqual(r[field], prior[field])
+            self.assertEqual(r["inputs"] == prior["inputs"], r["arm"] == "Conventional")
+
+    def check_matrix(self, root, stages):
+        """Validate a full two-provider checkpoint matrix and its archived submissions."""
+        runs = read_json(root / "results.json")["runs"]
         checks = read_json(author.ROOT / "scorer/obligations.json")
-        self.assertEqual(len(runs), 24)
-        for stage in range(1, 7):
+        self.assertEqual(len(runs), stages * 4)
+        for stage in range(1, stages + 1):
             ids = {item["id"] for item in checks.values() if item["stage"] <= stage}
             for arm in author.ARMS:
                 pair = [r for r in runs if r["arm"] == arm and r["stage"] == stage]
@@ -45,7 +66,7 @@ class PilotEvidenceTests(unittest.TestCase):
                     self.assertEqual(r["charged"], r["uncached"] + r["output"])
                     self.assertEqual(r["stop"] == "token-budget", r["charged"] >= 60_000)
                     if r["added"] or r["removed"]:
-                        source = RESULTS / f"{stage}-{r['provider']}-{arm}.cs"
+                        source = root / f"{stage}-{r['provider']}-{arm}.cs"
                         self.assertEqual(sha(source), r["source"])
                     else:
                         self.assertEqual(r["source"], r["initial"])
