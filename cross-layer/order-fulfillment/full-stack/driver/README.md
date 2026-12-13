@@ -4,6 +4,8 @@ See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation a
 
 For matched durability trials, see the [recovery test command and replay evidence](../../durability/test-contract-01/README.md) and [Claude Code setup and comparison](../../durability/claude-01/README.md). The [native history audit](../../durability/native-history-01) also runs during every matched_durability.py grade. It uses the verified submission and original staged database. See the [Effect repeats](../../durability/effect-repeat-01) for examples.
 
+See the [runnable example comparison](../../durability/example-01) for paired shell telemetry, setup failures, task outcomes and instructions for `--example`.
+
 ### Matched durability task versions
 
 The [30-session comparison](../../durability/matched-02) used the original task. New

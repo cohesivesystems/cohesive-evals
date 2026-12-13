@@ -21,6 +21,7 @@ from cohesive_evals.runtime import durable_task_scheduler
 DURABLE = PILOT.parent
 DOTNET_ARMS = ("conventional", "cohesive")
 POLICY = replace(CALIBRATION, limit=100_000)
+EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
 RETENTION = DURABLE / "retention-01"
 CORE_REPLAY = DURABLE / "observer-01/replay"
 SCHEDULER = read_json(DURABLE / "dependency-manifest.json")["schedulerImage"]
@@ -87,7 +88,7 @@ def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=Fal
     return stage
 
 
-def expose_guides(output, *, retention=False, observer=False, fixed_core=False):
+def expose_guides(output, *, retention=False, observer=False, fixed_core=False, example=False):
     """Expose all pinned Cohesive package READMEs, rejecting any drift in the original inputs."""
     work = output / "trees/cohesive/work"
     seed = output / "stage/evidence/cohesive"
@@ -112,6 +113,10 @@ def expose_guides(output, *, retention=False, observer=False, fixed_core=False):
     for package in sorted((work / "packages").glob("Cohesive*.nupkg")):
         with zipfile.ZipFile(package) as archive:
             (docs / (package.stem + ".md")).write_bytes(archive.read("README.md"))
+    if example:
+        (work / EXAMPLE.name).mkdir()
+        for filename in ("Echo.csproj", "Program.cs"):
+            shutil.copyfile(EXAMPLE / filename, work / EXAMPLE.name / filename)
     shutil.copyfile(original, seed / "database.dump")
     record(seed / "checkpoint.json", dict(source=files(work), databaseSha256=sha(original), schedulerImage=SCHEDULER))
 
@@ -410,6 +415,7 @@ def main():
     parser.add_argument("--service-retention", action="store_true", help="Replay with the bounded service adapter")
     parser.add_argument("--observer", action="store_true", help="Use evaluator-owned native crash injection")
     parser.add_argument("--fixed-core", action="store_true", help="Author with the concurrent replay fix")
+    parser.add_argument("--example", action="store_true", help="Add the standalone durable echo example")
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
     arm = args.arm
@@ -427,9 +433,13 @@ def main():
         parser.error("Native observer requires the bounded adapter trial")
     if args.fixed_core and not args.observer:
         parser.error("Fixed core trial requires --observer")
+    if args.example and not args.fixed_core:
+        parser.error("The example requires the fixed core and package guides")
     if args.grade_to:
         if arm == "cohesive":
             source = read_json(output / "stage/evidence/cohesive/checkpoint.json")["source"]
+            if (f"{EXAMPLE.name}/Program.cs" in source) != args.example:
+                parser.error("Use the original example option for grading")
             core, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
             if (f"packages/{core.name}" in source) != args.fixed_core:
                 parser.error("Use the original core option for grading")
@@ -454,7 +464,7 @@ def main():
         options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core)
         stage = dotnet_stage(arm, output, **options)
         if args.package_guides:
-            expose_guides(output, **options)
+            expose_guides(output, example=args.example, **options)
         image = None
     (stage / "task.md").write_text(observer_packet() if args.observer else packet(arm))
     asyncio.run(author(arm, output / "trees", args.binary.resolve(), output / "session",

@@ -17,7 +17,7 @@ import native_history
 import matched_report
 from author_typescript import Meter, token_updates
 from matched_durability import (
-    ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
+    ARMS, DOTNET, DOTNET_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
     TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, files, legacy_test_packet, observer_packet, packet,
     prepare_observer, read_json, replay_observer, run_recovery_tests, sha, test_instructions as recovery_instructions,
     evaluate, record, verify_matched_fixture,
@@ -524,9 +524,34 @@ class MatchedTests(unittest.TestCase):
             dotnet_inputs("cohesive", work, retention=True)
         subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
         apply_fixed_core(work)
+        if f"{EXAMPLE.name}/Program.cs" in source:
+            (work / EXAMPLE.name).mkdir()
+            for name in ("Program.cs", "Echo.csproj"):
+                shutil.copyfile(EXAMPLE / name, work / EXAMPLE.name / name)
         self.assertEqual(files(work), {k: v for k, v in source.items()
                                        if not k.startswith(("packages/", "docs/")) or k in delta})
         self.check_submission(run, work)
+
+    def test_example_comparison(self):
+        """Reconcile the guide experiment, including the exact delta and redacted shell evidence."""
+        smoke = read_json(EXAMPLE.parent / "smoke.json")
+        self.assertEqual(smoke["exitCode"], 0)
+        for name in ("Echo.csproj", "Program.cs"):
+            self.assertEqual(smoke["source"][name], sha(EXAMPLE / name))
+        startup = read_json(EXAMPLE.parent / "guides-claude-startup.json")
+        self.assertEqual(startup["patchSha256"], sha(EXAMPLE.parent / "guides-claude/submission.patch"))
+        rows = matched_report.example_comparison()
+        self.assertEqual(rows, read_json(EXAMPLE.parent / "sessions.json"))
+        for row in rows:
+            folder = EXAMPLE.parent / row["session"]
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
+                source = read_json(folder / "dispatch.json")["source"]
+                self.check_fixed_core_submission(folder, Path(tmp) / "work", source)
+                self.check_native_report(folder, read_json(folder / "native.json"))
+                for event in matched_report.trace_events(folder / "events.jsonl.gz"):
+                    if event["method"] == "item/completed":
+                        allowed = {"type", "status", "durationMs", "exitCode", "category", "outputBytes"}
+                        self.assertLessEqual(event["params"]["item"].keys(), allowed)
 
     def test_remaining_repeats(self):
         """Reconstruct the other sixteen fresh submissions and prove they match the comparison fixtures."""

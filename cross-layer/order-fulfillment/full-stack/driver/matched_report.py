@@ -3,7 +3,8 @@ from statistics import median
 
 from budget import Meter, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
-from matched_durability import ARMS, DURABLE, POLICY
+from matched_durability import ARMS, DURABLE, EXAMPLE, POLICY
+from shell_activity import activity
 from native_history import REPORT, archive, classify, compliance, recovery
 
 OUTPUT = DURABLE / "matched-02"
@@ -76,6 +77,74 @@ def budget_breakdown(path, meter):
                 nonzero=sum(code not in (None, 0) for code in commands))
 
 
+def verified_meter(folder, session):
+    """Reject provider failures and reconcile each frozen counter with the controller stream."""
+    meter = Meter(POLICY)
+    for update in token_updates(folder / "events.jsonl.gz"):
+        meter.update(*update)
+    if meter.summary() != session["budget"] or meter.usage != session["usage"]:
+        raise ValueError(f"Usage mismatch at {folder}")
+    if session["stop"] not in ("completed", "token-budget", "wall-budget"):
+        raise ValueError(f"Provider failure at {folder}")
+    return meter
+
+
+def command_summary(path):
+    """Group completed commands by observed activity, preserving unavailable lengths separately."""
+    totals = {}
+    for event in trace_events(path):
+        if event["method"] != "item/completed":
+            continue
+        item = event["params"]["item"]
+        if item["type"] != "commandExecution":
+            continue
+        label = item["category"]
+        size = item["outputBytes"]
+        activity(label, size)
+        group = totals.setdefault(label, dict(calls=0, outputBytes=0, missing=0, nonzero=0))
+        group["calls"] += 1
+        group["nonzero"] += int(item.get("exitCode") not in (0, None))
+        if size is None:
+            group["missing"] += 1
+        else:
+            group["outputBytes"] += size
+    return totals
+
+
+def example_comparison():
+    """Require identical guide fixtures except for the two example files and four distinct turns."""
+    rows = []
+    for provider in PROVIDERS:
+        expected = read_json(folder_for("cohesive", provider, 2) / "dispatch.json")
+        for condition in ("guides", "example"):
+            folder = EXAMPLE.parent / f"{condition}-{provider}"
+            if condition == "example":
+                for name in ("Program.cs", "Echo.csproj"):
+                    expected["source"][f"{EXAMPLE.name}/{name}"] = sha(EXAMPLE / name)
+            if read_json(folder / "dispatch.json") != expected:
+                raise ValueError(f"Unmatched example fixture at {folder}")
+            session = read_json(folder / "session.json")
+            meter = verified_meter(folder, session)
+            path = folder / "events.jsonl.gz"
+            budget = budget_breakdown(path, meter)
+            commands = command_summary(path)
+            if sum(group["calls"] for group in commands.values()) != budget["commands"]:
+                raise ValueError(f"Incomplete activity coverage at {folder}")
+            history = read_json(folder / "native.json")
+            if (history["dispatchSha256"] != sha(folder / "dispatch.json")
+                    or history["patchSha256"] != sha(folder / "submission.patch")
+                    or history["compliance"] != compliance(history)):
+                raise ValueError(f"Wrong native evidence at {folder}")
+            rows.append(dict(session=folder.name, traceSha256=sha(path), stop=session["stop"],
+                             seconds=session["elapsedSeconds"],
+                             charged=meter.charged, budget=budget, activity=commands,
+                             recovery=recovery_score(read_json(folder / "grade.json")),
+                             native=history["compliance"], suite=read_json(folder / "tests.json")["kind"]))
+    if len({row["traceSha256"] for row in rows}) != 4:
+        raise ValueError("Repeated author transcript")
+    return rows
+
+
 def trial(arm, provider, turn):
     """Verify usage and evidence provenance, including the original corrected observer replay."""
     folder = folder_for(arm, provider, turn)
@@ -86,13 +155,7 @@ def trial(arm, provider, turn):
         raise ValueError(f"Wrong condition or token policy at {folder}")
     if turn > 1:
         verify_repeat(dispatch, arm, provider)
-    meter = Meter(POLICY)
-    for update in token_updates(folder / "events.jsonl.gz"):
-        meter.update(*update)
-    if meter.summary() != session["budget"] or meter.usage != session["usage"]:
-        raise ValueError(f"Usage mismatch at {folder}")
-    if session["stop"] not in ("completed", "token-budget", "wall-budget"):
-        raise ValueError(f"Provider failure at {folder}")
+    meter = verified_meter(folder, session)
     grade_path = folder / "grade.json"
     tests_path = folder / "tests.json"
     if turn == 1 and arm == "cohesive":
@@ -176,3 +239,4 @@ if __name__ == "__main__":
     rows = matrix()
     dump(OUTPUT / "sessions.json", rows)
     (OUTPUT / "results.md").write_text(table(rows))
+    dump(EXAMPLE.parent / "sessions.json", example_comparison())

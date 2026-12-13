@@ -14,6 +14,7 @@ from grade_release import command, compiled_host, exercise
 from author_session import CALIBRATION, author, record, temporal_service
 from participant import files
 from budget import Meter, token_updates
+from shell_activity import activity, category, measure
 from cohesive_evals.evidence import read_json, sha
 
 ARMS = read_json(CAMPAIGN)["conditions"]
@@ -84,6 +85,13 @@ def audit_events(source, target):
             elif method == "item/completed" and params["item"]["type"] in ("commandExecution", "fileChange"):
                 item = params["item"]
                 observed = {"item": {k: item[k] for k in ("type", "exitCode", "status", "durationMs") if k in item}}
+                if item["type"] == "commandExecution":
+                    if "category" in item:
+                        # Claude already discarded the raw shell request at the stream boundary.
+                        metrics = activity(item["category"], item["outputBytes"])
+                    else:
+                        metrics = measure(category(item.get("command")), item.get("aggregatedOutput"))
+                    observed["item"].update(metrics)
             else:
                 continue
             audit.write(json.dumps(dict(method=method, params=observed)) + "\n")

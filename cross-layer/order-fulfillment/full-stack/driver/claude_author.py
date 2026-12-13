@@ -10,6 +10,7 @@ import tempfile
 
 from agent_calibration import participant_command
 from budget import Meter, USAGE_EVENT
+from shell_activity import category, measure
 
 MODEL = "claude-sonnet-5-5"
 VERSION = "2.1.346 (Claude Code)"
@@ -66,12 +67,17 @@ async def stream(process, meter, log):
     ready = False
     pending = None
     calls = 0
+    labels = {}
     async for line in process.stdout:
         item = json.loads(line)
         kind = item["type"]
         if kind == "system" and item.get("subtype") == "init":
             admit(item)
             ready = True
+        elif kind == "assistant":
+            for block in item["message"].get("content", []):
+                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == TOOL:
+                    labels[block["id"]] = category(block["input"].get("command"))
         elif kind == "stream_event":
             event = item["event"]
             if event["type"] == "message_start":
@@ -93,10 +99,15 @@ async def stream(process, meter, log):
             result = item["tool_use_result"]
             if not isinstance(result, dict) or "structuredContent" not in result:
                 raise RuntimeError("Claude shell transport failed")
-            code = int(result["structuredContent"]["result"].splitlines()[0].removeprefix("Exit "))
+            header, _, output = result["structuredContent"]["result"].partition("\n")
+            code = int(header.removeprefix("Exit "))
+            # Parallel tools may return out of order. Never infer identity from proximity.
+            ids = [block["tool_use_id"] for block in item.get("message", {}).get("content", [])
+                   if isinstance(block, dict) and block.get("type") == "tool_result"]
+            label = labels.pop(ids[0], "unknown") if len(ids) == 1 else "unknown"
             calls += 1
             log.write(json.dumps(dict(method="item/completed", params=dict(item=dict(
-                type="commandExecution", exitCode=code, status="completed")))) + "\n")
+                type="commandExecution", exitCode=code, status="completed", **measure(label, output))))) + "\n")
         elif kind == "result":
             if item["is_error"] or item.get("permission_denials") or not calls:
                 raise RuntimeError(f"Claude provider or tool failure: {item.get('subtype')}")

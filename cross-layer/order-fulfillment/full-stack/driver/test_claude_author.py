@@ -3,9 +3,13 @@ import asyncio
 from dataclasses import replace
 import io
 import json
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 
+from author_typescript import audit_events
+from shell_activity import category
 from budget import CALIBRATION, Meter, token_update
 from claude_author import MODEL, TOOL, admit, counts, invocation, stream
 
@@ -76,3 +80,51 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
         self.events[-1]["is_error"] = True
         with self.assertRaises(RuntimeError):
             await self.replay()
+
+    async def test_parallel_tool_labels(self):
+        """Join interleaved tool responses by ID without storing input, output or identifiers."""
+        self.events[2]["message"]["content"] = [
+            dict(type="tool_use", name=TOOL, id="private-a", input=dict(command="cat docs/private")),
+            dict(type="tool_use", name=TOOL, id="private-b", input=dict(command="dotnet build private")),
+        ]
+        self.events[5:6] = [
+            dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id=key)]),
+                 tool_use_result=dict(structuredContent=dict(result="Exit 0\nπprivate")))
+            for key in ("private-b", "private-a")
+        ]
+        self.assertEqual(await self.replay(), "completed")
+        self.assertNotIn("private", self.log.getvalue())
+        commands = [json.loads(line)["params"]["item"] for line in self.log.getvalue().splitlines()[1:]]
+        self.assertEqual([(i["category"], i["outputBytes"]) for i in commands], [("build", 9), ("sdk", 9)])
+
+
+class ShellActivityTests(unittest.TestCase):
+    """Check shared command classification and the frozen publication boundary."""
+
+    def test_categories(self):
+        """Keep ambiguous calls separate and ignore program text following a heredoc marker."""
+        self.assertEqual(category("cat DURABLE-EXAMPLE/Program.cs"), "example")
+        self.assertEqual(category("cat > file <<EOF\ndotnet build"), "edit")
+        self.assertEqual(category("dotnet build && dotnet test"), "mixed")
+        self.assertEqual(category("dotnet run --project tests"), "run")
+        self.assertEqual(category(None), "unknown")
+
+    def test_archive(self):
+        """Retain only the approved scalar metrics from either controller, even on failed calls."""
+        items = [dict(command="cat docs/private", aggregatedOutput="πprivate"),
+                 dict(category="sdk", outputBytes=9), dict(command="ls private")]
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target = Path(tmp) / "raw", Path(tmp) / "audit"
+            events = [dict(method="item/completed", params=dict(item=dict(type="commandExecution",
+                      exitCode=1, status="completed", **item))) for item in items]
+            source.write_text("".join(json.dumps(e) + "\n" for e in events))
+            audit_events(source, target)
+            self.assertNotIn("private", target.read_text())
+            commands = [json.loads(line)["params"]["item"] for line in target.read_text().splitlines()]
+            self.assertEqual(commands[0], commands[1])
+            self.assertIsNone(commands[2]["outputBytes"])
+            items[1]["category"] = "private"
+            source.write_text(json.dumps(dict(method="item/completed",
+                              params=dict(item=dict(type="commandExecution", **items[1])))))
+            with self.assertRaises(ValueError):
+                audit_events(source, Path(tmp) / "invalid")
