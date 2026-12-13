@@ -10,6 +10,7 @@ from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGIS
 from cohesive_evals.order_details.fixture import expanded_counts
 from cohesive_evals.order_details.prepared import (
     SERVER_VERSION,
+    check_hosts,
     checked_hosts,
     partition_scans,
     report,
@@ -159,13 +160,12 @@ class PreparedChecks(unittest.TestCase):
 class ArchivedComparison(unittest.TestCase):
     """Check the saved native run against the independent PGlite protocol capture."""
 
-    def test_final_native_comparisons(self):
+    def check_native_comparisons(self, root, treatment):
         """Replay both SDK comparisons against the prior protocol, fixture and boundary evidence."""
-        root = HERE.parent / "final"
         protocol = read_json(HERE / "validation/first/prepared.json")["hosts"]
         reference = read_json(HERE / "native/first/prepared.json")["hosts"]
         boundaries = read_json(HERE / "native/boundaries/checked.json")["observations"]
-        for name in ("order", "partition"):
+        for name in ("order", treatment):
             out = root / name
             with self.subTest(comparison=name):
                 self.assertEqual(read_json(out / "sdk.json")["experiment"], name)
@@ -184,23 +184,52 @@ class ArchivedComparison(unittest.TestCase):
                         self.assertEqual(host["version"], reference[control]["version"])
                         self.assertEqual(host["seed"], reference[control]["seed"])
                         lookup = host["before"]
-                        self.assertEqual(
-                            [lookup["sql"]], protocol[control]["initial"]["statements"]
-                        )
+                        if label == "column_equality":
+                            self.assertIn(" = $1)", lookup["sql"])
+                            self.assertIn(" = $2)", lookup["sql"])
+                            self.assertNotIn("$2 COLLATE", lookup["sql"])
+                        else:
+                            self.assertEqual(
+                                [lookup["sql"]],
+                                protocol[control]["initial"]["statements"],
+                            )
                         self.assertEqual(
                             lookup["types"], protocol[control]["before"]["types"]
                         )
                         self.assertEqual(host["after"]["custom"], lookup["custom"])
 
         # Pin observations only for this evidence. Fresh runs may choose other plans.
+        study = REGISTRY[treatment].study
+        _, control, candidate = study.labels
         for trial in TRIALS:
-            plans = read_json(root / "partition" / trial / "plans.json")
-            scans = partition_scans(plans, COLLATIONS)
-            self.assertEqual(scans["default_collation"]["Node Type"], "Seq Scan")
-            aligned = scans["c_collation"]
-            self.assertEqual(aligned["Index Name"], "cohesive_orders_pkey")
+            plans = read_json(root / treatment / trial / "plans.json")
+            scans = partition_scans(plans, study.lookups)
+            self.assertEqual(scans[control]["Node Type"], "Seq Scan")
+            self.assertEqual(scans[candidate]["Index Name"], "cohesive_orders_pkey")
             for column in ("partition_key", "order_id"):
-                self.assertIn(column, aligned["Index Cond"])
+                self.assertIn(column, scans[candidate]["Index Cond"])
+
+    def test_partition_comparisons(self):
+        """Keep the earlier schema change reproducible from its own SDK commits."""
+        self.check_native_comparisons(HERE.parent / "final", "partition")
+
+    def test_column_comparisons(self):
+        """Verify fresh ordering and lookup results on the original default schema."""
+        self.check_native_comparisons(HERE.parent / "column", "equality")
+
+    def test_column_equality_requires_the_reviewed_predicates_and_original_schema(self):
+        """Reject either a different SQL treatment or an accidental schema change."""
+        out = HERE.parent / "column/equality"
+        study = REGISTRY["equality"].study
+        plans = read_json(out / "first/plans.json")
+        plans["column_equality"]["partitions"]["cohesive_orders"] = "C"
+        with self.assertRaisesRegex(ValueError, "collations"):
+            partition_scans(plans, study.lookups)
+        data = read_json(out / "first/prepared.json")
+        for stage in ("before", "after"):
+            data["hosts"]["column_equality"][stage] = data["hosts"]["forced_c"][stage]
+        with self.assertRaisesRegex(ValueError, "Unexpected lookup SQL"):
+            check_hosts(out, checked_hosts(data, study), "native", study)
 
     def test_pinned_evidence(self):
         """Verify the repeated scans and reject missing catalog evidence on a new run."""
@@ -216,13 +245,13 @@ class ArchivedComparison(unittest.TestCase):
             self.assertEqual(lookup["types"], reference[original]["before"]["types"])
         for trial in ("first", "second", "third"):
             plans = read_json(out / trial / "plans.json")
-            scans = partition_scans(plans, COLLATIONS)
+            scans = partition_scans(plans, REGISTRY["partition"].study.lookups)
             self.assertEqual(scans["default_collation"]["Node Type"], "Seq Scan")
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans["c_collation"]["Index Cond"])
             plans["c_collation"]["partitions"].clear()
             with self.assertRaisesRegex(ValueError, "collations"):
-                partition_scans(plans, COLLATIONS)
+                partition_scans(plans, REGISTRY["partition"].study.lookups)
 
     def test_partition_evidence(self):
         """Check the observed plan change against the original native lookup inputs."""
@@ -264,7 +293,10 @@ class ArchivedComparison(unittest.TestCase):
                         host["before"]["sql"], reference[label]["before"]["sql"]
                     )
                     self.assertEqual(host["after"]["custom"], host["before"]["custom"])
-                scans = partition_scans(read_json(out / trial / "plans.json"))
+                scans = partition_scans(
+                    read_json(out / trial / "plans.json"),
+                    REGISTRY["archive-partition"].study.lookups,
+                )
                 self.assertEqual(scans["conventional"]["Index Name"], "orders_pkey")
                 self.assertEqual(scans["decode"]["Node Type"], "Seq Scan")
                 self.assertEqual(
@@ -282,10 +314,10 @@ class ArchivedComparison(unittest.TestCase):
         plans = read_json(PARTITION / "native/first/plans.json")
         swapped = {**plans, "direct": plans["decode"]}
         with self.assertRaisesRegex(ValueError, "collations"):
-            partition_scans(swapped)
+            partition_scans(swapped, REGISTRY["archive-partition"].study.lookups)
         plans["direct"]["plan"][0]["Plan"]["Actual Rows"] = 512
         with self.assertRaisesRegex(ValueError, "cardinality"):
-            partition_scans(plans)
+            partition_scans(plans, REGISTRY["archive-partition"].study.lookups)
 
     def test_native_evidence(self):
         """Verify the exact inputs, prepared lookups and workload recorded for #208."""

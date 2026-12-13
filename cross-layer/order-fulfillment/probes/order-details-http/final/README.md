@@ -1,4 +1,6 @@
-# Native Order Details on the final SDK revisions
+# Archived Order Details study with aligned partition DDL
+
+These measurements cover the earlier schema change at `5067a665`. The [subsequent query comparison](../column/README.md) keeps both schemas on their original defaults. The `--partition` option still reproduces this earlier experiment.
 
 **Compact ordering alone left a latency gap to C#.** Matching the partition collation to the query narrowed the eight-child gap from **37.3% to 5.7%**. At 512 children, the aligned reader was effectively tied with C# for sequential IDs and 1.9% slower for random IDs.
 

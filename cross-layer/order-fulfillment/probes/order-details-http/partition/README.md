@@ -1,6 +1,6 @@
 # Matching the Order Details partition collation
 
-See the [final SDK measurements](../final/README.md#partition-collation) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
+See the [column equality measurements](../column/README.md#column-equality) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
 
 The [initial comparison](native/sdk.json) used `archive-partition` at SDK `dd90c209` with recorded changes. The [published rerun](pinned/sdk.json) used `archive-pinned` at `dea9eaa7` and `f5239409`. Both eight-child gaps below come from those runs. [Current recipes](../README.md#published-sdk-inputs) use later revisions.
 
@@ -50,9 +50,9 @@ The [prior native benchmark](../order/native.md) found the largest relative gap 
 
 In a [separate replay](screen/replay.json) on fresh copies of the indexed fixture, PostgreSQL took a median 41 µs for conventional C#, 122 µs for the nested query and 129.5 µs for the flattened query. These are server execution times for the eight-child case. The replay used the captured SQL and parameter types with `plan_cache_mode=force_generic_plan` and `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)`, discarding the first execution and retaining 40 per reader. This diagnostic motivated the schema experiment. Its samples are excluded from the comparison above.
 
-The compiled query compares both key fields under `COLLATE "C"`. The original primary key starts with `partition_key` in the database default collation, followed by `order_id` in `"C"`. [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686) makes the leading mapped text partition column use the same collation by default. Explicit schema choices take precedence. The query retains the partition predicate and the plain reservation index.
+These archived queries compared both key fields under `COLLATE "C"`. The original primary key starts with `partition_key` in the database default collation, followed by `order_id` in `"C"`. SDK `5067a665` changed the partition default in the [later schema experiment](../final/README.md#partition-collation). The [current implementation](../column/README.md) leaves the schema unchanged and inherits each column's collation for the lookup. Existing deterministic partitions need no migration.
 
-This fixture has one fixed partition, `local`. The experiment does not assess other collation policies or migration costs. `CreateIfMissing` leaves an existing database unchanged. For an existing database-default partition, explicitly request `"default"` in the mapping to retain it, or migrate the column and its dependent keys and indexes separately.
+This fixture has one fixed partition, `local`. The experiment does not assess other collation policies or migration costs.
 
 ## Verification and evidence
 

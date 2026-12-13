@@ -5,7 +5,6 @@ from hashlib import sha256
 from cohesive_evals.evidence import read_json
 from cohesive_evals.order_details.experiments import (
     ADAPTER,
-    PROVIDER,
     REGISTRY,
     PreparedStudy,
 )
@@ -91,7 +90,7 @@ def check_lookup(sql, expected, archived, snapshot=None):
     """Check the exact archived statement or live server and SDK source evidence."""
     digest = sha256(sql.encode()).hexdigest()
     if archived:
-        if digest != expected.archived_sql_sha256:
+        if digest != expected.sql_sha256:
             raise ValueError("Unexpected archived lookup SQL")
     else:
         if not snapshot or snapshot.get("statementSha256") != digest:
@@ -195,6 +194,23 @@ def check_hosts(out, hosts, engine, study):
         raise ValueError("Wrong reader configuration")
     prior = hosts[control]
     digest = prior["binaries"][ADAPTER]
+    # When the SQL itself is the treatment, both statements must match their
+    # independent references. All other snapshot fields must still agree.
+    if study.lookups[control].sql_sha256 != study.lookups[candidate].sql_sha256:
+        for label in (control, candidate):
+            if (
+                hosts[label]["lookup"]["statementSha256"]
+                != study.lookups[label].sql_sha256
+            ):
+                raise ValueError(f"Unexpected lookup SQL for {label}")
+        prior = {
+            **prior,
+            "lookup": {
+                **prior["lookup"],
+                "sql": base["lookup"]["sql"],
+                "statementSha256": base["lookup"]["statementSha256"],
+            },
+        }
     if (digest == base["binaries"][ADAPTER]) != study.same_adapter or prior != {
         **base,
         "binaries": {**base["binaries"], ADAPTER: digest},
@@ -202,16 +218,17 @@ def check_hosts(out, hosts, engine, study):
         raise ValueError("Unmatched reader builds or queries")
 
 
-def partition_scans(plans, labels=PROVIDER):
+def partition_scans(plans, lookups):
     """Check live collations and cardinalities, returning each reader's order scan.
 
     The access path is an observation. A planner that chooses a different scan
     on a fresh run must still be able to produce an honest timing report.
     """
-    if set(plans) != set(labels):
+    if set(plans) != set(lookups):
         raise ValueError("Missing or unexpected partition plan")
     scans = {}
-    for label, collation in zip(labels, (None, "default", "C"), strict=True):
+    for label, lookup in lookups.items():
+        collation = lookup.partition_collation
         entry = plans[label]
         (explanation,) = entry["plan"]
         root = explanation["Plan"]
@@ -257,7 +274,7 @@ def report(out):
     for trial in TRIALS:
         data = read_json(out / trial / "prepared.json")
         if study.plans:
-            partition_scans(read_json(out / trial / "plans.json"), study.labels)
+            partition_scans(read_json(out / trial / "plans.json"), study.lookups)
         samples = data["samples"]
         if (
             checked_hosts(data, study) != hosts

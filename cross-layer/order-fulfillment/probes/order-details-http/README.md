@@ -1,10 +1,14 @@
 # Order Details over HTTP
 
-**[Final native results](final/README.md)** — Compact ordering alone left a latency gap to C#. Matching the partition collation to the query narrowed the eight-child gap from 37.3% to 5.7%. At 512 children, the aligned reader was effectively tied with C# for sequential IDs and 1.9% slower for random IDs.
+[Native results on unchanged schemas](column/README.md)
 
-[Six fresh PostgreSQL 17.10 trials](final/README.md#evidence) checked 194,400 timed HTTP responses on the [published SDK revisions](#published-sdk-inputs). See the [per-trial changes](final/README.md#variation-across-trials) and [application costs](final/README.md#service-costs).
+**Column equality reduced eight-child latency by 18.7% and won all 36 rounds against forced `C`.** The gap to conventional C# narrowed from 27.6% to 4.2% without a schema change. At 512 children the remaining gaps were 1.0% for sequential IDs and 1.9% for random IDs.
+
+[Six fresh PostgreSQL 17.10 trials](column/README.md#evidence) checked 194,400 timed HTTP responses on the [published SDK revisions](#published-sdk-inputs). See the [per-trial changes](column/README.md#variation-across-trials) and [application costs](column/README.md#service-costs).
 
 ## Earlier experiments
+
+The [previous schema change](final/README.md) measured a 5.7% gap to C# for eight children on `5067a665`. The current query inherits the column collation and keeps the original schema.
 
 The original [ordering](order/native.md), [collation](partition/README.md) and [decoder](hot/evidence/sdk.json) studies used SDK `dd90c209` with recorded changes. The [first comparison on published commits](partition/README.md#rerun-from-published-sdk-commits) used `dea9eaa7` and `f5239409`. Those trials remain separate from the final measurements.
 
@@ -108,7 +112,7 @@ For native PostgreSQL, use a new work directory, skip npm installation and omit 
 
 ## Published SDK inputs
 
-For `--order`, `--partition` and `--hot`, start with Python 3.13, .NET 10, Node and a local Git repository containing the SDK commits in [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686). For example, from the eval checkout run
+For `--order`, `--equality`, `--partition` and `--hot`, start with Python 3.13, .NET 10, Node and a local Git repository containing the SDK commits in [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686). For example, from the eval checkout run
 
 ```sh
 export COHESIVE_SDK="$(mktemp -d)/cohesive"
@@ -116,9 +120,9 @@ git clone --no-checkout https://github.com/cohesivesystems/cohesive.git "$COHESI
 git -C "$COHESIVE_SDK" fetch origin refs/pull/686/head
 ```
 
-[Preparation](prepare.py) uses `git archive` with the exact revisions in the [experiment registry](../../../../cohesive_evals/order_details/experiments.py). It ignores checkout edits. Ordering compares the [tuple](https://github.com/cohesivesystems/cohesive/commit/ac68738e382bec15c1dbdc54b8ed12b1c35f4b43) and [compact](https://github.com/cohesivesystems/cohesive/commit/631a137a29934a606004a97283fd5f83ba140026) readers. Partitioning compares the same compact reader with [matching partition collation](https://github.com/cohesivesystems/cohesive/commit/5067a6653fe349135beba517eef6d6499e5585ec). All three revisions expose `RequireCompiledProjection()` for untimed verification. Only the rejected hot decoder prototype still applies a forward patch to a disposable tuple-reader tree. Older experiments outside this group accept a development checkout and record its changes. For experiments with a guard, use a checkout with the strict projection API and typed row and byte exceptions.
+[Preparation](prepare.py) uses `git archive` with the exact revisions in the [experiment registry](../../../../cohesive_evals/order_details/experiments.py). It ignores checkout edits. Ordering compares the [tuple](https://github.com/cohesivesystems/cohesive/commit/ac68738e382bec15c1dbdc54b8ed12b1c35f4b43) and [compact](https://github.com/cohesivesystems/cohesive/commit/631a137a29934a606004a97283fd5f83ba140026) readers. The `--equality` study compares the compact reader with [column equality](https://github.com/cohesivesystems/cohesive/commit/8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246) on identical schemas. The historical `--partition` study compares the compact reader with [matching partition collation](https://github.com/cohesivesystems/cohesive/commit/5067a6653fe349135beba517eef6d6499e5585ec). All four revisions expose `RequireCompiledProjection()` for untimed verification. Only the rejected hot decoder prototype still applies a forward patch to a disposable tuple-reader tree. Older experiments outside this group accept a development checkout and record its changes. For experiments with a guard, use a checkout with the strict projection API and typed row and byte exceptions.
 
-The [lookup probe](hot/LookupProbe.cs.in) asks PostgreSQL for a verbose plan of the exact prepared statement before taking the first counter snapshot. It records the schema-qualified scan sources and, for Cohesive, the mapped tables from `Artifact.StorageBinding.Tables`. The verifier checks each reader against independent source and parameter contracts. The older archives predate source capture, so verification checks the SHA-256 of each complete recorded statement against the two reviewed statements from those trials.
+The [lookup probe](hot/LookupProbe.cs.in) asks PostgreSQL for a verbose plan of the exact prepared statement before taking the first counter snapshot. It records the schema-qualified scan sources and, for Cohesive, the mapped tables from `Artifact.StorageBinding.Tables`. The verifier checks each reader against independent source and parameter contracts. The equality study additionally verifies the full statement digest for each SDK reader and requires default partition collations on both sides. The older archives predate source capture, so verification checks the SHA-256 of each complete recorded statement against the two reviewed statements from those trials.
 
 Each scratch build records its experiment in `sdk.json`. The launcher uses the registered labels to select readers through `ORDER_DETAILS_READER` at startup. The [guard template](generated/ReadGuard.cs.in) supplies the verification code only in the untimed copy.
 

@@ -12,7 +12,7 @@ from cohesive_evals.runtime import run
 PROBE = Path(__file__).resolve().parents[1]
 
 
-def benchmark(sdk, work, partition=False):
+def benchmark(sdk, work, study="order"):
     """Build the chosen comparison in fresh work space and stop on any native failure."""
     run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
     env = dict(os.environ, PYTHONPATH=str(PROBE.parents[3]))
@@ -21,7 +21,7 @@ def benchmark(sdk, work, partition=False):
         *python,
         PROBE / "prepare.py",
         work,
-        "--partition" if partition else "--order",
+        f"--{study}",
         "--sdk",
         sdk,
         env=env,
@@ -42,14 +42,25 @@ def benchmark(sdk, work, partition=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", type=Path, required=True)
-    parser.add_argument(
-        "--partition",
-        action="store_true",
-        help="Compare partition collations instead of sorting",
+    study = parser.add_mutually_exclusive_group()
+    study.add_argument(
+        "--equality",
+        dest="study",
+        action="store_const",
+        const="equality",
+        help="Compare forced C and column equality against identical default partitions",
     )
+    study.add_argument(
+        "--partition",
+        dest="study",
+        action="store_const",
+        const="partition",
+        help="Repeat the earlier schema collation study",
+    )
+    parser.set_defaults(study="order")
     parser.add_argument(
         "--work", type=Path, help="Fresh directory outside the evaluation checkout"
     )
     args = parser.parse_args()
     work = args.work or Path(mkdtemp(prefix="order-native-")) / "trial"
-    benchmark(args.sdk.resolve(), work.resolve(), args.partition)
+    benchmark(args.sdk.resolve(), work.resolve(), args.study)

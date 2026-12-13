@@ -8,6 +8,7 @@ from types import MappingProxyType
 TUPLE = "ac68738e382bec15c1dbdc54b8ed12b1c35f4b43"
 COMPACT = "631a137a29934a606004a97283fd5f83ba140026"
 ALIGNED = "5067a6653fe349135beba517eef6d6499e5585ec"
+COLUMN_EQUALITY = "8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
@@ -35,8 +36,9 @@ class Lookup:
 
     tables: tuple[str, ...]
     types: tuple[str, ...]
-    archived_sql_sha256: str
+    sql_sha256: str
     sdk_mapping: bool
+    partition_collation: str | None = None
 
 
 # All four archives recorded the same two statements, before source metadata was captured.
@@ -55,7 +57,15 @@ COHESIVE = Lookup(
     ("text", "text", "boolean", "boolean"),
     "af99aeea3eda30add2b258d7b7c84744a01d0d71f5c5b44b87a18234fb719896",
     sdk_mapping=True,
+    partition_collation="default",
 )
+# From the reviewed control statement, dropping only the four COLLATE clauses
+# around the two order lookup operands and their parameters.
+COLUMN_LOOKUP = replace(
+    COHESIVE,
+    sql_sha256="a84b71cf02536de9238d411ea979cf56beb0147d262f53e1d2fa8d41b976ae56",
+)
+ALIGNED_LOOKUP = replace(COHESIVE, partition_collation="C")
 
 
 @dataclass(frozen=True)
@@ -251,7 +261,7 @@ PARTITION_STUDY = replace(
     lookups={
         "conventional": CONVENTIONAL,
         "default_collation": COHESIVE,
-        "c_collation": COHESIVE,
+        "c_collation": ALIGNED_LOOKUP,
     },
     plans=True,
     ratios=("cVsDefault", "cVsConventional", "defaultVsConventional"),
@@ -272,6 +282,7 @@ REGISTRY = {
         replace(
             ARCHIVE_ORDER,
             plans=True,
+            lookups={**ARCHIVE_ORDER.lookups, "direct": ALIGNED_LOOKUP},
             reader_identity=("partitionCollation", "default", "C"),
             same_adapter=True,
         ),
@@ -374,6 +385,22 @@ REGISTRY = {
     "order": Experiment(
         PREPARED.extend(files=("order/compare_finish.py", "order/Finish")),
         replace(ORDER_STUDY, revision=COMPACT, baseline=TUPLE),
+    ),
+    "equality": Experiment(
+        PREPARED,
+        replace(
+            ORDER_STUDY,
+            labels=("conventional", "forced_c", "column_equality"),
+            lookups={
+                "conventional": CONVENTIONAL,
+                "forced_c": COHESIVE,
+                "column_equality": COLUMN_LOOKUP,
+            },
+            plans=True,
+            ratios=("columnVsForced", "columnVsConventional", "forcedVsConventional"),
+            revision=COLUMN_EQUALITY,
+            baseline=COMPACT,
+        ),
     ),
     "partition": Experiment(
         PREPARED, replace(PARTITION_STUDY, revision=ALIGNED, baseline=COMPACT)
