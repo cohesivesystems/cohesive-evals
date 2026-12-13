@@ -2,6 +2,7 @@
 from hashlib import sha256
 from importlib import import_module
 import unittest
+from zipfile import ZipFile
 
 from cohesive_evals.evidence import read_json, sha
 
@@ -32,7 +33,25 @@ class PilotEvidenceTests(unittest.TestCase):
 
     def test_discovery(self):
         """Pair the eight repeats with their original prompts, runtimes and starting code."""
-        root = PILOT / "discovery/results"
+        self.check_followup(PILOT / "discovery/results")
+
+    def test_package_only(self):
+        """Keep the private overlay confined to documentation and archive metadata."""
+        root = PILOT / "package-only/results"
+        self.check_followup(root)
+        self.assertEqual(read_json(root / "results.json")["package"], sha(author.PACKAGE))
+        with ZipFile(author.ROOT / "sdk" / author.PACKAGE.name) as original, ZipFile(author.PACKAGE) as overlay:
+            guide = "docs/PostgresRootedView.cs"
+            self.assertEqual(overlay.read(guide), author.GUIDE.read_bytes())
+            self.assertCountEqual(overlay.namelist(), [*original.namelist(), guide])
+            changed = {n for n in original.namelist() if original.read(n) != overlay.read(n)}
+            self.assertEqual(changed, {"README.md", "lib/net10.0/Cohesive.Adapters.Postgres.xml",
+                                       "[Content_Types].xml"})
+            for name in changed - {"[Content_Types].xml"}:
+                self.assertIn(guide.encode(), overlay.read(name))
+
+    def check_followup(self, root):
+        """Check a follow-up against the corresponding six-stage pilot inputs."""
         self.check_matrix(root, 2)
         baseline = read_json(RESULTS / "results.json")
         followup = read_json(root / "results.json")

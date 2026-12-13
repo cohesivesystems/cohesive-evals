@@ -38,6 +38,8 @@ GPT reached the 60,000-token threshold on every Cohesive attempt. All other turn
 
 **[Discovery follow-up](discovery/README.md).** All eight independent repeats of stages 1 and 2 passed with a packaged SDK example visible in the Cohesive workspaces. The two initial setup attempts improved from runtime exits to passes. GPT still reached its token limit on the Cohesive extension. The 24 original results above remain unchanged.
 
+**[Package-only follow-up](package-only/README.md).** All eight repeats passed within budget when the example was available only through the adapter package. GPT's shell returned the guide in both turns. Claude's logs do not establish whether it read the file.
+
 ## Design
 
 One fresh session per stage, provider and implementation gives 24 attempts. Both providers receive the same [cumulative task](tasks.md) and the same [stack-specific observer contract](stack.md) within each implementation. Stage 1 starts from a stub. Later stages start from the previous passing reference, stripped of inactive branches. The contract already reflects the requested stage. The author submits only Search.cs. No edit is required if the previous implementation already meets the new requirement. In particular, Cohesive delegates fan-out and recovery to its adapter. Report unchanged submissions separately.
