@@ -10,7 +10,7 @@ await using var live = probe.Source(connection);
 await using var operators = probe.Source(connection);
 using var mongo = probe.Client($"mongodb://127.0.0.1:{args[1]}");
 var facilities = mongo.GetDatabase(args[2]).GetCollection<Facility>("facilities");
-if (args.Length > 3)
+if (args.Length > 3 && args[3] != "--fault")
 {
     await using var read = await live.OpenConnectionAsync();
     var search = new Search(read, facilities, args[3], 2, operators);
@@ -35,7 +35,7 @@ await using var setup = await live.OpenConnectionAsync();
 await new NpgsqlCommand("""
     create table loads(id text collate "C" primary key, reference text, carrier_id text);
     create index on loads(carrier_id,id);
-    create table stops(id text collate "C" primary key, load_id text collate "C", seq int, facility_id text);
+    create table stops(id text collate "C" primary key, load_id text collate "C", sequence int, facility_id text);
     create index on stops(load_id);
     create index on stops(facility_id,load_id);
     create table carriers(id text primary key, name text);
@@ -84,13 +84,14 @@ cases.AddRange([suite.Resume, suite.Replacement, suite.Retry]);
 cases.Add(suite.CarrierChanges);
 #endif
 
+var catalog = JsonNode.Parse(File.ReadAllText("scorer/obligations.json"))!.AsObject();
 var verdicts = new Dictionary<string, string>();
-for (int i = 0; i < cases.Count; i++)
+foreach (var check in cases)
 {
-    string id = $"MV-{i + 1:00}";
+    var id = catalog[check.Method.Name]!["id"]!.GetValue<string>();
     try
     {
-        await cases[i]();
+        await check();
         verdicts[id] = "passed";
     }
     catch (Mismatch e)

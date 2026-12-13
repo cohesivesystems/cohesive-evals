@@ -165,8 +165,8 @@ public sealed class Search : ISearch
         if (loads.Count > 0)
         {
             await using var query = Command("""
-                select id,load_id,seq,facility_id from stops where load_id=any($1)
-                order by seq,id limit 101
+                select id,load_id,sequence,facility_id from stops where load_id=any($1)
+                order by sequence,id limit 101
                 """, (object)loads.Keys.ToArray());
             await using var rows = await query.ExecuteReaderAsync();
             while (await rows.ReadAsync())

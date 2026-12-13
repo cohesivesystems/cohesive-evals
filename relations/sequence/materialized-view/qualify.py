@@ -15,10 +15,10 @@ from cohesive_evals.errors import AdapterError
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
-from scorer.defects import TARGET, seed
+from scorer.defects import CHECKS, seed, storage_fault, targets
 
 MONGO = "mongo:8.0"
-COUNTS = (0, 3, 5, 8, 11, 14, 15)
+TARGET = targets()
 
 
 class VerdictError(Exception):
@@ -49,6 +49,7 @@ def compile_case(folder, variant, stage, defect):
     shutil.copy(ROOT / "Contract.cs", folder)
     shutil.copy(ROOT / "locks" / f"{variant}.json", folder / "packages.lock.json")
     (folder / "scorer").mkdir()
+    shutil.copy(ROOT / "scorer/obligations.json", folder / "scorer")
     for path in (ROOT / "scorer").glob("*.cs"):
         shutil.copy(path, folder / "scorer")
     (folder / "references").mkdir()
@@ -70,21 +71,22 @@ def compile_case(folder, variant, stage, defect):
     return sha(ref)
 
 
-def score(session, port, folder, stage):
+def score(session, port, folder, stage, fault):
     """Use a fresh database per execution. Propagate incomplete observations as nonbehavioral."""
     database = folder.name.lower().replace("-", "_")
     capture("docker", "exec", session.container, "createdb", "-U", "postgres", database)
+    extra = ("--fault", fault) if fault else ()
     log = folder / "run.log"
     with log.open("w") as stream:
         try:
-            run("dotnet", "bin/Release/net10.0/LoadSearch.dll", session.port, port, database,
+            run("dotnet", "bin/Release/net10.0/LoadSearch.dll", session.port, port, database, *extra,
                 cwd=folder, stdout=stream, stderr=subprocess.STDOUT)
         except AdapterError as error:
             if "NotSupportedException" in log.read_text():
                 raise AdapterError("unsupported", f"See {log}") from error
             raise
     result = json.loads(log.read_text())
-    if set(result) != {f"MV-{i:02}" for i in range(1, COUNTS[stage] + 1)}:
+    if set(result) != {check["id"] for check in CHECKS.values() if check["stage"] <= stage}:
         raise AdapterError("protocol", f"Incomplete result in {log}")
     return result
 
@@ -99,7 +101,7 @@ def main():
     if output.is_relative_to(ROOT.parents[2]):
         parser.error("Choose a new directory outside the repository")
     with verification_run(output, "load-search", VerdictError) as session, mongo(session) as (port, image):
-        inputs = [ROOT / path for path in ("Contract.cs", "LoadSearch.csproj", "qualify.py", "scorer/defects.py")]
+        inputs = [ROOT / path for path in ("Contract.cs", "LoadSearch.csproj", "qualify.py", "scorer/defects.py", "scorer/obligations.json")]
         inputs.extend(sorted((ROOT / "scorer").glob("*.cs")))
         inputs.extend(sorted((ROOT / "locks").glob("*.json")))
         hashes = {str(path.relative_to(ROOT)): sha(path) for path in inputs}
@@ -111,16 +113,17 @@ def main():
         for stage in [args.stage] if args.stage else TARGET:
             for variant in ("Conventional", "Cohesive"):
                 for defect in (False, True):
-                    mode = "defect" if defect else "reference"
+                    fault = storage_fault(variant, stage) if defect else None
+                    mode = "storage-check" if fault else "defect" if defect else "reference"
                     session.condition = f"{variant}-{stage}-{mode}"
                     folder = output / session.condition
                     digest = compile_case(folder, variant, stage, defect)
-                    checks = score(session, port, folder, stage)
+                    checks = score(session, port, folder, stage, fault)
                     failures = [key for key, value in checks.items() if value != "passed"]
                     print(session.condition, failures, flush=True)
-                    target = TARGET[stage] if defect else None
+                    target = TARGET[stage]["id"] if defect else None
                     records.append(dict(condition=session.condition, referenceSha256=digest,
-                                        target=target, checks=checks))
+                                        target=target, storageFault=fault, checks=checks))
                     dump(output / "observations.json", records)
                     if (defect and target not in failures) or (not defect and failures):
                         raise VerdictError(target or failures[0], str(checks))

@@ -6,11 +6,13 @@
 
 ## Reference qualification
 
-Both references passed all 15 obligations on PostgreSQL 17 and MongoDB 8. All 12 seeded defects failed their intended checks. Each pair produced the same set of additional failures. The [recorded results](qualified.json) include every stage, input fingerprints and image IDs.
+Both references passed all 15 obligations on PostgreSQL 17 and MongoDB 8. The scorer detected ten application defects and two injected storage faults at the intended checks. The [recorded results](qualified.json) include every stage, input fingerprints and image IDs.
 
 The [conventional implementation](references/Conventional.cs) uses keyset pagination, a batched Stop query, a MongoDB lookup and a left join for Carriers. Indexed source queries find the owners of changed Facilities and Carriers. The application stores documents and a generation cursor in PostgreSQL. A page and its cursor commit together. One transaction switches publication and removes the old generation.
 
-The [Cohesive implementation](references/Cohesive.cs) declares the traversal paths and binds bounded readers. The PostgreSQL adapter maintains the reverse index, pages, generations and transactions. The application sorts the nested collection when constructing the stored DTO because the [pinned SDK](sdk/README.md) lacks child ordering on this path.
+The [Cohesive implementation](references/Cohesive.cs) declares optional relationships from typed parents. The [SDK](https://github.com/cohesivesystems/cohesive/pull/692) reads flat PostgreSQL records, supplies the MongoDB limit including the overflow row, orders the nested collection and persists the public Document directly. The adapter owns the reverse index, page cursor, publication and transactions.
+
+Compared with [the previous reference](https://github.com/cohesivesystems/cohesive-evals/blob/5c7d3e0f00b83296d51a450a17f7b53b1ce11f5a/relations/sequence/materialized-view/references/Cohesive.cs), the source file went from 108 to 60 physical lines across all six stages. The conventional file remains 199 lines. These counts include directives and whitespace and exclude shared fixtures and library code. Both implementations use the physical Stop column `sequence` (previously `seq`) to exercise the SDK's snake_case convention.
 
 Both implement the [same contract](Contract.cs). The stage selects cumulative C# compilation symbols, so each checkpoint builds independently from one source file per condition. At stage 5 the conventional implementation begins persisting progress between pages. Cohesive supplies that behavior from the first backfill. Both use the source indexes in the shared fixture. The conventional reference assumes serialized delivery and no writes during a rebuild, as specified below.
 
@@ -33,18 +35,22 @@ Add `--stage 5` for just the recovery checkpoint, including its earlier checks. 
 * After an owner disappears, a stale Stop event can cause a point lookup of that missing owner. It cannot recreate a document or write unrelated roots. The initial scorer required zero lookups in this case. The conventional reference exposed this overly strict expectation during development.
 * Instrumentation covers the two reference schemas, their SQL patterns and MongoDB key filters. Other storage layouts and query strategies require an observation adapter before grading. The current runner executes trusted references and mutations in process with the scorer. Agent submissions require isolation and removal of future stages and private checks.
 
-### Matched defects
+### Application defects and storage self-checks
 
-The [seed changes](scorer/defects.py) apply only to temporary source copies. Qualification requires each target to fail and records every additional failure in the [report](qualified.json). In the Cohesive fan-out defect, the seed truncates the persisted reverse lookup to one page because the cursor lives inside the SDK. The checkpoint defect advances the cursor from the source reader before the SDK writes the page.
+The [obligation catalog](scorer/obligations.json) associates each named check with a stable ID, stage and qualification target. Reordering test methods does not change verdict IDs. The [runner](qualify.py) checks coverage against this catalog. Every negative control must fail its target. The [report](qualified.json) also records collateral failures.
 
-| Stage | Seed | Target |
+**Ownership matters for interpreting these results.** A conventional author writes the reverse lookup loop and chooses when to advance progress. The Cohesive application delegates both decisions to the adapter. Its public delivery and backfill calls expose neither cursor. This removes two opportunities for application mistakes on this path. It does not establish a lower observed defect rate or rule out SDK defects.
+
+| Stage | Conventional application defect | Cohesive control |
 | --- | --- | --- |
-| 1 | Limit the Stop query to a single row | MV-02 |
-| 2 | Omit Stops with missing Facilities | MV-04 |
-| 3 | Ignore the previous owner of a moved Stop | MV-07 |
-| 4 | Refresh only the first page of owners | MV-09 |
-| 5 | Record progress before committing a page | MV-12 |
-| 6 | Ignore Carrier renames | MV-15 |
+| 1 | Truncate the Stop query | Replace the bounded table binder with a custom reader returning one Stop |
+| 2 | Drop Stops without Facilities during projection | Drop those Stops on public read |
+| 3 | Refresh only the new owner | Discard the prior Stop image |
+| 4 | Stop the reverse lookup after one page | Storage self-check truncates the persisted owners before delivery |
+| 5 | Advance progress before committing a page | Storage self-check advances the cursor after the failed page rolls back |
+| 6 | Ignore Carrier renames | Ignore Carrier renames |
+
+The [application mutations](scorer/defects.py) modify temporary source copies. The [storage self-checks](scorer/StorageFaults.cs) run through the independent fixture connection against the disposable database. Their application source hashes must equal the passing reference hashes. They measure the scorer's ability to detect corrupted state and are excluded from the application defect count.
 
 ## Shared task contract
 
@@ -120,5 +126,5 @@ Add optional CarrierId on Load and a PostgreSQL Carrier(Id, Name) table. Include
 
 * Independently reconstruct expected documents from the harness's source records after each successful operation. Compare the complete published key set, scalar values and ordered children, including unchanged roots. Also compare the incremental result with a fresh build in a separate view. Agreement between the two solutions alone earns no credit.
 * Inspect database commands, requested keys and committed writes outside the application. Allow keyset scans, batched joins and indexed reverse lookups. Reject whole-source reloads on incremental events, per-row lookups and unrelated document rewrites. Use a maximum of 100 Stops and 100 Facility keys per batch in the correctness fixtures. A source read that exceeds its configured bound must fail without publishing truncated data. Use a multi-key page to distinguish batching from one query per key.
-* Qualify both references and matched defects at every stage. Seed a split page, a dropped missing Facility, a move that refreshes only the new owner, a first-page-only fan-out, premature checkpoint advancement and an ignored Carrier rename respectively. Verify the intended check fails and record collateral failures. Classify setup, build and unsupported instrumentation separately.
+* Qualify both references and the negative controls above at every stage. Seed a split page, a dropped missing Facility, a move that refreshes only the new owner, a first-page-only fan-out, premature checkpoint advancement and an ignored Carrier rename respectively. Verify the intended check fails and record collateral failures. Classify setup, build and unsupported instrumentation separately.
 * Once qualified, record application and SQL lines changed, files touched and responsibilities delegated to libraries. Measure provider calls, rows returned, root writes, peak memory and elapsed time separately for full builds and incremental deliveries. Report agent success, tokens, tool calls and time separately from runtime measurements. Keep hardware and fixtures matched. No speed threshold is proposed.

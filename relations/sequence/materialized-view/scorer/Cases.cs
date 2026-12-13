@@ -62,6 +62,8 @@ sealed partial class Suite
         await Sql("truncate writes").ExecuteNonQueryAsync();
         await using var sql = await live.OpenConnectionAsync();
         probe.Reset();
+        if (args is [_, _, _, "--fault", "truncate-owners"] && (after ?? before) is Facility facility)
+            await TruncateOwners(facility.Id);
         await Open(sql).ApplyAsync(before, after);
         // A stale Stop may prompt a point check of its now absent owner.
         var optional = new[] { before, after }.OfType<Stop>().Select(s => s.LoadId)
@@ -127,14 +129,17 @@ sealed partial class Suite
 #endif
 
 #if FANOUT
-    async Task ChangeFacility(string id, string? label)
+    async Task ChangeLeaf<T>(Dictionary<string, T> records, string id, string? label,
+        Func<string, string, T> create, IEnumerable<string> owners) where T : class
     {
-        data.Facilities.Remove(id, out var old);
-        Facility? next = label == null ? null : data.Facilities[id] = new(id, label);
-        var owners = data.Stops.Values.Where(s => s.FacilityId == id && data.Loads.ContainsKey(s.LoadId))
-            .Select(s => s.LoadId).Distinct().ToArray();
-        await Deliver(old, next, owners);
+        records.Remove(id, out var old);
+        T? next = label == null ? null : records[id] = create(id, label);
+        await Deliver(old, next, owners.Distinct().ToArray());
     }
+
+    Task ChangeFacility(string id, string? label) =>
+        ChangeLeaf(data.Facilities, id, label, static (key, value) => new Facility(key, value),
+            data.Stops.Values.Where(s => s.FacilityId == id && data.Loads.ContainsKey(s.LoadId)).Select(s => s.LoadId));
 
     public async Task Rename()
     {
@@ -206,7 +211,11 @@ sealed partial class Suite
             await operation(Open(sql));
             throw new Mismatch("storage fault was ignored");
         }
-        catch (PostgresException e) when (e.SqlState == "P0166") { }
+        catch (PostgresException e) when (e.SqlState == "P0166")
+        {
+            if (args is [_, _, _, "--fault", "advance-cursor"])
+                await AdvanceCursor();
+        }
         finally
         {
             await Sql("truncate faults").ExecuteNonQueryAsync();
@@ -259,12 +268,10 @@ sealed partial class Suite
     public async Task CarrierChanges()
     {
         await Start();
-        async Task Update(string key, string? value)
-        {
-            data.Carriers.Remove(key, out var old);
-            Carrier? next = value == null ? null : data.Carriers[key] = new(key, value);
-            await Deliver(old, next, data.Loads.Values.Where(l => l.CarrierId == key).Select(l => l.Id).ToArray());
-        }
+        Task Update(string key, string? value) =>
+            ChangeLeaf(data.Carriers, key, value, static (id, label) => new Carrier(id, label),
+                data.Loads.Values.Where(l => l.CarrierId == key).Select(l => l.Id));
+
         await Update("late", "Available");
         await Update("shared", "Fast");
         var old = data.Loads["D"];
