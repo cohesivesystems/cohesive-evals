@@ -300,7 +300,7 @@ def prepare_observer(root, *, core_replay=False, historical=False, policies=Fals
     return files(root)
 
 
-def install_observer(host, *, core_replay=False, policies=False, entry=None):
+def install_observer(host, *, core_replay=False, policies=False, entry=None, lock_patch=None):
     """Build the hidden host after a successful production build. Distinguish incompatible bindings."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -310,6 +310,10 @@ def install_observer(host, *, core_replay=False, policies=False, entry=None):
             for name in ("EffectHooks.cs", "SchedulerHooks.cs"):
                 (root / OBSERVER_PROJECT / name).unlink()
             shutil.copyfile(entry, root / OBSERVER_PROJECT / "Program.cs")
+        if lock_patch:
+            subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
+                            str(lock_patch)], cwd=root, check=True)
+        if entry or lock_patch:
             hashes = files(root)
         command(host, "mkdir", "-p", "tests")
         command(host, "mkdir", str(OBSERVER_PROJECT))

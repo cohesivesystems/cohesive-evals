@@ -3,26 +3,54 @@ import argparse
 from itertools import product
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
 from matched_durability import (
-    DLL, DURABLE, OBSERVER_RUNTIME, POLICIES, SCHEDULER, TEST_BUILD, TEST_RUN, carried_database, command,
-    compiled_host, durable_task_scheduler, install_observer, read_json, record, sha,
+    DLL, DURABLE, OBSERVER_RUNTIME, POLICIES, SCHEDULER, SDK, TEST_BUILD, TEST_RUN, carried_database, command,
+    compiled_host, dotnet_grade, durable_task_scheduler, install_observer, read_json, record, sha,
 )
 from native_history import HUB, recovery, restore
 
 SOURCE = POLICIES / "guides-claude1"
 REPORT = DURABLE / "shared-stock-01"
+REFRESH = DURABLE / "shared-stock-02"
 COUNT = 12
 
 
-def fixture(root):
-    """Reapply the frozen submission and change only the submitted test program."""
+def install_storage(work):
+    """Pin the diagnostic Storage build after verifying its published digest."""
+    manifest = read_json(REFRESH / "dependency-manifest.json")
+    package, = manifest["packages"]
+    source = REFRESH / package["file"]
+    if sha(source) != package["sha256"]:
+        raise ValueError("Storage package digest mismatch")
+    shutil.copyfile(source, work / "packages" / source.name)
+    overlay = REFRESH / "storage.patch"
+    subprocess.run(["git", "apply", "--include=src/*", str(overlay)], cwd=work, check=True)
+    return dict(storage=manifest, storagePatchSha256=sha(overlay))
+
+
+def fixture(root, *, submitted=False):
+    """Reapply the frozen submission, optionally retaining the full author test program."""
     dispatch = read_json(SOURCE / "dispatch.json")
     work, snapshot, _ = restore(root, "cohesive", dispatch, SOURCE / "submission.patch")
-    subprocess.run(["git", "apply", str(REPORT / "test.patch")], cwd=work, check=True)
+    if not submitted:
+        subprocess.run(["git", "apply", str(REPORT / "test.patch")], cwd=work, check=True)
     return work, snapshot
+
+
+def run_submitted(output, refresh):
+    """Run the original suite once with its normal timeout and retain its separate outcome."""
+    output.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        work, _ = fixture(root, submitted=True)
+        metadata = install_storage(work) if refresh else {}
+        result = dotnet_grade(work, SDK, tests=True, arm="cohesive", stage=root / "stage")
+        record(output / "submitted.json", dict(**metadata, **result))
+        print(result["kind"])
 
 
 def reconcile(results, ledger, bucket):
@@ -70,17 +98,19 @@ def probe(host, db, bucket, schedule, restart, log, dll=DLL):
     return reconcile(results, ledger, bucket)
 
 
-def run_trials(output, repeats, observe=False):
+def run_trials(output, repeats, observe=False, refresh=False):
     """Use a clean database and scheduler per observation. Stop on fixture or build errors."""
     output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
         work, snapshot = fixture(Path(tmp))
+        metadata = install_storage(work) if refresh else {}
         with compiled_host(work, environment=dict(ConnectionStrings__Scheduler=HUB)) as (host, build):
             build.check_returncode()
             command(host, *TEST_BUILD)
             dll = DLL
             if observe:
-                observation = install_observer(host, core_replay=True, policies=True, entry=REPORT / "Program.cs")
+                observation = install_observer(host, core_replay=True, policies=True, entry=REPORT / "Program.cs",
+                                               lock_patch=REFRESH / "storage.patch" if refresh else None)
                 if "kind" in observation:
                     raise RuntimeError(observation)
                 dll = OBSERVER_RUNTIME.program[1]
@@ -100,13 +130,20 @@ def run_trials(output, repeats, observe=False):
                 print(log.name, observation["kind"], len(observation["failures"]), observation["conserved"], flush=True)
                 record(output / "results.json", dict(patchSha256=sha(SOURCE / "submission.patch"),
                                                      testPatchSha256=sha(REPORT / "test.patch"), cases=rows,
-                                                     observerSha256=sha(REPORT / "Program.cs") if observe else None))
+                                                     observerSha256=sha(REPORT / "Program.cs") if observe else None,
+                                                     **metadata))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--observe", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--observe", action="store_true")
+    mode.add_argument("--submitted", action="store_true", help="Run the unchanged author suite once")
+    parser.add_argument("--refresh", action="store_true", help="Pin the bounded retry Storage build")
     args = parser.parse_args()
-    run_trials(args.output.resolve(), args.repeats, args.observe)
+    if args.submitted:
+        run_submitted(args.output.resolve(), args.refresh)
+    else:
+        run_trials(args.output.resolve(), args.repeats, args.observe, args.refresh)
