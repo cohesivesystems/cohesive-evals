@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
+from functools import partial
 import json
 from pathlib import Path
 import subprocess
@@ -19,11 +20,13 @@ STAGES = ("historical", "search-cutover", "reassignment")
 INTEGRATIONS = ("partner-reservation", "payment")
 
 
-def scenario(stage, commit_fault, fuzz, decline_fault):
+def scenario(stage, commit_fault, fuzz, decline_fault, *, pending_retry=False):
     """Load one existing oracle per process. The historical and search graders both use the module name verify."""
     sys.path.insert(0, str(ROOT / stage))
     if stage == "settlement":
         from verify_settlement import exercise, fuzz as replay
+        if pending_retry:
+            return partial(exercise, pending_retry=True)
         return replay if fuzz else exercise
     if stage == "partner-reservation":
         if fuzz:
@@ -91,7 +94,8 @@ def verify_handoff(host, output, result, documents, items):
 
 def grade(args):
     """Apply the declared migration to the input fixture, never the author's private test database."""
-    exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault)
+    exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault,
+                        pending_retry=args.pending_refund_retry)
     from qualify import sql
 
     seed = read_json(args.archive / "checkpoint.json")
@@ -165,7 +169,11 @@ def main():
     parser.add_argument("--commit-fault", action="store_true", help="Supplementary import rollback and retry check")
     parser.add_argument("--fuzz", action="store_true", help="Separate deterministic provider workload")
     parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
+    parser.add_argument("--pending-refund-retry", action="store_true",
+                        help="Repeat a refund during a lost reply, then kill the app a third time")
     args = parser.parse_args()
+    if args.pending_refund_retry and (args.stage != "settlement" or args.fuzz):
+        parser.error("Pending refund retries require a separate settlement restore")
     if args.decline_fault and (args.stage != "payment" or args.fuzz):
         parser.error("Loss of a decline requires its own payment restore")
     if args.fuzz and (args.carry or args.stage not in INTEGRATIONS + ("settlement",)):

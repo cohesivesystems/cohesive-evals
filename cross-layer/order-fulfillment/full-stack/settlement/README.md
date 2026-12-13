@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Post-session check of refunds retried during an outage](../driver/evidence/settlement-01/refund-replay/README.md)
+
 [Results and frozen submissions](../driver/evidence/settlement-01/README.md)
 
 Continue the three original [payment applications](../driver/evidence/integrations-01/README.md). Neither the discovery repeat nor the maintainer's adapter edit is a parent. The conventional application is unchanged. Both native applications get the same [SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-requests-b096bceb) and lock changes only. The optional PostgreSQL adapter is available in their feed. The MCP arm gets the matching server. The [task](task.md) leaves orchestration, storage and libraries open.

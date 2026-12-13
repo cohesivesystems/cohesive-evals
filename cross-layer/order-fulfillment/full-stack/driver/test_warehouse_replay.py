@@ -3,14 +3,38 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from cohesive_evals.evidence import dump, sha
+from sdk_release import upgrade
 from warehouse_grade import verify_reservation
 from warehouse_replay import check_control, check_provider_upgrade, check_stores, publication_checks, wire_grade
 
 
 class StoreTests(unittest.TestCase):
     """Ensure a plausible application grade cannot conceal swapped physical inputs."""
+
+    def test_submitted_test_upgrade_is_opt_in(self):
+        """Default upgrades preserve test pins. An integrated replay relocks both projects in order."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "dependency-manifest.json"
+            dump(manifest, dict(sourceRevision="12345678deadbeef", packages=[]))
+            app = root / "src/Fulfillment.Application/Fulfillment.Application.csproj"
+            tests = root / "tests/Fulfillment.Tests/Fulfillment.Tests.csproj"
+            for project in (app, tests):
+                project.parent.mkdir(parents=True)
+            for include in (False, True):
+                with self.subTest(include=include), patch("sdk_release.relock") as restore:
+                    app.write_text("feedface")
+                    tests.write_text("feedface")
+                    upgrade(root, root, "feedface", sha(manifest), include_tests=include)
+                    self.assertEqual("12345678", app.read_text())
+                    self.assertEqual("12345678" if include else "feedface", tests.read_text())
+                    expected = ["src/Fulfillment.Application"]
+                    if include:
+                        expected.append("tests/Fulfillment.Tests")
+                    self.assertEqual(expected, [call.args[1] for call in restore.call_args_list])
 
     def test_provider_repeat_changes_only_the_mcp_binary_and_tree(self):
         """A new server cannot silently give the author another task, tool or container."""

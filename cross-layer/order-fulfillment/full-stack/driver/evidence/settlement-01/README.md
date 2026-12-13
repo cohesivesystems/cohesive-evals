@@ -1,5 +1,7 @@
 # Capture and refund results
 
+[Post-session check of refunds retried during an outage](refund-replay/README.md)
+
 All three [#192](https://github.com/cohesivesystems/cohesive-evals/issues/192) authors finished inside the limits. Only the MCP submission declared the two processor operations in Cohesive. All three wrote application-specific admission, storage and worker code.
 
 | Frozen submission | Input growth | Output | Charged | Application diff |

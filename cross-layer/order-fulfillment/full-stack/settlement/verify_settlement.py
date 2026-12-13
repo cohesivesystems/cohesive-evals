@@ -64,8 +64,20 @@ def retained(host, decisions, reservations):
         equal("retained-reservation", (200, expected), app(host, f"/orders/{order}/partner-reservation"))
 
 
-def exercise(host, inventory, processor):
-    """Queue compensation during the first outage, lose the refund too and recover without resubmission."""
+def retry_pending(host, processor, route, capture, committed):
+    """Retry while the refund receipt is unavailable. A second effect or a status regression fails the probe."""
+    view = route + "/settlement"
+    pending = status("RefundPending", capture)
+    with serve(host):
+        equal("before-pending-retry", pending, app(host, view))
+        race(host, route + "/refund")
+        equal("after-pending-retry", pending, app(host, view))
+        equal("pending-retry-ledger", committed, ledger(processor, movements=True))
+        command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+
+
+def exercise(host, inventory, processor, *, pending_retry=False):
+    """Lose both receipts and optionally replay refund admission before restoring the processor."""
     decisions = ledger(processor, payment=True)
     reservations = ledger(inventory)
     approved, declined = decisions
@@ -100,11 +112,23 @@ def exercise(host, inventory, processor):
         within("confirmed-capture", read_pending, lambda value: value == status("RefundPending", capture))
         refund = receipt(processor, 1, "refunds", capture)
         command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+    committed = ledger(processor, movements=True) if pending_retry else None
+    if committed is not None:
+        equal("pending-effect-count", 2, len(committed))
+        retry_pending(host, processor, route, capture, committed)
     with serve(host):
         equal("refund-still-pending", status("RefundPending", capture), app(host, view))
         interrupt(processor, "")
         terminal = status("Refunded", capture, refund)
-        within("refund-restored", lambda: app(host, view), lambda reply: reply == terminal)
+
+        def recovery_status():
+            """Expose a changed key as an extra processor movement even if the app returns a different receipt."""
+            observed = app(host, view)
+            if committed is not None and observed != status("RefundPending", capture):
+                equal("recovered-retry-ledger", committed, ledger(processor, movements=True))
+            return observed
+
+        within("refund-restored", recovery_status, lambda reply: reply == terminal)
         effects = ledger(processor, movements=True)
         race(host, route + "/capture")
         race(host, route + "/refund")
@@ -116,6 +140,9 @@ def exercise(host, inventory, processor):
         equal("original-authorizations", decisions, ledger(processor, payment=True))
         equal("one-of-each", 2, len(effects))
         equal("no-double-movement", effects, ledger(processor, movements=True))
+    if pending_retry:
+        return dict(kind="passed", crashes=3, captures=1, refunds=1, racingPosts=20,
+                    pendingRetries=4, reviews=len(before[0]))
     return dict(kind="passed", crashes=2, captures=1, refunds=1, racingPosts=16, reviews=len(before[0]))
 
 
