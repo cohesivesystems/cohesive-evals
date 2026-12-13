@@ -14,6 +14,7 @@ from cohesive_evals.evidence import dump, sha
 
 STAGES = {"FACILITIES": 2, "CHANGES": 3, "FANOUT": 4, "RECOVERY": 5, "CARRIERS": 6}
 ARMS = ("Conventional", "Cohesive")
+GUIDE = HERE / "discovery/PostgresRootedView.cs.txt"
 STUB = """using MongoDB.Driver;
 using Npgsql;
 
@@ -56,8 +57,10 @@ def packet(arm, stage):
     return "\n## ".join(tasks[:stage + 1]) + "\n" + stack
 
 
-def prepare(folder, arm, stage):
+def prepare(folder, arm, stage, *, quickstart=False):
     """Stage only the previous solution, current contract and locked application packages."""
+    if quickstart and stage not in (1, 2):
+        raise ValueError("The discovery follow-up covers stages 1 and 2")
     work = folder / "work"
     feed = folder / "feed"
     work.mkdir(parents=True)
@@ -87,6 +90,8 @@ def prepare(folder, arm, stage):
     dump(work / "packages.lock.json", lock)
     from participant import stage_packages
     stage_packages(work / "packages.lock.json", ROOT / "sdk", Path.home() / ".nuget/packages", feed)
+    if quickstart and arm == "Cohesive":
+        shutil.copyfile(GUIDE, work / GUIDE.name)
     return work, feed
 
 
@@ -99,7 +104,7 @@ async def run(args):
     from participant import SDK
 
     folder = args.folder.resolve()
-    work, feed = prepare(folder, args.arm, args.stage)
+    work, feed = prepare(folder, args.arm, args.stage, quickstart=args.quickstart)
     claude = args.provider == "claude"
     controller = claude_author.controller if claude else agent_calibration.controller
     model = claude_author.MODEL if claude else author_session.MODEL
@@ -133,4 +138,5 @@ if __name__ == "__main__":
     parser.add_argument("arm", choices=ARMS)
     parser.add_argument("stage", type=int, choices=range(1, 7))
     parser.add_argument("--binary", type=Path)
+    parser.add_argument("--quickstart", action="store_true", help="Expose the packaged example on Cohesive only")
     asyncio.run(run(parser.parse_args()))

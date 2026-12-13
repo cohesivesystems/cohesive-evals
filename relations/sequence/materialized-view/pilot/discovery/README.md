@@ -1,0 +1,7 @@
+# Rooted-view discovery follow-up
+
+Repeat the paged backfill and Facility name checkpoints once per model and stack, eight fresh sessions in total. Compare each outcome with its [original attempt](../results/results.json). Retain all submissions at budget stops. Evaluate cumulative correctness first, then uncached input, commands and author time. A single repeat gives descriptive evidence only.
+
+The only author-visible change is [PostgresRootedView.cs.txt](PostgresRootedView.cs.txt) beside Search.cs in the Cohesive workspace. The file is identical to the [tested SDK example](https://github.com/cohesivesystems/cohesive/blob/815a8b6c1041a5bd4e108a0afc147219ff929333/eng/examples/rooted-view/PostgresRootedView.cs) packaged by [SDK PR #705](https://github.com/cohesivesystems/cohesive/pull/705). The .txt suffix keeps it out of the compilation. This measures a directly visible guide. It does not establish how readily an author will find the example inside a NuGet archive.
+
+Keep the original SDK, dependencies, tasks, checkpoints and controller budgets. Conventional repeats receive no guide. Compare the current grades to the original pilot's corrected grades. Use the [pilot setup](../README.md#reproduce) with a new output root, passing `--quickstart` to both author.py and collect.py. Store the single corrected grade per submission in `grade`. The collector verifies the baseline manifests after removing the expected guide from Cohesive and rejects changes to prompts, packages, models or runtime images.

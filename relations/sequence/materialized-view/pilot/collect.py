@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from author import ARMS, ROOT, STUB, materialize, packet
+from author import ARMS, GUIDE, HERE, ROOT, STUB, materialize, packet
 from budget import CALIBRATION, Meter, token_update
 from cohesive_evals.evidence import dump, read_json, sha
 from grade import classify
@@ -55,12 +55,12 @@ def counters(folder, session):
                 charged=meter.charged, commands=tools["commandExecution"], fileChanges=tools["fileChange"])
 
 
-def collect(folder, stage, arm, provider, destination):
+def collect(folder, stage, arm, provider, destination, *, quickstart=False):
     """Reject mismatched prompts, baselines, grades and hashes before archiving a submission."""
     dispatch = read_json(folder / "dispatch.json")
     session = read_json(folder / "session.json")
     original = read_json(folder / "grade/grade.json")
-    grade = read_json(folder / "final/grade.json")
+    grade = original if quickstart else read_json(folder / "final/grade.json")
     for key in ("stage", "arm", "source", "images", "calibration"):
         if original[key] != grade[key]:
             raise ValueError(f"Changed replay input {key} at {folder}")
@@ -89,19 +89,38 @@ def collect(folder, stage, arm, provider, destination):
                 originalKind=original["kind"], kind=grade["kind"], verdicts=grade.get("verdicts"))
 
 
-def campaign(root, destination):
-    """Require all 24 cells and matching author inputs across the two providers."""
+def verify_followup(dispatch, baseline):
+    """Reject any change to a baseline dispatch except the standalone Cohesive guide."""
+    arm = dispatch["arm"]
+    stage = dispatch["stage"]
+    previous = next(r for r in baseline["runs"] if r["arm"] == arm and r["stage"] == stage)
+    inputs = dispatch["inputs"].copy()
+    if arm == "Cohesive" and inputs.pop(GUIDE.name, None) != sha(GUIDE):
+        raise ValueError("Missing or altered quickstart")
+    if fingerprint(inputs) != previous["inputs"] or fingerprint(dispatch["prompt"]) != previous["prompt"]:
+        raise ValueError("Prompt or baseline workspace changed")
+
+
+def campaign(root, destination, *, quickstart=False):
+    """Require the complete original or follow-up matrix and matched provider inputs."""
+    baseline = read_json(HERE / "results/results.json") if quickstart else None
     destination.mkdir()
     runs = []
     images = None
     binary = None
-    for stage in range(1, 7):
+    for stage in range(1, 3 if quickstart else 7):
         for arm in ARMS:
             for provider in MODELS:
                 folder = root / f"{stage}-{provider}-{arm}"
-                runs.append(collect(folder, stage, arm, provider, destination))
+                runs.append(collect(folder, stage, arm, provider, destination, quickstart=quickstart))
                 dispatch = read_json(folder / "dispatch.json")
                 current = read_json(folder / "grade/grade.json")["images"]
+                if quickstart:
+                    verify_followup(dispatch, baseline)
+                    if current != baseline["images"] or baseline["models"] != MODELS:
+                        raise ValueError("Pilot images or models changed")
+                    if provider == "gpt" and dispatch["binary"] != baseline["execServer"]:
+                        raise ValueError("Exec server changed")
                 if images is None:
                     images = current
                     binary = dispatch["binary"]
@@ -118,5 +137,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--quickstart", action="store_true")
     args = parser.parse_args()
-    campaign(args.root, args.destination)
+    campaign(args.root, args.destination, quickstart=args.quickstart)
