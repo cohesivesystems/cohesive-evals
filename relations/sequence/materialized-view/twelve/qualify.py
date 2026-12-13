@@ -22,14 +22,18 @@ pilot = importlib.import_module("relations.sequence.materialized-view.qualify")
 CHECKS = ("page", "collections", "shared", "late", "chain", "reassign", "move", "retry", "recovery", "overflow", "rebuild")
 
 
-def build(folder, arm):
+def build(folder, arm, *, benchmark=False):
     """Compile only the selected arm and the private scorer under the original package lock."""
     folder.mkdir()
     shutil.copy(BASE / "LoadSearch.csproj", folder)
     shutil.copy(BASE / "locks" / f"{arm}.json", folder / "packages.lock.json")
     shutil.copy(HERE / "Contract.cs", folder)
-    shutil.copytree(HERE / "scorer", folder / "scorer")
-    shutil.copy(BASE / "scorer/Probe.cs", folder / "scorer")
+    if benchmark:
+        shutil.copytree(HERE / "benchmark", folder / "scorer")
+        shutil.copy(HERE / "scorer/Schema.cs", folder / "scorer")
+    else:
+        shutil.copytree(HERE / "scorer", folder / "scorer")
+        shutil.copy(BASE / "scorer/Probe.cs", folder / "scorer")
     (folder / "references").mkdir()
     shutil.copy(HERE / f"references/{arm}.cs", folder / "references")
     with (folder / "build.log").open("w") as log:

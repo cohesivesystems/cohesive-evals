@@ -18,7 +18,7 @@ The [contract](Contract.cs) requires one durable document per existing Load. Opt
 * The [conventional reference](references/Conventional.cs) joins the scalar SQL sources, reads each child table in a separate batch and resolves the three external lookups with MongoDB finds. It uses indexed reverse queries and maintains publication and progress in SQL.
 * The [Cohesive reference](references/Cohesive.cs) declares typed branches and binds nine tables and three external sources. The SDK maintains reverse dependencies, progress and publication. Source-row limits do not bound the product of sibling joins. The SDK's execution-row limit still applies.
 
-The source files contain 239 and 73 physical lines respectively, counting SQL, comments and whitespace. The common fixture, contract and packages are excluded. These are reference sizes. There have been no twelve-input agent trials or throughput measurements.
+The source files contain 239 and 73 physical lines respectively, counting SQL, comments and whitespace. The common fixture, contract and packages are excluded. Runtime measurements use these references. Agent submissions are graded separately.
 
 ## Obligations
 
@@ -40,6 +40,35 @@ The [scorer](scorer/Program.cs) constructs expected documents from explicit fixt
 
 Two negative controls skip delivery after a committed type change or shipment move. The scorer must reject the missing refresh at the corresponding checkpoint on each stack. These controls exercise detection of missed deliveries, not the frequency of implementation defects. Checks run in order and stop at the first mismatch. The probes cover these reference query shapes and do not establish a general SQL cost bound.
 
+## Agent extension
+
+Each author started from the qualified stage 6 source for its stack and received the [extension](task.md) after the [six earlier requirements](../pilot/tasks.md). The supplied contract already had the twelve input types. Both Cohesive workspaces used the [package-only guide](../pilot/package-only/README.md). The authors could compile offline. They had no database, private fixture, scorer or feedback. Each had a fresh context, 45 minutes and 60,000 uncached input plus output tokens, stopped at the first reported crossing. The isolated grader exercised the submitted Search.cs once against the eleven checks above. A pass covers only those checks. In particular, we sample changes along the graph and do not exercise every operation on every entity.
+
+## Reference runtime
+
+Cohesive took **4.3× as long for a replacement** and **3.7× as long for a 64-owner change** by median. The one-owner medians differed by 3.9 ms. Cohesive allocated about 28× as many managed bytes on rebuild. Both stacks issued the same MongoDB traffic. The conventional reference combines scalar SQL lookups in one join, while the adapter reads the tables separately. These measurements do not isolate how much time is due to SQL, relation execution or maintaining dependencies.
+
+| Operation | Stack | Median ms (min–max) | Allocated MiB | SQL calls / rows | Mongo finds / documents |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Replace 512 | Conventional | 170.8 (145.7–319.8) | 5.26 | 157 / 5,120 | 78 / 83 |
+| Replace 512 | Cohesive | 736.6 (651.6–980.7) | 145.16 | 261 / 5,224 | 78 / 83 |
+| Refresh 1 | Conventional | 7.7 (5.6–10.3) | 0.13 | 7 / 10 | 3 / 4 |
+| Refresh 1 | Cohesive | 11.5 (9.9–64.9) | 0.63 | 9 / 13 | 3 / 4 |
+| Refresh 64 | Conventional | 21.6 (18.9–25.4) | 0.73 | 25 / 640 | 12 / 17 |
+| Refresh 64 | Cohesive | 80.8 (73.4–101.3) | 18.16 | 36 / 592 | 12 / 17 |
+
+Median replacement throughput was about 2,997 and 695 Loads/s respectively using the median times. Median process peak RSS was 124.5 and 166.3 MiB. Allocation figures are medians. Call and row counts were constant across repeats. The first measurement attempt returned zero for peak RSS via .NET on macOS. We repeated the full series using the OS counter. An offline author session was still open on this machine. These are local measurements with substantial variation, particularly for small changes.
+
+The [workload](benchmark/Program.cs) uses 512 Loads and pages of 20. Each Load has two children in each of four collections, giving 16 possible sibling combinations. All share a customer, carrier and equipment. Each fresh process first builds a publication and delivers both Facility changes. It then times a replacement backfill, a rename affecting one Load and a rename affecting 64 Loads, in that order. Source mutations occur outside the timer. A trigger records document inserts and updates inside it. After each operation the harness verifies exactly one such write per expected owner and reads all 512 documents against independent expectations.
+
+The [six pairs](benchmark.json) alternate which stack runs first. Each process has fresh PostgreSQL and MongoDB databases on the same local Docker services. Timing includes the adapter's transactions, source access, storage and publication. Allocation counts are process-wide managed bytes during each call. Peak RSS covers the entire client process including warmup and verification. Database memory is excluded.
+
+PostgreSQL counts come from pg_stat_statements for SELECTs from source tables, including key scans and reverse lookups on those tables. They exclude SDK dependency reads and other storage work. A joined SQL result counts as one row regardless of its column count. MongoDB counts come from completed finds and their returned documents. A nonzero cursor fails the measurement. These figures describe traffic for these queries, not a general measure of database cost.
+
 ## Reproduce
 
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
+
+For the reference measurements run `python3.13 twelve/benchmark.py /tmp/new-twelve-bench` from the same directory after qualification. Use a fresh path and macOS or GNU `/usr/bin/time` for peak RSS.
+
+For agent trials follow the [pilot setup](../pilot/README.md#reproduce) from the pilot directory. Use stage `7` with `--package-only` for both arms. Grade each frozen submission with `grade.py` at stage 7 into its own `grade` directory. Reconcile with `python3.13 collect.py "$out" "$out/results" --twelve`. Use the isolated grader for submitted code. The benchmark runs trusted references only.

@@ -57,6 +57,8 @@ def materialize(path, stage):
 def packet(arm, stage):
     """Give each arm the same cumulative task and its required observer interface."""
     tasks = (HERE / "tasks.md").read_text().split("\n## ")
+    if stage == 7:
+        tasks.append((ROOT / "twelve/task.md").read_text().split("## ", 1)[1])
     stack = (HERE / "stack.md").read_text().split("\n---\n")[ARMS.index(arm)]
     return "\n## ".join(tasks[:stage + 1]) + "\n" + stack
 
@@ -74,7 +76,9 @@ def application_lock(arm, package_only):
 
 def prepare(folder, arm, stage, *, quickstart=False, package_only=False):
     """Stage only the previous solution, current contract and locked application packages."""
-    if (quickstart or package_only) and stage not in (1, 2):
+    if stage == 7 and not package_only:
+        raise ValueError("Use --package-only for the twelve-input extension")
+    if (quickstart or package_only) and stage not in (1, 2, 7):
         raise ValueError("The discovery follow-up covers stages 1 and 2")
     work = folder / "work"
     feed = folder / "feed"
@@ -83,7 +87,8 @@ def prepare(folder, arm, stage, *, quickstart=False, package_only=False):
     start = STUB if stage == 1 else materialize(ROOT / "references" / f"{arm}.cs", stage - 1)
     (folder / "initial.cs").write_text(start)
     (work / "Search.cs").write_text(start)
-    (work / "Contract.cs").write_text(materialize(ROOT / "Contract.cs", stage))
+    contract = ROOT / ("twelve/Contract.cs" if stage == 7 else "Contract.cs")
+    (work / "Contract.cs").write_text(materialize(contract, stage))
     project = ET.parse(ROOT / "LoadSearch.csproj")
     group = project.find("PropertyGroup")
     for item in list(group):
@@ -153,7 +158,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("provider", choices=("gpt", "claude"))
     parser.add_argument("arm", choices=ARMS)
-    parser.add_argument("stage", type=int, choices=range(1, 7))
+    parser.add_argument("stage", type=int, choices=range(1, 8))
     parser.add_argument("--binary", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--package-only", action="store_true", help="Ship the guide only in the NuGet package")

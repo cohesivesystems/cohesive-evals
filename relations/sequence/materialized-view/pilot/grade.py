@@ -55,6 +55,8 @@ def exercise(stack, work, feed, output, arm, stage):
         "build": ["build", "--no-restore", "-c", "Release", *props],
         "runtime": ["bin/Release/net10.0/LoadSearch.dll", "5432", "27017", "pilot"],
     }
+    if stage == 7:
+        operations["runtime"].append("reference")
     for kind, arguments in operations.items():
         log = output / (kind + ".log")
         with log.open("w") as stream:
@@ -70,6 +72,14 @@ def exercise(stack, work, feed, output, arm, stage):
 
 def classify(verdicts, stage):
     """Accept behavioral evidence only for the exact cumulative obligation set."""
+    if stage == 7:
+        from importlib import import_module
+        checks = import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS
+        failed = verdicts["failed"]
+        prefix = checks if failed is None else checks[:checks.index(failed)]
+        if verdicts["passed"] != list(prefix):
+            raise ValueError("Unexpected twelve-input schedule")
+        return dict(kind="passed" if failed is None else "behavior", verdicts=verdicts)
     expected = {v["id"] for v in read_json(ROOT / "scorer/obligations.json").values() if v["stage"] <= stage}
     if set(verdicts) != expected or not all(isinstance(v, str) for v in verdicts.values()):
         raise ValueError("Missing or unexpected verdicts")
@@ -85,15 +95,18 @@ def grade(output, arm, stage, source=None):
         work.mkdir()
         feed.mkdir()
         shutil.copy(ROOT / "LoadSearch.csproj", work)
-        shutil.copy(ROOT / "Contract.cs", work)
+        case = ROOT / "twelve" if stage == 7 else ROOT
+        shutil.copy(case / "Contract.cs", work)
         lock = work / "packages.lock.json"
         shutil.copy(ROOT / "locks" / f"{arm}.json", lock)
         stage_packages(lock, ROOT / "sdk", Path.home() / ".nuget/packages", feed)
-        shutil.copytree(ROOT / "scorer", work / "scorer", ignore=shutil.ignore_patterns("__pycache__", "*.py"))
+        shutil.copytree(case / "scorer", work / "scorer", ignore=shutil.ignore_patterns("__pycache__", "*.py"))
+        if stage == 7:
+            shutil.copy(ROOT / "scorer/Probe.cs", work / "scorer")
         (work / "references").mkdir()
         target = work / "references" / f"{arm}.cs"
         if source is None:
-            target.write_text(materialize(ROOT / "references" / target.name, stage))
+            target.write_text(materialize(case / "references" / target.name, stage))
         else:
             shutil.copyfile(source, target)
         images = {image: capture("docker", "image", "inspect", image, "--format", "{{.Id}}")
@@ -112,7 +125,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("arm", choices=ARMS)
-    parser.add_argument("stage", type=int, choices=range(1, 7))
+    parser.add_argument("stage", type=int, choices=range(1, 8))
     parser.add_argument("--source", type=Path)
     args = parser.parse_args()
     print(grade(args.output, args.arm, args.stage, args.source)["kind"])

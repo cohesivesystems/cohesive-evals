@@ -118,7 +118,7 @@ def verify_followup(dispatch, baseline, package_only=False):
         raise ValueError("Prompt or baseline workspace changed")
 
 
-def campaign(root, destination, *, quickstart=False, package_only=False):
+def campaign(root, destination, *, quickstart=False, package_only=False, twelve=False):
     """Require the complete original or follow-up matrix and matched provider inputs."""
     followup = quickstart or package_only
     baseline = read_json(HERE / "results/results.json") if followup else None
@@ -126,13 +126,21 @@ def campaign(root, destination, *, quickstart=False, package_only=False):
     runs = []
     images = None
     binary = None
-    for stage in range(1, 3 if followup else 7):
+    stages = (7,) if twelve else range(1, 3 if followup else 7)
+    for stage in stages:
         for arm in ARMS:
             for provider in MODELS:
                 folder = root / f"{stage}-{provider}-{arm}"
-                runs.append(collect(folder, stage, arm, provider, destination, followup=followup))
+                runs.append(collect(folder, stage, arm, provider, destination, followup=followup or twelve))
                 dispatch = read_json(folder / "dispatch.json")
                 current = read_json(folder / "grade/grade.json")["images"]
+                if twelve:
+                    inputs = dispatch["inputs"]
+                    if inputs["Contract.cs"] != sha(ROOT / "twelve/Contract.cs"):
+                        raise ValueError("Wrong twelve-input contract")
+                    if arm == "Cohesive" and (inputs[PACKAGE.name] != sha(PACKAGE)
+                                              or inputs["packages.lock.json"] != lock_hash(True)):
+                        raise ValueError("Wrong twelve-input SDK package or lock")
                 if followup:
                     verify_followup(dispatch, baseline, package_only)
                     if current != baseline["images"] or baseline["models"] != MODELS:
@@ -151,7 +159,7 @@ def campaign(root, destination, *, quickstart=False, package_only=False):
     report = dict(models=MODELS, images=images, execServer=binary, runs=runs)
     if followup:
         report.update(guide=sha(GUIDE), baseline=sha(HERE / "results/results.json"))
-    if package_only:
+    if package_only or twelve:
         report["package"] = sha(PACKAGE)
     dump(destination / "results.json", report)
 
@@ -163,5 +171,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--quickstart", action="store_true")
     mode.add_argument("--package-only", action="store_true")
+    mode.add_argument("--twelve", action="store_true")
     args = parser.parse_args()
-    campaign(args.root, args.destination, quickstart=args.quickstart, package_only=args.package_only)
+    campaign(args.root, args.destination, quickstart=args.quickstart, package_only=args.package_only, twelve=args.twelve)

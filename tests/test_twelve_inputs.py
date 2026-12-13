@@ -30,7 +30,27 @@ class TwelveInputTests(unittest.TestCase):
     def test_sources(self):
         """Require fresh qualification after edits to the contract, references or scorer."""
         sources = [CASE / "qualify.py", ROOT / "scorer/Probe.cs", ROOT / "LoadSearch.csproj", ROOT / "sdk/SHA256SUMS"]
-        sources.extend(CASE.rglob("*.cs"))
+        sources.append(CASE / "Contract.cs")
+        for folder in ("references", "scorer"):
+            sources.extend((CASE / folder).glob("*.cs"))
         sources.extend((ROOT / "locks").glob("*.json"))
         recorded = read_json(CASE / "qualified.json")["conditions"]["inputs"]
         self.assertEqual(recorded, {str(p.relative_to(ROOT)): sha(p) for p in sources})
+
+    def test_measurements(self):
+        """Require all alternating pairs and complete observations against the qualified inputs."""
+        report = read_json(CASE / "benchmark.json")["conditions"]
+        self.assertEqual(report["qualification"], sha(CASE / "qualified.json"))
+        self.assertEqual(report["runner"], sha(CASE / "benchmark.py"))
+        self.assertEqual(report["workload"], sha(CASE / "benchmark/Program.cs"))
+        arms = ["Conventional", "Cohesive"]
+        expected = [(i, arm) for i in range(6) for arm in (arms[::-1] if i % 2 else arms)]
+        self.assertEqual([(r["pair"], r["arm"]) for r in report["runs"]], expected)
+        for run in report["runs"]:
+            self.assertGreater(run["peakBytes"], 0)
+            samples = run["samples"]
+            self.assertEqual([(s["mode"], s["roots"]) for s in samples],
+                             [("rebuild", 512), ("single", 1), ("group", 64)])
+            for sample in samples:
+                for field in ("ms", "allocated", "selects", "rows", "finds", "returned"):
+                    self.assertGreater(sample[field], 0)
