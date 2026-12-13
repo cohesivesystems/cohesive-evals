@@ -1,0 +1,53 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -36,2 +36,3 @@
+ app.MapGet("/__probe/plan", (NpgsqlDataSource db) => lookup.Plan(db));
++app.MapGet("/__probe/pool", (NpgsqlDataSource db) => PoolProbe.Snapshot(db));
+ // Loopback diagnostic in disposable builds only. Never called inside timed requests.
+@@ -43,3 +44,4 @@
+         pid = Environment.ProcessId, ticks = process.TotalProcessorTime.Ticks,
++        collections = new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) },
+         allocated = GC.GetTotalAllocatedBytes(precise: true)
+     };
+--- /dev/null
++++ b/src/Fulfillment.Application/PoolProbe.cs
+@@ -0,0 +1,39 @@
++using Npgsql;
++using System.Security.Cryptography;
++using System.Text;
++
++// Only called on idle test hosts. Hold all slots until every backend has
++// reported so a reused connector cannot be counted twice.
++internal static class PoolProbe
++{
++    public static async Task<object[]> Snapshot(NpgsqlDataSource db)
++    {
++        var connections = new List<NpgsqlConnection>();
++        var size = new NpgsqlConnectionStringBuilder(db.ConnectionString).MaxPoolSize;
++        try
++        {
++            while (connections.Count < size)
++                connections.Add(await db.OpenConnectionAsync());
++            return await Task.WhenAll(connections.Select(Inspect));
++        }
++        finally
++        {
++            foreach (var connection in connections)
++                await connection.DisposeAsync();
++        }
++    }
++
++    static async Task<object> Inspect(NpgsqlConnection connection)
++    {
++        var plans = new Dictionary<string, long[]>();
++        await using var command = new NpgsqlCommand(
++            "SELECT statement, generic_plans, custom_plans FROM pg_prepared_statements WHERE NOT from_sql", connection);
++        await using var reader = await command.ExecuteReaderAsync();
++        while (await reader.ReadAsync())
++        {
++            var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(reader.GetString(0))));
++            plans.Add(hash, [reader.GetInt64(1), reader.GetInt64(2)]);
++        }
++        return new { pid = connection.ProcessID, plans };
++    }
++}

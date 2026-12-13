@@ -12,6 +12,7 @@ COLUMN_EQUALITY = "8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246"
 BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
+SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
@@ -286,17 +287,19 @@ ARCHIVE = replace(
 ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
 
-def same_lookup(control, baseline, candidate, revision):
+def same_lookup(
+    control, baseline, candidate, revision, *, lookup=COLUMN_LOOKUP, build=PREPARED
+):
     """Compare two published reader implementations with identical prepared SQL."""
     return Experiment(
-        PREPARED,
+        build,
         replace(
             ORDER_STUDY,
             labels=("conventional", control, candidate),
             lookups={
                 "conventional": CONVENTIONAL,
-                control: COLUMN_LOOKUP,
-                candidate: COLUMN_LOOKUP,
+                control: lookup,
+                candidate: lookup,
             },
             plans=True,
             revision=revision,
@@ -419,6 +422,14 @@ REGISTRY = {
     ),
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
+    "allocation": same_lookup(
+        "inline",
+        EXECUTION,
+        "scratch",
+        SCRATCH,
+        lookup=INLINE_LOOKUP,
+        build=PREPARED.extend(shared=("allocation/counters.patch",)),
+    ),
     "session": Experiment(
         PREPARED.extend(shared=("npgsql/{label}.patch",)),
         replace(

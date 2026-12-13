@@ -245,6 +245,73 @@ class ArchivedComparison(unittest.TestCase):
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
 
+    def test_json_allocations(self):
+        """Replay the two startup orders, byte profiles and identical primary-key plans."""
+        root = HERE.parent / "allocation"
+        probe = runpy.run_path(str(root.parent / "profile_allocations.py"))
+        hosts = probe["expected_hosts"](root / "serial")
+        for name in ("serial", "reverse"):
+            folder = root / name
+            self.assertEqual(probe["expected_hosts"](folder), hosts)
+            for trial in TRIALS:
+                data = read_json(folder / trial / "prepared.json")
+                if name == "reverse":
+                    self.assertEqual(data["startup"], list(reversed(hosts)))
+                for label in ("inline", "scratch"):
+                    self.assertEqual(
+                        data["hosts"][label]["before"], hosts["inline"]["before"]
+                    )
+                plans = read_json(folder / trial / "plans.json")
+                scans = partition_scans(plans, REGISTRY["allocation"].study.lookups)
+                for label in ("inline", "scratch"):
+                    self.assertIn("partition_key", scans[label]["Index Cond"])
+                    self.assertIn("order_id", scans[label]["Index Cond"])
+        original = read_json(EXECUTION / "execution/first/prepared.json")["hosts"]
+        inputs = {label: original[label] for label in ("conventional", "inline")}
+        self.assertEqual(
+            probe["trace_summary"](root / "discovery", inputs),
+            read_json(root / "discovery/summary.json"),
+        )
+        folder = root / "serial/traces"
+        self.assertEqual(
+            probe["trace_summary"](folder, hosts), read_json(folder / "summary.json")
+        )
+        finish = runpy.run_path(str(HERE / "compare_finish.py"))
+        self.assertEqual(
+            finish["summary"](root / "serial"),
+            read_json(root / "serial/finish-summary.json"),
+        )
+
+    def test_concurrent_samples(self):
+        """Reject unaccounted SQL and check nearest-rank tails against raw client ticks."""
+        import gzip
+        import json
+
+        root = HERE.parent / "allocation/serial"
+        probe = runpy.run_path(str(root.parents[1] / "profile_allocations.py"))
+        hosts = probe["expected_hosts"](root)
+        folder = root / "concurrent"
+        self.assertEqual(
+            probe["concurrent_summary"](folder, hosts),
+            read_json(folder / "summary.json"),
+        )
+        with gzip.open(folder / "first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        batch = data["observations"][0]
+        freq = data["frequency"]
+        row = probe["metrics"](batch, freq)
+        ticks = sorted(batch["ticks"])
+        self.assertAlmostEqual(
+            row["p99Us"], ticks[-(len(ticks) // 100 + 1)] * 1e6 / freq
+        )
+        batch["end"]["collections"][0] = batch["start"]["collections"][0] - 1
+        with self.assertRaisesRegex(ValueError, "GC"):
+            probe["metrics"](batch, freq)
+        digest = hosts["scratch"]["before"]["statementSha256"]
+        data["after"]["scratch"][0]["plans"][digest][0] += 1
+        with self.assertRaisesRegex(ValueError, "Pool execution"):
+            probe["validate"](data, hosts)
+
     def test_native_execution(self):
         """Check both connection policies and reject a missed leased request."""
         self.check_native_comparisons(EXECUTION, "execution")

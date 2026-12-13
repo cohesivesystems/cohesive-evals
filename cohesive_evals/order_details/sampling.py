@@ -77,6 +77,7 @@ def opened(
     keys=KEYS,
     snapshots=False,
     leased=False,
+    pool_size=1,
 ):
     """Start one disposable indexed fixture and verify both the layout and result contract."""
     folder = root / "conditions" / label
@@ -109,6 +110,7 @@ def opened(
             prepared,
             setup=expand,
             trace_samples=trace,
+            pool_size=pool_size,
         )
     )
     meta["version"] = version
@@ -166,6 +168,7 @@ def measure(
     snapshots=False,
     rounds=ROUNDS,
     sessions=(),
+    reverse_start=False,
 ):
     """Time only untraced hosts. Keep all samples and CPU deltas for paired review."""
     name = "prepared" if prepared else "default"
@@ -186,8 +189,10 @@ def measure(
                 snapshots=snapshots,
                 leased=label in sessions,
             )
-            for label in labels
+            for label in (reversed(labels) if reverse_start else labels)
         }
+        startup = tuple(hosts)
+        hosts = {label: hosts[label] for label in labels}
         inspect = prepared and snapshots
         for client, meta in hosts.values():
             if inspect:
@@ -227,6 +232,7 @@ def measure(
                 "prepared": prepared,
                 "hosts": {k: v[1] for k, v in hosts.items()},
                 "samples": samples,
+                **({"startup": startup} if reverse_start else {}),
                 **({"sessionCalls": counts} if sessions else {}),
             },
         )

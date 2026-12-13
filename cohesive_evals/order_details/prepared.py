@@ -61,7 +61,7 @@ def cases(out):
     return comparison(out).keys
 
 
-def collect(root, out, engine):
+def collect(root, out, engine, *, reverse_start=False):
     """Verify each response against shared references across fresh host sets."""
     study = comparison(root)
     if study.plans and engine != "native":
@@ -83,6 +83,7 @@ def collect(root, out, engine):
             inspect_plans=study.plans,
             rounds=study.rounds,
             sessions=study.sessions,
+            reverse_start=reverse_start,
             snapshots=True,
         )
 

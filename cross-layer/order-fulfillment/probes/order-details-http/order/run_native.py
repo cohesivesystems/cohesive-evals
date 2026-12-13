@@ -44,6 +44,13 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--allocation",
+        dest="study",
+        action="store_const",
+        const="allocation",
+        help="Compare owned JSON buffers and bounded scratch reuse on identical SQL",
+    )
+    study.add_argument(
         "--session",
         dest="study",
         action="store_const",

@@ -7,6 +7,11 @@ var path = Path.GetFullPath(args[0]);
 var etlx = TraceLog.CreateFromEventPipeDataFile(path);
 using var trace = new TraceLog(etlx);
 if (trace.EventsLost != 0) throw new InvalidDataException("EventPipe lost events.");
+if (args.Length == 2 && args[1] == "--allocations")
+{
+    AllocationStacks.Report(trace);
+    return;
+}
 var leaves = new Dictionary<string, int>();
 var inclusive = new Dictionary<string, int>();
 var phases = new List<double>();

@@ -83,14 +83,15 @@ def fixture(counts):
 
 
 @contextmanager
-def database(output, engine, work):
+def database(output, engine, work, *, pool_size=1):
     """Start the pinned Docker image or the explicitly selected disposable PGlite server."""
     if engine == "native":
         with verification_run(output / "postgres", "order-details", ()) as db:
             yield (
                 (
                     f"Host=127.0.0.1;Port={db.port};Username=postgres;Database=postgres;"
-                    "Password=fixture-only;Maximum Pool Size=1"
+                    f"Password=fixture-only;Maximum Pool Size={pool_size}"
+                    + (f";Minimum Pool Size={pool_size}" if pool_size > 1 else "")
                 ),
                 None,
                 db.image_id,
@@ -121,7 +122,15 @@ def database(output, engine, work):
 
 @contextmanager
 def application(
-    folder, output, seed, engine, prepare, *, setup=None, trace_samples=False
+    folder,
+    output,
+    seed,
+    engine,
+    prepare,
+    *,
+    setup=None,
+    trace_samples=False,
+    pool_size=1,
 ):
     """Use the application's seeder, then serve its unchanged endpoints on loopback."""
     output.mkdir()
@@ -130,7 +139,7 @@ def application(
         / "src/Fulfillment.Application/bin/Release/net10.0/Fulfillment.Application.dll"
     )
     # Timed, guarded and allocation hosts sit two levels under the scratch root.
-    with database(output, engine, folder.parents[1]) as (
+    with database(output, engine, folder.parents[1], pool_size=pool_size) as (
         connection,
         pg,
         version,
@@ -180,7 +189,9 @@ def application(
             env.update(
                 DOTNET_EnableEventPipe="1",
                 DOTNET_EventPipeOutputPath=str(output.resolve() / "sample.nettrace"),
-                DOTNET_EventPipeConfig="Microsoft-DotNETCore-SampleProfiler:0x0:4,Microsoft-Windows-DotNETRuntime:0x10:4,ReaderProbe:0xffffffffffffffff:5",
+                DOTNET_EventPipeConfig="Microsoft-Windows-DotNETRuntime:0x11:5,ReaderProbe:0xffffffffffffffff:5"
+                if trace_samples == "allocations"
+                else "Microsoft-DotNETCore-SampleProfiler:0x0:4,Microsoft-Windows-DotNETRuntime:0x10:4,ReaderProbe:0xffffffffffffffff:5",
             )
         if prepare:
             env["ConnectionStrings__Orders"] += (

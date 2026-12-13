@@ -28,9 +28,10 @@ The [async availability evolution](async-availability/README.md) exercises worke
 
 The [offline lifecycle sequence pilot](lifecycle-sequences/README.md) compares multi-command test suites on matched order defects.
 
-The [native Order Details benchmarks](probes/order-details-http/npgsql/README.md) compare
-prepared reads in conventional C# and Cohesive on PostgreSQL 17.10. They measure the effects of
-shorter SQL and holding one connection for a batch. Separate [stage profiles](probes/order-details-http/parameters/README.md#stage-profiles)
+The [native Order Details benchmarks](probes/order-details-http/allocation/README.md) compare
+prepared reads in conventional C# and Cohesive on PostgreSQL 17.10. They measure allocations,
+throughput and tail latency at 1, 8, 32 and 64 clients. The [Npgsql comparison](probes/order-details-http/npgsql/README.md)
+measures query shape and connection lifetime. Separate [stage profiles](probes/order-details-http/parameters/README.md#stage-profiles)
 measure binding, row decoding, ordering and JSON construction for eight children.
 The [column equality experiment](probes/order-details-http/column/README.md#column-equality)
 shows how the order lookup can use both columns of the existing primary key without changing the schema.

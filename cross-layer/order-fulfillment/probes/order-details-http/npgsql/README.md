@@ -1,5 +1,7 @@
 # Native Order Details and Npgsql execution
 
+The [allocation and concurrency study](../allocation/README.md) uses this pooled reader as its baseline.
+
 **Holding a connection for sequential reads cut eight-child HTTP latency by 2.6% against the same SDK with per-call pooling.** Cohesive was 1.7% slower than C# when both held a connection. In a separate comparison with ordinary pooling on all readers, shorter SQL cut latency by 2.3% against the previous SDK and left a 3.4% gap to C#. These are paired results from separate experiments. The two gains cannot be added.
 
 The new [SDK](https://github.com/cohesivesystems/cohesive/commit/9f17eda8b7f7ad34f2f4038aab6024194f8af226) offers `OpenKeyedWebJsonSessionAsync` for a bounded sequence of reads. Dispose the session promptly. It occupies one pool slot and retains server session state across calls. Each read still executes a fresh command with its own statement snapshot. Use it within one trust boundary and keep ordinary per-call pooling for independent concurrent requests.

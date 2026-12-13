@@ -10,10 +10,14 @@ from tempfile import TemporaryDirectory
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.fixture import COUNTS, fixture
-from cohesive_evals.order_details.prepared import cases, report
+from cohesive_evals.order_details.prepared import cases, comparison, report
 from cohesive_evals.runtime import capture, run
 
-ORDER = ("decode", "direct", "direct", "decode")
+
+def readers(out):
+    """Run the two published adapter builds in opposite orders across two pairs."""
+    _, previous, candidate = comparison(out).labels
+    return previous, candidate, candidate, previous
 
 
 def children(keys):
@@ -32,35 +36,40 @@ def children(keys):
 
 def collect(root, out):
     """Build against the timed service DLLs and alternate them in separate processes."""
+    order = readers(out)
     folders = {
         label: root
         / "conditions"
         / label
         / "src/Fulfillment.Application/bin/Release/net10.0"
-        for label in set(ORDER)
+        for label in set(order)
     }
     hosts = read_json(out / "first/prepared.json")["hosts"]
     for label, folder in folders.items():
         if {p.name: sha(p) for p in folder.glob("*.dll")} != hosts[label]["binaries"]:
             raise ValueError("Service binaries have changed")
     with TemporaryDirectory(dir=root) as temp:
-        dest = Path(temp)
+        dest = Path(temp) / "bin"
+        dest.mkdir()
         inputs = dest / "inputs.json"
         dump(inputs, children(cases(out)))
+        source = Path(__file__).resolve().parent / "Finish"
+        project = Path(temp) / "Finish"
+        shutil.copytree(source, project, ignore=shutil.ignore_patterns("bin", "obj"))
         run(
             "dotnet",
             "build",
-            root / "Finish",
+            project,
             "-c",
             "Release",
             "-o",
             dest,
-            f"-p:ServiceBin={folders['direct']}",
+            f"-p:ServiceBin={folders[order[1]]}",
             "-p:NuGetAudit=false",
             cwd=root,
         )
         rows = []
-        for label in ORDER:
+        for label in order:
             shutil.copy2(folders[label] / ADAPTER, dest / ADAPTER)
             data = json.loads(
                 capture(
@@ -79,26 +88,37 @@ def summary(out):
     if report(out) != read_json(out / "summary.json"):
         raise ValueError("HTTP comparison changed")
     rows = read_json(out / "finish.json")
-    if tuple(row["label"] for row in rows) != ORDER:
+    order = readers(out)
+    if tuple(row["label"] for row in rows) != order:
         raise ValueError("Run order changed")
-    readers = read_json(out / "readers.json")
+    manifest = read_json(out / "readers.json")
     output = {}
     for key in cases(out):
-        by_label = {"decode": [], "direct": []}
+        by_label = {label: [] for label in order[:2]}
+        allocations = {label: [] for label in order[:2]}
         for row in rows:
             label = row["label"]
             samples = row["meanUsByBatch"][key]
             if (
-                readers[label]["adapterSha256"] != row["adapterSha256"]
+                manifest[label]["adapterSha256"] != row["adapterSha256"]
                 or len(samples) != 12
                 or min(samples) <= 0
             ):
                 raise ValueError("Unexpected adapter or sample")
             by_label[label].append(median(samples))
+            if "bytesByBatch" in row:
+                allocated = row["bytesByBatch"][key]
+                if len(allocated) != 12 or min(allocated) <= 0:
+                    raise ValueError("Invalid JSON allocation batch")
+                allocations[label].append(median(allocated))
         output[key] = {
             "processUs": by_label,
-            "ratio": median(by_label["direct"]) / median(by_label["decode"]),
+            "ratio": median(by_label[order[1]]) / median(by_label[order[0]]),
         }
+        if any(allocations.values()):
+            if any(len(values) != 2 for values in allocations.values()):
+                raise ValueError("Missing allocation process")
+            output[key]["processBytes"] = allocations
     return output
 
 
