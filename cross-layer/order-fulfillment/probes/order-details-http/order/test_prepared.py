@@ -6,7 +6,12 @@ from pathlib import Path
 from cohesive_evals.evidence import read_json, sha
 from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER
 from cohesive_evals.order_details.fixture import expanded_counts
-from cohesive_evals.order_details.prepared import checked_hosts, partition_scans, report
+from cohesive_evals.order_details.prepared import (
+    SERVER_VERSION,
+    checked_hosts,
+    partition_scans,
+    report,
+)
 from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
 
 HERE = Path(__file__).resolve().parent
@@ -23,8 +28,8 @@ class PreparedChecks(unittest.TestCase):
             label == "direct" for label, _ in schedule(PROVIDER, self.keys)
         )
         self.before = {
-            "server": "PostgreSQL 17.10 on test",
-            "sql": "SELECT id FROM cohesive_reservations",
+            "server": f"PostgreSQL {SERVER_VERSION} on test",
+            "sql": "SELECT id FROM arbitrary WHERE id=$1 AND owner=$2 AND $3 AND $4",
             "types": "text,text,boolean,boolean",
             "custom": 5,
             "generic": WARM - 5,
@@ -47,6 +52,18 @@ class PreparedChecks(unittest.TestCase):
         self.after["generic"] -= 1
         host = checked_hosts(self.data, self.keys)["direct"]
         self.assertEqual(host["lookup"]["sql"], self.before["sql"])
+
+    def test_lookup_bindings(self):
+        """Permit a different lookup shape but reject a mismatched parameter vector."""
+        for snapshot in (self.before, self.after):
+            snapshot.update(
+                sql="SELECT value FROM another_table WHERE id=$1", types="uuid"
+            )
+        checked_hosts(self.data, self.keys)
+        for snapshot in (self.before, self.after):
+            snapshot["types"] = "uuid,integer"
+        with self.assertRaisesRegex(ValueError, "parameter types"):
+            checked_hosts(self.data, self.keys)
 
     def test_counter_drift_and_query_changes_fail(self):
         """Do not accept an unmatched count, changed query or changed parameter types."""
@@ -81,6 +98,14 @@ class ArchivedComparison(unittest.TestCase):
         """Verify the repeated scans and reject missing catalog evidence on a new run."""
         out = PARTITION / "pinned"
         self.assertEqual(report(out), read_json(out / "summary.json"))
+        reference = read_json(HERE / "validation/first/prepared.json")["hosts"]
+        hosts = read_json(out / "first/prepared.json")["hosts"]
+        for label, original in zip(COLLATIONS, PROVIDER, strict=True):
+            lookup = hosts[label]["before"]
+            self.assertEqual(
+                [lookup["sql"]], reference[original]["initial"]["statements"]
+            )
+            self.assertEqual(lookup["types"], reference[original]["before"]["types"])
         for trial in ("first", "second", "third"):
             plans = read_json(out / trial / "plans.json")
             scans = partition_scans(plans, COLLATIONS)
@@ -102,7 +127,7 @@ class ArchivedComparison(unittest.TestCase):
             sdk,
             {
                 **previous,
-                "experiment": "partition",
+                "experiment": "archive-partition",
                 "schemaPatchSha256": "b34e6af1239c75f99859b3709b998ddaa5017ffb599d0331645843a078a3fdb7",
                 "planPatchSha256": "61fb268a4ac07cc95b2fd323aaf007a21cb02c137a77d15a67189993d8fa47e2",
             },

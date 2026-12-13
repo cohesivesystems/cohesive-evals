@@ -34,7 +34,7 @@ Median of five process-wide batches of 100 calls, after a separate warmup batch.
 
 ## What changed
 
-The [application patch](writer.patch) selects a reader once at registration. A marker file selects the DTO control in the same application build. The two Cohesive hosts use identical DLLs, SQL, Bind messages, indexes and fixtures. The conventional service retains its original query and serialization. The [indexed dataset](../indexes/README.md) has 35,805 reservations.
+The [application patch](writer.patch) selects a reader once at registration. The launcher passes each service label in `ORDER_DETAILS_READER` so the DTO control and the writer can use the same application build. The two Cohesive hosts use identical DLLs, SQL, Bind messages, indexes and fixtures. The conventional service retains its original query and serialization. The [indexed dataset](../indexes/README.md) has 35,805 reservations.
 
 The writer uses the query mapping and Web JSON metadata to compile a tuple decoder and a UTF-8 writer. It retains the first parent row. Fully buffered rows with a matching text parent and all child fields present can bypass the boxed scratch row. The checked decoder handles other rows. Children still need buffering because ordinal ordering, duplicate conflicts and public limits must be resolved before the first response byte. The reader skips child DTOs and keeps the canonical fallback. Availability continues to use the typed DTO path.
 

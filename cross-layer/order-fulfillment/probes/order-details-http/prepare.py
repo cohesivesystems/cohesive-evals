@@ -6,9 +6,11 @@ import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from string import Template
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import (
+    ADAPTER,
     REGISTRY,
     inherited,
     lineage,
@@ -65,7 +67,6 @@ def copy_sdk(sdk, copy):
 
 PROJECT = Path("src/Fulfillment.Application/Fulfillment.Application.csproj")
 BIN = PROJECT.parent / "bin/Release/net10.0"
-ADAPTER = "Cohesive.Adapters.Postgres.dll"
 BUILD = (
     "-c",
     "Release",
@@ -93,7 +94,7 @@ def build_inputs(work, sdk, name):
             raise ValueError(f"{name} requires --sdk")
         return None
     if not spec.revision:
-        dump(work / "sdk.json", sdk_inputs(sdk))
+        dump(work / "sdk.json", {"experiment": name, **sdk_inputs(sdk)})
         return sdk
     prototype = work / "prototype"
     export_sdk(sdk, spec.revision, prototype)
@@ -125,53 +126,31 @@ def stage_files(work, steps):
                 )
             else:
                 shutil.copy2(source, work / source.name)
-    if "indexes" in steps:
-        (work / "fixture.mjs").write_text(
-            f"export const backgroundOrders = {BACKGROUND_ORDERS};\n"
-        )
-    if "profile" in steps:
-        run("dotnet", "build", work / "Stacks", *BUILD, cwd=work)
-    if "flatten" in steps:
-        (work / "flatten").touch()
-
-
-def render_guard(work, name, steps):
-    """Bind independently computed row and byte limits to the scratch guard."""
-    limits = guard_limits()
-    exact = limits["transaction"]
-    low = limits["rejectedLimits"]
-    guard = work / "guard.patch"
-    text = guard.read_text()
-    if "streaming" in steps:
-        text = (
-            text.replace(
-                "persistence.Query(", "persistence.QueryWithStreamingProjection("
+        spec = REGISTRY[step]
+        if spec.layout:
+            (work / "fixture.mjs").write_text(
+                f"export const backgroundOrders = {BACKGROUND_ORDERS};\n"
             )
-            .replace("HasCompiledProjection", "UsesStreamingProjection")
-            .replace("Projection unavailable", "Streaming unavailable")
-        )
-    method = inherited(name, "guard")
-    checks = []
-    if method:
-        checks.append(
-            f'+            if (await exact.{method}("small", default) is not {{ ChildCount: {exact["rows"]} }}) throw new InvalidOperationException("JSON admission failed");'
-        )
-    if "factor" in steps:
-        checks.append(
-            f'+            if (await details.{method}("chunks", default) is not {{ ChildCount: {CHUNK_COUNT} }}) throw new InvalidOperationException("Lost child at chunk boundary");'
-        )
-    tokens = {
-        "ROWS": exact["rows"],
-        "BYTES": exact["bytes"],
-        "LOW_ROWS": low["rows"],
-        "LOW_BYTES": low["bytes"],
-        "ROW_BUDGET": "long.MaxValue" if "factor" in steps else exact["bytes"],
-        "READ": f'.{method}("small", default)' if method else '.ReadAsync("small")',
-    }
-    text = text.replace("+@JSON_CHECKS@\n", "".join(line + "\n" for line in checks))
-    for key, value in tokens.items():
-        text = text.replace(f"@{key}@", str(value))
-    guard.write_text(text)
+        if spec.tool:
+            run("dotnet", "build", work / spec.tool, *BUILD, cwd=work)
+
+
+def render_guard(work, name):
+    """Generate a standalone check from the selected SDK API and fixture limits."""
+    exact = guard_limits()["transaction"]
+    reader = inherited(name, "guard")
+    chunks = inherited(name, "chunks")
+    template = Template((HERE / "generated/ReadGuard.cs.in").read_text())
+    source = template.substitute(
+        json="#define JSON_READER" if reader else "",
+        chunks="#define CHECK_CHUNKS" if chunks else "",
+        query=inherited(name, "query"),
+        reader=reader or "",
+        rows=exact["rows"],
+        bytes=exact["bytes"],
+        chunk_count=CHUNK_COUNT,
+    )
+    (work / "ReadGuard.cs").write_text(source)
 
 
 def link_sdk(folder, sdk):
@@ -205,8 +184,9 @@ def build_service(work, name, label, sdk):
                 raise ValueError(f"Package mismatch {item['file']}")
     for patch in service_patches(name, label):
         run("git", "apply", HERE / patch, cwd=folder)
-    if "prepared" in lineage(name):
-        probe = (HERE / "hot/LookupProbe.cs.in").read_text()
+    lookup = inherited(name, "lookup")
+    if lookup:
+        probe = (HERE / lookup).read_text()
         call = (
             'backend.GetDetails("small")'
             if kind == "conventional"
@@ -264,31 +244,23 @@ def prepare(work, sdk=None, experiment=None):
         raise ValueError("Select a working directory outside the evaluation checkout")
     name = experiment or ("generated" if sdk else "locked")
     spec = REGISTRY[name]
+    if experiment and not spec.selectable:
+        raise ValueError(f"{name} is not a selectable experiment")
     steps = lineage(name)
     work.mkdir()
     source = build_inputs(work, sdk, name)
     stage_files(work, steps)
     if source:
-        render_guard(work, name, steps)
+        render_guard(work, name)
     candidate = spec.labels[-1]
-    for label in ("conventional", candidate, *dict(spec.builds)):
+    builds = ("conventional", candidate, *dict(spec.builds))
+    for label in builds:
         build_service(work, name, label, source)
 
     conditions = work / "conditions"
-    controls = inherited(name, "controls") or ()
-    markers = {
-        "cohesive": "dto-control",
-        "flat": "flat-control",
-        "decode": "decode-control",
-        "grouped": "grouped-control",
-    }
-    copies = [label for label, _, _ in spec.variants if label != candidate]
-    if spec.baseline:
-        copies.append(spec.labels[1])
-    for label in (*controls, *copies):
-        shutil.copytree(conditions / candidate, conditions / label)
-        if label in controls:
-            (conditions / label / BIN / markers[label]).touch()
+    for label in spec.labels:
+        if label not in builds:
+            shutil.copytree(conditions / candidate, conditions / label)
     if spec.variants or spec.baseline:
         adapters(work, sdk, spec)
 
@@ -299,7 +271,7 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path)
     experiments = parser.add_mutually_exclusive_group()
     for name in REGISTRY:
-        if name not in ("locked", "generated", "prepared"):
+        if REGISTRY[name].selectable:
             experiments.add_argument(
                 "--" + name, dest="experiment", action="store_const", const=name
             )

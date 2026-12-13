@@ -4,9 +4,8 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details.experiments import PROVIDER
+from cohesive_evals.order_details.experiments import KEYS, PROVIDER
 from cohesive_evals.order_details.factor import report
-from cohesive_evals.order_details.sampling import KEYS
 from cohesive_evals.paired import TRIALS, batch_medians, paired_summary
 
 

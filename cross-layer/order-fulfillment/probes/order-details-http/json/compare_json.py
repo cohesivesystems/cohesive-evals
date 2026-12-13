@@ -5,7 +5,8 @@ from pathlib import Path
 from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details.fixture import COUNTS, LABELS, TIMED, expanded_counts
+from cohesive_evals.order_details.experiments import ADAPTER, LABELS
+from cohesive_evals.order_details.fixture import COUNTS, TIMED, expanded_counts
 from cohesive_evals.order_details.indexed import KEYS, run
 from cohesive_evals.paired import batch_medians, compare
 
@@ -26,7 +27,7 @@ def validate_controls(root, trial):
     guard = read_json(root / "guard/checked.json")
     bounds = read_json(root / "boundaries/checked.json")
     if (
-        guard["adapterSha256"] != direct["binaries"]["Cohesive.Adapters.Postgres.dll"]
+        guard["adapterSha256"] != direct["binaries"][ADAPTER]
         or set(guard["noFallback"]) != {"missing", *COUNTS}
         or bounds["labels"] != list(LABELS)
         or bounds["version"] != direct["version"]
@@ -106,15 +107,6 @@ if __name__ == "__main__":
     elif args.summarize:
         dump(root / "summary.json", report(root))
     else:
-        for label in ("cohesive", "direct"):
-            folder = (
-                root
-                / "conditions"
-                / label
-                / "src/Fulfillment.Application/bin/Release/net10.0"
-            )
-            if (folder / "dto-control").exists() != (label == "cohesive"):
-                raise ValueError("Invalid DTO control")
         reference = {}
         for prepared in (True, False):
             name = "prepared" if prepared else "default"

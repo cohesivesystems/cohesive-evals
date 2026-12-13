@@ -1,16 +1,14 @@
 """Verify grouped, keyed or compact projection trials against their matched controls."""
 
-from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details.experiments import PROVIDER
+from cohesive_evals.evidence import read_json
+from cohesive_evals.order_details.experiments import REGISTRY
 from cohesive_evals.order_details.factor_plans import replay, summarize_plans
 from cohesive_evals.order_details.fixture import (
     COUNTS,
     indexed_layout,
-    services,
 )
 from cohesive_evals.order_details.sampling import (
     BATCH,
-    KEYS,
     check_guards,
     check_protocol,
     measure,
@@ -19,15 +17,11 @@ from cohesive_evals.order_details.sampling import (
 )
 from cohesive_evals.paired import metrics
 
-LABELS = ("conventional", "cohesive", "flat", "direct")
-KEYED = ("conventional", "flat", "grouped", "decode", "direct")
-
 
 def collect(root, out, engine):
     """Retain identity and guard results together with both untraced trials."""
     stage_evidence(root, out)
-    if (root / "flatten").exists():
-        dump(out / "experiment.json", {"flattenJoins": True})
+    spec = REGISTRY[read_json(out / "sdk.json")["experiment"]]
     reference = {}
     for prepared in (True, False):
         measure(
@@ -36,7 +30,9 @@ def collect(root, out, engine):
             engine,
             prepared,
             reference,
-            services(root / "conditions"),
+            spec.labels,
+            keys=spec.keys,
+            rounds=spec.rounds,
             wire=True,
         )
     if engine == "pglite":
@@ -47,12 +43,11 @@ def report(out):
     """Verify host identities, limits, physical layouts and sample schedules."""
     base = read_json(out / "prepared.json")
     engine = base["engine"]
-    flatten = (out / "experiment.json").exists()
-    if flatten and read_json(out / "experiment.json") != {"flattenJoins": True}:
-        raise ValueError("Unknown experiment")
-    keyed = "grouped" in base["hosts"]
-    provider = "decode" in base["hosts"] and not keyed
-    labels = PROVIDER if provider else KEYED if keyed else LABELS
+    spec = REGISTRY[read_json(out / "sdk.json")["experiment"]]
+    flatten = spec.flatten
+    labels = spec.labels
+    keyed = spec.projection == "keyed"
+    provider = spec.projection == "compact"
     grouped = "grouped" if keyed else "direct"
     direct = base["hosts"]["direct"]
     check_guards(out, engine, direct, labels)
@@ -74,7 +69,8 @@ def report(out):
                 not provider
                 and hosts["flat"] != hosts["decode" if keyed else "cohesive"]
             )
-            or [(s["label"], s["key"]) for s in records] != list(schedule(labels))
+            or [(s["label"], s["key"]) for s in records]
+            != list(schedule(labels, spec.keys, spec.rounds))
         ):
             raise ValueError("Host, mode or crossover mismatch")
         for label, h in hosts.items():
@@ -87,9 +83,9 @@ def report(out):
             ):
                 raise ValueError("Input, binary or index mismatch")
             if engine == "pglite" and not provider:
-                check_wire(h, hosts["flat"], label, prepared, grouped)
+                check_wire(h, hosts["flat"], label, prepared, grouped, spec.keys)
         if engine == "pglite" and provider:
-            check_compact(hosts, prepared, flatten)
+            check_compact(hosts, prepared, spec.keys, flatten)
         result[mode] = {
             key: {
                 label: {
@@ -98,18 +94,18 @@ def report(out):
                 }
                 for label, host in hosts.items()
             }
-            for key in KEYS
+            for key in spec.keys
         }
     if engine == "pglite":
         result["preparedExplainMedianMs"] = summarize_plans(out, keyed, provider)
     return result
 
 
-def check_compact(hosts, prepared, flatten=False):
+def check_compact(hosts, prepared, keys, flatten=False):
     """Check the terminal projection, bindings and two five-byte marker removals per joined row."""
     for label, host in hosts.items():
         check_protocol(host, prepared)
-        for key in KEYS:
+        for key in keys:
             wire = host["transfer"][key]
             if (
                 wire["rows"] != COUNTS[key]
@@ -121,7 +117,7 @@ def check_compact(hosts, prepared, flatten=False):
     after = hosts["direct"]
     if flatten:
         check_flattened(before["protocol"], after["protocol"], prepared)
-        for key in KEYS:
+        for key in keys:
             if len({h["transfer"][key]["rowBytes"] for h in hosts.values()}) != 1:
                 raise ValueError("Flattening changed result bytes")
         return
@@ -145,7 +141,7 @@ def check_compact(hosts, prepared, flatten=False):
             raise ValueError(
                 "Presence columns were not removed from the bounded statement"
             )
-    for key in KEYS:
+    for key in keys:
         size = after["transfer"][key]["rowBytes"]
         if (
             size != hosts["conventional"]["transfer"][key]["rowBytes"]
@@ -200,7 +196,7 @@ def check_flattened(before, after, prepared):
         raise ValueError("Expected a single bounded lookup with two left joins")
 
 
-def check_wire(host, flat, label, prepared, grouped):
+def check_wire(host, flat, label, prepared, grouped, keys):
     """Require the expected outer wrapper and result row count."""
     protocol = check_protocol(host, prepared)
     if label in (grouped, "direct"):
@@ -217,7 +213,7 @@ def check_wire(host, flat, label, prepared, grouped):
                 or flat["protocol"]["statements"][0] not in sql
             ):
                 raise ValueError("Wrong factored query")
-    for key in KEYS:
+    for key in keys:
         transfer = host["transfer"][key]
         if label == "direct" and label != grouped:
             # Each omitted parent has the UTF-8 order ID and the status Submitted.

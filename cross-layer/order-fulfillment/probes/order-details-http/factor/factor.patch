@@ -2,8 +2,8 @@
 +++ b/src/Fulfillment.Application/FulfillmentBackend.cs
 @@ -63,5 +63,5 @@
              .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
-         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "dto-control")))
+         if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "cohesive")
 -            json = details.PrepareWebJson();
-+            json = details.PrepareWebJson(factorParent: !File.Exists(Path.Combine(AppContext.BaseDirectory, "flat-control")));
++            json = details.PrepareWebJson(factorParent: Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "flat");
      }
      public async Task Seed(SeedData data)

@@ -4,7 +4,8 @@ import argparse
 import shutil
 from pathlib import Path
 
-from cohesive_evals.evidence import dump, sha
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY, inherited
 from cohesive_evals.order_details.fixture import (
     CHUNK_COUNT,
     COUNTS,
@@ -22,13 +23,11 @@ def verify(work, engine):
     output.mkdir()
     folder = output / "service"
     conditions = work / "conditions"
-    candidate = (
-        conditions / "c_collation"
-        if (conditions / "c_collation").exists()
-        else conditions / "direct"
-    )
+    name = read_json(work / "sdk.json")["experiment"]
+    candidate = conditions / REGISTRY[name].labels[-1]
     shutil.copytree(candidate, folder, ignore=shutil.ignore_patterns("bin", "obj"))
-    run("git", "apply", "--recount", work / "guard.patch", cwd=folder)
+    run("git", "apply", work / "guard.patch", cwd=folder)
+    shutil.copy2(work / "ReadGuard.cs", folder / "src/Fulfillment.Application")
     run(
         "dotnet",
         "build",
@@ -42,15 +41,13 @@ def verify(work, engine):
         cwd=folder,
     )
     counts = dict(COUNTS)
-    if any((conditions / name).is_dir() for name in ("flat", "decode", "c_collation")):
+    if inherited(name, "chunks"):
         counts["chunks"] = CHUNK_COUNT
     seed, expected = fixture(counts)
     seed_path = output / "seed.json"
     dump(seed_path, seed)
     host = output / "host"
-    library = (
-        "src/Fulfillment.Application/bin/Release/net10.0/Cohesive.Adapters.Postgres.dll"
-    )
+    library = Path("src/Fulfillment.Application/bin/Release/net10.0") / ADAPTER
     digest = sha(folder / library)
     if digest != sha(candidate / library):
         raise ValueError("Guarded application uses a different PostgreSQL adapter")

@@ -4,8 +4,9 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details.fixture import LABELS, indexed_layout
-from cohesive_evals.order_details.sampling import BATCH, KEYS, schedule
+from cohesive_evals.order_details.experiments import KEYS, LABELS
+from cohesive_evals.order_details.fixture import indexed_layout
+from cohesive_evals.order_details.sampling import BATCH, schedule
 from cohesive_evals.paired import summarize
 
 

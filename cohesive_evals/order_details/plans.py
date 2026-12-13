@@ -5,9 +5,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.experiments import LABELS
 from cohesive_evals.order_details.fixture import (
     COUNTS,
-    LABELS,
     application,
     control,
     request,

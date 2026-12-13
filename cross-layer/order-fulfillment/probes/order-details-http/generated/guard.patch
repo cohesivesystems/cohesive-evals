@@ -1,41 +1,7 @@
 --- a/src/Fulfillment.Application/FulfillmentBackend.cs
 +++ b/src/Fulfillment.Application/FulfillmentBackend.cs
-@@ -54,6 +54,37 @@
-         // Adapter decoded-row limits must not reject an otherwise allowed response.
-         details = persistence.Query(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
-         if (!details.HasCompiledProjection) throw new InvalidOperationException("Projection unavailable");
-+        // Verification copy only. Any use of the original generic callback fails the request.
-+        var query = details.Definition;
-+        var callback = query.GetType().GetField("project",
-+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-+        callback.SetValue(query, new Func<System.Collections.Immutable.ImmutableArray<ObservationValue>, OrderDetails?>(
-+            _ => throw new InvalidOperationException("Unexpected canonical fallback")));
-+        if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")
-+        {
-+            // Charge UTF-8 text, two Int32s and two presence flags for each small row.
-+            var exact = persistence.Query(query, @ROWS@, @BYTES@);
-+            await using (var connection = await database.OpenConnectionAsync())
-+            await using (var transaction = await connection.BeginTransactionAsync())
-+            {
-+                if (await exact.ReadAsync(transaction, "small") is not { Reservations.Count: @ROWS@ })
-+                    throw new InvalidOperationException("Wrong transactional read");
-+                await transaction.RollbackAsync();
-+            }
-+            try
-+            {
-+                await persistence.Query(query, @LOW_ROWS@, @ROW_BUDGET@)@READ@;
-+                throw new InvalidOperationException("Row limit was ignored");
-+            }
-+            catch (InvalidOperationException e) when (e.Message.Contains("complete-result row bound", StringComparison.Ordinal)) { }
-+            try
-+            {
-+                await persistence.Query(query, @ROWS@, @LOW_BYTES@)@READ@;
-+                throw new InvalidOperationException("Byte limit was ignored");
-+            }
-+            catch (InvalidOperationException e) when (e.GetType().Name == "PostgresNpgsqlResultByteLimitExceededException") { }
-+@JSON_CHECKS@
-+            Console.WriteLine("Checked compiled transaction, rows and bytes");
-+        }
+@@ -57,3 +57,4 @@
++        await ReadGuard.Verify(persistence, details, database);
          var process = new FulfillmentProcess(domain);
          hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)
              .Use(new ServiceDependencies().Process(process))

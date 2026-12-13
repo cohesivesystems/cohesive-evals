@@ -7,9 +7,9 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, sha
+from cohesive_evals.order_details.experiments import ADAPTER, STREAMING
 from cohesive_evals.order_details.fixture import (
     COUNTS,
-    STREAMING,
     TIMED,
     application,
     check,
@@ -89,11 +89,9 @@ def measure(work, engine):
             cwd=folder,
         )
         binaries = project / "bin/Release/net10.0"
-        if json_writer and label == "cohesive":
-            (folder / binaries / "dto-control").touch()
         if commands and label != "conventional":
             # Rebuilding the app links the latest adapter. Restore its exact timed variant.
-            adapter = binaries / "Cohesive.Adapters.Postgres.dll"
+            adapter = binaries / ADAPTER
             shutil.copy2(source / adapter, folder / adapter)
         for dll in (source / binaries).glob("*.dll"):
             if dll.name != "Fulfillment.Application.dll" and sha(dll) != sha(

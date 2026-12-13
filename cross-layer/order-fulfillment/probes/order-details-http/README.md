@@ -114,4 +114,8 @@ git -C "$COHESIVE_SDK" fetch origin refs/pull/686/head
 
 [Preparation](prepare.py) uses `git archive` with the exact revisions in the [experiment registry](../../../../cohesive_evals/order_details/experiments.py). It ignores checkout edits. Ordering compares the tuple and compact readers. Partitioning compares compact ordering before and after the collation change. Only the rejected hot decoder prototype still applies a forward patch to a disposable tuple-reader tree. Older experiments outside this group continue to accept a development checkout and record its changes.
 
+Each scratch build records its experiment in `sdk.json`. The launcher uses the registered labels to select readers through `ORDER_DETAILS_READER` at startup. The [guard template](generated/ReadGuard.cs.in) supplies the verification code only in the untimed copy.
+
+The older prepared comparisons use verification-only recipes named `archive-hot`, `archive-order` and `archive-partition`. The manifests preserve the original revision, local changes and patch hashes alongside the recorded labels. The original partition comparison used one adapter for both treatments. The pinned comparison uses two. All saved measurements and plans retain their original values.
+
 The [native launcher](order/run_native.py) runs guards and three fresh trials. The [fixture](../../../../cohesive_evals/order_details/fixture.py), [collector](../../../../cohesive_evals/order_details/sampling.py) and [paired statistics](../../../../cohesive_evals/paired.py) are shared by the probe commands. Set `PYTHONPATH` to the evaluation checkout root.

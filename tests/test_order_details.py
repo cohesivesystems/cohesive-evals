@@ -10,12 +10,13 @@ from cohesive_evals.evidence import dump
 from cohesive_evals.order_details.experiments import (
     COLLATIONS,
     REGISTRY,
+    ROUNDS,
     inherited,
-    lineage,
     service_patches,
 )
 from cohesive_evals.order_details.fixture import expanded_counts, guard_limits
 from cohesive_evals.order_details.prepared import comparison
+from cohesive_evals.order_details.sampling import schedule
 from cohesive_evals.paired import batch_medians, compare
 from cohesive_evals.runtime import run
 
@@ -61,7 +62,8 @@ class OrderDetailsTests(unittest.TestCase):
         spec = REGISTRY["partition"]
         self.assertEqual(spec.baseline, REGISTRY["order"].revision)
         self.assertEqual(REGISTRY["order"].baseline, REGISTRY["hot"].baseline)
-        self.assertEqual(inherited("partition", "controls"), ())
+        self.assertTrue(spec.plans)
+        self.assertFalse(REGISTRY["order"].plans)
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             sdk = {
@@ -81,11 +83,28 @@ class OrderDetailsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     comparison(out)
 
+    def test_recipe_settings(self):
+        """The same label set can have different schedules and schema diagnostics."""
+        keyed = REGISTRY["keyed"]
+        self.assertEqual(
+            len(list(schedule(keyed.labels, ("small",)))), ROUNDS * len(keyed.labels)
+        )
+        self.assertEqual(
+            len(list(schedule(keyed.labels, ("small",), keyed.rounds))), 50
+        )
+        self.assertTrue(REGISTRY["flatten"].flatten)
+        self.assertFalse(REGISTRY["provider"].flatten)
+        self.assertEqual(inherited("order", "lookup"), "hot/LookupProbe.cs.in")
+        self.assertTrue(REGISTRY["archive-partition"].plans)
+        self.assertFalse(REGISTRY["archive-order"].plans)
+        self.assertFalse(REGISTRY["archive-order"].selectable)
+
     def test_service_recipes(self):
         """Apply every registered service and rendered guard to fresh frozen sources."""
         render_guard = runpy.run_path(str(PROBE / "prepare.py"))["render_guard"]
         for name, spec in REGISTRY.items():
-            steps = lineage(name)
+            if spec.reader_identity:
+                continue
             for path in spec.files:
                 self.assertTrue((PROBE / path).exists(), path)
             candidate = spec.labels[-1]
@@ -101,7 +120,20 @@ class OrderDetailsTests(unittest.TestCase):
                     )
                     for patch in service_patches(name, label):
                         run("git", "apply", PROBE / patch, cwd=work)
-                    if label == candidate and "generated" in steps:
+                    if label == candidate and inherited(name, "query"):
                         shutil.copy2(PROBE / "generated/guard.patch", work)
-                        render_guard(work, name, steps)
-                        run("git", "apply", "--recount", "guard.patch", cwd=work)
+                        render_guard(work, name)
+                        guard = (work / "ReadGuard.cs").read_text()
+                        self.assertNotIn("$", guard)
+                        self.assertIn(
+                            "persistence." + inherited(name, "query") + "(", guard
+                        )
+                        self.assertEqual(
+                            "#define CHECK_CHUNKS" in guard,
+                            bool(inherited(name, "chunks")),
+                        )
+                        self.assertEqual(
+                            "#define JSON_READER" in guard,
+                            bool(inherited(name, "guard")),
+                        )
+                        run("git", "apply", "guard.patch", cwd=work)

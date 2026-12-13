@@ -28,7 +28,7 @@
 @@ -61,4 +62,6 @@
              .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
              .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
-+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "dto-control")))
++        if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "cohesive")
 +            json = details.PrepareWebJson();
      }
      public async Task Seed(SeedData data)

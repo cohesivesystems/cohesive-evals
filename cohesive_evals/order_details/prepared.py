@@ -1,9 +1,9 @@
 """Compare prepared Order Details readers or partition collations with conventional C#."""
 
-from dataclasses import dataclass
+import re
 
 from cohesive_evals.evidence import read_json
-from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
+from cohesive_evals.order_details.experiments import ADAPTER, PROVIDER, REGISTRY, ROUNDS
 from cohesive_evals.order_details.fixture import (
     AUTO_PREPARE_MIN_USAGES,
     COUNTS,
@@ -11,9 +11,7 @@ from cohesive_evals.order_details.fixture import (
     plan_nodes,
 )
 from cohesive_evals.order_details.sampling import (
-    ADAPTER,
     BATCH,
-    KEYS,
     WARM,
     check_guards,
     check_protocol,
@@ -28,64 +26,29 @@ from cohesive_evals.paired import (
     metrics,
     paired_summary,
 )
+from cohesive_evals.postgres import IMAGE
 
-
-@dataclass(frozen=True)
-class Comparison:
-    """Resolve collection and verification settings once, including historical labels."""
-
-    labels: tuple[str, ...]
-    keys: tuple[str, ...]
-    plans: bool
-    readers: dict
-    same_adapter: bool = False
-    ratios: tuple[str, str, str] = (
-        "vsPrevious",
-        "vsConventional",
-        "previousVsConventional",
-    )
+SERVER_VERSION = IMAGE.rsplit(":", 1)[1].split("-", 1)[0]
 
 
 def comparison(out):
-    """Keep original evidence readable while requiring exact revisions on new runs."""
+    """Verify a recorded comparison against its recipe before reading trial data."""
     sdk = read_json(out / "sdk.json")
-    name = sdk.get("experiment", "hot")
-    if name not in ("hot", "order", "partition"):
+    spec = REGISTRY.get(sdk.get("experiment"))
+    if not spec or not spec.revision:
         raise ValueError("Unknown prepared comparison")
-    spec = REGISTRY[name]
-    keys = KEYS if name == "hot" else (*KEYS, "random")
-    plans = spec.labels == COLLATIONS
-    if "baseline" in sdk or "labels" in sdk:
-        if (sdk["revision"], sdk["baseline"], tuple(sdk["labels"]), sdk["changes"]) != (
-            spec.revision,
-            spec.baseline,
-            spec.labels,
-            {},
-        ):
-            raise ValueError("Unexpected SDK revisions or reader labels")
-        readers = {
-            label: {"revision": revision}
-            for label, revision in zip(
-                spec.labels[1:], (spec.baseline, spec.revision), strict=True
-            )
-        }
-        if plans:
-            return Comparison(
-                spec.labels,
-                keys,
-                plans,
-                readers,
-                ratios=("cVsDefault", "cVsConventional", "defaultVsConventional"),
-            )
-        return Comparison(spec.labels, keys, plans, readers)
-    if plans:
-        readers = {
-            "decode": {"partitionCollation": "default"},
-            "direct": {"partitionCollation": "C"},
-        }
-    else:
-        readers = {"decode": {"version": "baseline"}, "direct": {"version": "fused"}}
-    return Comparison(PROVIDER, keys, plans, readers, same_adapter=plans)
+    # Published pairs are clean Git exports. The earlier single-revision builds
+    # must retain the source edits that distinguished them from their base.
+    requires_edits = not spec.baseline
+    if (
+        not isinstance(sdk["changes"], dict)
+        or sdk["revision"] != spec.revision
+        or sdk.get("baseline", "") != spec.baseline
+        or tuple(sdk["labels"]) != spec.labels
+        or bool(sdk["changes"]) != requires_edits
+    ):
+        raise ValueError("Unexpected SDK revisions or reader labels")
+    return spec
 
 
 def cases(out):
@@ -113,10 +76,12 @@ def collect(root, out, engine):
             wire=True,
             keys=study.keys,
             inspect_plans=study.plans,
+            rounds=study.rounds,
+            snapshots=True,
         )
 
 
-def checked_hosts(data, keys):
+def checked_hosts(data, keys, rounds=ROUNDS):
     """Check one prepared execution per timed request before comparing stable inputs."""
     engine = data["engine"]
     if engine not in ("pglite", "native"):
@@ -134,7 +99,8 @@ def checked_hosts(data, keys):
         start = [before.pop(k) for k in ("generic", "custom")]
         end = [after.pop(k) for k in ("generic", "custom")]
         calls = BATCH * sum(
-            reader == label for reader, _ in schedule(tuple(data["hosts"]), keys)
+            reader == label
+            for reader, _ in schedule(tuple(data["hosts"]), keys, rounds)
         )
         if (
             before != after
@@ -144,17 +110,21 @@ def checked_hosts(data, keys):
             or sum(end) - sum(start) != calls
         ):
             raise ValueError("Prepared execution count mismatch")
-        conventional = label == "conventional"
+        # The statement was selected by tracing a real lookup. Check the server's
+        # type vector against its positional bindings without assuming a schema.
+        sql = before["sql"]
+        types = before["types"].split(",")
+        positions = {int(n) for n in re.findall(r"\$(\d+)", sql)}
         if (
-            before["types"] != ("text" if conventional else "text,text,boolean,boolean")
-            or ("reservations" if conventional else "cohesive_reservations")
-            not in before["sql"]
+            not sql.lstrip().upper().startswith("SELECT ")
+            or not all(types)
+            or positions != set(range(1, len(types) + 1))
         ):
             raise ValueError("Unexpected lookup SQL or parameter types")
         if engine == "native":
             image = host["version"]
             if not before["server"].startswith(
-                "PostgreSQL 17.10 "
+                f"PostgreSQL {SERVER_VERSION} "
             ) or not image.startswith("sha256:"):
                 raise ValueError("Unexpected native server or image")
         elif (
@@ -230,8 +200,6 @@ def partition_scans(plans, labels=PROVIDER):
             n["Relation Name"] for n in plan_nodes(root) if "Relation Name" in n
         }
         partitions = entry["partitions"]
-        if labels == COLLATIONS and collation and not isinstance(partitions, dict):
-            raise ValueError(f"Missing partition catalog for {label}")
         if isinstance(partitions, dict):
             if not relations.issubset(partitions) or set(partitions.values()) != {
                 collation
@@ -263,7 +231,7 @@ def report(out):
     conventional, control, candidate = study.labels
     against_control, against_conventional, control_ratio = study.ratios
     keys = study.keys
-    hosts = checked_hosts(first, keys)
+    hosts = checked_hosts(first, keys, study.rounds)
     check_hosts(out, hosts, engine, study)
     times = {key: {label: [] for label in study.labels} for key in keys}
     trials = {}
@@ -273,11 +241,11 @@ def report(out):
             partition_scans(read_json(out / trial / "plans.json"), study.labels)
         samples = data["samples"]
         if (
-            checked_hosts(data, keys) != hosts
+            checked_hosts(data, keys, study.rounds) != hosts
             or not data["prepared"]
             or data["engine"] != engine
             or [(s["label"], s["key"]) for s in samples]
-            != list(schedule(study.labels, keys))
+            != list(schedule(study.labels, keys, study.rounds))
         ):
             raise ValueError("Changed input or unbalanced batches")
         trials[trial] = {}

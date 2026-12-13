@@ -10,13 +10,12 @@ import time
 from contextlib import contextmanager
 from urllib.parse import urlsplit
 
-from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER
+from cohesive_evals.evidence import read_json
+from cohesive_evals.order_details.experiments import LABELS, REGISTRY
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, host, kestrel_url, run
 
 AUTO_PREPARE_MIN_USAGES = 12
-LABELS = ("conventional", "cohesive", "direct")
-STREAMING = ("conventional", "cohesive", "stream", "direct")
 COUNTS = {
     "empty": 0,
     "small": 8,
@@ -145,6 +144,8 @@ def application(
             DOTNET_USE_POLLING_FILE_WATCHER="1",
             Logging__LogLevel__Default="Warning",
         )
+        # The launcher owns the reader label, even when the host inherits environment settings.
+        env["ORDER_DETAILS_READER"] = folder.name
         env["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information"
         with (output / "seed.log").open("w") as seedlog:
             run(
@@ -205,17 +206,10 @@ def request(conn, key):
 
 def services(conditions):
     """Resolve the ordered service labels present in a scratch comparison."""
-    if (conditions / "c_collation").is_dir():
-        return COLLATIONS
-    if (conditions / "grouped").is_dir():
-        return ("conventional", "flat", "grouped", "decode", "direct")
-    if (conditions / "decode").is_dir():
-        return PROVIDER
-    if (conditions / "flat").is_dir():
-        return ("conventional", "cohesive", "flat", "direct")
-    if (conditions.parent / "lowering.json").exists():
-        return ("conventional", "prior", "equality", "limit", "direct")
-    return STREAMING if (conditions / "stream").is_dir() else LABELS
+    manifest = conditions.parent / "sdk.json"
+    if not manifest.exists():
+        return LABELS
+    return REGISTRY[read_json(manifest)["experiment"]].labels
 
 
 def checked(connection, key, reference):

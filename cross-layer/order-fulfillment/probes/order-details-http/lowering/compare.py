@@ -5,6 +5,7 @@ from pathlib import Path
 from statistics import mean
 
 from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.fixture import (
     COUNTS,
     expanded_counts,
@@ -13,8 +14,6 @@ from cohesive_evals.order_details.fixture import (
 )
 from cohesive_evals.order_details.indexed import KEYS, run
 from cohesive_evals.paired import batch_medians
-
-ADAPTER = "Cohesive.Adapters.Postgres.dll"
 
 
 def verify_hosts(root, hosts):

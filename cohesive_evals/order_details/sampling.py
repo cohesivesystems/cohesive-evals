@@ -5,9 +5,9 @@ import shutil
 from contextlib import ExitStack
 
 from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.experiments import ADAPTER, KEYS, LABELS, ROUNDS
 from cohesive_evals.order_details.fixture import (
     COUNTS,
-    LABELS,
     application,
     check,
     checked,
@@ -18,8 +18,6 @@ from cohesive_evals.order_details.fixture import (
 )
 from cohesive_evals.runtime import capture
 
-KEYS = ("small", "wide")
-ADAPTER = "Cohesive.Adapters.Postgres.dll"
 BATCH = 300
 WARM = 3000
 SAMPLED = 6000
@@ -68,20 +66,11 @@ def opened(
     trace=False,
     wire=False,
     keys=KEYS,
+    snapshots=False,
 ):
     """Start one disposable indexed fixture and verify both the layout and result contract."""
     folder = root / "conditions" / label
     binaries = folder / "src/Fulfillment.Application/bin/Release/net10.0"
-    if (binaries / "dto-control").exists() != (label == "cohesive"):
-        raise ValueError("Wrong response strategy")
-    if (binaries / "flat-control").exists() != (label == "flat"):
-        raise ValueError("Wrong query strategy")
-    if (binaries / "grouped-control").exists() != (label == "grouped"):
-        raise ValueError("Wrong aggregation strategy")
-    if (binaries / "decode-control").exists() != (
-        label == "decode" and not (root / "readers.json").exists()
-    ):
-        raise ValueError("Wrong singleton decoding strategy")
     seed = directory / "seed.json"
     data, expected = fixture(COUNTS)
     dump(seed, data)
@@ -113,7 +102,7 @@ def opened(
         )
     )
     meta["version"] = version
-    if pg and (root / "readers.json").exists():
+    if pg and snapshots:
         control(pg, "trace")
         check(client, {"small": expected["small"]}, reference)
         meta["initial"] = control(pg, "stop")
@@ -139,9 +128,9 @@ def opened(
     return client, meta
 
 
-def schedule(labels=LABELS, keys=KEYS):
+def schedule(labels=LABELS, keys=KEYS, rounds=ROUNDS):
     """Rotate and reverse order to balance positions and vary fixture order."""
-    for i in range(10 if len(labels) == 5 else 12):
+    for i in range(rounds):
         start = i % len(labels)
         order = labels[start:] + labels[:start]
         for key in keys if i % 2 else keys[::-1]:
@@ -159,6 +148,8 @@ def measure(
     wire=False,
     keys=KEYS,
     inspect_plans=False,
+    snapshots=False,
+    rounds=ROUNDS,
 ):
     """Time only untraced hosts. Keep all samples and CPU deltas for paired review."""
     name = "prepared" if prepared else "default"
@@ -176,16 +167,17 @@ def measure(
                 reference,
                 wire=wire,
                 keys=keys,
+                snapshots=snapshots,
             )
             for label in labels
         }
-        inspect = prepared and (root / "readers.json").exists()
+        inspect = prepared and snapshots
         for client, meta in hosts.values():
             if inspect:
                 meta["before"] = prepared_snapshot(client)
             counters(client)
         samples = []
-        for label, key in schedule(labels, keys):
+        for label, key in schedule(labels, keys, rounds):
             samples.append(
                 {
                     "label": label,

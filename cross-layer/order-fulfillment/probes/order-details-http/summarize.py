@@ -6,7 +6,8 @@ from pathlib import Path
 from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.fixture import COUNTS, LABELS, STREAMING, TIMED
+from cohesive_evals.order_details.experiments import ADAPTER, LABELS, STREAMING
+from cohesive_evals.order_details.fixture import COUNTS, TIMED
 from cohesive_evals.paired import compare
 
 
@@ -116,7 +117,7 @@ def verify_variants(root, baseline):
     hashes = set()
     for label, variant in variants.items():
         data = stages[label]
-        digest = baseline["binaries"][label]["Cohesive.Adapters.Postgres.dll"]
+        digest = baseline["binaries"][label][ADAPTER]
         hashes.add(digest)
         if digest != variant["adapterSha256"] or data["adapterSha256"] != digest:
             raise ValueError(f"Adapter mismatch for {label}")
@@ -209,9 +210,7 @@ def summarize(root):
         for label, version in (("direct", "folded"), ("cohesive", "baseline")):
             if variants[label] != {
                 "version": version,
-                "adapterSha256": baseline["binaries"][label][
-                    "Cohesive.Adapters.Postgres.dll"
-                ],
+                "adapterSha256": baseline["binaries"][label][ADAPTER],
             }:
                 raise ValueError("Unexpected SQL adapter")
         if len({v["adapterSha256"] for v in variants.values()}) != 2:
@@ -219,11 +218,7 @@ def summarize(root):
     if (root / "sdk.json").exists():
         binaries = baseline["binaries"]
         compiled = binaries["direct"]
-        allowed = (
-            "Cohesive.Adapters.Postgres.dll"
-            if commands or sql
-            else "Fulfillment.Application.dll"
-        )
+        allowed = ADAPTER if commands or sql else "Fulfillment.Application.dll"
         if any(
             binaries[label].keys() != compiled.keys()
             or any(
@@ -238,7 +233,7 @@ def summarize(root):
             )
         guard = read_json(root / "guard" / "checked.json")
         if (
-            guard["adapterSha256"] != compiled["Cohesive.Adapters.Postgres.dll"]
+            guard["adapterSha256"] != compiled[ADAPTER]
             or guard["database"] != baseline["database"]["direct"]
             or guard["engine"] != baseline["engine"]
             or set(guard["noFallback"]) != {"missing", *COUNTS}
