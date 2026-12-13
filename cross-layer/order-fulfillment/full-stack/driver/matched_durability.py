@@ -30,6 +30,9 @@ EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
 POLICIES = DURABLE / "example-02"
 STORAGE = DURABLE / "shared-stock-02"
 CONCURRENCY = DURABLE / "concurrency-01"
+FACTORIAL = DURABLE / "concurrency-05"
+CONFIGURATIONS = {"control": (), "discovery": ("discovery",), "scaffold": ("scaffold",),
+                  "both": ("discovery", "scaffold")}
 RETENTION = DURABLE / "retention-01"
 CORE_REPLAY = DURABLE / "observer-01/replay"
 SCHEDULER = read_json(DURABLE / "dependency-manifest.json")["schedulerImage"]
@@ -168,6 +171,36 @@ def expose_guides(output, *, retention=False, observer=False, fixed_core=False, 
             shutil.copyfile(sample / filename, work / EXAMPLE.name / filename)
     shutil.copyfile(original, seed / "database.dump")
     record(seed / "checkpoint.json", dict(source=files(work), databaseSha256=sha(original), schedulerImage=SCHEDULER))
+
+
+def supplement(output, configuration):
+    """Add disjoint public inputs after the baseline checks and record the actual author tree."""
+    work = output / "trees/cohesive/work"
+    checkpoint = output / "stage/evidence/cohesive/checkpoint.json"
+    metadata = read_json(checkpoint)
+    if files(work) != metadata["source"]:
+        raise ValueError("Changed starter before applying experiment")
+    for factor in CONFIGURATIONS[configuration]:
+        root = FACTORIAL / "inputs" / factor
+        for name in files(root):
+            target = work / name
+            if target.exists():
+                raise ValueError(f"Factor overwrites an existing input: {name}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / name, target)
+    metadata["source"] = files(work)
+    record(checkpoint, metadata)
+
+
+def configuration_for(source):
+    """Identify experimental additions by their public entry points for offline restoration."""
+    discovery = "SDK-INDEX.md" in source
+    scaffold = str(TEST_PROJECT) in source
+    if discovery and scaffold:
+        return "both"
+    if discovery:
+        return "discovery"
+    return "scaffold" if scaffold else "control"
 
 
 def observer_packet():
@@ -579,6 +612,7 @@ def main():
     parser.add_argument("arm", choices=[*ARMS, *DOTNET_ARMS])
     parser.add_argument("binary", type=Path, help="Codex exec server, or the literal claude for Claude Code")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--experiment", choices=CONFIGURATIONS, default="control")
     parser.add_argument("--temporal-image")
     parser.add_argument("--matched-image", action="store_true",
                         help="Reuse the original matched TypeScript image for a Codex repeat")
@@ -603,6 +637,8 @@ def main():
         select_fixture(args, source)
     except ValueError as error:
         parser.error(str(error))
+    if args.experiment != "control" and (not args.concurrency or not args.example or args.grade_to):
+        parser.error("Experiment supplements require a new current Cohesive turn with the example")
     if args.matched_image and arm not in ARMS:
         parser.error("Only TypeScript trials use a matched Node image")
     if arm == TEMPORAL_NET:
@@ -640,6 +676,8 @@ def main():
         stage = dotnet_stage(arm, output, **options)
         if args.package_guides:
             expose_guides(output, example=args.example, **options)
+            if args.experiment != "control":
+                supplement(output, args.experiment)
         image = None
     task_text = observer_packet() if args.observer else packet(arm)
     if arm != "cohesive" or args.concurrency:

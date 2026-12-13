@@ -6,6 +6,7 @@ from zipfile import ZipFile
 from budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
+    CONFIGURATIONS, FACTORIAL, files,
     ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, TEMPORAL_IMAGE, TEMPORAL_NET,
     concurrency_packet, observer_packet, packet, test_instructions,
 )
@@ -346,9 +347,14 @@ def concurrency_dispatch(arm, provider, folder):
     return expected
 
 
-def contention_trial(arm, provider, folder):
+def contention_trial(arm, provider, folder, *, configuration="control"):
     """Verify one concurrent author submission against its exact dispatch and audit hashes."""
     expected = concurrency_dispatch(arm, provider, folder)
+    for factor in CONFIGURATIONS[configuration]:
+        extra = files(FACTORIAL / "inputs" / factor)
+        if arm != "cohesive" or not extra or extra.keys() & expected["source"].keys():
+            raise ValueError(f"Invalid experimental input for {factor}")
+        expected["source"].update(extra)
     row = verified_trial(folder, expected)
     if sha(folder / "database.dump") != read_json(folder / "checkpoint.json")["databaseSha256"]:
         raise ValueError(f"Final database archive mismatch at {folder}")
@@ -416,6 +422,21 @@ def budget_landmarks(path):
     return first
 
 
+def verified_effects(history, folder, row):
+    """Validate the separately archived native audit and classify its scheduler records."""
+    native = read_json(history)
+    cases = native.get("cases", {})
+    if (native["patchSha256"] != row["patchSha256"]
+            or native["dispatchSha256"] != sha(folder / "dispatch.json")
+            or native["compliance"] != compliance(native)
+            or (cases and native.get("protocol") != "committed-effects-v2")):
+        raise ValueError(f"Invalid committed effects audit at {history}")
+    for case in cases.values():
+        if "runs" in case and (case["baseline"] or classify(case["runs"]) != case["kind"]):
+            raise ValueError(f"Invalid scheduler history at {history}")
+    return native
+
+
 def repeated_contention(*, extended=False):
     """Join first-turn replays and two new turns per pairing without changing the preview."""
     rows = []
@@ -432,16 +453,8 @@ def repeated_contention(*, extended=False):
                     folder = REPEATS / arm / f"{provider}{turn}"
                     history = folder / "native.json"
                 row = contention_trial(arm, provider, folder)
-                native = read_json(history)
+                native = verified_effects(history, folder, row)
                 cases = native.get("cases", {})
-                if (native["patchSha256"] != row["patchSha256"]
-                        or native["dispatchSha256"] != sha(folder / "dispatch.json")
-                        or native["compliance"] != compliance(native)
-                        or (cases and native.get("protocol") != "committed-effects-v2")):
-                    raise ValueError(f"Invalid committed effects audit at {history}")
-                for case in cases.values():
-                    if "runs" in case and (case["baseline"] or classify(case["runs"]) != case["kind"]):
-                        raise ValueError(f"Invalid scheduler history at {history}")
                 row.update(provider=provider, turn=turn, session=str(folder.relative_to(DURABLE)),
                            nativePath=str(history.relative_to(DURABLE)), native=native["compliance"],
                            activityOnly=compliance(dict(cases=cases)),
@@ -500,6 +513,85 @@ def repeated_table(rows, *, extended=False):
     return "\n".join(lines) + "\n"
 
 
+def factorial_trial(folder, configuration, provider, turn):
+    """Verify one factor combination against the unchanged Cohesive packet and independent audits."""
+    row = contention_trial("cohesive", provider, folder, configuration=configuration)
+    verified_effects(folder / "native.json", folder, row)
+    suite = read_json(folder / "tests.json")
+    outcome = suite["kind"]
+    if outcome == "build":
+        outcome = "test build" if suite.get("phase") == "test-project" else "application build"
+    elif outcome == "failed" and suite.get("output", "").strip() == "Recovery assertions have not been implemented.":
+        outcome = "placeholder"
+    row.update(configuration=configuration, provider=provider, turn=turn, suiteOutcome=outcome,
+               session=f"{configuration}/{provider}{turn}")
+    row["joint"] = row["recovery"]["kind"] == row["concurrency"] == row["native"] == "passed"
+    row["independent"] = row["joint"] and row["callers"] == "passed"
+    row["complete"] = row["independent"] and row["suite"] == "passed"
+    return row
+
+
+def factorial_trials():
+    """Load all 24 new sessions and reject any repeated or reused author trace."""
+    rows = []
+    prior = {r["traceSha256"] for r in read_json(EXTENDED / "sessions.json")}
+    for configuration in CONFIGURATIONS:
+        for provider in PROVIDERS:
+            for turn in (1, 2, 3):
+                folder = FACTORIAL / configuration / f"{provider}{turn}"
+                rows.append(factorial_trial(folder, configuration, provider, turn))
+    traces = {r["traceSha256"] for r in rows}
+    if len(traces) != len(rows) or traces & prior:
+        raise ValueError("Repeated experimental transcript")
+    return rows
+
+
+def factorial_table(rows):
+    """Show equal-sized cell means, marginal differences and links to every distinct grade."""
+    lines = ["# Cohesive discovery and recovery tests", "",
+             "See the [design and interpretation](README.md). Each configuration has three fresh turns per model. "
+             "Durability requires recovery, concurrent inventory and native effects. Independent also requires callers. "
+             "Complete also requires the participant suite.", "",
+             "| Configuration | Model | Turns | Later input | Output | Charged | Cutoffs | Suite | Durability | Callers | Independent | Complete |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for configuration in CONFIGURATIONS:
+        for provider in (*PROVIDERS, "all"):
+            group = [r for r in rows if r["configuration"] == configuration
+                     and provider in ("all", r["provider"])]
+            lines.append(f'| {configuration} | {PROVIDERS.get(provider, "Both")} | {len(group)} '
+                         f'| {mean(r["budget"]["laterInput"] for r in group):,.0f} '
+                         f'| {mean(r["budget"]["output"] for r in group):,.0f} '
+                         f'| {mean(r["charged"] for r in group):,.0f} '
+                         f'| {sum(r["stop"] == "token-budget" for r in group)} '
+                         f'| {sum(r["suite"] == "passed" for r in group)} '
+                         f'| {sum(r["joint"] for r in group)} | {sum(r["callers"] == "passed" for r in group)} '
+                         f'| {sum(r["independent"] for r in group)} | {sum(r["complete"] for r in group)} |')
+    lines.extend(["", "## Average differences", "",
+                  "Each row subtracts the 12 turns without the factor from the 12 with it. "
+                  "Token columns compare means. Pass columns compare counts.", "",
+                  "| Addition | Later input | Charged | Suite | Independent | Complete |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: |"])
+    for factor in ("discovery", "scaffold"):
+        off, on = [[r for r in rows if (factor in CONFIGURATIONS[r["configuration"]]) == enabled]
+                   for enabled in (False, True)]
+        later = mean(r["budget"]["laterInput"] for r in on) - mean(r["budget"]["laterInput"] for r in off)
+        charged = mean(r["charged"] for r in on) - mean(r["charged"] for r in off)
+        suite = sum(r["suite"] == "passed" for r in on) - sum(r["suite"] == "passed" for r in off)
+        independent = sum(r["independent"] for r in on) - sum(r["independent"] for r in off)
+        complete = sum(r["complete"] for r in on) - sum(r["complete"] for r in off)
+        lines.append(f"| {factor} | {later:+,.0f} | {charged:+,.0f} | {suite:+} | {independent:+} | {complete:+} |")
+    lines.extend(["", "## Individual trials", "",
+                  "| Submission | Recovery | Concurrent | Native | Callers | Suite | Stop | Charged |",
+                  "| --- | --- | --- | --- | --- | --- | --- | ---: |"])
+    for row in rows:
+        path = row["session"]
+        lines.append(f'| [{path}]({path}/submission.patch) | [{row["recovery"]["kind"]}]({path}/grade.json) '
+                     f'| [{row["concurrency"]}]({path}/concurrency.json) | [{row["native"]}]({path}/native.json) '
+                     f'| [{row["callers"]}]({path}/callers.json) | [{row["suiteOutcome"]}]({path}/tests.json) '
+                     f'| [{row["stop"]}]({path}/session.json) | {row["charged"]:,} |')
+    return "\n".join(lines) + "\n"
+
+
 if __name__ == "__main__":
     rows = matrix()
     dump(OUTPUT / "sessions.json", rows)
@@ -517,3 +609,6 @@ if __name__ == "__main__":
     expanded = repeated_contention(extended=True)
     dump(EXTENDED / "sessions.json", expanded)
     (EXTENDED / "results.md").write_text(repeated_table(expanded, extended=True))
+    experiment = factorial_trials()
+    dump(FACTORIAL / "sessions.json", experiment)
+    (FACTORIAL / "results.md").write_text(factorial_table(experiment))

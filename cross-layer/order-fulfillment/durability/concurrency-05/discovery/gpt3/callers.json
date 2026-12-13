@@ -1,0 +1,127 @@
+{
+  "patchSha256": "cf39dc9d3349849cc9c70a1dff59f15a606caf941f656cacbedfb183884c4151",
+  "dispatchSha256": "ee3a58c8fa4cc878fc3be58c17bc5395b568d10783048948fe3b3ada0b776105",
+  "kind": "passed",
+  "checks": [
+    {
+      "name": "reader-cannot-admit",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "unprivileged-cannot-admit",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "denied-ledger",
+      "passed": true
+    },
+    {
+      "name": "writer-admits",
+      "passed": true,
+      "status": 202,
+      "expected": 202
+    },
+    {
+      "name": "initial-writer-cannot-read",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "initial-unprivileged-cannot-read",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "initial-reader-result",
+      "passed": true
+    },
+    {
+      "name": "initial-writer-terminal-read",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "initial-reader-cannot-replay",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "initial-conflict-private",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "initial-writer-replay",
+      "passed": true
+    },
+    {
+      "name": "initial-both-read",
+      "passed": true
+    },
+    {
+      "name": "initial-ledger",
+      "passed": true
+    },
+    {
+      "name": "restart-writer-cannot-read",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "restart-unprivileged-cannot-read",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "restart-reader-result",
+      "passed": true
+    },
+    {
+      "name": "restart-writer-terminal-read",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "restart-reader-cannot-replay",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "restart-conflict-private",
+      "passed": true,
+      "status": 403,
+      "expected": 403
+    },
+    {
+      "name": "restart-writer-replay",
+      "passed": true
+    },
+    {
+      "name": "restart-both-read",
+      "passed": true
+    },
+    {
+      "name": "restart-ledger",
+      "passed": true
+    }
+  ],
+  "observer": {
+    "tests/Fulfillment.TestHost/Fulfillment.TestHost.csproj": "9c20ff0ebd650edeaa69403006aa65a4df08963195f6d0b8d02da05e7715af0c",
+    "tests/Fulfillment.TestHost/Program.cs": "eb03954f027d1e8fd25b533fd50fb00ae846191589dcd92d8c298c8a34284bbb",
+    "tests/Fulfillment.TestHost/packages.lock.json": "7da518beefcc7c900a6455b6bd84eeaa66e0b596bcc2cb6630b8370b8954b4db"
+  },
+  "applicationSha256": "08319a780d41adc3942efe4206aa9ad9f258e02e30f0d2eaef7b6fe107d0a6d8"
+}

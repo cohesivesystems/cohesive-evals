@@ -11,7 +11,7 @@ from author_typescript import NODE, POSTGRES_ENV, temporal_service
 from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, TEMPORAL_NET, DURABLE, HUB, PILOT, SDK, carried_database,
     command, compiled_host, dotnet_engine, dotnet_environment,
-    dotnet_stage, expose_guides, files, fixture_flags, read_json, record, sha, stage_inputs,
+    configuration_for, dotnet_stage, expose_guides, files, fixture_flags, read_json, record, sha, stage_inputs, supplement,
 )
 
 sys.path.insert(0, str(PILOT))
@@ -37,6 +37,9 @@ def restore(root, arm, dispatch, patch):
         stage = dotnet_stage(arm, root, **options)
         if flags.get("package_guides"):
             expose_guides(root, example=flags["example"], **options)
+            configuration = configuration_for(dispatch["source"])
+            if configuration != "control":
+                supplement(root, configuration)
     else:
         stage, _ = stage_inputs(arm, root, dispatch.get("temporalImage"), image=dispatch["authorImage"])
     work = root / "trees" / arm / "work"

@@ -32,10 +32,15 @@ def freeze(source, session, destination, *, context_lines=3):
         if item.is_file():
             paths.add(relative.as_posix())
     with (destination / "submission.patch").open("w") as patch:
+        empty_changes = []
         for path in sorted(paths):
             left, right = source / path, work / path
             before = left.read_bytes() if left.exists() else b""
             after = right.read_bytes() if right.exists() else b""
+            # difflib cannot distinguish an absent file from an empty one.
+            if not before and not after and left.exists() != right.exists():
+                action = "new" if right.exists() else "deleted"
+                empty_changes.append((path, action))
             if before != after:
                 lines = difflib.unified_diff(
                     before.decode().splitlines(True), after.decode().splitlines(True),
@@ -48,6 +53,11 @@ def freeze(source, session, destination, *, context_lines=3):
                     # difflib preserves missing line endings but omits Git's required marker.
                     if not line.endswith("\n"):
                         patch.write("\n\\ No newline at end of file\n")
+        # Append Git mode headers after all standalone unified hunks.
+        for path, action in empty_changes:
+            old = json.dumps("a/" + path, ensure_ascii=False)
+            new = json.dumps("b/" + path, ensure_ascii=False)
+            patch.write(f"diff --git {old} {new}\n{action} file mode 100644\n")
 
 
 if __name__ == "__main__":

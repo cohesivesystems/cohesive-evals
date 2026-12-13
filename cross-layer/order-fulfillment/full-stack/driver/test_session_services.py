@@ -86,13 +86,15 @@ class SessionServicesTests(unittest.TestCase):
         self.assertEqual((frozen / "submission.patch").read_bytes(), b"")
 
     def test_freeze_replays_missing_line_endings(self):
-        """Git must reconstruct edited and newly created files without adding final newlines."""
+        """Git must preserve missing final newlines and distinguish empty files from absent ones."""
         source = self.root / "source"
         source.mkdir()
         session = self.root / "session"
         work = session / "work"
         work.mkdir(parents=True)
         (source / "a").write_bytes(b"old")
+        (source / "removed empty").touch()
+        (work / "quoted \"empty\"").touch()
         (work / "a").write_bytes(b"changed")
         (work / "b").write_bytes(b"new\nlast")
         (session / "dispatch.json").write_text(json.dumps(dict(source=driver.files(source))))

@@ -19,6 +19,7 @@ import matched_report
 import suite_diagnostics
 from author_typescript import Meter, token_updates
 from matched_durability import (
+    CONFIGURATIONS, CONCURRENCY, FACTORIAL, configuration_for, install_storage, supplement,
     ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
     TEMPORAL_IMAGE, TEMPORAL_NET, TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, apply_policies,
     dotnet_environment, files, legacy_test_packet, observer_packet, packet,
@@ -613,16 +614,61 @@ class MatchedTests(unittest.TestCase):
             dotnet_inputs("cohesive", work, retention=True)
         subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
         apply_fixed_core(work)
-        if run.parent == POLICIES:
+        experimental = run.parent.parent == FACTORIAL
+        if run.parent == POLICIES or experimental:
             apply_policies(work)
             delta.update(read_json(POLICIES / "source.json"))
+        if experimental:
+            install_storage(work)
+            delta.update(read_json(CONCURRENCY / "source.json"))
+            for factor in CONFIGURATIONS[run.parent.name]:
+                shutil.copytree(FACTORIAL / "inputs" / factor, work, dirs_exist_ok=True)
         if f"{EXAMPLE.name}/Program.cs" in source:
             (work / EXAMPLE.name).mkdir()
             for name in ("Program.cs", "Echo.csproj"):
-                shutil.copyfile(run.parent / EXAMPLE.name / name, work / EXAMPLE.name / name)
+                base = POLICIES if experimental else run.parent
+                shutil.copyfile(base / EXAMPLE.name / name, work / EXAMPLE.name / name)
         self.assertEqual(files(work), {k: v for k, v in source.items()
                                        if not k.startswith(("packages/", "docs/")) or k in delta})
         self.check_submission(run, work)
+
+    def test_factor_inputs(self):
+        """Ensure each independent addition is disjoint, reversible by selection and fails closed."""
+        manifests = {}
+        for configuration in CONFIGURATIONS:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                work = root / "trees/cohesive/work"
+                work.mkdir(parents=True)
+                checkpoint = root / "stage/evidence/cohesive/checkpoint.json"
+                checkpoint.parent.mkdir(parents=True)
+                record(checkpoint, dict(source={}, databaseSha256="seed"))
+                supplement(root, configuration)
+                manifests[configuration] = files(work)
+                self.assertEqual(configuration_for(files(work)), configuration)
+                self.assertEqual(read_json(checkpoint), dict(source=files(work), databaseSha256="seed"))
+                if configuration != "control":
+                    with self.assertRaises(ValueError):
+                        supplement(root, configuration)
+        self.assertFalse(manifests["control"])
+        self.assertEqual(list(manifests["discovery"]), ["SDK-INDEX.md"])
+        self.assertEqual(len(manifests["scaffold"]), 4)
+        self.assertEqual(manifests["both"], manifests["discovery"] | manifests["scaffold"])
+        starter = FACTORIAL / "inputs/scaffold" / Path(TEST_PROJECT).parent
+        self.assertIn("return 1;", (starter / "Program.cs").read_text())
+
+    def test_factorial_trials(self):
+        """Check every new submission and ensure the verified table retains separate suite outcomes."""
+        rows = matched_report.factorial_trials()
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(rows, read_json(FACTORIAL / "sessions.json"))
+        self.assertEqual(matched_report.factorial_table(rows), (FACTORIAL / "results.md").read_text())
+        self.check_guide_archives(FACTORIAL, rows)
+        for row in rows:
+            folder = FACTORIAL / row["session"]
+            self.assertEqual(configuration_for(read_json(folder / "dispatch.json")["source"]),
+                             row["configuration"])
+            self.assertEqual(row["complete"], row["independent"] and row["suite"] == "passed")
 
     def test_example_comparison(self):
         """Reconcile the guide experiment, including the exact delta and redacted shell evidence."""

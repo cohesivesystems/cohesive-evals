@@ -16,6 +16,12 @@ python3.13 matched_durability.py cohesive "$provider" "$out" --grade-to "$out/ev
 
 [Caller contract v1](../../durability/callers-01) varies trusted read and write grants in a separate host. The [shared-stock investigation](../../durability/shared-stock-01) and its [Storage rerun](../../durability/shared-stock-02) exercise overlapping admissions under the earlier sequential contract. [Concurrency contract v1](../../durability/concurrency-01) now adds simultaneous independent admissions with ample and scarce inventory to the [original five matched conditions](../../durability/concurrency-02) and [Temporal .NET](../../durability/concurrency-04). Earlier task packets retain their original grades.
 
+### Cohesive discovery and recovery tests
+
+The [24-turn experiment](../../durability/concurrency-05) adds optional public inputs to the current
+Cohesive task. Use `--experiment discovery`, `--experiment scaffold` or `--experiment both` on the
+author command. The default is `control`. Grade without the flag using the frozen dispatch.
+
 ### Temporal .NET
 
 Use `temporal-dotnet` for the conventional C# application with Temporal workflows and activities. The

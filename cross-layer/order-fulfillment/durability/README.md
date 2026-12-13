@@ -3,6 +3,9 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [Cohesive experiment](concurrency-05) crosses SDK discovery and recovery
+test scaffolding in 24 fresh turns across Claude and GPT.
+
 The [six-condition comparison](concurrency-04) covers 36 sessions across two models.
 It includes concurrent inventory admissions, recovery, native effects, submitted
 tests and charged tokens for Temporal .NET and the five earlier conditions.

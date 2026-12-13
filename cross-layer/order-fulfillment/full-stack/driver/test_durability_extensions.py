@@ -414,11 +414,16 @@ class RepeatTests(unittest.TestCase):
         self.assertEqual(expanded[:len(rows)], rows)
         self.assertEqual([(r["arm"], r["provider"], r["turn"]) for r in expanded],
                          list(product(matched_report.SIX_STACKS, matched_report.PROVIDERS, (1, 2, 3))))
-        for row in expanded:
+        experiment = read_json(driver.FACTORIAL / "sessions.json")
+        self.assertEqual([(r["configuration"], r["provider"], r["turn"]) for r in experiment],
+                         list(product(driver.CONFIGURATIONS, matched_report.PROVIDERS, (1, 2, 3))))
+        for row in expanded + experiment:
             with self.subTest(session=row["session"]):
-                folder = driver.DURABLE / row["session"]
+                base = driver.FACTORIAL if "configuration" in row else driver.DURABLE
+                folder = base / row["session"]
                 if row["native"] == "passed":
-                    effects = read_json(driver.DURABLE / row["nativePath"])["cases"]
+                    path = driver.DURABLE / row["nativePath"] if "nativePath" in row else folder / "native.json"
+                    effects = read_json(path)["cases"]
                     self.assertEqual(effects["fulfillment"]["inventoryChanges"], [[5, 2, 1]])
                     changes = effects["compensation"]["inventoryChanges"]
                     self.assertEqual([change[:2] for change in changes], [[5, 2], [2, 5]])
