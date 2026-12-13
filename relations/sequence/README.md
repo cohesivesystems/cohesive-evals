@@ -14,7 +14,7 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 
 ## Materialized Load Search
 
-Review the [proposed tasks and obligations](materialized-view/README.md) for a separate
+See the [references, qualification results and obligations](materialized-view/README.md) for a separate
 PostgreSQL and MongoDB workload. It starts from a small source schema and has its own
 [SDK pin](materialized-view/sdk/README.md). The ordered sequence above still depends on
 [SDK PR #651](https://github.com/cohesivesystems/cohesive/pull/651).

@@ -1,8 +1,50 @@
-# Materialized Load Search · obligations for review
+# Materialized Load Search
 
 [COH-166](https://linear.app/cohesive-ari/issue/COH-166) asks how much code an application must own to keep a search document current across two stores. Start with three entities. The first extension tests the cost of adding another dependency after recovery already works.
 
 **Example.** A dispatcher renames a Facility used by five Loads. With a page size of two, all five documents must change, including the last one. An unrelated Load must stay untouched. If one Load visits that Facility twice, both Stops must change in the same document.
+
+## Reference qualification
+
+Both references passed all 15 obligations on PostgreSQL 17 and MongoDB 8. All 12 seeded defects failed their intended checks. Each pair produced the same set of additional failures. The [recorded results](qualified.json) include every stage, input fingerprints and image IDs.
+
+The [conventional implementation](references/Conventional.cs) uses keyset pagination, a batched Stop query, a MongoDB lookup and a left join for Carriers. Indexed source queries find the owners of changed Facilities and Carriers. The application stores documents and a generation cursor in PostgreSQL. A page and its cursor commit together. One transaction switches publication and removes the old generation.
+
+The [Cohesive implementation](references/Cohesive.cs) declares the traversal paths and binds bounded readers. The PostgreSQL adapter maintains the reverse index, pages, generations and transactions. The application sorts the nested collection when constructing the stored DTO because the [pinned SDK](sdk/README.md) lacks child ordering on this path.
+
+Both implement the [same contract](Contract.cs). The stage selects cumulative C# compilation symbols, so each checkpoint builds independently from one source file per condition. At stage 5 the conventional implementation begins persisting progress between pages. Cohesive supplies that behavior from the first backfill. Both use the source indexes in the shared fixture. The conventional reference assumes serialized delivery and no writes during a rebuild, as specified below.
+
+### Reproduce
+
+Use Python 3.11 or later, .NET SDK 10 and Docker. From this directory run the following commands with a new output path.
+
+```sh
+docker pull postgres:17.10-alpine3.24
+docker pull mongo:8.0
+python3 qualify.py /tmp/load-search-qualification
+```
+
+Add `--stage 5` for just the recovery checkpoint, including its earlier checks. The [runner](qualify.py) verifies the SDK manifest, restores with the two condition-specific lockfiles and uses NuGet.org for uncached dependencies. It starts disposable services on loopback. Each build runs in its own database. The output contains per-case source copies, build and execution logs, observations and a final report. A failed qualification writes failure.json. Setup, compiler, runtime and unsupported instrumentation failures cannot earn mutation credit.
+
+### What the scorer observes
+
+* The [fixture](scorer/Fixture.cs) computes the expected projection from its own records. The [scorer](scorer/Program.cs) compares the complete published key set, persisted JSON and public reads. The [change cases](scorer/Cases.cs) also backfill a second view and compare both against the same independent projection.
+* [Driver probes](scorer/Probe.cs) observe Npgsql command parameters and MongoDB find filters. A PostgreSQL trigger records committed root writes and injects a storage exception on a selected root. A fresh process reads with the source tables hidden and MongoDB unavailable. A separate restart test delivers Facility renames through new connections.
+* After an owner disappears, a stale Stop event can cause a point lookup of that missing owner. It cannot recreate a document or write unrelated roots. The initial scorer required zero lookups in this case. The conventional reference exposed this overly strict expectation during development.
+* Instrumentation covers the two reference schemas, their SQL patterns and MongoDB key filters. Other storage layouts and query strategies require an observation adapter before grading. The current runner executes trusted references and mutations in process with the scorer. Agent submissions require isolation and removal of future stages and private checks.
+
+### Matched defects
+
+The [seed changes](scorer/defects.py) apply only to temporary source copies. Qualification requires each target to fail and records every additional failure in the [report](qualified.json). In the Cohesive fan-out defect, the seed truncates the persisted reverse lookup to one page because the cursor lives inside the SDK. The checkpoint defect advances the cursor from the source reader before the SDK writes the page.
+
+| Stage | Seed | Target |
+| --- | --- | --- |
+| 1 | Limit the Stop query to a single row | MV-02 |
+| 2 | Omit Stops with missing Facilities | MV-04 |
+| 3 | Ignore the previous owner of a moved Stop | MV-07 |
+| 4 | Refresh only the first page of owners | MV-09 |
+| 5 | Record progress before committing a page | MV-12 |
+| 6 | Ignore Carrier renames | MV-15 |
 
 ## Shared task contract
 
@@ -68,7 +110,7 @@ Resume a failed backfill safely and replace an existing view without exposing a 
 
 ### 6. Add a second shared dependency
 
-Add optional CarrierId on Load and a PostgreSQL Carrier(Id, Name) table. Include nullable CarrierName in the document on backfill and incremental refresh. This is the proposed change-locality probe before scaling to a dozen entities.
+Add optional CarrierId on Load and a PostgreSQL Carrier(Id, Name) table. Include nullable CarrierName in the document on backfill and incremental refresh. This is the change-locality probe before scaling to a dozen entities.
 
 | ID | Required observation |
 | --- | --- |
