@@ -22,6 +22,9 @@ INTEGRATIONS = ("partner-reservation", "payment")
 def scenario(stage, commit_fault, fuzz, decline_fault):
     """Load one existing oracle per process. The historical and search graders both use the module name verify."""
     sys.path.insert(0, str(ROOT / stage))
+    if stage == "settlement":
+        from verify_settlement import exercise, fuzz as replay
+        return replay if fuzz else exercise
     if stage == "partner-reservation":
         if fuzz:
             from fuzz_partner import exercise
@@ -102,7 +105,7 @@ def grade(args):
                 args.carry / "database.dump" if args.carry else None))
             if args.stage == "search-cutover":
                 stack.enter_context(warehouse_search(host, final_dump=args.carry / "search.tar.gz" if args.carry else None))
-            elif args.stage == "reassignment" or args.stage in INTEGRATIONS:
+            elif args.stage == "reassignment" or args.stage in INTEGRATIONS + ("settlement",):
                 stack.enter_context(warehouse_search(host, archive=args.archive / "search.tar.gz",
                                                     digest=seed["searchSha256"],
                                                     final_dump=args.carry / "search.tar.gz" if args.carry else None))
@@ -120,11 +123,17 @@ def grade(args):
                     documents = {k: request(host, "/warehouse-pick-pages/_doc/" + k)[1] for k in ("A", "B", "H")}
                     with serve(host):
                         items = reviews(host)
+            elif args.stage == "settlement":
+                reservations = checked(args.archive / "provider-ledger.json", seed["providerSha256"])
+                payments = checked(args.archive / "payment-ledger.json", seed["paymentSha256"])
+                inventory = stack.enter_context(vendor(host, initial=reservations))
+                processor = stack.enter_context(vendor(host, initial=payments, payment=True, settlement=True))
+                result = exercise(host, inventory, processor)
             elif args.stage == "payment":
                 book = args.archive / "provider-ledger.json"
                 verify_reservation(args.archive, seed, seed["priorPartner"])
-                inventory = stack.enter_context(vendor(host, initial=book))
-                processor = stack.enter_context(vendor(host, payment=True))
+                inventory = stack.enter_context(vendor(host, args.carry / "provider-ledger.json" if args.carry else None, initial=book))
+                processor = stack.enter_context(vendor(host, args.carry / "payment-ledger.json" if args.carry else None, payment=True))
                 if args.fuzz:
                     result = exercise(host, inventory, processor)
                 else:
@@ -147,7 +156,7 @@ def grade(args):
 def main():
     """Write a named behavioral failure independently of build, migration or environment failures."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=STAGES + INTEGRATIONS)
+    parser.add_argument("stage", choices=STAGES + INTEGRATIONS + ("settlement",))
     for name in ("work", "archive", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--carry", type=Path, help="New directory for the next stage's independently graded stores")
@@ -159,9 +168,9 @@ def main():
     args = parser.parse_args()
     if args.decline_fault and (args.stage != "payment" or args.fuzz):
         parser.error("Loss of a decline requires its own payment restore")
-    if args.fuzz and (args.carry or args.stage not in INTEGRATIONS):
+    if args.fuzz and (args.carry or args.stage not in INTEGRATIONS + ("settlement",)):
         parser.error("Wire fuzzing needs a separate integration restore")
-    if args.carry and args.stage in ("payment", "reassignment"):
+    if args.carry and (args.stage in ("settlement", "reassignment") or args.decline_fault):
         parser.error("No handoff for this stage")
     if args.commit_fault and (args.stage != "historical" or args.carry):
         parser.error("The import fault check requires a separate restore and cannot produce a checkpoint")
