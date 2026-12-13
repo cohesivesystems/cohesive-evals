@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
-from compare_hot import BATCH, PROVIDER, WARM, checked_hosts, partition_scans, report, schedule
+from cohesive_evals.order_details.experiments import PROVIDER
+from cohesive_evals.order_details.fixture import expanded_counts
+from cohesive_evals.order_details.prepared import checked_hosts, partition_scans, report
+from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
 
 HERE = Path(__file__).resolve().parent
 PARTITION = HERE.parent / "partition"
@@ -79,14 +82,15 @@ class ArchivedComparison(unittest.TestCase):
         out = PARTITION / "native"
         self.assertEqual(report(out), read_json(out / "summary.json"))
         sdk = read_json(out / "sdk.json")
+        # These digests identify the retired patches at eval commit 1a820607.
         previous = read_json(HERE / "native/sdk.json")
         self.assertEqual(
             sdk,
             {
                 **previous,
                 "experiment": "partition",
-                "schemaPatchSha256": sha(PARTITION / "schema.patch"),
-                "planPatchSha256": sha(PARTITION / "plan.patch"),
+                "schemaPatchSha256": "b34e6af1239c75f99859b3709b998ddaa5017ffb599d0331645843a078a3fdb7",
+                "planPatchSha256": "61fb268a4ac07cc95b2fd323aaf007a21cb02c137a77d15a67189993d8fa47e2",
             },
         )
         self.assertEqual(
@@ -116,7 +120,10 @@ class ArchivedComparison(unittest.TestCase):
                 scans = partition_scans(read_json(out / trial / "plans.json"))
                 self.assertEqual(scans["conventional"]["Index Name"], "orders_pkey")
                 self.assertEqual(scans["decode"]["Node Type"], "Seq Scan")
-                self.assertEqual(scans["decode"]["Rows Removed by Filter"], 4102)
+                self.assertEqual(
+                    scans["decode"]["Rows Removed by Filter"],
+                    expanded_counts()["parents"],
+                )
                 self.assertEqual(scans["direct"]["Index Name"], "cohesive_orders_pkey")
                 self.assertEqual(scans["decode"]["Shared Hit Blocks"], 31)
                 self.assertEqual(scans["direct"]["Shared Hit Blocks"], 3)
@@ -144,7 +151,10 @@ class ArchivedComparison(unittest.TestCase):
 
         sdk = read_json(native / "sdk.json")
         self.assertEqual(sdk, read_json(validation / "sdk.json"))
-        self.assertEqual(sdk["orderingPatchSha256"], sha(HERE / "fusion.patch"))
+        self.assertEqual(
+            sdk["orderingPatchSha256"],
+            "128e3b9d53156355b8b07d17cfdd275dd3f9e257b01568194cc995ec88404997",
+        )
         self.assertEqual(
             read_json(native / "boundaries/checked.json")["observations"],
             read_json(validation / "boundaries/checked.json")["observations"],
@@ -168,7 +178,8 @@ class ArchivedComparison(unittest.TestCase):
                     self.assertEqual([before["sql"]], captured["initial"]["statements"])
                     self.assertEqual(before["types"], captured["before"]["types"])
                     executions = sum(
-                        host["after"][kind] - before[kind] for kind in ("generic", "custom")
+                        host["after"][kind] - before[kind]
+                        for kind in ("generic", "custom")
                     )
                     self.assertEqual(executions, 10_800)
                     timed += executions

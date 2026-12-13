@@ -5,10 +5,15 @@ import shutil
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, sha
+from cohesive_evals.order_details.fixture import (
+    CHUNK_COUNT,
+    COUNTS,
+    application,
+    check,
+    fixture,
+    guard_limits,
+)
 from cohesive_evals.runtime import run
-
-from probe import application, fixture
-from runprobe import COUNTS, check
 
 
 def verify(work, engine):
@@ -16,10 +21,14 @@ def verify(work, engine):
     output = work / "guard"
     output.mkdir()
     folder = output / "service"
-    shutil.copytree(
-        work / "conditions/direct", folder, ignore=shutil.ignore_patterns("bin", "obj")
+    conditions = work / "conditions"
+    candidate = (
+        conditions / "c_collation"
+        if (conditions / "c_collation").exists()
+        else conditions / "direct"
     )
-    run("git", "apply", work / "guard.patch", cwd=folder)
+    shutil.copytree(candidate, folder, ignore=shutil.ignore_patterns("bin", "obj"))
+    run("git", "apply", "--recount", work / "guard.patch", cwd=folder)
     run(
         "dotnet",
         "build",
@@ -32,11 +41,9 @@ def verify(work, engine):
         "-p:UseSharedCompilation=false",
         cwd=folder,
     )
-    counts = (
-        {**COUNTS, "chunks": 1025}
-        if (work / "conditions/flat").exists() or (work / "conditions/decode").exists()
-        else COUNTS
-    )
+    counts = dict(COUNTS)
+    if any((conditions / name).is_dir() for name in ("flat", "decode", "c_collation")):
+        counts["chunks"] = CHUNK_COUNT
     seed, expected = fixture(counts)
     seed_path = output / "seed.json"
     dump(seed_path, seed)
@@ -45,7 +52,7 @@ def verify(work, engine):
         "src/Fulfillment.Application/bin/Release/net10.0/Cohesive.Adapters.Postgres.dll"
     )
     digest = sha(folder / library)
-    if digest != sha(work / "conditions/direct" / library):
+    if digest != sha(candidate / library):
         raise ValueError("Guarded application uses a different PostgreSQL adapter")
     with application(folder, host, seed_path, engine, False) as (conn, _, version):
         check(conn, expected, {})
@@ -61,8 +68,7 @@ def verify(work, engine):
             "database": version,
             "adapterSha256": digest,
             "noFallback": list(expected),
-            "transaction": {"rows": 8, "bytes": 344},
-            "rejectedLimits": {"rows": 7, "bytes": 343},
+            **guard_limits(),
         },
     )
 

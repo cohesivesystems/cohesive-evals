@@ -36,11 +36,11 @@ See the [summary](evidence/summary.json) and [first](evidence/first/prepared.jso
 
 ## Reproduce
 
-Run from the evaluation checkout with Python 3.13. Fresh timing also requires .NET 10, Node and the development SDK at `COHESIVE_SDK`.
+Run from the evaluation checkout with Python 3.13. Fresh timing also requires .NET 10, Node and the [published SDK history](../README.md#published-sdk-inputs) at `COHESIVE_SDK`.
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu:$probe/factor:$probe/flatten"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/hot/compare_hot.py" "$probe/hot/evidence" --verify
 
 work=$(mktemp -d)/trial

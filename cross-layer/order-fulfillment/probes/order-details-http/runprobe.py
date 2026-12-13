@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import json
 import platform
 import time
 from contextlib import ExitStack
@@ -10,57 +9,17 @@ from pathlib import Path
 from statistics import mean, median
 
 from cohesive_evals.evidence import dump, sha
+from cohesive_evals.order_details.fixture import (
+    COUNTS,
+    TIMED,
+    application,
+    check,
+    checked,
+    control,
+    fixture,
+    services,
+)
 from cohesive_evals.runtime import capture
-
-from probe import application, control, fixture, request
-
-LABELS = ("conventional", "cohesive", "direct")
-STREAMING = ("conventional", "cohesive", "stream", "direct")
-COUNTS = {
-    "empty": 0,
-    "small": 8,
-    "wide": 512,
-    "random": 512,
-    "unicode": 4,
-    "limit": 1000,
-    "over": 1001,
-}
-TIMED = ("empty", "small", "wide", "random")
-
-
-def services(conditions):
-    """Include the streaming-only control when the experimental copy exists."""
-    if (conditions / "grouped").is_dir():
-        return ("conventional", "flat", "grouped", "decode", "direct")
-    if (conditions / "decode").is_dir():
-        return ("conventional", "decode", "direct")
-    if (conditions / "flat").is_dir():
-        return ("conventional", "cohesive", "flat", "direct")
-    if (conditions.parent / "lowering.json").exists():
-        return ("conventional", "prior", "equality", "limit", "direct")
-    return STREAMING if (conditions / "stream").is_dir() else LABELS
-
-
-def checked(connection, key, reference):
-    """Measure the HTTP request and fully buffered response, excluding equality checks."""
-    before = time.perf_counter_ns()
-    result = request(connection, key)
-    elapsed = time.perf_counter_ns() - before
-    if result != reference:
-        raise ValueError(f"Changed response for {key}, status {result[0]}")
-    return elapsed
-
-
-def check(connection, expected, reference):
-    """Validate each HTTP response against the independently generated hierarchy and across hosts."""
-    for key, target in expected.items():
-        status, body = request(connection, key)
-        if (status, json.loads(body) if body else None) != target:
-            raise ValueError(
-                f"Wrong response for {key}, status {status}, length {len(body)}"
-            )
-        if reference.setdefault(key, (status, body)) != (status, body):
-            raise ValueError(f"Wire mismatch on {key}")
 
 
 def run_probe(conditions, output, engine, prepare):

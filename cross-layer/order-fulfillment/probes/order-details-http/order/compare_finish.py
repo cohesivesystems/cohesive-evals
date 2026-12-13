@@ -8,11 +8,10 @@ from statistics import median
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.fixture import COUNTS, fixture
+from cohesive_evals.order_details.prepared import cases, report
+from cohesive_evals.order_details.sampling import ADAPTER
 from cohesive_evals.runtime import capture, run
-from compare_hot import ADAPTER, cases, report
-
-from probe import fixture
-from runprobe import COUNTS
 
 ORDER = ("decode", "direct", "direct", "decode")
 

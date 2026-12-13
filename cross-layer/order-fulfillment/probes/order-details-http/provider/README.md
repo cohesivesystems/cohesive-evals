@@ -69,7 +69,7 @@ Run from the evaluation checkout with Python 3.13, .NET 10, Node and the [develo
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu:$probe/factor"
+export PYTHONPATH="$PWD"
 for trial in first second; do
   python3.13 -B "$probe/factor/compare_factor.py" "$probe/provider/evidence/$trial" --verify
 done

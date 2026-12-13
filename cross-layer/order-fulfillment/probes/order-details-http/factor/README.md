@@ -31,7 +31,7 @@ The decoder checks array lengths and counts logical source rows before deduplica
 
 For 512 children with auto-prepare, factoring saved 14,164 result bytes (34.6%), 17.8 KiB of managed allocations (13.0%) and 221 µs of application CPU (24.7%) relative to flat JSON. HTTP latency increased 66.9%. With eight children it saved only 59 result bytes and increased prepared HTTP latency by 22 µs.
 
-The [separate replay](factor_plans.py) matched the measured SQL and bindings, warmed the prepared statements, then captured one example plan and 24 EXPLAIN ANALYZE executions per reader with node timing off. Both plans used the order index and the same joins. Factoring added a window, a 512-row sort, aggregation and a final sort of one row. Median database execution grew from 229 to 605 µs. The increase is close to the observed 371 µs HTTP penalty. Replay excludes wire transfer and uses separate processes, so the two deltas cannot be equated exactly.
+The [separate replay](../../../../../cohesive_evals/order_details/factor_plans.py) matched the measured SQL and bindings, warmed the prepared statements, then captured one example plan and 24 EXPLAIN ANALYZE executions per reader with node timing off. Both plans used the order index and the same joins. Factoring added a window, a 512-row sort, aggregation and a final sort of one row. Median database execution grew from 229 to 605 µs. The increase is close to the observed 371 µs HTTP penalty. Replay excludes wire transfer and uses separate processes, so the two deltas cannot be equated exactly.
 
 A promising next experiment is to use declared keys and join cardinality to prove that the filtered order determines its status. This could allow a single parent lookup and a separate child projection within one statement, removing the grouping sort. Retain the flat plan when that dependency cannot be established.
 
@@ -53,7 +53,7 @@ From the evaluation checkout with Python 3.13, Node, .NET 10 and the [developmen
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/factor/compare_factor.py" "$probe/factor/evidence" --verify
 work=$(mktemp -d)/trial
 python3.13 -B "$probe/prepare.py" "$work" --factor --sdk "$COHESIVE_SDK"

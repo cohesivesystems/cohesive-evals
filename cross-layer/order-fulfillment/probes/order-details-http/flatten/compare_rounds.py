@@ -2,22 +2,12 @@
 
 import argparse
 from pathlib import Path
-from statistics import median
 
 from cohesive_evals.evidence import dump, read_json
-from compare_factor import KEYS, PROVIDER, report
-
-TRIALS = ("first", "second", "third")
-
-
-def compare(batches, baseline):
-    """Return the median ratio of paired batch medians and the number of faster batches."""
-    ratios = [new / old for new, old in zip(batches, baseline, strict=True)]
-    return {
-        "pairedRatio": median(ratios),
-        "faster": sum(r < 1 for r in ratios),
-        "pairs": len(ratios),
-    }
+from cohesive_evals.order_details.experiments import PROVIDER
+from cohesive_evals.order_details.factor import report
+from cohesive_evals.order_details.sampling import KEYS
+from cohesive_evals.paired import TRIALS, batch_medians, paired_summary
 
 
 def summarize_trials(root):
@@ -51,21 +41,15 @@ def summarize_trials(root):
                 cases = observations.setdefault(mode, {}).setdefault(key, {})
                 for label in PROVIDER:
                     times = cases.setdefault(label, [])
-                    times.extend(
-                        median(s["ns"]) / 1000
-                        for s in data["samples"]
-                        if s["label"] == label and s["key"] == key
-                    )
+                    times.extend(batch_medians(data["samples"], label, key))
     result = {"sqlBytes": sql_bytes}
     for mode, sizes in observations.items():
         result[mode] = {
-            key: {
-                "medianBatchUs": {
-                    label: median(values) for label, values in batches.items()
-                },
-                "vsNested": compare(batches["direct"], batches["decode"]),
-                "vsConventional": compare(batches["direct"], batches["conventional"]),
-            }
+            key: paired_summary(
+                batches,
+                "direct",
+                {"vsNested": "decode", "vsConventional": "conventional"},
+            )
             for key, batches in sizes.items()
         }
     return result

@@ -5,9 +5,9 @@ from pathlib import Path
 from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json
-from measure import KEYS, run
-
-from runprobe import COUNTS, LABELS, TIMED
+from cohesive_evals.order_details.fixture import COUNTS, LABELS, TIMED, expanded_counts
+from cohesive_evals.order_details.indexed import KEYS, run
+from cohesive_evals.paired import batch_medians, compare
 
 
 def validate_controls(root, trial):
@@ -19,8 +19,7 @@ def validate_controls(root, trial):
     for host in hosts.values():
         if (
             host["version"] != direct["version"]
-            or host["layout"]["reservations"] != 35805
-            or host["layout"]["parents"] != 4102
+            or any(host["layout"][k] != v for k, v in expanded_counts().items())
             or host["trace"]["executes"] != 1
         ):
             raise ValueError("Unexpected database or query")
@@ -82,22 +81,12 @@ def report(root):
                         or "reservations_by_order" not in str(plan)
                     ):
                         raise ValueError("Unexpected plan")
-                    batches = [
-                        s["ns"]
-                        for s in block["samples"]
-                        if s["key"] == key and s["label"] == label
-                    ]
-                    if len(batches) != 6 or any(
-                        len(batch) != 30 or min(batch) <= 0 for batch in batches
-                    ):
-                        raise ValueError("Unexpected batch sizes")
-                    times[label].extend(median(b) / 1000 for b in batches)
+                    times[label].extend(
+                        batch_medians(block["samples"], label, key, batches=6, count=30)
+                    )
             result[mode][key] = {
                 "microseconds": {k: mean(v) for k, v in times.items()},
-                "winsAgainstDto": sum(
-                    a < b
-                    for a, b in zip(times["direct"], times["cohesive"], strict=True)
-                ),
+                "winsAgainstDto": compare(times["direct"], times["cohesive"])["faster"],
             }
     return result
 

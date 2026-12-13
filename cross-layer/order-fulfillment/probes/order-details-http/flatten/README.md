@@ -48,7 +48,7 @@ Use Python 3.13 from the evaluation checkout. Collection also needs .NET 10, Nod
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu:$probe/factor"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/flatten/compare_rounds.py" "$probe/flatten/evidence" --verify
 
 work=$(mktemp -d)/trial

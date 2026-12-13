@@ -46,7 +46,7 @@ Use the development SDK identified by the [build manifest](evidence/steady/sdk.j
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/indexes:$probe/sql"
+export PYTHONPATH="$PWD"
 for trial in study typed steady; do
   python3.13 -B "$probe/json/compare_json.py" --verify "$probe/json/evidence/$trial"
 done

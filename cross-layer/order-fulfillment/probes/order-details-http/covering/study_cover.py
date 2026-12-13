@@ -9,13 +9,18 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json
-from measure import KEYS, LABELS, open_hosts
-from plans import explain
-from profile_readers import WARM, batch, counters
-from summary_cpu import summarize
-
-from probe import control, plan_nodes
-from runprobe import COUNTS, check, checked
+from cohesive_evals.order_details.fixture import (
+    COUNTS,
+    check,
+    checked,
+    control,
+    expanded_counts,
+    plan_nodes,
+)
+from cohesive_evals.order_details.indexed import KEYS, LABELS, open_hosts
+from cohesive_evals.order_details.plans import explain
+from cohesive_evals.order_details.sampling import WARM, batch, counters
+from cohesive_evals.paired import summarize
 
 SIZE = 150
 STATES = ("vacuum", "churn")
@@ -131,7 +136,9 @@ def scan_metrics(explanation, table, key, prepared):
         raise ValueError("Unexpected query cardinality")
     if prepared and explanation["generic"] < 1:
         raise ValueError("Expected a warmed generic statement")
-    if not any(n.get("Index Name") == "reservations_by_order" for n in plan_nodes(scan)):
+    if not any(
+        n.get("Index Name") == "reservations_by_order" for n in plan_nodes(scan)
+    ):
         raise ValueError("Reservation index unused")
     return {
         "scan": scan["Node Type"],
@@ -163,7 +170,7 @@ def verify_trial(data, base, reverse, prepared):
         )
         ddl = f"CREATE INDEX reservations_by_order ON public.{table} USING btree (order_id)"
         if (
-            host["layout"] != {"ddl": ddl, "reservations": 35805, "parents": 4102}
+            host["layout"] != {"ddl": ddl, **expanded_counts()}
             or host["trace"]["executes"] != 1
             or not host["binaries"]
         ):

@@ -46,7 +46,7 @@ At 512 children, compact ordering used less application CPU than the previous re
 
 The [launcher](run_native.py) used three fresh sets of .NET 10 Kestrel services. Each service had its own disposable PostgreSQL 17.10 container, a one-connection pool and a persistent HTTP/1.1 client on loopback. Npgsql auto-prepare used 32 slots and a threshold of 12. The [fixture](../indexes/layout.mjs) contained 35,805 shuffled reservations across 4,102 distinct order IDs, with a plain B-tree on `order_id` and fresh statistics.
 
-**Startup and warmup were excluded.** Each service passed the independent fixture checks and warmed for 3,000 requests before sampling. Each trial rotated and reversed the three readers over 12 rounds, with 300 serial GETs per batch for each case and reader. The timer stopped after the full response body arrived. The [client](../runprobe.py) checked every status and body byte against a shared reference validated against independently constructed objects. All 97,200 timed responses matched. This measures a single client on a warm service. It does not establish cold-start cost or concurrent throughput.
+**Startup and warmup were excluded.** Each service passed the independent fixture checks and warmed for 3,000 requests before sampling. Each trial rotated and reversed the three readers over 12 rounds, with 300 serial GETs per batch for each case and reader. The timer stopped after the full response body arrived. The [client](../../../../../cohesive_evals/order_details/fixture.py) checked every status and body byte against a shared reference validated against independently constructed objects. All 97,200 timed responses matched. This measures a single client on a warm service. It does not establish cold-start cost or concurrent throughput.
 
 The [guard](native/guard/checked.json) checked a transaction at eight rows and 344 bytes, rejected budgets of seven rows or 343 bytes, and exercised the compiled path through 1,025 children without generic fallback. All readers served identical 1,000,000-byte responses for Details and Availability and returned HTTP 422 one byte over. The [boundary hashes](native/boundaries/checked.json) matched the earlier PGlite run.
 
@@ -54,7 +54,7 @@ The [guard](native/guard/checked.json) checked a transaction at eight rows and 3
 
 **Environment.** Apple M5 Max, 18 CPUs, 128 GiB RAM, arm64 macOS 27.2.1. Docker Desktop 4.97.0, Engine 29.9.2, Linux arm64 VM with 18 CPUs and 7.75 GiB RAM. The inspected `postgres:17.10-alpine3.24` image ID was `sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193`. SDK 10.0.402, .NET runtime 10.0.13, Release, Npgsql 10.0.3, Python 3.13.12 and Node 26.3.1. The database ran inside Docker Desktop while the services and HTTP client ran on macOS.
 
-**Source and evidence.** The [SDK manifest](native/sdk.json) records revision `dd90c20983d7` plus local changes and matches the PGlite validation inputs. Reproduction requires those changes. Preparation reversed [the ordering patch](fusion.patch) in a scratch copy for `decode`. The [adapter hashes](native/readers.json) distinguish the two builds. All other application DLLs matched between them. See the [summary](native/summary.json) and raw [first](native/first/prepared.json), [second](native/second/prepared.json) and [third](native/third/prepared.json) trials.
+**Source and evidence.** The [SDK manifest](native/sdk.json) records revision `dd90c20983d7` plus local changes and matches the PGlite validation inputs. That archive used a local ordering patch. Fresh trials export the two published SDK commits described in the [ordering report](README.md#reproduce). The [adapter hashes](native/readers.json) distinguish the two builds. All other application DLLs matched between them. See the [summary](native/summary.json) and raw [first](native/first/prepared.json), [second](native/second/prepared.json) and [third](native/third/prepared.json) trials.
 
 The [earlier failed attempt](native-attempt.json) stopped at Docker image inspection. A separate local bootstrap failed on a System V shared memory request. Both were setup failures and contributed no samples.
 
@@ -76,7 +76,7 @@ The [archive test](test_prepared.py) checks the inspected image ID, workload tot
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu:$probe/factor:$probe/flatten:$probe/hot"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/hot/compare_hot.py" "$probe/order/native" --engine native --verify
 python3.13 -B "$probe/hot/compare_hot.py" "$probe/order/validation" --engine pglite --verify
 python3.13 -B "$probe/order/test_prepared.py"
@@ -84,7 +84,7 @@ python3.13 -B "$probe/order/test_prepared.py"
 
 ## Run the native comparison
 
-On a host with Docker access, the local `postgres:17.10-alpine3.24` image, Python 3.13, Node, .NET 10 and the matching development SDK checkout, start in the evaluation repository. Pass the SDK checkout as `COHESIVE_SDK`.
+On a host with Docker access, the local `postgres:17.10-alpine3.24` image, Python 3.13, Node, .NET 10 and the [published SDK history](../README.md#published-sdk-inputs), start in the evaluation repository. Pass the SDK checkout as `COHESIVE_SDK`.
 
 ```sh
 probe=cross-layer/order-fulfillment/probes/order-details-http

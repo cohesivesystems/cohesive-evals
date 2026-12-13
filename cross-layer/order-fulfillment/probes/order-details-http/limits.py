@@ -7,9 +7,7 @@ import runpy
 from pathlib import Path
 
 from cohesive_evals.evidence import dump
-
-from probe import application
-from runprobe import services
+from cohesive_evals.order_details.fixture import application, services
 
 
 def verify(conditions, output, engine):

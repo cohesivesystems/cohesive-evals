@@ -6,8 +6,8 @@ from pathlib import Path
 from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json, sha
-
-from runprobe import COUNTS, LABELS, STREAMING, TIMED
+from cohesive_evals.order_details.fixture import COUNTS, LABELS, STREAMING, TIMED
+from cohesive_evals.paired import compare
 
 
 def schedule(arms):
@@ -175,9 +175,7 @@ def summarize(root):
             }
             avg = {label: mean(t) for label, t in times.items()}
             wins = {
-                label: sum(
-                    a < b for a, b in zip(times["direct"], times[label], strict=True)
-                )
+                label: compare(times["direct"], times[label])["faster"]
                 for label in reversed(arms[:-1])
             }
             results[mode][key] = {
@@ -193,12 +191,9 @@ def summarize(root):
                         * (1 - avg["stream"] / avg["cohesive"]),
                         "fusionReductionPercent": 100
                         * (1 - avg["direct"] / avg["stream"]),
-                        "streamWinsOverBuffered": sum(
-                            a < b
-                            for a, b in zip(
-                                times["stream"], times["cohesive"], strict=True
-                            )
-                        ),
+                        "streamWinsOverBuffered": compare(
+                            times["stream"], times["cohesive"]
+                        )["faster"],
                     }
                 )
                 if commands:

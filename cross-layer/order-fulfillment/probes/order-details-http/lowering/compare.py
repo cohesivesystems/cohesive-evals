@@ -2,12 +2,17 @@
 
 import argparse
 from pathlib import Path
-from statistics import mean, median
+from statistics import mean
 
 from cohesive_evals.evidence import dump, read_json
-from measure import KEYS, run
-
-from runprobe import COUNTS, services
+from cohesive_evals.order_details.fixture import (
+    COUNTS,
+    expanded_counts,
+    guard_limits,
+    services,
+)
+from cohesive_evals.order_details.indexed import KEYS, run
+from cohesive_evals.paired import batch_medians
 
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
 
@@ -27,10 +32,8 @@ def verify_hosts(root, hosts):
     ):
         raise ValueError("Missing adapter variants")
     for label, host in hosts.items():
-        if (
-            host["version"] != prior["version"]
-            or host["layout"]["reservations"] != 35805
-            or host["layout"]["parents"] != 4102
+        if host["version"] != prior["version"] or any(
+            host["layout"][k] != v for k, v in expanded_counts().items()
         ):
             raise ValueError("Mismatched fixtures")
         if label == "conventional":
@@ -67,8 +70,8 @@ def report(root):
     boundaries = read_json(root / "boundaries/checked.json")
     if (
         guard["adapterSha256"] != baseline["hosts"]["direct"]["binaries"][ADAPTER]
-        or guard["transaction"] != {"rows": 8, "bytes": 344}
-        or guard["rejectedLimits"] != {"rows": 7, "bytes": 343}
+        or guard["transaction"] != guard_limits()["transaction"]
+        or guard["rejectedLimits"] != guard_limits()["rejectedLimits"]
         or set(guard["noFallback"]) != {"missing", *COUNTS}
         or boundaries["labels"] != list(labels)
     ):
@@ -99,16 +102,11 @@ def report(root):
                         or "reservations_by_order" not in str(plan["Plan"])
                     ):
                         raise ValueError(f"Unexpected plan for {label} {key}")
-                    batches = [
-                        s["ns"]
-                        for s in block["samples"]
-                        if s["key"] == key and s["label"] == label
-                    ]
-                    if len(batches) != 10 or any(
-                        len(b) != 30 or min(b) <= 0 for b in batches
-                    ):
-                        raise ValueError("Incomplete samples")
-                    times.extend(median(b) / 1000 for b in batches)
+                    times.extend(
+                        batch_medians(
+                            block["samples"], label, key, batches=10, count=30
+                        )
+                    )
                 row[label] = mean(times)
             rows[key] = row
         result[mode] = rows

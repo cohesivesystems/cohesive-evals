@@ -46,17 +46,17 @@ Each host warmed for 3,000 requests. Twelve rounds per trial rotated and reverse
 
 The [isolated measurement](Finish/Program.cs) loads the service's projection and timed adapter DLL, populates the accumulator before starting the clock, and measures only `TryFinish`. This includes ordering, duplicate handling, parent construction and Web JSON writing. It excludes SQL, transport, row decoding and the initial accumulation. Each result is checked byte for byte against independently sorted System.Text.Json output outside the timed interval. Four fresh processes run in baseline, candidate, candidate, baseline order. For each case and process, 24 warmup batches precede 12 timed batches of 300 operations. We report the median batch mean per process, then compare the two process medians per implementation.
 
-In the [raw HTTP evidence](evidence/summary.json), `decode` denotes the original comparison sort and `direct` denotes compact ordering. The [isolated results](evidence/finish-summary.json) use the same labels. The [patch](fusion.patch) contains the candidate and its regression tests.
+In the [raw HTTP evidence](evidence/summary.json), `decode` denotes the original comparison sort and `direct` denotes compact ordering. The [isolated results](evidence/finish-summary.json) use the same labels. The [ordering commit](https://github.com/cohesivesystems/cohesive/commit/dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8) contains the candidate and its regression tests.
 
 ## Reproduce
 
-The timed run applied the patch to a disposable SDK copy before integration. The current replay starts with the integrated SDK and reverses the same patch in a separate copy to build the baseline. Both builds leave the SDK checkout unchanged.
+The original timed run used a disposable SDK patch. Fresh comparisons export the [tuple baseline](https://github.com/cohesivesystems/cohesive/commit/514bf0b827d58740b1dc368d51e3ada4c1b4a0fe) and compact ordering commit into independent build directories.
 
-Run from the evaluation checkout with Python 3.13. For fresh measurements, supply .NET 10, Node and the development SDK checkout at `COHESIVE_SDK`.
+Run from the evaluation checkout with Python 3.13. For fresh measurements, supply .NET 10, Node and [the published SDK history](../README.md#published-sdk-inputs) at `COHESIVE_SDK`.
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/cpu:$probe/factor:$probe/flatten:$probe/hot"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/order/compare_finish.py" "$probe/order/evidence" --verify
 
 work=$(mktemp -d)/trial

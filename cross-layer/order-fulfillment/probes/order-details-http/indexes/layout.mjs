@@ -1,4 +1,6 @@
 // Operates only on the two disposable Order Details schemas.
+import {backgroundOrders} from "./fixture.mjs"
+
 export async function layout(db, command) {
   const conventional = (await db.query("SELECT to_regclass('public.reservations') IS NOT NULL AS found")).rows[0].found
   const orders = conventional ? 'orders' : 'cohesive_orders'
@@ -14,11 +16,11 @@ export async function layout(db, command) {
     await db.exec(`
       INSERT INTO ${orders}
       SELECT (jsonb_populate_record(o,jsonb_build_object('${orderKey}','bg-'||i))).*
-      FROM ${orders} o CROSS JOIN generate_series(1,4096) i WHERE o.${orderKey}='small';
+      FROM ${orders} o CROSS JOIN generate_series(1,${backgroundOrders}) i WHERE o.${orderKey}='small';
       CREATE TEMP TABLE expanded AS SELECT * FROM ${children};
       INSERT INTO expanded
       SELECT (jsonb_populate_record(r,jsonb_build_object('${childKey}','bg-'||i||'-'||r.${childKey},'order_id','bg-'||i))).*
-      FROM ${children} r CROSS JOIN generate_series(1,4096) i WHERE r.order_id='small';
+      FROM ${children} r CROSS JOIN generate_series(1,${backgroundOrders}) i WHERE r.order_id='small';
       TRUNCATE ${children};
       INSERT INTO ${children} SELECT * FROM expanded ORDER BY md5(${childKey});
       DROP TABLE expanded;

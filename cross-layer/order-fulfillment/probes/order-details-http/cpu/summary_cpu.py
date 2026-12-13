@@ -2,28 +2,11 @@
 
 import argparse
 from pathlib import Path
-from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json
-from profile_readers import BATCH, KEYS, schedule
-
-from runprobe import LABELS
-
-
-def summarize(samples, count):
-    """Return aggregate CPU and allocations per request and mean batch median latency."""
-    if any(
-        len(s["ns"]) != count
-        or min(s["ns"]) <= 0
-        or min(s["ticks"], s["allocated"]) <= 0
-        for s in samples
-    ):
-        raise ValueError("Invalid batch")
-    return {
-        "cpuUs": mean(s["ticks"] for s in samples) / (10 * count),
-        "allocatedBytes": mean(s["allocated"] for s in samples) / count,
-        "meanMedianUs": mean(median(s["ns"]) for s in samples) / 1000,
-    }
+from cohesive_evals.order_details.fixture import LABELS, indexed_layout
+from cohesive_evals.order_details.sampling import BATCH, KEYS, schedule
+from cohesive_evals.paired import summarize
 
 
 def check_hosts(trial, baseline):
@@ -34,12 +17,7 @@ def check_hosts(trial, baseline):
         raise ValueError("Expected identical Cohesive binaries and bindings")
     for label, host in trial["hosts"].items():
         other = baseline["hosts"][label]
-        table = "reservations" if label == "conventional" else "cohesive_reservations"
-        if host["layout"] != {
-            "ddl": f"CREATE INDEX reservations_by_order ON public.{table} USING btree (order_id)",
-            "reservations": 35805,
-            "parents": 4102,
-        }:
+        if host["layout"] != indexed_layout(label):
             raise ValueError("Wrong layout")
         if any(host[k] != other[k] for k in ("seed", "binaries", "version")) or any(
             host[k] != baseline["hosts"]["direct"][k] for k in ("seed", "version")

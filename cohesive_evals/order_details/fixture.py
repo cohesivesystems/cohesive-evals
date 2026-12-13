@@ -6,14 +6,29 @@ import os
 import random
 import selectors
 import subprocess
+import time
 from contextlib import contextmanager
-from pathlib import Path
 from urllib.parse import urlsplit
 
+from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, host, kestrel_url, run
 
 AUTO_PREPARE_MIN_USAGES = 12
+LABELS = ("conventional", "cohesive", "direct")
+STREAMING = ("conventional", "cohesive", "stream", "direct")
+COUNTS = {
+    "empty": 0,
+    "small": 8,
+    "wide": 512,
+    "random": 512,
+    "unicode": 4,
+    "limit": 1000,
+    "over": 1001,
+}
+TIMED = ("empty", "small", "wide", "random")
+BACKGROUND_ORDERS = 4096
+CHUNK_COUNT = 1025
 
 
 def plan_nodes(plan):
@@ -69,7 +84,7 @@ def fixture(counts):
 
 
 @contextmanager
-def database(output, engine):
+def database(output, engine, work):
     """Start the pinned Docker image or the explicitly selected disposable PGlite server."""
     if engine == "native":
         with verification_run(output / "postgres", "order-details", ()) as db:
@@ -85,7 +100,7 @@ def database(output, engine):
         return
     with (output / "pg.log").open("w") as log:
         pg = subprocess.Popen(
-            ["node", Path(__file__).with_name("postgres.mjs")],
+            ["node", work / "postgres.mjs"],
             text=True,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -115,7 +130,13 @@ def application(
         folder
         / "src/Fulfillment.Application/bin/Release/net10.0/Fulfillment.Application.dll"
     )
-    with database(output, engine) as (connection, pg, version, container):
+    # Timed, guarded and allocation hosts sit two levels under the scratch root.
+    with database(output, engine, folder.parents[1]) as (
+        connection,
+        pg,
+        version,
+        container,
+    ):
         env = dict(
             os.environ,
             ConnectionStrings__Orders=connection,
@@ -180,3 +201,77 @@ def request(conn, key):
     conn.request("GET", f"/orders/{key}/details")
     response = conn.getresponse()
     return response.status, response.read()
+
+
+def services(conditions):
+    """Resolve the ordered service labels present in a scratch comparison."""
+    if (conditions / "c_collation").is_dir():
+        return COLLATIONS
+    if (conditions / "grouped").is_dir():
+        return ("conventional", "flat", "grouped", "decode", "direct")
+    if (conditions / "decode").is_dir():
+        return PROVIDER
+    if (conditions / "flat").is_dir():
+        return ("conventional", "cohesive", "flat", "direct")
+    if (conditions.parent / "lowering.json").exists():
+        return ("conventional", "prior", "equality", "limit", "direct")
+    return STREAMING if (conditions / "stream").is_dir() else LABELS
+
+
+def checked(connection, key, reference):
+    """Measure the HTTP request and fully buffered response, excluding equality checks."""
+    before = time.perf_counter_ns()
+    result = request(connection, key)
+    elapsed = time.perf_counter_ns() - before
+    if result != reference:
+        raise ValueError(f"Changed response for {key}, status {result[0]}")
+    return elapsed
+
+
+def check(connection, expected, reference):
+    """Validate each HTTP response against the independently generated hierarchy and across hosts."""
+    for key, target in expected.items():
+        status, body = request(connection, key)
+        if (status, json.loads(body) if body else None) != target:
+            raise ValueError(
+                f"Wrong response for {key}, status {status}, length {len(body)}"
+            )
+        if reference.setdefault(key, (status, body)) != (status, body):
+            raise ValueError(f"Wire mismatch on {key}")
+
+
+def expanded_counts(counts=COUNTS, background=BACKGROUND_ORDERS):
+    """Count child rows and nonempty owners after cloning the small order."""
+    return {
+        "reservations": sum(counts.values()) + background * counts["small"],
+        "parents": sum(size > 0 for size in counts.values()) + background,
+    }
+
+
+def indexed_layout(label):
+    """Return the independently expected plain order index and expanded counts."""
+    table = "reservations" if label == "conventional" else "cohesive_reservations"
+    return {
+        "ddl": f"CREATE INDEX reservations_by_order ON public.{table} USING btree (order_id)",
+        **expanded_counts(),
+    }
+
+
+def guard_limits(counts=COUNTS):
+    """Count wire text, two Int32 values and two presence flags per small row."""
+    _, expected = fixture({"small": counts["small"]})
+    order = expected["small"][1]
+    rows = order["reservations"]
+    size = sum(
+        sum(
+            len(value.encode("utf-8"))
+            for value in (order["id"], order["status"], row["id"], row["sku"])
+        )
+        + 2 * 4
+        + 2
+        for row in rows
+    )
+    return {
+        "transaction": {"rows": len(rows), "bytes": size},
+        "rejectedLimits": {"rows": len(rows) - 1, "bytes": size - 1},
+    }

@@ -33,7 +33,7 @@ From the evaluation checkout, set COHESIVE_SDK to the development checkout with 
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/indexes:$probe/sql"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/lowering/compare.py" --verify "$probe/lowering/evidence"
 work=$(mktemp -d)/trial
 python3.13 -B "$probe/prepare.py" "$work" --lowering --sdk "$COHESIVE_SDK"

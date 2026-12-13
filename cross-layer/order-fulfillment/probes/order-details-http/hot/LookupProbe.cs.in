@@ -1,0 +1,90 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Fulfillment.Application;
+using Npgsql;
+
+// Diagnostic only. Each disposable host has one pooled connection and a serial client.
+sealed class LookupProbe
+{
+    readonly List<(string Sql, string[] Values)> commands = [];
+
+    public NpgsqlDataSource Build(string connection)
+    {
+        var builder = new NpgsqlDataSourceBuilder(connection);
+        builder.ConfigureTracing(options => options.ConfigureCommandEnrichmentCallback((_, command) =>
+        {
+            commands.Add((command.CommandText, command.Parameters.Cast<NpgsqlParameter>()
+                .Select(parameter => parameter.Value switch
+                {
+                    string text => text,
+                    bool flag => flag ? "true" : "false",
+                    _ => throw new InvalidOperationException("Unsupported lookup parameter")
+                }).ToArray()));
+        }));
+        return builder.Build();
+    }
+
+    public async Task<object> Snapshot(IFulfillmentBackend backend, NpgsqlDataSource db)
+    {
+        // Trace just one real lookup before timing. Do not persist parameter values.
+        if (commands.Count == 0)
+        {
+            using var listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Npgsql",
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
+            };
+            ActivitySource.AddActivityListener(listener);
+            await @LOOKUP@;
+        }
+        var lookup = commands.Single();
+        await using var command = db.CreateCommand("""
+            SELECT version(), statement, array_to_string(parameter_types, ','),
+                   generic_plans, custom_plans
+            FROM pg_prepared_statements
+            WHERE statement = $1 AND NOT from_sql
+            """);
+        command.Parameters.AddWithValue(lookup.Sql);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) throw new InvalidOperationException("Missing prepared lookup");
+        var result = new {
+            server = reader.GetString(0), sql = reader.GetString(1), types = reader.GetString(2),
+            generic = reader.GetInt64(3), custom = reader.GetInt64(4)
+        };
+        if (await reader.ReadAsync()) throw new InvalidOperationException("Ambiguous lookup");
+        return result;
+    }
+
+    public async Task<object> Plan(NpgsqlDataSource db)
+    {
+        var lookup = commands.Single();
+        await using var connection = await db.OpenConnectionAsync();
+        // Let PostgreSQL quote the prepared name and captured literals in binding order.
+        await using var query = new NpgsqlCommand("""
+            SELECT format('EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE %I(%s)',
+                       name, (SELECT string_agg(quote_nullable(v), ',' ORDER BY n)
+                              FROM unnest($2::text[]) WITH ORDINALITY AS vals(v,n))),
+                   (SELECT json_object_agg(t.relname, c.collname)
+                    FROM pg_index i JOIN pg_class t ON i.indrelid=t.oid
+                    JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=i.indkey[0]
+                    JOIN pg_collation c ON c.oid=a.attcollation
+                    WHERE i.indisprimary AND t.relnamespace='public'::regnamespace
+                      AND a.attname='partition_key')
+            FROM pg_prepared_statements WHERE statement = $1 AND NOT from_sql
+            """, connection);
+        query.Parameters.AddWithValue(lookup.Sql);
+        query.Parameters.AddWithValue(lookup.Values);
+        string sql;
+        JsonElement? partitions;
+        await using (var reader = await query.ExecuteReaderAsync())
+        {
+            if (!await reader.ReadAsync()) throw new InvalidOperationException("Missing prepared lookup");
+            sql = reader.GetString(0);
+            partitions = reader.IsDBNull(1) ? null : JsonSerializer.Deserialize<JsonElement>(reader.GetString(1));
+            if (await reader.ReadAsync()) throw new InvalidOperationException("Ambiguous lookup");
+        }
+        await using var explain = new NpgsqlCommand(sql, connection);
+        var plan = JsonSerializer.Deserialize<JsonElement>((string)(await explain.ExecuteScalarAsync())!);
+        return new { partitions, plan };
+    }
+}

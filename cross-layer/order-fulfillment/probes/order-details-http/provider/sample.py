@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from compare_factor import PROVIDER
-from profile_readers import SAMPLED, profile
+from cohesive_evals.order_details.experiments import PROVIDER
+from cohesive_evals.order_details.sampling import SAMPLED, profile
 
 
 def summarize(trial):

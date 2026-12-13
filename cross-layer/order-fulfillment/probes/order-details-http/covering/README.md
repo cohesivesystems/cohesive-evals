@@ -57,7 +57,7 @@ Run from the evaluation checkout. Verification needs Python 3.13. Fresh collecti
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe:$probe/indexes:$probe/cpu:$probe/sql"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/covering/study_cover.py" "$probe/covering/evidence" --verify
 
 work=$(mktemp -d)/trial

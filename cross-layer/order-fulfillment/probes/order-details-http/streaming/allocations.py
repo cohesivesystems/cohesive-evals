@@ -7,10 +7,15 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, sha
+from cohesive_evals.order_details.fixture import (
+    COUNTS,
+    STREAMING,
+    TIMED,
+    application,
+    check,
+    fixture,
+)
 from cohesive_evals.runtime import run
-
-from probe import application, fixture
-from runprobe import COUNTS, STREAMING, TIMED, check
 
 
 def read_batches(log):

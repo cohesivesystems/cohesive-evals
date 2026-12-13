@@ -56,7 +56,7 @@ From the evaluation checkout, with the development SDK identified by [sdk.json](
 
 ```sh
 probe="$PWD/cross-layer/order-fulfillment/probes/order-details-http"
-export PYTHONPATH="$PWD:$probe"
+export PYTHONPATH="$PWD"
 python3.13 -B "$probe/cpu/summary_cpu.py" "$probe/cpu/evidence" --verify
 work=$(mktemp -d)/trial
 python3.13 -B "$probe/prepare.py" "$work" --profile --sdk "$COHESIVE_SDK"

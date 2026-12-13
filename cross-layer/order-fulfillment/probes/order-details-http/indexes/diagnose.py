@@ -4,8 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
-
-from probe import application, control, request
+from cohesive_evals.order_details.fixture import application, control, request
 
 
 def diagnose(root):

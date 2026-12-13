@@ -6,8 +6,8 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from cohesive_evals.evidence import dump
+from cohesive_evals.order_details.sampling import batch, opened
 from cohesive_evals.runtime import run
-from profile_readers import batch, opened
 
 
 def compare(root, out, engine):

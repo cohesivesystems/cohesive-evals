@@ -6,9 +6,14 @@ from statistics import median
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
-
-from probe import application, control, fixture
-from runprobe import COUNTS, check, checked
+from cohesive_evals.order_details.fixture import (
+    COUNTS,
+    application,
+    check,
+    checked,
+    control,
+    fixture,
+)
 
 
 def replay(root, out):

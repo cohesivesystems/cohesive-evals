@@ -1,25 +1,18 @@
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -31,4 +31,22 @@
+@@ -11,5 +11,6 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++var lookup = new LookupProbe();
++builder.Services.AddSingleton(_ => lookup.Build(connection));
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+@@ -31,4 +32,7 @@
  }
  HostSetup.Configure(app);
-+// Inspect the application's single pooled connection outside timed batches.
-+app.MapGet("/__probe/prepared", async (NpgsqlDataSource database) =>
-+{
-+    await using var command = database.CreateCommand("""
-+        SELECT version(), statement, array_to_string(parameter_types, ','),
-+               generic_plans, custom_plans
-+        FROM pg_prepared_statements
-+        WHERE generic_plans + custom_plans > 1000 AND NOT from_sql
-+        """);
-+    await using var reader = await command.ExecuteReaderAsync();
-+    if (!await reader.ReadAsync()) throw new InvalidOperationException("No warm lookup");
-+    var result = new {
-+        server = reader.GetString(0), sql = reader.GetString(1), types = reader.GetString(2),
-+        generic = reader.GetInt64(3), custom = reader.GetInt64(4)
-+    };
-+    if (await reader.ReadAsync()) throw new InvalidOperationException("Ambiguous warm lookup");
-+    return result;
-+});
++app.MapGet("/__probe/prepared", (IFulfillmentBackend backend, NpgsqlDataSource db) =>
++    lookup.Snapshot(backend, db));
++app.MapGet("/__probe/plan", (NpgsqlDataSource db) => lookup.Plan(db));
  // Loopback diagnostic in disposable builds only. Never called inside timed requests.
  app.MapGet("/__probe/counters", () =>
