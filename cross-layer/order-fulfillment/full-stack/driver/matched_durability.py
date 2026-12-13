@@ -22,6 +22,7 @@ DURABLE = PILOT.parent
 DOTNET_ARMS = ("conventional", "cohesive")
 POLICY = replace(CALIBRATION, limit=100_000)
 EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
+POLICIES = DURABLE / "example-02"
 RETENTION = DURABLE / "retention-01"
 CORE_REPLAY = DURABLE / "observer-01/replay"
 SCHEDULER = read_json(DURABLE / "dependency-manifest.json")["schedulerImage"]
@@ -63,7 +64,17 @@ def apply_fixed_core(work):
     shutil.copyfile(package, work / "packages" / package.name)
 
 
-def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=False):
+def apply_policies(work):
+    """Pin the published ASP.NET backport and update the production lock in a disposable tree."""
+    package, = read_json(POLICIES / "dependency-manifest.json")["packages"]
+    if sha(POLICIES / package["file"]) != package["sha256"]:
+        raise ValueError("Unexpected policy adapter bytes")
+    subprocess.run(["git", "apply", "--include=src/*", str(POLICIES / "adapter.patch")],
+                   cwd=work, check=True)
+    shutil.copyfile(POLICIES / package["file"], work / "packages" / package["file"])
+
+
+def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=False, policies=False):
     """Require a cold locked build and export a blank database for the original G0 seed CLI."""
     work = output / "trees" / arm / "work"
     dotnet_inputs(arm, work, retention=retention)
@@ -73,6 +84,10 @@ def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=Fal
         # Remove the superseded package from this freshly generated author feed.
         previous, = (work / "packages").glob("Cohesive.0.*.nupkg")
         apply_fixed_core(work)
+        previous.unlink()
+    if policies:
+        previous, = (work / "packages").glob("Cohesive.Adapters.AspNet.*.nupkg")
+        apply_policies(work)
         previous.unlink()
     stage = output / "stage"
     folder = stage / "evidence" / arm
@@ -88,7 +103,7 @@ def dotnet_stage(arm, output, *, retention=False, observer=False, fixed_core=Fal
     return stage
 
 
-def expose_guides(output, *, retention=False, observer=False, fixed_core=False, example=False):
+def expose_guides(output, *, retention=False, observer=False, fixed_core=False, example=False, policies=False):
     """Expose all pinned Cohesive package READMEs, rejecting any drift in the original inputs."""
     work = output / "trees/cohesive/work"
     seed = output / "stage/evidence/cohesive"
@@ -106,6 +121,10 @@ def expose_guides(output, *, retention=False, observer=False, fixed_core=False, 
         previous, = (key for key in expected if key.startswith("packages/Cohesive.0."))
         del expected[previous]
         expected.update(read_json(DURABLE / "observer-02/source.json"))
+    if policies:
+        previous, = (key for key in expected if key.startswith("packages/Cohesive.Adapters.AspNet."))
+        del expected[previous]
+        expected.update(read_json(POLICIES / "source.json"))
     if files(work) != expected or sha(original) != baseline["databaseSha256"]:
         raise ValueError("The discovery trial requires the original matched inputs")
     docs = work / "docs"
@@ -114,9 +133,10 @@ def expose_guides(output, *, retention=False, observer=False, fixed_core=False, 
         with zipfile.ZipFile(package) as archive:
             (docs / (package.stem + ".md")).write_bytes(archive.read("README.md"))
     if example:
+        sample = POLICIES / EXAMPLE.name if policies else EXAMPLE
         (work / EXAMPLE.name).mkdir()
         for filename in ("Echo.csproj", "Program.cs"):
-            shutil.copyfile(EXAMPLE / filename, work / EXAMPLE.name / filename)
+            shutil.copyfile(sample / filename, work / EXAMPLE.name / filename)
     shutil.copyfile(original, seed / "database.dump")
     record(seed / "checkpoint.json", dict(source=files(work), databaseSha256=sha(original), schedulerImage=SCHEDULER))
 
@@ -242,7 +262,7 @@ OBSERVER_RUNTIME = replace(DOTNET, program=(
     "dotnet", f"{OBSERVER_PROJECT}/bin/Debug/net10.0/Fulfillment.TestHost.dll"))
 
 
-def prepare_observer(root, *, core_replay=False, historical=False):
+def prepare_observer(root, *, core_replay=False, historical=False, policies=False):
     """Recreate the pilot observer with the updated test host lock and return its source hashes."""
     original = DURABLE / "pilot/cohesive/overlay" / OBSERVER_PROJECT
     target = root / OBSERVER_PROJECT
@@ -254,17 +274,20 @@ def prepare_observer(root, *, core_replay=False, historical=False):
     if core_replay:
         subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
                         str(CORE_REPLAY / "core.patch")], cwd=root, check=True)
+    if policies:
+        subprocess.run(["git", "apply", "--include=tests/*", str(POLICIES / "adapter.patch")],
+                       cwd=root, check=True)
     if not historical:
         subprocess.run(["git", "apply", "--unidiff-zero", str(DURABLE / "claude-01/observer.patch")],
                        cwd=root, check=True)
     return files(root)
 
 
-def install_observer(host, *, core_replay=False):
+def install_observer(host, *, core_replay=False, policies=False):
     """Build the hidden host after a successful production build. Distinguish incompatible bindings."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        hashes = prepare_observer(root, core_replay=core_replay)
+        hashes = prepare_observer(root, core_replay=core_replay, policies=policies)
         command(host, "mkdir", "-p", "tests")
         command(host, "mkdir", str(OBSERVER_PROJECT))
         for name in hashes:
@@ -296,7 +319,7 @@ def replay_observer(work, stage, *, core_replay=False, capacity_only=False):
 
 
 def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False,
-                 legacy_tests=False):
+                 legacy_tests=False, policies=False):
     """Use the shared crash oracle on clean PostgreSQL and scheduler instances for every case."""
     import recovery
 
@@ -309,7 +332,7 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
             return dict(kind="build", detail=(build.stdout + build.stderr)[-3200:])
         if tests:
             return run_recovery_tests(host, work, folder, digest, legacy=legacy_tests)
-        evidence = install_observer(host, core_replay=core_replay) if observer else {}
+        evidence = install_observer(host, core_replay=core_replay, policies=policies) if observer else {}
         if "kind" in evidence:
             return evidence
         points = ["capacity"] if capacity_only else [*recovery.protocol.POINTS, "capacity"]
@@ -367,7 +390,7 @@ def verify_matched_fixture(arm, dispatch, *, claude):
         raise ValueError("Inputs differ from matched TypeScript baseline")
 
 
-def evaluate(arm, output, destination, temporal_image, binary, *, observer=False, fixed_core=False, matched_image=False):
+def evaluate(arm, output, destination, temporal_image, binary, *, observer=False, fixed_core=False, matched_image=False, policies=False):
     """Reconstruct and meter the frozen turn, keeping test outcomes separate from protocol grades."""
     sys.path.insert(0, str(PILOT))
     from recovery import grade
@@ -395,7 +418,7 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         # Historical packets did not declare an entry point. Keep their original invocation.
         legacy_tests = legacy_test_packet(dispatch["packet"])
         grader = partial(dotnet_grade, arm=arm, stage=stage, observer=observer,
-                         core_replay=fixed_core, legacy_tests=legacy_tests)
+                         core_replay=fixed_core, legacy_tests=legacy_tests, policies=policies)
     else:
         grader = partial(grade, temporal_image=temporal_image, native=True)
     assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY,
@@ -415,6 +438,7 @@ def main():
     parser.add_argument("--service-retention", action="store_true", help="Replay with the bounded service adapter")
     parser.add_argument("--observer", action="store_true", help="Use evaluator-owned native crash injection")
     parser.add_argument("--fixed-core", action="store_true", help="Author with the concurrent replay fix")
+    parser.add_argument("--policies", action="store_true", help="Use the named ASP.NET policy adapter")
     parser.add_argument("--example", action="store_true", help="Add the standalone durable echo example")
     parser.add_argument("--grade-to", type=Path, help="Grade an existing frozen turn instead of dispatching")
     args = parser.parse_args()
@@ -433,11 +457,14 @@ def main():
         parser.error("Native observer requires the bounded adapter trial")
     if args.fixed_core and not args.observer:
         parser.error("Fixed core trial requires --observer")
-    if args.example and not args.fixed_core:
-        parser.error("The example requires the fixed core and package guides")
+    if (args.example or args.policies) and not args.fixed_core:
+        parser.error("The example and policy adapter require the fixed core and package guides")
     if args.grade_to:
         if arm == "cohesive":
             source = read_json(output / "stage/evidence/cohesive/checkpoint.json")["source"]
+            adapter, = read_json(POLICIES / "dependency-manifest.json")["packages"]
+            if ("packages/" + adapter["file"] in source) != args.policies:
+                parser.error("Use the original policy adapter option for grading")
             if (f"{EXAMPLE.name}/Program.cs" in source) != args.example:
                 parser.error("Use the original example option for grading")
             core, = CORE_REPLAY.glob("Cohesive.0.*.nupkg")
@@ -449,7 +476,7 @@ def main():
             if any(name.startswith("docs/") for name in source) != args.package_guides:
                 parser.error("Use the same package guide option for grading and authoring")
         evaluate(arm, output, args.grade_to.resolve(), args.temporal_image, args.binary,
-                 observer=args.observer, fixed_core=args.fixed_core, matched_image=args.matched_image)
+                 observer=args.observer, fixed_core=args.fixed_core, matched_image=args.matched_image, policies=args.policies)
         return
     if arm in ARMS:
         pinned = claude or args.matched_image
@@ -461,7 +488,7 @@ def main():
                     or checkpoint["databaseSha256"] != baseline["databaseSha256"]):
                 raise ValueError("Wrong starting fixture for the matched comparison")
     else:
-        options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core)
+        options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core, policies=args.policies)
         stage = dotnet_stage(arm, output, **options)
         if args.package_guides:
             expose_guides(output, example=args.example, **options)

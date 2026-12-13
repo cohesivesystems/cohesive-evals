@@ -6,6 +6,8 @@ For matched durability trials, see the [recovery test command and replay evidenc
 
 See the [runnable example comparison](../../durability/example-01) for paired shell telemetry, setup failures, task outcomes and instructions for `--example`.
 
+The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. Omitting `--policies` preserves the original adapter and example for historical replay.
+
 ### Matched durability task versions
 
 The [30-session comparison](../../durability/matched-02) used the original task. New

@@ -17,8 +17,8 @@ import native_history
 import matched_report
 from author_typescript import Meter, token_updates
 from matched_durability import (
-    ARMS, DOTNET, DOTNET_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
-    TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, files, legacy_test_packet, observer_packet, packet,
+    ARMS, DOTNET, DOTNET_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
+    TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, apply_policies, files, legacy_test_packet, observer_packet, packet,
     prepare_observer, read_json, replay_observer, run_recovery_tests, sha, test_instructions as recovery_instructions,
     evaluate, record, verify_matched_fixture,
 )
@@ -524,10 +524,13 @@ class MatchedTests(unittest.TestCase):
             dotnet_inputs("cohesive", work, retention=True)
         subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
         apply_fixed_core(work)
+        if run.parent == POLICIES:
+            apply_policies(work)
+            delta.update(read_json(POLICIES / "source.json"))
         if f"{EXAMPLE.name}/Program.cs" in source:
             (work / EXAMPLE.name).mkdir()
             for name in ("Program.cs", "Echo.csproj"):
-                shutil.copyfile(EXAMPLE / name, work / EXAMPLE.name / name)
+                shutil.copyfile(run.parent / EXAMPLE.name / name, work / EXAMPLE.name / name)
         self.assertEqual(files(work), {k: v for k, v in source.items()
                                        if not k.startswith(("packages/", "docs/")) or k in delta})
         self.check_submission(run, work)
@@ -542,8 +545,51 @@ class MatchedTests(unittest.TestCase):
         self.assertEqual(startup["patchSha256"], sha(EXAMPLE.parent / "guides-claude/submission.patch"))
         rows = matched_report.example_comparison()
         self.assertEqual(rows, read_json(EXAMPLE.parent / "sessions.json"))
+        self.check_guide_archives(EXAMPLE.parent, rows)
+
+    def test_named_policy_inputs(self):
+        """Verify pinned echo behavior and the hidden host's adapter lock independently of candidates."""
+        smoke = read_json(POLICIES / "smoke.json")
+        self.assertEqual(smoke["exitCode"], 0)
+        self.assertEqual(smoke["http"][:3], ["403", "202", "403"])
+        self.assertEqual(smoke["http"][-1], "200")
+        self.assertTrue(all(status == "202" for status in smoke["http"][3:-1]))
+        for name in ("Echo.csproj", "Program.cs"):
+            self.assertEqual(smoke["source"][name], sha(POLICIES / EXAMPLE.name / name))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepare_observer(root, core_replay=True, policies=True)
+            lock = read_json(root / "tests/Fulfillment.TestHost/packages.lock.json")
+            adapter = lock["dependencies"]["net10.0"]["Cohesive.Adapters.AspNet"]
+            self.assertEqual(adapter["resolved"], "0.1.0-eval.b62428bd")
+
+    def test_capacity_recheck(self):
+        """Bind the separate diagnostic to a one-count edit in the original test, preserving its failure."""
+        folder = POLICIES / "guides-claude3"
+        report = read_json(POLICIES / "capacity-recheck.json")
+        self.assertEqual(report["patchSha256"], sha(folder / "submission.patch"))
+        self.assertEqual(read_json(folder / "tests.json")["kind"], "failed")
+        self.assertEqual(report["kind"], "passed")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            self.check_fixed_core_submission(folder, work, read_json(folder / "dispatch.json")["source"])
+            source = work / Path(TEST_PROJECT).parent / "Program.cs"
+            self.assertEqual(source.read_text().count("var existing = 8;"), 1)
+            source.write_text(source.read_text().replace("var existing = 8;", "var existing = 7;"))
+            self.assertEqual(sha(source), report["modifiedTestSha256"])
+
+    def test_named_policy_comparison(self):
+        """Check all twelve paired author turns and their three-turn summaries."""
+        rows = matched_report.example_comparison(policies=True)
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows, read_json(POLICIES / "sessions.json"))
+        self.assertEqual(matched_report.policy_table(rows), (POLICIES / "results.md").read_text())
+        self.check_guide_archives(POLICIES, rows)
+
+    def check_guide_archives(self, root, rows):
+        """Rebuild each guide condition, reapply its submission and check redaction and native evidence."""
         for row in rows:
-            folder = EXAMPLE.parent / row["session"]
+            folder = root / row["session"]
             with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
                 source = read_json(folder / "dispatch.json")["source"]
                 self.check_fixed_core_submission(folder, Path(tmp) / "work", source)

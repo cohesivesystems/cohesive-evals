@@ -1,9 +1,11 @@
 """Reconcile the five-stack durability preview from frozen sessions without new model calls."""
+from hashlib import sha256
 from statistics import median
+from zipfile import ZipFile
 
 from budget import Meter, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
-from matched_durability import ARMS, DURABLE, EXAMPLE, POLICY
+from matched_durability import ARMS, DURABLE, EXAMPLE, POLICIES, POLICY
 from shell_activity import activity
 from native_history import REPORT, archive, classify, compliance, recovery
 
@@ -111,38 +113,103 @@ def command_summary(path):
     return totals
 
 
-def example_comparison():
-    """Require identical guide fixtures except for the two example files and four distinct turns."""
+def example_trial(folder, expected):
+    """Verify one frozen guide or example turn against its complete expected dispatch."""
+    if read_json(folder / "dispatch.json") != expected:
+        raise ValueError(f"Unmatched example fixture at {folder}")
+    session = read_json(folder / "session.json")
+    meter = verified_meter(folder, session)
+    path = folder / "events.jsonl.gz"
+    budget = budget_breakdown(path, meter)
+    commands = command_summary(path)
+    if sum(group["calls"] for group in commands.values()) != budget["commands"]:
+        raise ValueError(f"Incomplete activity coverage at {folder}")
+    history = read_json(folder / "native.json")
+    if (history["dispatchSha256"] != sha(folder / "dispatch.json")
+            or history["patchSha256"] != sha(folder / "submission.patch")
+            or history["compliance"] != compliance(history)):
+        raise ValueError(f"Wrong native evidence at {folder}")
+    return dict(session=folder.name, traceSha256=sha(path), stop=session["stop"],
+                seconds=session["elapsedSeconds"],
+                charged=meter.charged, budget=budget, activity=commands,
+                recovery=recovery_score(read_json(folder / "grade.json")),
+                native=history["compliance"], suite=read_json(folder / "tests.json")["kind"])
+
+
+def policy_source(source):
+    """Replace just the ASP.NET adapter, bundled README and production restore inputs."""
+    package, = read_json(POLICIES / "dependency-manifest.json")["packages"]
+    path = POLICIES / package["file"]
+    if sha(path) != package["sha256"]:
+        raise ValueError("Policy package mismatch")
+    result = source.copy()
+    for prefix in ("packages/", "docs/"):
+        old, = (name for name in result if name.startswith(prefix + "Cohesive.Adapters.AspNet."))
+        del result[old]
+    result.update(read_json(POLICIES / "source.json"))
+    with ZipFile(path) as archive:
+        result[f"docs/{path.stem}.md"] = sha256(archive.read("README.md")).hexdigest()
+    return result
+
+
+def example_comparison(*, policies=False):
+    """Check all dispatches and distinct transcripts for the selected example experiment."""
+    root = POLICIES if policies else EXAMPLE.parent
+    turns = ("1", "2", "3") if policies else ("",)
     rows = []
     for provider in PROVIDERS:
         expected = read_json(folder_for("cohesive", provider, 2) / "dispatch.json")
+        if policies:
+            expected["source"] = policy_source(expected["source"])
         for condition in ("guides", "example"):
-            folder = EXAMPLE.parent / f"{condition}-{provider}"
             if condition == "example":
                 for name in ("Program.cs", "Echo.csproj"):
-                    expected["source"][f"{EXAMPLE.name}/{name}"] = sha(EXAMPLE / name)
-            if read_json(folder / "dispatch.json") != expected:
-                raise ValueError(f"Unmatched example fixture at {folder}")
-            session = read_json(folder / "session.json")
-            meter = verified_meter(folder, session)
-            path = folder / "events.jsonl.gz"
-            budget = budget_breakdown(path, meter)
-            commands = command_summary(path)
-            if sum(group["calls"] for group in commands.values()) != budget["commands"]:
-                raise ValueError(f"Incomplete activity coverage at {folder}")
-            history = read_json(folder / "native.json")
-            if (history["dispatchSha256"] != sha(folder / "dispatch.json")
-                    or history["patchSha256"] != sha(folder / "submission.patch")
-                    or history["compliance"] != compliance(history)):
-                raise ValueError(f"Wrong native evidence at {folder}")
-            rows.append(dict(session=folder.name, traceSha256=sha(path), stop=session["stop"],
-                             seconds=session["elapsedSeconds"],
-                             charged=meter.charged, budget=budget, activity=commands,
-                             recovery=recovery_score(read_json(folder / "grade.json")),
-                             native=history["compliance"], suite=read_json(folder / "tests.json")["kind"]))
-    if len({row["traceSha256"] for row in rows}) != 4:
+                    expected["source"][f"{EXAMPLE.name}/{name}"] = sha(root / EXAMPLE.name / name)
+            for turn in turns:
+                folder = root / f"{condition}-{provider}{turn}"
+                rows.append(example_trial(folder, expected))
+    if len({row["traceSha256"] for row in rows}) != len(rows):
         raise ValueError("Repeated author transcript")
     return rows
+
+
+def policy_table(rows):
+    """Report independent verdicts, token costs and per-condition medians across three turns."""
+    lines = ["# Named policy trials", "", "Each configuration has three fresh turns. "
+             "Medians are computed separately. See the [method and limitations](README.md).", "",
+             "| Provider | Condition | Recovery | Native | Suite | Completed | Charged | Uncached input | Output | Calls | Seconds |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for provider, label in PROVIDERS.items():
+        for condition in ("guides", "example"):
+            group = [r for r in rows if r["session"].startswith(f"{condition}-{provider}")]
+            if len(group) != 3:
+                raise ValueError("Incomplete three-turn comparison")
+            counts = [sum(r["recovery"]["kind"] == "passed" for r in group),
+                      sum(r["native"] == "passed" for r in group),
+                      sum(r["suite"] == "passed" for r in group),
+                      sum(r["stop"] == "completed" for r in group)]
+            values = [median(r["charged"] for r in group)]
+            for key in ("uncachedInput", "output", "commands"):
+                values.append(median(r["budget"][key] for r in group))
+            values.append(round(median(r["seconds"] for r in group)))
+            cells = [label, condition, *(f"{count}/3" for count in counts), *(f"{v:,}" for v in values)]
+            lines.append("| " + " | ".join(cells) + " |")
+    lines.extend(["", "## Individual observations", "",
+                  "| Session | Recovery | Native | Suite | Stop | Charged | Uncached input | Output | Calls | Observed bytes | Missing lengths | Seconds |",
+                  "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    for row in rows:
+        name = row["session"]
+        budget = row["budget"]
+        activity_totals = row["activity"].values()
+        size = sum(group["outputBytes"] for group in activity_totals)
+        missing = sum(group["missing"] for group in activity_totals)
+        grade = row["recovery"]
+        score = f'{grade["passed"]}/11' if "passed" in grade else grade["kind"]
+        lines.append(f'| [{name}]({name}) | [{score}]({name}/grade.json) | [{row["native"]}]({name}/native.json) '
+                     f'| [{row["suite"]}]({name}/tests.json) | {row["stop"]} | {row["charged"]:,} '
+                     f'| {budget["uncachedInput"]:,} | {budget["output"]:,} | {budget["commands"]} '
+                     f'| {size:,} | {missing} | {row["seconds"]:.0f} |')
+    return "\n".join(lines) + "\n"
 
 
 def trial(arm, provider, turn):
@@ -240,3 +307,6 @@ if __name__ == "__main__":
     dump(OUTPUT / "sessions.json", rows)
     (OUTPUT / "results.md").write_text(table(rows))
     dump(EXAMPLE.parent / "sessions.json", example_comparison())
+    trials = example_comparison(policies=True)
+    dump(POLICIES / "sessions.json", trials)
+    (POLICIES / "results.md").write_text(policy_table(trials))
