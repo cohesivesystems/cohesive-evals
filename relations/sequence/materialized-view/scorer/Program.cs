@@ -4,13 +4,20 @@ using System.Text.Json.Nodes;
 using MongoDB.Driver;
 using Npgsql;
 
+var fault = args.AsSpan(3) switch
+{
+    ["--fault", "truncate-owners"] => StorageFault.TruncateOwners,
+    ["--fault", "advance-cursor"] => StorageFault.AdvanceCursor,
+    ["--fault", ..] => throw new ArgumentException("Expected one known storage fault."),
+    _ => StorageFault.None
+};
 var connection = $"Host=127.0.0.1;Port={args[0]};Username=postgres;Password=fixture-only;Database={args[2]};Pooling=false;Enlist=false";
 using var probe = new Probe();
 await using var live = probe.Source(connection);
 await using var operators = probe.Source(connection);
 using var mongo = probe.Client($"mongodb://127.0.0.1:{args[1]}");
 var facilities = mongo.GetDatabase(args[2]).GetCollection<Facility>("facilities");
-if (args.Length > 3 && args[3] != "--fault")
+if (args.Length > 3 && fault == StorageFault.None)
 {
     await using var read = await live.OpenConnectionAsync();
     var search = new Search(read, facilities, args[3], 2, operators);
@@ -62,11 +69,13 @@ await new NpgsqlCommand($"""
         for each row execute function monitor_write();
     """, admin).ExecuteNonQueryAsync();
 
+if (!sdk && fault != StorageFault.None)
+    throw new NotSupportedException("Storage fault injection requires the SDK test fixture.");
 var suite = new Suite(admin, live, operators, facilities, probe, args
 #if RECOVERY
     , builds, sdk
 #endif
-);
+) { Injection = fault };
 var cases = new List<Func<Task>> { suite.Shape, suite.Pages, suite.Bounds };
 #if FACILITIES
 cases.AddRange([suite.Names, suite.Batching]);

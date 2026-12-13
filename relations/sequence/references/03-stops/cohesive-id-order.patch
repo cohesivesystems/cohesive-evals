@@ -1,13 +1,10 @@
-diff --git a/src/LoadSearch.Application/LoadSearchService.cs b/src/LoadSearch.Application/LoadSearchService.cs
-index 422b5b0..678a6dd 100644
---- a/src/LoadSearch.Application/LoadSearchService.cs
-+++ b/src/LoadSearch.Application/LoadSearchService.cs
-@@ -30,7 +30,7 @@
-         var roots = input.Loads;
-         var mapped = relation.MapInInputOrderAsync(roots, sources => sources
-             .WithRequirementGapPolicy(RelationRequirementGapPolicy.OptionalNull)
--            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops), integerChildOrderField: "sequence")
-+            .Bind(input.Customers).Bind(input.Equipment).BindChildren(input.Stops))
-             .AsTask().GetAwaiter().GetResult();
-         if (!mapped.IsSuccessful)
-         {
+diff --git a/src/LoadSearch.Application/LoadSearchRelation.cs b/src/LoadSearch.Application/LoadSearchRelation.cs
+--- a/src/LoadSearch.Application/LoadSearchRelation.cs
++++ b/src/LoadSearch.Application/LoadSearchRelation.cs
+@@ -38,5 +38,5 @@
+             .Field(result => result.EquipmentType, equipment, unit => unit.EquipmentType)
+             .Collection(result => result.Stops, stops, stop => stop.Id, item => item.Id,
+-                child => child.Field(item => item.Sequence, stops, stop => stop.Sequence).OrderBy(item => item.Sequence))
++                child => child.Field(item => item.Sequence, stops, stop => stop.Sequence))
+             .BuildRelation(new("LoadSearch"));
+     }

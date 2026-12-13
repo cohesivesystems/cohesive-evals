@@ -22,10 +22,13 @@ def targets():
     return result
 
 
+TARGET = targets()
+
+
 def storage_fault(variant, stage):
     """Only SDK-owned maintenance requires an external intervention."""
     if variant == "Cohesive":
-        return targets()[stage].get("storageFault")
+        return TARGET[stage].get("storageFault")
     return None
 
 

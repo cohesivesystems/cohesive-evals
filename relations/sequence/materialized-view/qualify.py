@@ -15,10 +15,9 @@ from cohesive_evals.errors import AdapterError
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
-from scorer.defects import CHECKS, seed, storage_fault, targets
+from scorer.defects import CHECKS, TARGET, seed, storage_fault
 
 MONGO = "mongo:8.0"
-TARGET = targets()
 
 
 class VerdictError(Exception):

@@ -42,13 +42,12 @@ public sealed class Search : ISearch
 #endif
             .Collection(d => d.Stops, stops, s => s.Id, i => i.Id, child =>
             {
-                child.Field(i => i.Sequence, stops, s => s.Sequence);
+                child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
 #if FACILITIES
                 child.Field(i => i.FacilityName, facilities, f => f.Name);
 #endif
             })
-            .BuildRelation(new("LoadSearch"))
-            .OrderPageChildrenBy(nameof(Item.Sequence));
+            .BuildRelation(new("LoadSearch"));
     }
 
     public Task InitializeAsync() => view.InitializeAsync();

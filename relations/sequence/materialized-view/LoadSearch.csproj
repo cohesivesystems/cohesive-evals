@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants Condition="'$(Variant)' == 'Cohesive'">$(DefineConstants);COHESIVE</DefineConstants>
     <Stage Condition="'$(Stage)' == ''">6</Stage>
     <DefineConstants Condition="$(Stage) >= 2">$(DefineConstants);FACILITIES</DefineConstants>
     <DefineConstants Condition="$(Stage) >= 3">$(DefineConstants);CHANGES</DefineConstants>
@@ -16,6 +17,7 @@
     <Compile Include="Contract.cs;scorer/*.cs;references/$(Variant).cs" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
-    <PackageReference Condition="'$(Variant)' == 'Cohesive'" Include="Cohesive.Adapters.Postgres" Version="[0.1.0-eval.mv.ead1ace6]" />
+    <PackageReference Condition="'$(Variant)' == 'Cohesive'" Include="Cohesive.Adapters.Postgres" Version="[0.1.0-eval.mv.7d786e09]" />
+    <PackageReference Condition="'$(Variant)' == 'Cohesive'" Include="Cohesive.Adapters.Postgres.Testing" Version="[0.1.0-eval.mv.7d786e09]" PrivateAssets="all" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,7 @@ import hashlib
 from importlib import import_module
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from cohesive_evals.evidence import read_json, sha
 
@@ -14,6 +15,13 @@ defects = import_module("relations.sequence.materialized-view.scorer.defects")
 
 class MaterializedLoadSearchTests(unittest.TestCase):
     """Check the complete verdict matrix and the inputs used by the recorded run."""
+
+    def test_storage_fault_lookup(self):
+        """Resolve injected faults using the already validated obligation targets."""
+        with patch.object(defects, "targets", side_effect=AssertionError("revalidated targets")):
+            self.assertEqual(defects.storage_fault("Cohesive", 4), "truncate-owners")
+            self.assertEqual(defects.storage_fault("Cohesive", 5), "advance-cursor")
+            self.assertIsNone(defects.storage_fault("Conventional", 4))
 
     def test_inputs(self):
         """Require requalification when scorer, contract, packages or locks change."""
@@ -34,7 +42,7 @@ class MaterializedLoadSearchTests(unittest.TestCase):
         report = read_json(ROOT / "qualified.json")
         self.assertTrue(report["passed"])
         cases = report["conditions"]["cases"]
-        targets = defects.targets()
+        targets = defects.TARGET
         self.assertEqual(len(cases), 4 * len(targets))
         by_name = {case["condition"]: case for case in cases}
         for variant in ("Conventional", "Cohesive"):

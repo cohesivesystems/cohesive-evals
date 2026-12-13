@@ -213,11 +213,11 @@ on the second repetition. It measures the in-memory search mapper including
 relationship resolution and DTO assembly. The run validates identical outputs
 before and after timing each input size. The table shows the range of the
 two process medians in rows per second. Each revision uses the same workload.
-The current reference adopts the rows-first SDK API beginning at ordered stops.
+From the Stops step onward, the reference declares child order in the collection mapping with `OrderBy(i => i.Sequence)`. The [ordered mapper](https://github.com/cohesivesystems/cohesive/commit/978f6ebd69284e34a96dc4dc6d8d441acc853838) uses `MapInInputOrderAsync` to preserve root order. The materialized view uses the same child selector.
 
 | Implementation | 1 load | 64 loads | 512 loads |
 |---|---:|---:|---:|
-| Conventional C#, current | 1,046,322–1,052,234 | 2,452,695–2,491,981 | 2,462,278–2,562,139 |
+| Conventional C#, current | 950,422–998,457 | 2,324,631–2,390,200 | 2,278,720–2,382,781 |
 | Cohesive [manual adapter](https://github.com/cohesivesystems/cohesive-evals/blob/8c8163f805d22760d0561d920477319cd3248022/relations/sequence/evidence/mapping-benchmark.json) | 5,002–5,125 | 4,840–4,877 | 747–749 |
 | [Indexed traversal](https://github.com/cohesivesystems/cohesive-evals/blob/94ea47dcaf2595cec32e385c895af3cf1eba0a04/relations/sequence/evidence/mapping-benchmark.json) | 503–526 | 3,460–3,848 | 637–684 |
 | [Plan reuse](https://github.com/cohesivesystems/cohesive-evals/blob/a6ca269aa4a53cd73949c81ce5f9d39e0ffb3b4a/relations/sequence/evidence/mapping-benchmark.json) | 2,387–2,523 | 3,929–3,941 | 643.7–644.1 |
@@ -233,7 +233,10 @@ The current reference adopts the rows-first SDK API beginning at ordered stops.
 | [Compiled field reads](https://github.com/cohesivesystems/cohesive-evals/blob/cdfb4f150296d1067a7a09595ed3d6fc9bb1ecb2/relations/sequence/evidence/mapping-benchmark.json) | 40,705–40,775 | 580,636–584,308 | 890,886–901,772 |
 | [Bound child index](https://github.com/cohesivesystems/cohesive-evals/blob/93b41341a7b99ab887e22c0ffd80e7228d45d233/relations/sequence/evidence/mapping-benchmark.json) | 39,405–39,874 | 577,471–583,338 | 883,235–896,837 |
 | [Pre-sized root collections](https://github.com/cohesivesystems/cohesive-evals/blob/2ce34483d3e7c6ed0ab644c75775f240df1a0623/relations/sequence/evidence/mapping-benchmark.json) | 41,883–42,266 | 582,287–594,283 | 912,148–919,623 |
-| Cohesive, compiled DTO scalar checks | 42,525–43,072 | 676,875–700,650 | 1,070,617–1,117,446 |
+| [Compiled DTO scalar checks](https://github.com/cohesivesystems/cohesive-evals/blob/3f077861fa68a61c6020bfba691871f380740f23/relations/sequence/evidence/mapping-benchmark.json) | 42,525–43,072 | 676,875–700,650 | 1,070,617–1,117,446 |
+| Cohesive, typed collection order | 36,691–38,440 | 535,518–592,135 | 898,410–932,428 |
+
+A [repeat](evidence/mapping-benchmark-repeat.json) at 512 loads yielded 962,707–1,028,887 rows/s for Cohesive and 2,103,032–2,120,632 for conventional C#. Both runs fall below the previous revision for both implementations. These separate runs do not isolate the effect of changing the selector. The historical comparisons below retain their original pins.
 
 ### Compiled DTO scalar checks
 

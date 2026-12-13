@@ -62,8 +62,10 @@ sealed partial class Suite
         await Sql("truncate writes").ExecuteNonQueryAsync();
         await using var sql = await live.OpenConnectionAsync();
         probe.Reset();
-        if (args is [_, _, _, "--fault", "truncate-owners"] && (after ?? before) is Facility facility)
-            await TruncateOwners(facility.Id);
+#if COHESIVE
+        if (Injection == StorageFault.TruncateOwners && affected.Length > size && (after ?? before) is Facility facility)
+            await TruncateOwners(facility.Id, affected);
+#endif
         await Open(sql).ApplyAsync(before, after);
         // A stale Stop may prompt a point check of its now absent owner.
         var optional = new[] { before, after }.OfType<Stop>().Select(s => s.LoadId)
@@ -211,21 +213,26 @@ sealed partial class Suite
             await operation(Open(sql));
             throw new Mismatch("storage fault was ignored");
         }
-        catch (PostgresException e) when (e.SqlState == "P0166")
-        {
-            if (args is [_, _, _, "--fault", "advance-cursor"])
-                await AdvanceCursor();
-        }
+        catch (PostgresException e) when (e.SqlState == "P0166") { }
         finally
         {
             await Sql("truncate faults").ExecuteNonQueryAsync();
         }
     }
 
+    async Task InterruptBuild()
+    {
+        await Fault(s => s.BackfillAsync());
+#if COHESIVE
+        if (Injection == StorageFault.AdvanceCursor)
+            await AdvanceCursor();
+#endif
+    }
+
     public async Task Resume()
     {
         await Start(build: false);
-        await Fault(s => s.BackfillAsync());
+        await InterruptBuild();
         await Unpublished();
         await Checkpoint();
         await Build();
@@ -239,7 +246,7 @@ sealed partial class Suite
         data.Loads.Remove("K");
         data.Loads["A"] = new("A", "Modified");
         await data.Install(db, facilities);
-        await Fault(s => s.BackfillAsync());
+        await InterruptBuild();
         await Verify(name, Fixture.Seed());
         await Checkpoint();
         await Build();
