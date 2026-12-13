@@ -1,0 +1,75 @@
+"""Verify native execution observations and their links to frozen application submissions."""
+from unittest.mock import patch
+import unittest
+
+from native_history import (
+    ARMS, DOTNET_ARMS, REPORT, archive, classify, read_json, sha, temporal_runs,
+)
+
+
+def workflow(*ids, status="Completed"):
+    """Represent repeated invocations of the same activity handler under one orchestration."""
+    return dict(workflow="example", status=status,
+                activities=[dict(id=i, name="handler", completed=True) for i in ids])
+
+
+class NativeHistoryTests(unittest.TestCase):
+    """Guard the diagnostic against misleading counts and mixing histories."""
+
+    def test_controls(self):
+        """A completed workflow alone, one request, and multiple requests are distinct."""
+        self.assertEqual(classify([]), "no-workflow")
+        self.assertEqual(classify([workflow()]), "workflow-only")
+        self.assertEqual(classify([workflow(1, 1)]), "single-activity")
+        self.assertEqual(classify([workflow(0, 1)]), "separate-activities")
+
+    def test_sibling_workflows(self):
+        """An admission workflow is allowed, but one activity in each of two runs cannot pass."""
+        self.assertEqual(classify([workflow(), workflow(0, 1)]), "separate-activities")
+        self.assertEqual(classify([workflow(1), workflow(2)]), "ambiguous")
+
+    def test_incomplete(self):
+        """Neither a running workflow nor unmatched scheduling events establish completion."""
+        self.assertEqual(classify([workflow(1, 2, status="Running")]), "incomplete")
+        run = workflow(1, 2)
+        run["activities"][1]["completed"] = False
+        self.assertEqual(classify([run]), "incomplete")
+
+    def test_temporal_join(self):
+        """Unrelated completion IDs cannot satisfy an outstanding scheduled activity."""
+        with patch("native_history.subprocess.check_output") as cli:
+            cli.side_effect = [
+                '[{"execution":{"workflowId":"one","runId":"two"},"type":{"name":"order"},'
+                '"status":"WORKFLOW_EXECUTION_STATUS_COMPLETED"}]',
+                '{"events":[{"eventId":"1","activityTaskScheduledEventAttributes":{"activityType":{"name":"a"}}},'
+                '{"eventId":"3","activityTaskScheduledEventAttributes":{"activityType":{"name":"b"}}},'
+                '{"activityTaskCompletedEventAttributes":{"scheduledEventId":"1"}},'
+                '{"activityTaskCompletedEventAttributes":{"scheduledEventId":"2"}}]}',
+            ]
+            runs = temporal_runs("server")
+        self.assertEqual([a["completed"] for a in runs[0]["activities"]], [True, False])
+        self.assertEqual(classify(runs), "incomplete")
+
+    def test_archive(self):
+        """Recompute both case labels and verify command outcomes and committed business state."""
+        for provider in ("gpt", "claude"):
+            for arm in (*DOTNET_ARMS, *ARMS):
+                with self.subTest(provider=provider, arm=arm):
+                    source = archive(provider, arm)
+                    report = read_json(REPORT / provider / f"{arm}.json")
+                    self.assertEqual(report["dispatchSha256"], sha(source / "dispatch.json"))
+                    self.assertEqual(report["patchSha256"], sha(source / "submission.patch"))
+                    negative = provider == "claude" and arm == "effect"
+                    self.assertEqual(report["kind"], "workflow-only" if negative else "separate-activities")
+                    self.assertEqual(set(report["cases"]), {"fulfillment", "compensation"})
+                    for name, case in report["cases"].items():
+                        self.assertEqual(case["baseline"], [])
+                        self.assertEqual(classify(case["runs"]), case["kind"])
+                        self.assertEqual(case["kind"], report["kind"])
+                        rejected = name == "compensation"
+                        self.assertEqual(case["completion"], [200, {
+                            "status": "Rejected" if rejected else "Submitted",
+                            "outcome": "OrderRejected" if rejected else "ReservedAndSubmitted",
+                        }])
+                        self.assertEqual(case["ledger"], dict(available=5 if rejected else 2, status="Submitted",
+                                                              rows=[] if rejected else [["a", "stock", 3]]))

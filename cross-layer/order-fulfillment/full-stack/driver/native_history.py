@@ -1,0 +1,233 @@
+"""Replay fulfillment and compensation and audit scheduler history separately from HTTP grades."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from author_typescript import NODE, POSTGRES_ENV, temporal_service
+from matched_durability import (
+    ARMS, DOTNET, DOTNET_ARMS, DURABLE, PILOT, SCHEDULER, SDK, carried_database, command, compiled_host,
+    dotnet_stage, durable_task_scheduler, expose_guides, files, read_json, record, sha, stage_inputs,
+)
+
+sys.path.insert(0, str(PILOT))
+import recovery
+
+REPORT = DURABLE / "native-history-01"
+HUB = "Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"
+
+
+def archive(provider, arm):
+    """Select the ten frozen submissions compared in the cross-stack preview."""
+    if arm == "cohesive":
+        return DURABLE / ("test-contract-01" if provider == "gpt" else "claude-01") / "run"
+    return DURABLE / ("matched-01" if provider == "gpt" else "claude-02") / arm
+
+
+def restore(root, arm, dispatch, patch):
+    """Reapply the archived delta only to the verified starting files and matching services."""
+    if arm in DOTNET_ARMS:
+        options = dict(retention=True, observer=True, fixed_core=True) if arm == "cohesive" else {}
+        stage = dotnet_stage(arm, root, **options)
+        if options:
+            expose_guides(root, **options)
+    else:
+        stage, _ = stage_inputs(arm, root, dispatch.get("temporalImage"), image=dispatch["authorImage"])
+    work = root / "trees" / arm / "work"
+    folder = stage / "evidence" / arm
+    digest = read_json(folder / "checkpoint.json")["databaseSha256"]
+    # Conventional .NET exports a fresh empty pg_dump with a new archive timestamp.
+    if arm != "conventional" and digest != dispatch["databaseSha256"]:
+        raise ValueError("Database differs from dispatch")
+    if dispatch["arm"] != arm or files(work) != dispatch["source"]:
+        raise ValueError("Source differs from dispatch")
+    subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
+    if arm in DOTNET_ARMS:
+        # The independent history client must only restore packages from the verified feed.
+        feed = {f"packages/{name}": value for name, value in files(work / "packages").items()}
+        if feed != {k: v for k, v in dispatch["source"].items() if k.startswith("packages/")}:
+            raise ValueError("Submission changed the offline feed")
+    return work, folder / "database.dump", digest
+
+
+def durable_runs(host, feed):
+    """Query the hub with an offline SDK client in a separate container without candidate code."""
+    output = subprocess.run([
+        "docker", "run", "--rm", "--network", f"container:{host}", "--read-only",
+        "--user", "1654:1654", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--tmpfs", "/tmp:rw,exec,mode=1777", "-e", "HOME=/tmp", "-e", "DOTNET_NOLOGO=1",
+        "-v", f"{REPORT / 'reader'}:/reader:ro", "-v", f"{feed}:/feed:ro", SDK,
+        "sh", "-ec", 'cp -r /reader /tmp/app; cd /tmp/app; dotnet build --source /feed -m:1 >&2; '
+        'dotnet bin/Debug/net10.0/History.dll "$1"', "reader", HUB,
+    ], text=True, capture_output=True, timeout=60)
+    if output.returncode:
+        raise RuntimeError(output.stderr[-1600:])
+    return json.loads(output.stdout)
+
+
+def temporal_runs(scheduler):
+    """Join Temporal activity completions to scheduled event IDs within each execution."""
+    def query(*args):
+        """Read CLI JSON without recording workflow inputs or outputs."""
+        return json.loads(subprocess.check_output(
+            ["docker", "exec", scheduler, "temporal", "workflow", *args, "--output", "json"],
+            text=True, timeout=15))
+
+    runs = []
+    for row in query("list") or []:
+        execution = row["execution"]
+        history = query("show", "--workflow-id", execution["workflowId"], "--run-id", execution["runId"])
+        events = history["events"] if isinstance(history, dict) else history
+        completed = {e["activityTaskCompletedEventAttributes"]["scheduledEventId"]
+                     for e in events if "activityTaskCompletedEventAttributes" in e}
+        activities = [dict(id=e["eventId"], name=e["activityTaskScheduledEventAttributes"]["activityType"]["name"],
+                           completed=e["eventId"] in completed)
+                      for e in events if "activityTaskScheduledEventAttributes" in e]
+        runs.append(dict(workflow=row["type"]["name"], status=row["status"], activities=activities))
+    return runs
+
+
+def cluster_runs(db):
+    """Join Cluster requests to their final replies by execution and request ID."""
+    # An RPC can succeed with a suspended workflow. Require a completed inner exit.
+    return json.loads(recovery.scalar(db, """
+        WITH messages AS (
+            SELECT m.entity_type, m.entity_id, m.tag, m.request_id, m.payload::jsonb->>'name' AS name,
+                   CASE WHEN r.payload::jsonb->>'_tag' = 'Success'
+                             AND r.payload::jsonb #>> '{value,_tag}' = 'Complete'
+                        THEN r.payload::jsonb #>> '{value,exit,_tag}'
+                   END AS reply
+            FROM cluster_messages m LEFT JOIN cluster_replies r
+                ON r.id=m.last_reply_id AND r.request_id=m.request_id
+            WHERE m.entity_type LIKE 'Workflow/%' AND m.tag IN ('run','activity')
+        )
+        SELECT coalesce(json_agg(json_build_object(
+            'workflow', w.entity_type, 'status', w.reply,
+            'activities', (SELECT coalesce(json_agg(json_build_object(
+                'id', a.request_id::text, 'name', a.name, 'completed', coalesce(a.reply='Success',false)
+            ) ORDER BY a.request_id),'[]') FROM messages a
+            WHERE a.tag='activity' AND a.entity_type=w.entity_type AND a.entity_id=w.entity_id)
+        )), '[]') FROM messages w WHERE w.tag='run'
+    """))
+
+
+def classify(runs):
+    """Count distinct completed requests within one workflow, never across sibling orchestrations."""
+    if not runs:
+        return "no-workflow"
+    successful = {"Completed", "Success", "WORKFLOW_EXECUTION_STATUS_COMPLETED"}
+    if any(run["status"] not in successful for run in runs):
+        return "incomplete"
+    # The admission orchestration may finish separately from the process it starts.
+    active = [run for run in runs if run["activities"]]
+    if not active:
+        return "workflow-only"
+    if len(active) > 1:
+        return "ambiguous"
+    activities = active[0]["activities"]
+    if any(not a["completed"] or not a["name"] or a["id"] is None for a in activities):
+        return "incomplete"
+    ids = {a["id"] for a in activities}
+    return "separate-activities" if len(ids) >= 2 else "single-activity"
+
+
+def observe(host, db, arm, scheduler, work, compensate):
+    """Compare a blank scheduler with history after one successful or compensated operation."""
+    status = "Submitted" if compensate else "Draft"
+    dotnet = arm in DOTNET_ARMS
+    if dotnet:
+        seed = dict(orders=[dict(id="a", status=status)], inventory=[dict(sku="stock", available=5)],
+                    reservations=[])
+        command(host, "sh", "-ec", 'echo "$1" >/tmp/seed.json', "seed", json.dumps(seed))
+        command(host, "env", "FULFILLMENT_SETUP=1", *DOTNET.program, "--seed", "/tmp/seed.json")
+    else:
+        recovery.sql(db, f"""INSERT INTO orders(id,status) VALUES ('a','{status}');
+                            INSERT INTO inventory(sku,available) VALUES ('stock',5);""")
+        command(host, *NODE.program, "--migrate")
+
+    def history():
+        """Read the native service independently of the public receipt and application state."""
+        if dotnet:
+            return durable_runs(host, work / "packages")
+        if scheduler:
+            return temporal_runs(scheduler)
+        return cluster_runs(db)
+
+    with recovery.serve(host, runtime=DOTNET if dotnet else NODE):
+        baseline = history()
+        if baseline:
+            return dict(kind="ambiguous", baseline=baseline)
+        client = recovery.Client(host)
+        saved = recovery.receipt(client.post(recovery.intent("a", 3)))
+        completion = recovery.result(host, saved["resultUrl"])
+        expected = dict(status="Rejected", outcome="OrderRejected") if compensate else dict(
+            status="Submitted", outcome="ReservedAndSubmitted")
+        recovery.expect(completion, (200, expected), "completion")
+        facts = recovery.ledger(db, arm)
+        recovery.expect(facts, dict(available=5 if compensate else 2, status="Submitted",
+                                    rows=[] if compensate else [["a", "stock", 3]]), "ledger")
+        # A publication activity can commit the HTTP result before its scheduler acknowledgment.
+        deadline = time.monotonic() + 20
+        while True:
+            runs = history()
+            kind = classify(runs)
+            if kind not in ("incomplete", "no-workflow") or time.monotonic() >= deadline:
+                break
+            time.sleep(1)
+        return dict(kind=kind, baseline=baseline, ledger=facts, completion=completion, runs=runs)
+
+
+def replay(root, arm, dispatch, patch):
+    """Use fresh infrastructure per submission and keep setup, build and behavioral failures distinct."""
+    work, snapshot, digest = restore(root, arm, dispatch, patch)
+    dotnet = arm in DOTNET_ARMS
+    temporal = dispatch.get("temporalImage")
+    env = dict(ConnectionStrings__Scheduler=HUB) if dotnet else dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
+    if temporal:
+        env["TEMPORAL_ADDRESS"] = "127.0.0.1:7233"
+    with compiled_host(work, image=SDK if dotnet else dispatch["authorImage"], environment=env,
+                       runtime=DOTNET if dotnet else NODE) as (host, build):
+        if build.returncode:
+            return dict(kind="build", detail=(build.stdout + build.stderr)[-1600:])
+        cases = {}
+        for case in ("fulfillment", "compensation"):
+            service = durable_task_scheduler(SCHEDULER, participant=host) if dotnet else temporal_service(host, temporal)
+            try:
+                with carried_database(host, snapshot, digest) as db, service as scheduler:
+                    cases[case] = observe(host, db, arm, scheduler, work, case == "compensation")
+            except AssertionError as error:
+                cases[case] = dict(kind="behavior", detail=str(error))
+            except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                cases[case] = dict(kind="setup", detail=str(error)[-1600:])
+        kinds = {case["kind"] for case in cases.values()}
+        return dict(kind=kinds.pop() if len(kinds) == 1 else "mixed", cases=cases)
+
+
+def main():
+    """Record one diagnostic per chosen arm without authoring or changing archived grades."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("provider", choices=["gpt", "claude"])
+    parser.add_argument("output", type=Path)
+    parser.add_argument("arms", nargs="+", choices=[*DOTNET_ARMS, *ARMS])
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    for arm in args.arms:
+        source = archive(args.provider, arm)
+        patch = source / "submission.patch"
+        dispatch = source / "dispatch.json"
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                result = replay(Path(tmp) / "trial", arm, read_json(dispatch), patch)
+            except AssertionError as error:
+                result = dict(kind="behavior", detail=str(error))
+            except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                result = dict(kind="setup", detail=str(error)[-1600:])
+        record(args.output / f"{arm}.json", dict(patchSha256=sha(patch), dispatchSha256=sha(dispatch), **result))
+        print(arm, result["kind"], result.get("detail", ""), flush=True)
+
+
+if __name__ == "__main__":
+    main()

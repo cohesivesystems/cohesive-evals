@@ -82,3 +82,5 @@ Failed/Terminated, not claimed as an exercised cancellation workflow.
 The [TypeScript recovery probes](typescript) cover the starting hosts and isolated workflow engines separately.
 
 For the five fresh native scheduler submissions under a common authoring budget, see the [matched development rehearsal](matched-01). The earlier [successive-crash investigation](typescript/successive) preserves the original Alchemy test failure and isolates the test-only changes.
+
+The [native execution audit](native-history-01) compares scheduler histories for fulfillment and compensation across ten frozen Claude and GPT submissions.
