@@ -12,6 +12,14 @@ Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. E
 | 6 | [Persist dispatch note edits](tasks/dispatch-note.md) | Public write operation and independent storage read | Report success without writing the note. |
 | Control | [Change the malformed page-size response](tasks/page-size-error.md) | Real HTTP requests on the step 5 reference checkpoint | Change the envelope for unrelated errors. |
 
+## Materialized Load Search
+
+Review the [proposed tasks and obligations](materialized-view/README.md) for a separate
+PostgreSQL and MongoDB workload. It starts from a small source schema and has its own
+[SDK pin](materialized-view/sdk/README.md). The ordered sequence above still depends on
+[SDK PR #651](https://github.com/cohesivesystems/cohesive/pull/651).
+The warm DTO results below describe in-memory mapping only.
+
 ## Application size
 
 [Per-file counts](evidence/application-loc.json) compare the original sequence
