@@ -1,0 +1,26 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -30,4 +30,23 @@
+     return;
+ }
++// Isolated process. Measure the complete backend read and JSON encoding before Kestrel starts.
++var service = app.Services.GetRequiredService<IFulfillmentBackend>();
++foreach (var id in new[] { "empty", "small", "wide", "random" })
++{
++    for (var batch = -1; batch < 5; batch++)
++    {
++        const int iterations = 100;
++        var before = GC.GetTotalAllocatedBytes(precise: true);
++        for (var index = 0; index < iterations; index++)
++        {
++            var value = await service.DetailsReply(id, default);
++            if (value is not IFileHttpResult)
++                throw new InvalidOperationException("Missing response bytes");
++        }
++        var bytes = GC.GetTotalAllocatedBytes(precise: true) - before;
++        if (batch >= 0)
++            Console.WriteLine($"Allocation {id} {batch} {iterations} {bytes}");
++    }
++}
+ HostSetup.Configure(app);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,

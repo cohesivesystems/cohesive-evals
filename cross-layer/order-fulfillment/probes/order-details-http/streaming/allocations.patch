@@ -1,0 +1,26 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -30,4 +30,23 @@
+     return;
+ }
++// Isolated process. Measure the complete backend read before Kestrel starts.
++var service = app.Services.GetRequiredService<IFulfillmentBackend>();
++foreach (var (id, count) in new[] { ("empty", 0), ("small", 8), ("wide", 512), ("random", 512) })
++{
++    for (var batch = -1; batch < 5; batch++)
++    {
++        const int iterations = 100;
++        var before = GC.GetTotalAllocatedBytes(precise: true);
++        for (var index = 0; index < iterations; index++)
++        {
++            var value = await service.GetDetails(id);
++            if (value?.Reservations.Count != count)
++                throw new InvalidOperationException("Unexpected reservation count");
++        }
++        var bytes = GC.GetTotalAllocatedBytes(precise: true) - before;
++        if (batch >= 0)
++            Console.WriteLine($"Allocation {id} {batch} {iterations} {bytes}");
++    }
++}
+ HostSetup.Configure(app);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,

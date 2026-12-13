@@ -1,0 +1,57 @@
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -17,4 +17,5 @@
+     Task<OrderSummary?> GetOrder(string id);
+     Task<InventoryView?> GetInventory(string sku);
++    Task<IResult> DetailsReply(string id, CancellationToken token);
+     Task<OrderDetails?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -42,6 +42,6 @@
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+-app.MapGet("/orders/{id}/details", async (string id, IFulfillmentBackend backend) =>
+-    await backend.GetDetails(id) is { } details ? ReadResults.Reply(details, details.Reservations.Count) : Results.NotFound());
++app.MapGet("/orders/{id}/details", (string id, IFulfillmentBackend backend, CancellationToken token) =>
++    backend.DetailsReply(id, token));
+ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend backend) =>
+     await backend.GetDetails(id) is { } details
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -22,4 +22,5 @@
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
++    Func<string, CancellationToken, Task<PostgresWebJson?>>? json;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
+     HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+@@ -61,4 +62,6 @@
+             .Bind(process.Definition, RepositoryBindings.Resolve(orders, inventory, reservations))
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
++        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "dto-control")))
++            json = details.PrepareWebJson();
+     }
+     public async Task Seed(SeedData data)
+@@ -77,4 +80,11 @@
+     public async Task<InventoryView?> GetInventory(string sku) =>
+         await inventory.TryGetEntity(Context(), sku, new(partitionKey: "local")) is { } item ? new(item.Sku, item.Available) : null;
++    public async Task<IResult> DetailsReply(string id, CancellationToken token)
++    {
++        if (json is not null)
++            return await json(id, token) is { } bytes ? ReadResults.Reply(bytes) : Results.NotFound();
++        return await details.ReadAsync(id, token) is { } dto
++            ? ReadResults.Reply(dto, dto.Reservations.Count) : Results.NotFound();
++    }
+     public Task<OrderDetails?> GetDetails(string id) => details.ReadAsync(id);
+     public void MapSubmit(WebApplication app)
+--- a/src/Fulfillment.Application/ReadResults.cs
++++ b/src/Fulfillment.Application/ReadResults.cs
+@@ -21,4 +21,8 @@
+     }
+
++    public static IResult Reply(Cohesive.Adapters.Postgres.PostgresWebJson value) =>
++        value.ChildCount > MaximumReservations || value.Bytes.Length > MaximumBytes
++            ? TooLarge() : Results.Bytes(value.Bytes, "application/json; charset=utf-8");
++
+     static IResult TooLarge() => Results.Json(new ErrorResponse("ReadResultTooLarge"), statusCode: 422);
+ }

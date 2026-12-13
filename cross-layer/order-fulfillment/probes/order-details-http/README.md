@@ -1,0 +1,100 @@
+# Order Details over HTTP
+
+[Native PostgreSQL qualification](order/native.md) remains blocked by host permissions. The prepared-statement counters were validated on PGlite across 97,200 timed requests.
+
+**Latest experiment.** [Ordering children during JSON projection](order/README.md) cut isolated ordering and JSON time by 40–48% for 512 children. Prepared HTTP latency fell 3.8–4.9% versus the previous Cohesive reader on PGlite. The random-ID comparison with conventional C# was close.
+
+[Fusing prepared child decoding](hot/README.md) failed to reduce latency and used more application CPU in all three PGlite trials. The SDK retains the previous decoder.
+
+[Flattening the SQL](flatten/README.md) reduced unprepared latency by 25% for eight children and 14% for 512 versus the previous Cohesive reader on PGlite. Prepared latency showed no consistent gain. Conventional C# remained faster in most matched rounds.
+
+[Covering the reservation lookup](covering/README.md) brought prepared 512-child reads to 412 µs for Cohesive and 401–402 µs for conventional C# on vacuumed PGlite tables. Background writes erased the improvement. The index took 6.6 times the space.
+
+[Inferring outer join presence](provider/README.md) reduced prepared 512-child latency by 9–10% against keyed decoding. Result bytes matched conventional C# and managed allocations were 20% lower. Conventional C# remained 17–30 µs faster on PGlite.
+
+[Streaming a parent selected by key](keyed/README.md) cut managed allocations by 26% on prepared 512-child reads with unchanged SQL. Suppressing repeated parent values saved 16% of result bytes and increased loopback latency.
+
+[Parent factoring](factor/README.md) cut prepared 512-child result bytes by 34.6% and application CPU by 24.7% relative to flat JSON. HTTP latency rose 66.9% on PGlite. The flat reader remains the default.
+
+[Application CPU and managed stacks](cpu/README.md) shows that direct JSON saved 39 KiB per prepared 512-child request while application CPU stayed flat. Native PostgreSQL qualification remains open.
+
+[Direct Web JSON projection](json/README.md) reduced managed allocations by 24–32% for 512 children. HTTP latency varied with warmup, so the writer remains opt-in.
+
+[Strict equality and fixed limits](lowering/README.md) together reduced prepared HTTP latency by 29–48% on the indexed fixture. Default Npgsql calls showed no gain.
+
+[Indexing inverse traversal](indexes/README.md) measured a 6.3× speedup on prepared eight-row reads with 35,805 reservations. Conventional C# remains faster.
+
+[Folding redundant SQL projections](sql/README.md) reduced unprepared HTTP latency by 5.5–8.5% on PGlite. Prepared calls showed no consistent gain.
+
+[Command construction and parameter binding](fixed-cost/README.md) reduces managed allocations for an empty order from 24.00 to 5.47 KiB.
+
+[Streaming child construction and response fusion](streaming/README.md) measures each step separately and checks managed allocations.
+
+**Follow-up.** The [compiled PostgreSQL projection](generated/README.md) tests automatic SDK lowering against generic assembly on the same SDK build. The original handwritten experiment follows below.
+
+**The biggest opportunity on large orders is how Cohesive turns PostgreSQL rows into the response.** With 512 reservations, a handwritten reader reduced warmed HTTP latency by 67–71% while retaining Cohesive's generated SQL and bindings. It still took 1.25–1.66× as long as conventional C#. With eight reservations, the reduction was only 8–13%.
+
+These are local, single-client measurements using PostgreSQL 19.0 in PGlite 0.6.3 (WebAssembly). Docker access was denied and native PostgreSQL 17.10 could not allocate shared memory in the sandbox. The ASP.NET services and Npgsql ran normally over loopback. The database version, execution engine and socket bridge limit what these numbers predict about native PostgreSQL. The native runner below remains unverified.
+
+## Warm request latency
+
+Each cell is the mean of 12 round medians in **µs per complete HTTP request**, rounded to the nearest µs. The reduction compares the direct reader with the pinned Cohesive application within the same preparation setting.
+
+| Npgsql auto-prepare | Reservations | Conventional C# | Cohesive | Direct reader | Reduction |
+|---|---|---:|---:|---:|---:|
+| Off | 0 | 349 | 531 | 493 | 7.1% |
+| Off | 8 | 363 | 569 | 521 | 8.4% |
+| Off | 512, sequential IDs | 682 | 2,925 | 855 | 70.8% |
+| Off | 512, random IDs | 632 | 2,907 | 834 | 71.3% |
+| On | 0 | 308 | 440 | 420 | 4.6% |
+| On | 8 | 296 | 480 | 419 | 12.7% |
+| On | 512, sequential IDs | 565 | 2,841 | 936 | 67.0% |
+| On | 512, random IDs | 588 | 2,780 | 924 | 66.8% |
+
+The direct reader beat pinned Cohesive in all 48 paired large-order rounds and conventional C# in only one. Auto-prepare lowered the observed eight-row time for all three paths. On large orders it had mixed results, including slower direct-reader times. With two fresh launches per setting the experiment gives limited evidence about preparation effects.
+
+## What changed
+
+The [conventional store](../../conditions/conventional/src/Fulfillment.Application/OrderStore.cs) reads six columns into response objects. The [Cohesive query](../../conditions/cohesive/src/Fulfillment.Application/FulfillmentQueries.cs) already fuses the two joins into one SQL statement. The [pinned packages](../../conditions/cohesive/dependency-manifest.json) use SDK revision `b0af008`. This endpoint uses the PostgreSQL reader and nested result assembler, a separate execution path from the [in-memory mapper](../order-details-mapping/README.md).
+
+The [diagnostic patch](direct.patch) changes only `GetDetails` in a scratch copy. It binds the compiled query, retains its projection, presence columns and outer limit, reads typed fields into the final DTOs, checks parent consistency and joined keys, then sorts once in ordinal order. It bypasses generic row storage, observation assembly, JSON-mediated materialization and the [application's](../../conditions/cohesive/src/Fulfillment.Application/FulfillmentBackend.cs) second sort and projection. The measurement covers these changes together.
+
+An untimed eight-reservation request captured one Execute per application. Cohesive's SQL was 6,641 UTF-8 bytes, compared with 163 for C#. The diagnostic and Cohesive produced identical SQL and Bind messages. After warmup, the same request produced one Parse with defaults and zero with auto-prepare. The [protocol samples](evidence/default1/results.json) and [prepared counts](evidence/prepared1/results.json) describe that request only. Differences in SQL, schemas, result columns and application work remain between the diagnostic and C#.
+
+**Next compiler experiment.** Lower a supported single-root projection directly from the Npgsql reader into typed constructors. Verify the bound column layout, preserve presence, conflict and size checks, and use a single ordinal sort where the contract permits it. Fall back to generic assembly for unsupported shapes. The handwritten diagnostic assumes eight fixed columns and unique reservation IDs. It rejects repeated keys even when consistent and does not implement the general graph or decoded-size checks. Its timings estimate the opportunity before restoring all those semantics. Recheck the generated path against the generic reader and repeat on native PostgreSQL before making a deployment claim.
+
+## Method and checks
+
+- macOS arm64, .NET SDK 10.0.402, Release, Npgsql 10.0.3, Node 26.3.1. Each application has its own freshly seeded database followed by `ANALYZE`. Each uses a pool of one. Auto-prepare uses a capacity of 32 and a threshold of 12 uses.
+- The [fixture](probe.py) shuffles 3,037 reservations across seven orders with 64 inventory items using seed 635. Random IDs are 32 hexadecimal characters. The sequential case uses shorter, common-prefix keys, so the fixtures differ in payload size too.
+- One outstanding GET at a time on a persistent HTTP/1.1 connection per service. The [runner](runprobe.py) warms each service for at least three seconds and 800 requests. Timing covers the request through reading the full body. Startup, initial compilation, protocol tracing and validation are outside the timed interval.
+- Four launches in default, prepared, prepared, default order. Each launch rotates fixture order and uses all six permutations of the three implementations, with 60 requests per batch. The 17,280 individual timings are repeated observations within processes. This measures steady-state latency and says little about cold starts, saturation or concurrent throughput.
+- Before and after timing, the runner checks independent expected hierarchies and compares status and body bytes across all three applications. It also checks every timed response after stopping the clock. Cases include missing orders, empty children, UTF-16 ordinal ordering, 1,000 accepted reservations and rejection of 1,001 with HTTP 422.
+- A [separate check](limits.py) uses the shipped byte fixtures for Details and Availability. All three returned identical bodies at 1,000,000 bytes and the same 422 error one byte over. See [boundary observations](evidence/limits.json).
+
+## Reproduce
+
+From the evaluation repository root, check the [summary](evidence/summary.json) against the raw samples, digests, schedules and matching trial metadata. The script regenerates the summary.
+
+```sh
+export PYTHONPATH="$PWD"
+probe=cross-layer/order-fulfillment/probes/order-details-http
+python3.13 -B "$probe/summarize.py" "$probe/evidence"
+```
+
+For a fresh run, continue in the same shell. The build uses locked NuGet restores and verifies the Cohesive package hashes. Keep all output directories fresh.
+
+```sh
+work=$(mktemp -d)/trial
+python3.13 -B "$probe/prepare.py" "$work"
+cd "$work"
+npm install --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.3 @electric-sql/pglite-socket@0.3.3
+python3.13 runprobe.py conditions default1 --engine pglite
+python3.13 runprobe.py conditions prepared1 --engine pglite --prepare
+python3.13 runprobe.py conditions prepared2 --engine pglite --prepare
+python3.13 runprobe.py conditions default2 --engine pglite
+python3.13 summarize.py .
+python3.13 limits.py conditions boundaries --engine pglite
+```
+
+For native PostgreSQL, use a new work directory, skip npm installation and omit every `--engine pglite` flag. The repository Docker helper requires the local `postgres:17.10-alpine3.24` image. Only the [PGlite bridge](postgres.mjs) records protocol traces. Keep each engine's results separate.

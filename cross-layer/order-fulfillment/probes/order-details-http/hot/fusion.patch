@@ -1,0 +1,176 @@
+--- a/src/Cohesive.Tests/Postgres/PostgresNestedProjectionTests.cs
++++ b/src/Cohesive.Tests/Postgres/PostgresNestedProjectionTests.cs
+@@ -47,6 +47,38 @@
+             if (row[5] is true) fields.Add("slot_3", row[0]);
+         }
+         return ObservationValue.FromObject(fields);
++    }
++
++    [Fact]
++    public void Compiled_child_reads_in_wire_order_and_leaves_invalid_rows_for_fallback()
++    {
++        using var data = new System.Data.DataTable();
++        data.Columns.Add("parent", typeof(string));
++        data.Columns.Add("quantity", typeof(int));
++        data.Columns.Add("key", typeof(string));
++        data.Columns.Add("available", typeof(bool));
++        data.Columns.Add("sequence", typeof(long));
++        data.Rows.Add("p", 7, "β", false, long.MinValue);
++        data.Rows.Add("p", 8, "missing", true, DBNull.Value);
++        data.Rows.Add("p", 9, "  ", true, 0L);
++        data.Rows.Add("p", 0, DBNull.Value, false, 0L);
++        data.Rows.Add("p", -1, "last", true, long.MaxValue);
++        using var reader = data.CreateDataReader();
++        var append = PostgresNestedProjection<Detail?>.CompileChild<(long, string, bool, int)>([4, 2, 3, 1], 1);
++        var items = new List<(long, string, bool, int)>();
++        Assert.True(reader.Read());
++        Assert.True(append(reader, items));
++        for (var i = 0; i < 3; i++)
++        {
++            Assert.True(reader.Read());
++            Assert.False(append(reader, items));
++            Assert.Single(items);
++            Assert.Equal("p", reader.GetString(0));
++        }
++        Assert.True(reader.Read());
++        Assert.True(append(reader, items));
++        Assert.Equal((long.MinValue, "β", false, 7), items[0]);
++        Assert.Equal((long.MaxValue, "last", true, -1), items[1]);
+     }
+ 
+     [Fact]
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNestedProjection.Json.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNestedProjection.Json.cs
+@@ -1,6 +1,7 @@
+ using Cohesive.Adapters.Sql;
+ using Npgsql;
+ using System.Buffers;
++using System.Data.Common;
+ using System.Linq.Expressions;
+ using System.Reflection;
+ using System.Text.Json;
+@@ -129,6 +130,14 @@
+         var flags = childFields.SelectMany(f => f.Slot.Dependencies).Distinct().Order().ToArray();
+         if (!fields.Concat(flags).SequenceEqual(Enumerable.Range(0, fields.Length + flags.Length))
+             || !HasUnconditionalParent) return null;
++        if (singleton is { PresenceSources.Length: > 0 })
++        {
++            // Singleton admission requires an unlimited byte budget. Every marker
++            // has a projected witness and the provider checks width once per result.
++            var append = CompileChild<T>(childFields.Select(f => f.Slot.Index).ToArray(),
++                Array.FindIndex(childFields, f => f.Slot == childKey));
++            return (source, bytes, _, items) => bytes.MaximumBytes == long.MaxValue && append(source, items);
++        }
+         var reader = Expression.Parameter(typeof(NpgsqlDataReader));
+         var item = Expression.Parameter(typeof(T));
+         var budget = Expression.Parameter(typeof(PostgresNpgsqlResultBudget));
+@@ -139,10 +148,7 @@
+         for (int i = 0; i < types.Length; i++)
+         {
+             var type = types[i];
+-            var method = type == typeof(string) ? nameof(NpgsqlDataReader.GetString)
+-                : type == typeof(int) ? nameof(NpgsqlDataReader.GetInt32)
+-                : type == typeof(long) ? nameof(NpgsqlDataReader.GetInt64) : nameof(NpgsqlDataReader.GetBoolean);
+-            args.Add(Expression.Call(reader, method, null, Expression.Constant(childFields[i].Slot.Index)));
++            args.Add(ReadField(reader, type, childFields[i].Slot.Index));
+             if (type == typeof(string))
+                 charges.Add(Expression.Call(typeof(PostgresNestedProjection<TResult>), nameof(ChargeText), null,
+                     budget, Expression.Field(item, $"Item{i + 1}")));
+@@ -153,9 +159,6 @@
+         var charge = Expression.Lambda<Action<PostgresNpgsqlResultBudget, T>>(
+             Expression.Block(charges), budget, item).Compile();
+ 
+-        // Full child admission below checks every projected child for NULL,
+-        // including each presence witness. A miss re-enters scratch decoding.
+-        if (singleton is { PresenceSources.Length: > 0 }) flags = [];
+         Field[] repeatedParents = singleton is not null ? [] : parentFields;
+         return (source, bytes, first, items) =>
+         {
+@@ -177,6 +180,39 @@
+             items.Add(value);
+             return true;
+         };
++    }
++
++    static MethodCallExpression ReadField(ParameterExpression reader, Type type, int ordinal)
++    {
++        var method = type == typeof(string) ? nameof(DbDataReader.GetString)
++            : type == typeof(int) ? nameof(DbDataReader.GetInt32)
++            : type == typeof(long) ? nameof(DbDataReader.GetInt64) : nameof(DbDataReader.GetBoolean);
++        return Expression.Call(reader, method, null, Expression.Constant(ordinal));
++    }
++
++    // Walk the wire ordinals once, then assemble in member order. The reader is
++    // buffered, so a NULL or invalid key can retry this row via the checked path.
++    internal static Func<DbDataReader, List<T>, bool> CompileChild<T>(int[] ordinals, int keyIndex)
++    {
++        var reader = Expression.Parameter(typeof(DbDataReader));
++        var items = Expression.Parameter(typeof(List<T>));
++        var types = typeof(T).GetGenericArguments();
++        var values = types.Select(t => Expression.Variable(t)).ToArray();
++        var done = Expression.Label(typeof(bool));
++        var steps = new List<Expression>();
++        foreach (var i in Enumerable.Range(0, ordinals.Length).OrderBy(i => ordinals[i]))
++        {
++            var missing = Expression.Call(reader, nameof(DbDataReader.IsDBNull), null, Expression.Constant(ordinals[i]));
++            steps.Add(Expression.IfThen(missing, Expression.Return(done, Expression.Constant(false))));
++            steps.Add(Expression.Assign(values[i], ReadField(reader, types[i], ordinals[i])));
++        }
++        var blank = Expression.Call(typeof(string), nameof(string.IsNullOrWhiteSpace), null, values[keyIndex]);
++        steps.Add(Expression.IfThen(blank, Expression.Return(done, Expression.Constant(false))));
++        var tuple = Expression.Call(typeof(ValueTuple), nameof(ValueTuple.Create), types, values);
++        steps.Add(Expression.Call(items, nameof(List<T>.Add), null, tuple));
++        steps.Add(Expression.Label(done, Expression.Constant(true)));
++        return Expression.Lambda<Func<DbDataReader, List<T>, bool>>(
++            Expression.Block(values, steps), reader, items).Compile();
+     }
+ 
+     static void ChargeText(PostgresNpgsqlResultBudget budget, string value) =>
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -157,24 +157,28 @@
+             return new NpgsqlCommand(command.Text, connection, current);
+         }
+ 
+-        async ValueTask Decode(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken cancellation)
+-        {
+-            if (wholeRow)
+-            {
+-                cancellation.ThrowIfCancellationRequested();
+-                if (singleton is { HasHeader: true } && reader.IsDBNull(singleton.Identity) != seenParent)
+-                    throw new InvalidOperationException("Unexpected singleton parent header.");
+-                if (tryBuffered?.Invoke(reader, budget) == true) return;
+-                for (var i = 0; i < physicalWidth; i++)
+-                {
+-                    if (seenParent && singleton is not null && singleton.ParentSlots[i]) continue;
+-                    values[i] = reader.IsDBNull(i) ? null
+-                        : PostgresRelationQueryScalarCatalog.ReadBuffered(reader, i, command.ResultTypes[i], budget);
+-                }
+-                singleton?.RestorePresence(values);
+-                seenParent = singleton is not null;
++        ValueTask Decode(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken cancellation)
++        {
++            if (!wholeRow) return DecodeSequential(reader, budget, cancellation);
++            cancellation.ThrowIfCancellationRequested();
++            if (singleton is { HasHeader: true } && reader.IsDBNull(singleton.Identity) != seenParent)
++                throw new InvalidOperationException("Unexpected singleton parent header.");
++            if (tryBuffered?.Invoke(reader, budget) == true) return ValueTask.CompletedTask;
++            for (var i = 0; i < physicalWidth; i++)
++            {
++                if (seenParent && singleton is not null && singleton.ParentSlots[i]) continue;
++                values[i] = reader.IsDBNull(i) ? null
++                    : PostgresRelationQueryScalarCatalog.ReadBuffered(reader, i, command.ResultTypes[i], budget);
+             }
+-            else await DecodeValuesAsync(reader, command.ResultTypes, budget, values, cancellation).ConfigureAwait(false);
++            singleton?.RestorePresence(values);
++            seenParent = singleton is not null;
++            accept(values);
++            return ValueTask.CompletedTask;
++        }
++
++        async ValueTask DecodeSequential(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken cancellation)
++        {
++            await DecodeValuesAsync(reader, command.ResultTypes, budget, values, cancellation).ConfigureAwait(false);
+             accept(values);
+         }
+     }

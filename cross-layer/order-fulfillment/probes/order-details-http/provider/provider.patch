@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -63,5 +63,6 @@
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "dto-control")))
+-            json = details.PrepareWebJson();
++            json = details.PrepareKeyedWebJson(omitRepeatedFields: false,
++                inferPresence: !File.Exists(Path.Combine(AppContext.BaseDirectory, "decode-control")));
+     }
+     public async Task Seed(SeedData data)

@@ -1,0 +1,8 @@
+--- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
++++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
+@@ -27,4 +27,5 @@
+     public void ConfigureOrderSchema(PostgresEntitySchemaBuilder schema) => schema
+         .ForeignKey(domain.ReservationOrder)
++        .Index(domain.Reservations, item => item.OrderId, "reservations_by_order")
+         .Collation(domain.Orders, item => item.Id, "C")
+         .Collation(domain.Reservations, item => item.Id, "C")

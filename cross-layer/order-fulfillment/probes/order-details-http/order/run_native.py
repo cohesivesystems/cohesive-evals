@@ -1,0 +1,50 @@
+"""Run the order projection comparison in disposable native PostgreSQL containers."""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+from tempfile import mkdtemp
+
+from cohesive_evals.postgres import IMAGE
+from cohesive_evals.runtime import run
+
+PROBE = Path(__file__).resolve().parents[1]
+
+
+def benchmark(sdk, work):
+    """Fail before compilation if the pinned image is unavailable. Never substitute PGlite."""
+    run("docker", "image", "inspect", IMAGE, "--format", "{{.Id}}")
+    env = dict(os.environ, PYTHONPATH=str(PROBE.parents[3]))
+    python = (sys.executable, "-B")
+    run(
+        *python,
+        PROBE / "prepare.py",
+        work,
+        "--order",
+        "--sdk",
+        sdk,
+        env=env,
+        timeout=600,
+    )
+    for script, args in (
+        ("guard.py", ()),
+        ("limits.py", ("conditions", "boundaries")),
+        ("compare_hot.py", ("results",)),
+        ("compare_hot.py", ("results", "--verify")),
+    ):
+        run(
+            *python, script, *args, "--engine", "native", cwd=work, env=env, timeout=900
+        )
+    print(work / "results/summary.json")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", type=Path, required=True)
+    parser.add_argument(
+        "--work", type=Path, help="Fresh directory outside the evaluation checkout"
+    )
+    args = parser.parse_args()
+    work = args.work or Path(mkdtemp(prefix="order-native-")) / "trial"
+    benchmark(args.sdk.resolve(), work.resolve())
