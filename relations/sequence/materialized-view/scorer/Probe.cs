@@ -1,0 +1,108 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
+using Npgsql;
+
+// Observe commands at driver boundaries. Never ask the implementation to report its own work.
+sealed class Probe : IDisposable
+{
+    readonly ActivityListener listener = new()
+    {
+        ShouldListenTo = source => source.Name == "Npgsql",
+        Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
+    };
+    public readonly List<string[]> Roots = [], Stops = [], Facilities = [];
+    public readonly List<int> Scans = [];
+    public int Writes { get; private set; }
+    public bool UnfinishedPage { get; private set; }
+
+    public Probe() => ActivitySource.AddActivityListener(listener);
+    public void Dispose() => listener.Dispose();
+
+    public void Reset()
+    {
+        Roots.Clear();
+        Stops.Clear();
+        Scans.Clear();
+        ReverseLimits.Clear();
+        Unknown.Clear();
+        Facilities.Clear();
+        Writes = 0;
+        UnfinishedPage = false;
+    }
+
+    public NpgsqlDataSource Source(string connection)
+    {
+        var builder = new NpgsqlDataSourceBuilder(connection);
+        builder.ConfigureTracing(t => t.ConfigureCommandEnrichmentCallback((_, command) =>
+        {
+            var text = Regex.Replace(command.CommandText.Replace("\"public\".", "").Replace("\"", "")
+                .ToLowerInvariant().Trim(), @"\s+", " ");
+            if (text.StartsWith("insert into documents ") || text.StartsWith("insert into cohesive_root_documents "))
+                Writes++;
+            if (!text.StartsWith("select ") || !Regex.IsMatch(text, @"\b(from|join) (loads|stops|carriers)\b"))
+                return;
+            var values = command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Value).ToArray();
+            if (values.FirstOrDefault() is string[] ids)
+            {
+                if (!text.Contains("any($1)"))
+                {
+                    Unknown.Add(text);
+                    return;
+                }
+                if (text.Contains("from loads "))
+                {
+                    if (Roots.Count > Writes)
+                        UnfinishedPage = true;
+                    Roots.Add(ids);
+                }
+                else if (text.Contains("from stops "))
+                    Stops.Add(ids);
+                return;
+            }
+            if (values.Length == 0)
+            {
+                Scans.Add(int.MaxValue);
+                return;
+            }
+            if (values.LastOrDefault() is int limit && text.Contains("limit "))
+            {
+                if (Roots.Count > Writes)
+                    UnfinishedPage = true;
+                if (values.Length == 2)
+                    Scans.Add(limit);
+                else if (values.Length == 3)
+                    ReverseLimits.Add(limit);
+                else
+                    Unknown.Add(text);
+                return;
+            }
+            Unknown.Add(text);
+        }));
+        return builder.Build();
+    }
+
+    public readonly List<int> ReverseLimits = [];
+    public readonly List<string> Unknown = [];
+    public MongoClient Client(string uri)
+    {
+        var settings = MongoClientSettings.FromConnectionString(uri);
+        settings.ServerSelectionTimeout = TimeSpan.FromSeconds(3);
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(e =>
+        {
+            if (e.CommandName == "find")
+            {
+                var filter = e.Command["filter"].AsBsonDocument;
+                if (filter.TryGetValue("_id", out var id) && id.IsBsonDocument
+                    && id.AsBsonDocument.TryGetValue("$in", out var keys))
+                    Facilities.Add(keys.AsBsonArray.Select(k => k.AsString).ToArray());
+                else
+                    Unknown.Add(filter.ToString());
+            }
+            else if (e.CommandName == "aggregate")
+                Unknown.Add(e.Command.ToString());
+        });
+        return new MongoClient(settings);
+    }
+}
