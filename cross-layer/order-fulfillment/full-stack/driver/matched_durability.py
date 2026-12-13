@@ -132,7 +132,32 @@ Your tests should run against the ordinary application without evaluator code.
 """ + source[source.index("Add tests and explain"):]
 
 
-def packet(arm):
+def packet(arm, *, legacy=False):
+    """Use revised hooks for new authors while preserving exact historical prompts for replay."""
+    original = original_packet(arm)
+    if legacy:
+        return original
+    start = original.index("For EVAL_FAIL_POINT=before-reserve")
+    end = original.index("A clean restart", start)
+    revised = original[:start] + """Failure injection v2: when EVAL_FAIL_POINT=before-reserve, fail only the first reserve.
+Create EVAL_FAIL_MARKER (file path) once and throw a terminal failure before the stock effect.
+Retain that failure for retries of the same intent, including after restart. A different valid
+order must succeed in the same process while the hook environment is still set. Test this before
+restarting the host. """ + original[end:]
+    if arm in ARMS:
+        revised += """
+For test API listeners, PostgreSQL occupies PGPORT (5432). """
+        if arm == "conventional-typescript":
+            revised += "Temporal occupies 7233. "
+        revised += """Avoid fixed or PID-derived ports.
+Bind the actual listener on loopback with PORT=0 and pass its assigned address to the test
+parent (for example via Node IPC). Do not release a probe socket and assume the port stays free.
+Keep the supplied PORT for normal application launches.
+"""
+    return revised
+
+
+def original_packet(arm):
     """Prescribe the engine while retaining the same public guarantees and failure boundaries."""
     if arm in ARMS:
         return task(arm)
@@ -327,6 +352,12 @@ def verify_matched_fixture(arm, dispatch, *, claude):
     else:
         reference["execServerSha256"] = dispatch["execServerSha256"]
     reference["controller"] = dispatch["controller"]
+    # The historical fixture includes the controller suffix after the budgeted task.
+    old = POLICY.prompt(packet(arm, legacy=True))
+    if not reference["packet"].startswith(old):
+        raise ValueError("Unrecognized historical task")
+    if dispatch["packet"] != reference["packet"]:
+        reference["packet"] = POLICY.prompt(packet(arm)) + reference["packet"][len(old):]
     if dispatch != reference:
         raise ValueError("Inputs differ from matched TypeScript baseline")
 
@@ -350,8 +381,8 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         raise ValueError("Exec server differs from dispatch")
     if arm in ARMS and (matched_image or binary == Path("claude")):
         verify_matched_fixture(arm, dispatch, claude=binary == Path("claude"))
-    expected = observer_packet() if observer else packet(arm)
-    if (not dispatch["packet"].startswith(POLICY.prompt(expected)) or dispatch["tokens"] != POLICY.limit
+    tasks = (observer_packet(),) if observer else (packet(arm), packet(arm, legacy=True))
+    if (not dispatch["packet"].startswith(tuple(map(POLICY.prompt, tasks))) or dispatch["tokens"] != POLICY.limit
             or dispatch.get("temporalImage") != temporal_image):
         raise ValueError("Wrong task or budget")
     dotnet = arm in DOTNET_ARMS

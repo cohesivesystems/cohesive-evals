@@ -2,7 +2,7 @@
 from statistics import median
 
 from budget import Meter, token_updates
-from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import ARMS, DURABLE, POLICY
 from native_history import REPORT, archive, classify, compliance, recovery
 
@@ -57,6 +57,25 @@ def verify_repeat(dispatch, arm, provider):
         raise ValueError(f"Unexpected {arm} {provider} dispatch changes: {changes}")
 
 
+def budget_breakdown(path, meter):
+    """Reconcile opening and later uncached input with the charge and count observed command outcomes."""
+    opening, _ = next(token_updates(path))
+    usage = meter.usage
+    uncached = usage["inputTokens"] - usage["cachedInputTokens"]
+    first = opening["inputTokens"] - opening["cachedInputTokens"]
+    if uncached + usage["outputTokens"] != meter.charged or not 0 <= first <= uncached:
+        raise ValueError(f"Unreconciled budget at {path}")
+    commands = []
+    for event in trace_events(path):
+        if event["method"] == "item/completed":
+            item = event["params"]["item"]
+            if item["type"] == "commandExecution":
+                commands.append(item.get("exitCode"))
+    return dict(uncachedInput=uncached, openingInput=first, laterInput=uncached - first,
+                output=usage["outputTokens"], commands=len(commands),
+                nonzero=sum(code not in (None, 0) for code in commands))
+
+
 def trial(arm, provider, turn):
     """Verify usage and evidence provenance, including the original corrected observer replay."""
     folder = folder_for(arm, provider, turn)
@@ -96,7 +115,8 @@ def trial(arm, provider, turn):
         raise ValueError(f"Invalid native verdict at {folder}")
     return dict(arm=arm, provider=provider, turn=turn, model=dispatch["model"], controller=dispatch["controller"],
                 session=str(folder.relative_to(DURABLE)), patchSha256=patch, stop=session["stop"],
-                charged=meter.charged, seconds=session["elapsedSeconds"], recovery=recovery_score(grade),
+                charged=meter.charged, budget=budget_breakdown(folder / "events.jsonl.gz", meter),
+                seconds=session["elapsedSeconds"], recovery=recovery_score(grade),
                 native=verdict, historyKind=history["kind"], suite=tests["kind"],
                 gradePath=str(grade_path.relative_to(DURABLE)), suitePath=str(tests_path.relative_to(DURABLE)),
                 historyPath=str(history_path.relative_to(DURABLE)))
@@ -127,6 +147,18 @@ def table(rows):
             suite = sum(r["suite"] == "passed" for r in group)
             tokens = median(r["charged"] for r in group)
             lines.append(f"| {stack} | {model} | {http}/3 | {native}/3 | {joint}/3 | {suite}/3 | {tokens:,} |")
+    lines.extend(["", "## Budget breakdown", "",
+                  "Medians of three turns per row. Opening and later input exclude cached tokens. "
+                  "Each median is computed separately, so columns may not sum to the median charge. "
+                  "Commands count recorded shell outcomes. Nonzero exits can include ordinary probes.", "",
+                  "| Stack | Model | Uncached input | Opening | Later | Output | Commands | Nonzero |",
+                  "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+    for arm, stack in STACKS.items():
+        for provider, model in PROVIDERS.items():
+            group = [r["budget"] for r in rows if (r["arm"], r["provider"]) == (arm, provider)]
+            fields = ("uncachedInput", "openingInput", "laterInput", "output", "commands", "nonzero")
+            values = [f"{median(r[key] for r in group):,}" for key in fields]
+            lines.append(f"| {stack} | {model} | " + " | ".join(values) + " |")
     lines.extend(["", "## Evidence by turn", "",
                   "| Stack | Session | Recovery | Native | Suite | Stop | Charged tokens |",
                   "| --- | --- | --- | --- | --- | --- | ---: |"])

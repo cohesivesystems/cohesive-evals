@@ -4,6 +4,16 @@ See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation a
 
 For matched durability trials, see the [recovery test command and replay evidence](../../durability/test-contract-01/README.md) and [Claude Code setup and comparison](../../durability/claude-01/README.md). The [native history audit](../../durability/native-history-01) also runs during every matched_durability.py grade. It uses the verified submission and original staged database. See the [Effect repeats](../../durability/effect-repeat-01) for examples.
 
+### Matched durability task versions
+
+The [30-session comparison](../../durability/matched-02) used the original task. New
+`matched_durability.py` turns with participant hooks receive **Failure injection v2**.
+Only the first reserve fails. The same identity must retain its failure after restart,
+and a different valid order must succeed before restart with the hook still enabled.
+TypeScript authors also receive [listener guidance](../../durability/matched-02/ports).
+Cohesive's evaluator-owned observer has unchanged instructions. The standard matched
+grader accepts archived v1 tasks for replay. Keep v2 author results separate from v1.
+
 ### Matched durability outputs
 
 - `grade.json` holds the independent HTTP and recovery cases.

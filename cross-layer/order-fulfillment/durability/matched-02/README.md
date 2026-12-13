@@ -12,15 +12,28 @@ Cohesive, Temporal and Alchemy Domain each passed both independent checks in six
 
 All six submissions used `MapServiceAcceptedProcess`, `AcceptedProcessIntent.FromRequestId`, `ReadResultOf` and the SDK retention limit of 1,000. The earlier tendency to rebuild admission and result handling did not recur here. All six submitted suites passed. All three Claude turns reached the token limit without submission notes. GPT hit the limit once and included notes on all three turns. The [Claude](cohesive/claude3/submission.patch) and [GPT](cohesive/gpt3/submission.patch) examples also differ in whether the result operation declares a read requirement. Cross-caller access is outside this comparison.
 
+### Where the budget went
+
+[Issue #203](https://github.com/cohesivesystems/cohesive-evals/issues/203) compares each provider with conventional .NET. The [budget breakdown](results.md#budget-breakdown) covers all five stacks. Each number below is a median over three turns.
+
+| Provider | Extra Cohesive uncached input | Difference in opening input | Difference in output | Shell commands, Cohesive / conventional |
+| --- | ---: | ---: | ---: | ---: |
+| Claude | +26,976 | −47 | −10,128 | 31 / 14 |
+| GPT | +17,885 | −36 | +3,334 | 41 / 28 |
+
+The gap appears after the first usage update. Claude generated substantially less output on Cohesive but still reached the limit three times. Both providers recorded more shell commands with Cohesive. The median number of nonzero exits was zero for Claude on Cohesive and ten for GPT. Failed commands alone cannot explain the common pattern. The first update includes controller overhead and cache effects, so it is only a proxy for opening cost.
+
+The [archive filter](../../full-stack/driver/author_typescript.py) retains counters and command outcomes while omitting command text and output. The data cannot distinguish package exploration, source reads, build logs or other context. Cutoffs also hide how much more work an author would have done. For the next comparison, record output sizes by coarse command category in both controllers without saving command text or tool output. Compare a compact runnable SDK example with the existing guides while holding the task, SDK and budget fixed.
+
 ### Failure injection
 
 Both conventional .NET GPT repeats ([turn 2](conventional/gpt2/submission.patch), [turn 3](conventional/gpt3/submission.patch)) check the environment on every reserve. Creating the marker once does not prevent the fault from firing again. Both [second](conventional/gpt2/grade.json) and [third](conventional/gpt3/grade.json) grades recorded HTTP 500 with `ExecutionFailed` on follow-up order B. Both submitted suites passed. Each restarted without the hook before attempting another order.
 
-The [first Claude Effect turn](../claude-02/effect) also failed on the follow-up order. It was the only turn in the original ten without separate native activities. Both [Effect repeats by Claude](../effect-repeat-01) passed the two independent checks. The [participant instructions](../pilot/task.md) say to create the marker once. [Issue #202](https://github.com/cohesivesystems/cohesive-evals/issues/202) tracks a revision that would explicitly require that only the first reserve fails and that a different order succeeds in the same process. Keep these grades tied to the original wording.
+The [first Claude Effect turn](../claude-02/effect) also failed on the follow-up order. It was the only turn in the original ten without separate native activities. Both [Effect repeats by Claude](../effect-repeat-01) passed the two independent checks. The [shared hook instructions](../typescript/task.md) say to create the marker once. [Issue #202](https://github.com/cohesivesystems/cohesive-evals/issues/202) tracks the [revised matched packet](../../full-stack/driver/README.md#matched-durability-task-versions), which now explicitly requires that only the first reserve fails and that a different order succeeds in the same process. These grades retain the original wording.
 
 ### Submitted tests
 
-[Claude Temporal 2](conventional-typescript/claude2/tests.json) and [Claude Effect 2 and 3](../effect-repeat-01) passed recovery and native checks but their own suites failed. The Temporal log and the Effect diagnostic reruns show a collision on port 5432. [Issue #201](https://github.com/cohesivesystems/cohesive-evals/issues/201) tracks this separately. The table retains the original suite results.
+[Claude Temporal 2](conventional-typescript/claude2/tests.json) and [Claude Effect 2 and 3](../effect-repeat-01) passed recovery and native checks but their own suites failed. The Temporal log and the Effect diagnostic reruns show a collision on port 5432. [Issue #201](https://github.com/cohesivesystems/cohesive-evals/issues/201) tracks this separately. All three [dynamic port diagnostics](ports) passed. The table retains the original suite results.
 
 ## Design
 

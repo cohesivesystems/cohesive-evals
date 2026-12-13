@@ -15,6 +15,23 @@ Each row below summarizes three independent turns. Recovery requires all eleven 
 | Alchemy Domain | Claude | 3/3 | 3/3 | 3/3 | 3/3 | 90,192 |
 | Alchemy Domain | GPT | 3/3 | 3/3 | 3/3 | 3/3 | 76,801 |
 
+## Budget breakdown
+
+Medians of three turns per row. Opening and later input exclude cached tokens. Each median is computed separately, so columns may not sum to the median charge. Commands count recorded shell outcomes. Nonzero exits can include ordinary probes.
+
+| Stack | Model | Uncached input | Opening | Later | Output | Commands | Nonzero |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cohesive .NET | Claude | 80,761 | 1,913 | 78,991 | 20,915 | 31 | 0 |
+| Cohesive .NET | GPT | 70,604 | 2,434 | 68,170 | 22,915 | 41 | 10 |
+| Conventional .NET | Claude | 53,785 | 1,960 | 51,825 | 31,043 | 14 | 1 |
+| Conventional .NET | GPT | 52,719 | 2,470 | 50,249 | 19,581 | 28 | 4 |
+| Temporal | Claude | 35,032 | 2,543 | 32,489 | 18,523 | 7 | 0 |
+| Temporal | GPT | 41,845 | 2,247 | 39,598 | 17,663 | 17 | 2 |
+| Effect | Claude | 61,025 | 2,499 | 59,511 | 22,711 | 20 | 1 |
+| Effect | GPT | 68,761 | 2,213 | 66,548 | 21,369 | 22 | 3 |
+| Alchemy Domain | Claude | 66,323 | 1,558 | 64,765 | 23,869 | 19 | 1 |
+| Alchemy Domain | GPT | 59,133 | 2,234 | 56,899 | 17,264 | 19 | 3 |
+
 ## Evidence by turn
 
 | Stack | Session | Recovery | Native | Suite | Stop | Charged tokens |

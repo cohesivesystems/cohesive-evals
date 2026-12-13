@@ -104,6 +104,67 @@ class RecoveryContractTests(unittest.TestCase):
 class MatchedTests(unittest.TestCase):
     """Check the five independent starting points and their frozen, possibly incomplete, turns."""
 
+    def test_revised_packet(self):
+        """Expose a one-shot fault to hook authors and reserve service ports only for Node suites."""
+        for arm in (*ARMS, *DOTNET_ARMS):
+            with self.subTest(arm=arm):
+                revised = packet(arm)
+                self.assertIn("fail only the first reserve", revised)
+                self.assertIn("same process while the hook environment is still set", revised)
+                self.assertIn("Retain that failure for retries", revised)
+                self.assertEqual("PORT=0" in revised, arm in ARMS)
+                self.assertEqual("PGPORT (5432)" in revised, arm in ARMS)
+                self.assertEqual("Temporal occupies 7233" in revised, arm == "conventional-typescript")
+        self.assertNotIn("EVAL_FAIL", observer_packet())
+        self.assertIn("Do not implement hooks", observer_packet())
+
+    def test_revised_fixture(self):
+        """Allow only the exact new task in place of the original, preserving the controller suffix."""
+        for arm in ARMS:
+            dispatch = read_json(DURABLE / "matched-01" / arm / "dispatch.json")
+            old = POLICY.prompt(packet(arm, legacy=True))
+            dispatch["packet"] = POLICY.prompt(packet(arm)) + dispatch["packet"][len(old):]
+            verify_matched_fixture(arm, dispatch, claude=False)
+            dispatch["packet"] = dispatch["packet"].replace("PORT=0", "PORT=5432")
+            with self.assertRaises(ValueError):
+                verify_matched_fixture(arm, dispatch, claude=False)
+
+    def test_dynamic_port_replays(self):
+        """Recreate the diagnostic variants and bind their passing logs to the original failing suites."""
+        for arm, turn in (("effect", 2), ("effect", 3), ("conventional-typescript", 2)):
+            with self.subTest(arm=arm, turn=turn), tempfile.TemporaryDirectory() as tmp:
+                folder = matched_report.folder_for(arm, "claude", turn)
+                work = Path(tmp) / "work"
+                self.check_starting_files(folder, read_json(folder / "dispatch.json"), arm, work)
+                self.assertEqual(read_json(folder / "tests.json")["kind"], "failed")
+                base = matched_report.OUTPUT / "ports" / f"{arm}-claude{turn}"
+                diagnostic = read_json(base.with_suffix(".json"))
+                self.assertEqual(diagnostic["patchSha256"], sha(folder / "submission.patch"))
+                subprocess.run(["git", "apply", "--unidiff-zero", str(base.with_suffix(".patch"))],
+                               cwd=work, check=True)
+                self.assertEqual(diagnostic["serverSha256"], sha(work / "src/server.ts"))
+                self.assertEqual(diagnostic["testSha256"], sha(work / "tests/recovery.test.js"))
+                self.assertEqual((diagnostic["kind"], diagnostic["exitCode"]), ("passed", 0))
+
+    def test_terminal_followup(self):
+        """Check the same-process follow-up and post-restart retention against frozen outcomes."""
+        for arm, provider, turn, passed in (
+            ("conventional", "gpt", 2, False), ("conventional", "gpt", 3, False),
+            ("effect", "claude", 1, False), ("effect", "claude", 2, True),
+            ("conventional", "claude", 2, True),
+        ):
+            with self.subTest(arm=arm, provider=provider, turn=turn):
+                folder = matched_report.folder_for(arm, provider, turn)
+                cases = read_json(folder / "grade.json")["cases"]
+                case, = (item for item in cases if item["point"] == "terminal-failure")
+                self.assertEqual(case["completion"], [500, {"code": "ExecutionFailed"}])
+                if passed:
+                    self.assertEqual(case["kind"], "passed")
+                    self.assertEqual(case["physical"]["rows"], [["b", "stock", 5]])
+                else:
+                    self.assertEqual(case["kind"], "behavior")
+                    self.assertIn("follow-up b", case["detail"])
+
     def test_dispatch(self):
         """All arms must use the same budget, model and controller with no shared solution."""
         settings = set()
@@ -112,7 +173,7 @@ class MatchedTests(unittest.TestCase):
                 folder = DURABLE / "matched-01" / arm
                 dispatch = read_json(folder / "dispatch.json")
                 self.assertEqual(dispatch["arm"], arm)
-                self.assertTrue(dispatch["packet"].startswith(POLICY.prompt(packet(arm))))
+                self.assertTrue(dispatch["packet"].startswith(POLICY.prompt(packet(arm, legacy=True))))
                 self.assertEqual(dispatch["tokens"], POLICY.limit)
                 self.assertEqual(dispatch["tokenPolicy"], POLICY.name)
                 settings.add((dispatch["model"], dispatch["controller"], dispatch["seconds"]))
@@ -344,7 +405,7 @@ class MatchedTests(unittest.TestCase):
         prior = read_json(DURABLE / "retention-01/run/dispatch.json")
         trial = read_json(run / "dispatch.json")
         prior["source"].update(read_json(folder / "source.json"))
-        prompt = POLICY.prompt(packet("cohesive"))
+        prompt = POLICY.prompt(packet("cohesive", legacy=True))
         self.assertTrue(prior["packet"].startswith(prompt))
         prior["packet"] = POLICY.prompt(observer_packet()) + prior["packet"][len(prompt):]
         self.assertEqual(prior, trial)
@@ -487,6 +548,10 @@ class MatchedTests(unittest.TestCase):
         """Reconcile every published count and link with the selected sessions and historical regrades."""
         rows = matched_report.matrix()
         self.assertEqual(len(rows), 30)
+        for row in rows:
+            budget = row["budget"]
+            self.assertEqual(row["charged"], budget["openingInput"] + budget["laterInput"] + budget["output"])
+            self.assertLessEqual(budget["nonzero"], budget["commands"])
         self.assertEqual(rows, read_json(matched_report.OUTPUT / "sessions.json"))
         self.assertEqual(matched_report.table(rows), (matched_report.OUTPUT / "results.md").read_text())
 
