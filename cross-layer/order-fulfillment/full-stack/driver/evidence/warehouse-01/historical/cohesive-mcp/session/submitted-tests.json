@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "createdb --template=\"$PGDATABASE\" orders_import_verify\nexport PGDATABASE=orders_import_verify\nexport ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_import_verify\"\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-only && python3 tests/verify-picking-import.py && python3 tests/verify-pick-list.py"
+    ],
+    "exitCode": 0
+  }
+]

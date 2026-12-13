@@ -11,19 +11,27 @@ from participant import files
 from sdk_release import checked
 
 
-def stage(root,feed,cache):
-    """Extend the input feed in place and record package hashes in the dispatchable checkpoint."""
-    manifest = checked(feed/"dependency-manifest.json","edb808a09faae4271ec491633e62e73f8d7d084fca91c59acca3cce9e35af92b")
-    release = json.loads(manifest.read_text())
-    adapter = next(item for item in release["packages"] if item["file"].startswith("Cohesive.Adapters.Elastic."))
-    for arm in ("conventional","cohesive","cohesive-mcp"):
-        folder = root/arm
-        work = folder/"work"
-        for name,version in (("Elastic.Clients.Elasticsearch","8.19.13"),("Elastic.Transport","0.10.1"),("Microsoft.CSharp","4.7.0")):
-            filename=f"{name}.{version}.nupkg"
-            shutil.copyfile(cache/name.lower()/version/filename.lower(),work/"packages"/filename)
-        if arm!="conventional":
-            shutil.copyfile(checked(feed/adapter["file"],adapter["sha256"]),work/"packages"/adapter["file"])
+def extend_feed(work, arm, feed, cache, manifest_sha256):
+    """Stage search clients and the native adapter in one workspace after checking the release."""
+    clients = (("Elastic.Clients.Elasticsearch", "8.19.13"), ("Elastic.Transport", "0.10.1"),
+               ("Microsoft.CSharp", "4.7.0"))
+    for name, version in clients:
+        filename = f"{name}.{version}.nupkg"
+        shutil.copyfile(cache / name.lower() / version / filename.lower(), work / "packages" / filename)
+    if arm != "conventional":
+        manifest = checked(feed / "dependency-manifest.json", manifest_sha256)
+        packages = json.loads(manifest.read_bytes())["packages"]
+        adapter, = [item for item in packages if item["file"].startswith("Cohesive.Adapters.Elastic.")]
+        source = checked(feed / adapter["file"], adapter["sha256"])
+        shutil.copyfile(source, work / "packages" / source.name)
+
+
+def stage(root, feed, cache):
+    """Extend the original pilot inputs and record package hashes in each dispatchable checkpoint."""
+    for arm in ("conventional", "cohesive", "cohesive-mcp"):
+        folder = root / arm
+        work = folder / "work"
+        extend_feed(work, arm, feed, cache, "edb808a09faae4271ec491633e62e73f8d7d084fca91c59acca3cce9e35af92b")
         checkpoint = json.loads((folder/"checkpoint.json").read_text())
         checkpoint["source"] = files(work)
         for dest in (folder,HERE/"evidence"/arm):

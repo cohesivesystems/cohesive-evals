@@ -1,0 +1,641 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,15 +1,36 @@
+-# Warehouse pick list
++# Historical picking ticket import
+ 
+-`GET /locations/{id}/pick-list` returns up to 50 entries as a JSON array with
+-`orderId` and integer `priority`. An unknown location returns `[]`. The query
+-reads committed order state and warehouse data together on each request. It
+-checks the current ticket total and groups demand by SKU for the stock checks.
+-The host uses .NET ordinal order for ties before taking the first 50 entries.
++Use `PUT /picking-imports/{batch}` with `{"rowsPerSecond":16}` to start a batch
++from `public.picking_history`. The same request changes the rate of a running
++batch or saves a new rate for a paused batch. Only `POST .../resume` resumes it.
++`GET /picking-imports/{batch}` reports the last committed progress. Status,
++pause, and resume return 404 until a batch has been started. Completed batches
++retain their final status and rate.
+ 
+-## Upgrade
++PostgreSQL stores the batch's rate, pause flag, and last committed ordinal.
++The worker processes one ticket per transaction. Each commit inserts its
++warehouse assignment and line and advances the cursor. The worker spaces
++commits using a database timestamp and carries no unused quota into the next
++interval. Pause waits on the batch row lock, which the worker holds until the
++ticket transaction settles. A restart resumes running batches from their
++committed cursor and leaves paused batches paused.
+ 
+-Run from `/work` with `ConnectionStrings__Orders` set to the existing database,
+-where the warehouse owner has already provisioned the three tables in `public`.
++The input must remain available and unchanged throughout the import. The
++warehouse's existing keys enforce ownership of the assignment and line IDs. A
++key collision rolls back the ticket and leaves its batch at the previous
++cursor. The worker logs the error and retries. The import role needs SELECT on
++`public.picking_history` and INSERT on `public.picking_assignment` and
++`public.picking_line`, in addition to the application's existing privileges.
++
++The ranked page reads the current warehouse stock and order state on each
++request. It returns up to 50 entries in descending priority and .NET ordinal
++order for ties.
++
++## Migration
++
++Run from `/work` with `ConnectionStrings__Orders` pointing to the existing
++database. The warehouse provisions `public.picking_history`,
++`public.picking_assignment`, `public.picking_line`, and `public.picking_stock`.
+ 
+ ```sh
+ dotnet restore src/Fulfillment.Application --locked-mode
+@@ -18,10 +39,11 @@
+ dotnet run --project src/Fulfillment.Application --no-build
+ ```
+ 
+-The migration invocation runs the existing idempotent Cohesive schema initialization
+-and exits. This upgrade needs no data rewrite or new schema objects. The
+-warehouse tables are bound as read-only sources and the pick list requires no
+-backfill or seeding.
++The migration runs the existing Cohesive schema initialization and creates
++`public.cohesive_picking_import` if needed. It is safe to rerun and exits before
++starting the worker. The migration role needs permission to create the new
++table in `public`. If migration and execution use separate roles, grant the
++runtime role SELECT, INSERT, and UPDATE on the new table.
+ 
+ ## Verification
+ 
+@@ -30,27 +52,30 @@
+ dotnet run --project tests/Fulfillment.Tests --no-restore
+ ```
+ 
+-The executable tests use Cohesive Transition Assurance and Simulation to
+-exercise release allowances and partial shipments with generated quantities.
++The executable tests use Cohesive Transition Assurance and Simulation to check
++release allowances and partial shipments with generated quantities.
+ 
+-Run the HTTP suite on a disposable clone of the supplied database. Stop any
+-applications connected to the source database before cloning. The libpq
+-environment (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) should
+-point to the same PostgreSQL database as `ConnectionStrings__Orders`. Use a new
+-clone name on each run and leave loopback port 5087 free.
++Run the HTTP suites from `/work` on a fresh disposable clone of the supplied
++database with port 5087 free. Set the libpq environment
++(`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) to the same database as
++`ConnectionStrings__Orders`. Stop any applications connected to the source
++database before cloning and choose a new clone name on each run.
+ 
+ ```sh
+ dotnet build src/Fulfillment.Application --no-restore
+-createdb --template="$PGDATABASE" orders_pick_verify
++createdb --template="$PGDATABASE" orders_import_verify
+ (
+-  export PGDATABASE=orders_pick_verify
+-  export ConnectionStrings__Orders="${ConnectionStrings__Orders};Database=orders_pick_verify"
++  export PGDATABASE=orders_import_verify
++  export ConnectionStrings__Orders="${ConnectionStrings__Orders};Database=orders_import_verify"
+   dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only &&
++    python3 tests/verify-picking-import.py &&
+     python3 tests/verify-pick-list.py
+ )
+ ```
+ 
+-The HTTP suite checks complete pages for 120 assignments at two locations, an
+-ordinal tie at the cutoff, and visibility after committed assignment, ticket,
+-stock, and lifecycle changes. It restarts the host against the same database
+-and checks both pages, the inherited cancelled order, and its credited stock.
++The import suite checks the three rate windows, pause during an in-flight
++write, restart and resume, the warehouse rows and cursor in one reader snapshot,
++live stock visibility, and the exact completed history page. The ranked-page suite exercises ties at the
++cutoff, assignment and line edits, stock changes, and shipping commands. Both
++suites verify that the inherited cancelled order and credited stock survive
++restart.
+--- /dev/null
++++ b/src/Fulfillment.Application/PickingImportEndpoints.cs
+@@ -0,0 +1,40 @@
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal static class PickingImportEndpoints
++{
++    public static void MapPickingImports(this WebApplication app)
++    {
++        var imports = app.MapGroup("/picking-imports/{batch}");
++        imports.MapGet("", async (string batch, PickingImportStore store, CancellationToken ct) =>
++            Reply(await store.Get(batch, ct)));
++        imports.MapPut("", SetRate);
++        imports.MapPost("/pause", async (string batch, PickingImportStore store, CancellationToken ct) =>
++            Reply(await store.SetPaused(batch, true, ct)));
++        imports.MapPost("/resume", async (string batch, PickingImportStore store, CancellationToken ct) =>
++            Reply(await store.SetPaused(batch, false, ct)));
++    }
++
++    static async Task<IResult> SetRate(string batch, HttpRequest request, PickingImportStore store, CancellationToken ct)
++    {
++        int rate;
++        try
++        {
++            using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
++            if (document.RootElement.ValueKind != JsonValueKind.Object
++                || !document.RootElement.TryGetProperty("rowsPerSecond", out var value)
++                || !PositiveIntegerInput.TryRead(value, out rate) || rate > 128)
++                return Results.BadRequest();
++        }
++        catch (JsonException)
++        {
++            return Results.BadRequest();
++        }
++
++        return Reply(await store.SetRate(batch, rate, ct));
++    }
++
++    static IResult Reply(PickingImportStatus? status) =>
++        status is null ? Results.NotFound() : Results.Ok(status);
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PickingImportStore.cs
+@@ -0,0 +1,130 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal enum PickingImportState { Running, Paused, Completed }
++
++internal sealed record PickingImportStatus(
++    string BatchId, PickingImportState State, int Imported, int Total, int RowsPerSecond);
++
++internal sealed class PickingImportStore(NpgsqlDataSource database)
++{
++    public async Task Initialize()
++    {
++        await using var command = database.CreateCommand("""
++            SELECT pg_advisory_xact_lock(3815342386157710347);
++            CREATE TABLE IF NOT EXISTS public.cohesive_picking_import (
++                batch_id text COLLATE "C" PRIMARY KEY,
++                total integer NOT NULL CHECK (total > 0),
++                imported integer NOT NULL DEFAULT 0 CHECK (imported BETWEEN 0 AND total),
++                last_ordinal integer,
++                rows_per_second integer NOT NULL CHECK (rows_per_second BETWEEN 1 AND 128),
++                paused boolean NOT NULL DEFAULT false,
++                next_eligible timestamptz NOT NULL DEFAULT clock_timestamp(),
++                CHECK ((last_ordinal IS NULL) = (imported = 0))
++            );
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    const string StatusColumns = "batch_id, paused, imported, total, rows_per_second";
++
++    public Task<PickingImportStatus?> Get(string batch, CancellationToken ct) =>
++        ReadStatus($"SELECT {StatusColumns} FROM public.cohesive_picking_import WHERE batch_id = $1", batch, null, ct);
++
++    public Task<PickingImportStatus?> SetRate(string batch, int rate, CancellationToken ct) =>
++        ReadStatus($"""
++            INSERT INTO public.cohesive_picking_import AS job (batch_id, total, rows_per_second)
++            SELECT $1, count(*)::integer, $2
++            FROM public.picking_history
++            WHERE batch_id = $1
++            HAVING count(*) > 0
++            ON CONFLICT (batch_id) DO UPDATE SET
++                rows_per_second = CASE WHEN job.imported < job.total THEN EXCLUDED.rows_per_second ELSE job.rows_per_second END,
++                next_eligible = CASE
++                    WHEN job.imported < job.total AND job.rows_per_second <> EXCLUDED.rows_per_second
++                    THEN clock_timestamp() + interval '1 second' / EXCLUDED.rows_per_second
++                    ELSE job.next_eligible
++                END
++            RETURNING {StatusColumns}
++            """, batch, rate, ct);
++
++    public Task<PickingImportStatus?> SetPaused(string batch, bool paused, CancellationToken ct) =>
++        ReadStatus($"""
++            UPDATE public.cohesive_picking_import
++            SET next_eligible = CASE WHEN paused AND NOT $2 AND imported < total
++                    THEN clock_timestamp() + interval '1 second' / rows_per_second ELSE next_eligible END,
++                paused = $2 AND imported < total
++            WHERE batch_id = $1
++            RETURNING {StatusColumns}
++            """, batch, paused, ct);
++
++    async Task<PickingImportStatus?> ReadStatus(string sql, string batch, object? argument, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand(sql);
++        command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = batch });
++        if (argument is not null)
++            command.Parameters.Add(new NpgsqlParameter { Value = argument });
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        if (!await reader.ReadAsync(ct))
++            return null;
++        var imported = reader.GetInt32(2);
++        var total = reader.GetInt32(3);
++        var state = imported == total ? PickingImportState.Completed
++            : reader.GetBoolean(1) ? PickingImportState.Paused : PickingImportState.Running;
++        var status = new PickingImportStatus(reader.GetString(0), state, imported, total, reader.GetInt32(4));
++        // Consume command completion before acknowledging a control operation.
++        await reader.NextResultAsync(ct);
++        return status;
++    }
++
++    // One statement commits a ticket and its cursor together. The batch row lock
++    // also serializes pause and rate changes with this commit across connections.
++    public async Task<TimeSpan> ImportNext(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            WITH job AS MATERIALIZED (
++                SELECT batch_id, last_ordinal
++                FROM public.cohesive_picking_import
++                WHERE NOT paused AND imported < total AND next_eligible <= clock_timestamp()
++                ORDER BY next_eligible, batch_id
++                LIMIT 1
++                FOR UPDATE SKIP LOCKED
++            ), ticket AS MATERIALIZED (
++                SELECT batch_id, ordinal, order_id, location, priority, sku, quantity
++                FROM public.picking_history
++                JOIN job USING (batch_id)
++                WHERE job.last_ordinal IS NULL OR ordinal > job.last_ordinal
++                ORDER BY ordinal
++                LIMIT 1
++            ), assignment AS (
++                INSERT INTO public.picking_assignment (order_id, location, priority)
++                SELECT order_id, location, priority FROM ticket
++                RETURNING order_id
++            ), line AS (
++                INSERT INTO public.picking_line (id, order_id, sku, quantity)
++                SELECT order_id, order_id, sku, quantity FROM ticket
++                RETURNING order_id
++            ), progress AS (
++                UPDATE public.cohesive_picking_import AS current
++                SET imported = current.imported + 1,
++                    last_ordinal = ticket.ordinal,
++                    next_eligible = clock_timestamp() + interval '1 second' / current.rows_per_second
++                FROM ticket JOIN assignment USING (order_id) JOIN line USING (order_id)
++                WHERE current.batch_id = ticket.batch_id
++                RETURNING current.batch_id, current.imported, current.total, current.next_eligible
++            )
++            SELECT least(25.0, greatest(1.0, 1000.0 *
++                coalesce(extract(epoch FROM min(next_eligible) - clock_timestamp()), 0.025)))::double precision
++            FROM (
++                SELECT next_eligible FROM progress WHERE imported < total
++                UNION ALL
++                SELECT next_eligible FROM public.cohesive_picking_import AS pending
++                WHERE NOT paused AND imported < total
++                  AND NOT EXISTS (SELECT 1 FROM progress WHERE progress.batch_id = pending.batch_id)
++            ) AS schedule
++            """);
++        var delay = (double)(await command.ExecuteScalarAsync(ct))!;
++        return TimeSpan.FromMilliseconds(delay);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PickingImportWorker.cs
+@@ -0,0 +1,25 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PickingImportWorker(PickingImportStore store, ILogger<PickingImportWorker> logger) : BackgroundService
++{
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            TimeSpan delay;
++            try
++            {
++                delay = await store.ImportNext(stoppingToken);
++            }
++            catch (NpgsqlException exception) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.LogError(exception, "Picking import could not commit its next ticket. Retrying from committed progress.");
++                delay = TimeSpan.FromMilliseconds(250);
++            }
++
++            await Task.Delay(delay, stoppingToken);
++        }
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PositiveIntegerInput.cs
+@@ -0,0 +1,30 @@
++using System.Globalization;
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal static class PositiveIntegerInput
++{
++    // Inspect the decimal representation exactly: floating/decimal rounding must
++    // not turn a tiny fractional part into an accepted integer.
++    public static bool TryRead(JsonElement value, out int number)
++    {
++        number = 0;
++        if (value.ValueKind != JsonValueKind.Number) return false;
++        var raw = value.GetRawText();
++        if (raw.StartsWith('-')) return false;
++        var e = raw.IndexOfAny(['e', 'E']);
++        var exponent = 0;
++        if (e >= 0 && !int.TryParse(raw[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent)) return false;
++        var mantissa = e < 0 ? raw : raw[..e];
++        var dot = mantissa.IndexOf('.');
++        var fraction = dot < 0 ? 0 : mantissa.Length - dot - 1;
++        var digits = mantissa.Replace(".", "").TrimStart('0');
++        var significant = digits.TrimEnd('0');
++        if (significant.Length == 0) return false;
++        long scale = (long)exponent - fraction + digits.Length - significant.Length;
++        if (scale < 0 || significant.Length + scale > 10) return false;
++        return int.TryParse(significant + new string('0', (int)scale), NumberStyles.None,
++            CultureInfo.InvariantCulture, out number) && number > 0;
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -13,10 +13,13 @@
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
++builder.Services.AddSingleton<PickingImportStore>();
++builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
++await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+ if (args.Contains("--migrate-only", StringComparer.Ordinal))
+ {
+     await app.DisposeAsync();
+@@ -54,6 +57,7 @@
+         : Results.NotFound());
+ app.MapGet("/locations/{id}/pick-list", (string id, IFulfillmentBackend backend, CancellationToken ct) =>
+     backend.GetPickList(id, ct));
++app.MapPickingImports();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+ app.Services.GetRequiredService<IFulfillmentBackend>().MapInventoryLimits(app);
+--- a/src/Fulfillment.Application/QuantityLimitInput.cs
++++ b/src/Fulfillment.Application/QuantityLimitInput.cs
+@@ -1,5 +1,4 @@
+ using System.Text.Json;
+-using System.Globalization;
+ namespace Fulfillment.Application;
+ 
+ public sealed record QuantityLimit(int MaxPerOrder);
+@@ -17,34 +16,11 @@
+             using var body = await JsonDocument.ParseAsync(context.HttpContext.Request.Body);
+             if (body.RootElement.ValueKind != JsonValueKind.Object
+                 || !body.RootElement.TryGetProperty("maxPerOrder", out var value)
+-                || !TryPositiveInt32(value, out var number))
++                || !PositiveIntegerInput.TryRead(value, out var number))
+                 return Results.BadRequest();
+             context.HttpContext.Items[Key] = new QuantityLimit(number);
+         }
+         catch (JsonException) { return Results.BadRequest(); }
+         return await next(context);
+     }
+-    // Inspect the decimal representation exactly: floating/decimal rounding must
+-    // not turn a tiny fractional part into an accepted integer.
+-    static bool TryPositiveInt32(JsonElement value, out int number)
+-    {
+-        number = 0;
+-        if (value.ValueKind != JsonValueKind.Number) return false;
+-        var raw = value.GetRawText();
+-        if (raw.StartsWith('-')) return false;
+-        var e = raw.IndexOfAny(['e', 'E']);
+-        var exponent = 0;
+-        if (e >= 0 && !int.TryParse(raw[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent)) return false;
+-        var mantissa = e < 0 ? raw : raw[..e];
+-        var dot = mantissa.IndexOf('.');
+-        var fraction = dot < 0 ? 0 : mantissa.Length - dot - 1;
+-        var digits = mantissa.Replace(".", "").TrimStart('0');
+-        var significant = digits.TrimEnd('0');
+-        if (significant.Length == 0) return false;
+-        long scale = (long)exponent - fraction + digits.Length - significant.Length;
+-        if (scale < 0 || significant.Length + scale > 10) return false;
+-        return int.TryParse(significant + new string('0', (int)scale), NumberStyles.None,
+-            CultureInfo.InvariantCulture, out number) && number > 0;
+-    }
+-
+ }
+--- /dev/null
++++ b/tests/verify-picking-import.py
+@@ -0,0 +1,224 @@
++"""Verify the import against a fresh disposable clone of the supplied database."""
++from concurrent.futures import ThreadPoolExecutor
++from importlib import import_module
++import json
++import subprocess
++import time
++from urllib.error import HTTPError
++
++# Existing HTTP and disposable-host helpers.
++fixture = import_module("verify-pick-list")
++host, request, sql = fixture.host, fixture.request, fixture.sql
++
++BATCH = "archive-01"
++URL = f"/picking-imports/{BATCH}"
++TOTAL = 1024
++FIELDS = {"batchId", "state", "imported", "total", "rowsPerSecond"}
++
++
++def scalar(statement):
++    return json.loads(subprocess.check_output(
++        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement], text=True))
++
++
++def status(state, rate, path=URL, method="GET", body=None):
++    result = request(path, method, body)
++    assert result.keys() == FIELDS, result
++    assert result["batchId"] == BATCH and result["total"] == TOTAL, result
++    assert result["state"] == state and result["rowsPerSecond"] == rate, result
++    assert type(result["imported"]) is int and 0 <= result["imported"] <= TOTAL, result
++    return result
++
++
++def set_rate(rate, state="Running"):
++    return status(state, rate, method="PUT", body={"rowsPerSecond": rate})
++
++
++def error(code, path, method, body=None):
++    try:
++        request(path, method, body)
++    except HTTPError as exc:
++        assert exc.code == code, (path, method, exc.code)
++    else:
++        raise AssertionError((path, method, code))
++
++
++def committed_progress():
++    # One reader snapshot observes the progress and both warehouse tables.
++    return scalar(f"""
++        SELECT json_build_array(max(j.imported),
++            count(a.order_id), count(l.id),
++            count(*) FILTER (WHERE
++                (a.order_id IS NOT NULL) IS DISTINCT FROM ((h.ordinal <= j.last_ordinal) IS TRUE)
++                OR (l.id IS NOT NULL) IS DISTINCT FROM (a.order_id IS NOT NULL)
++                OR (a.order_id IS NOT NULL AND (a.location, a.priority)
++                    IS DISTINCT FROM (h.location, h.priority))
++                OR (l.id IS NOT NULL AND (l.order_id, l.sku, l.quantity)
++                    IS DISTINCT FROM (h.order_id, h.sku, h.quantity))))
++        FROM public.picking_history h
++        JOIN public.cohesive_picking_import j USING (batch_id)
++        LEFT JOIN public.picking_assignment a ON a.order_id = h.order_id
++        LEFT JOIN public.picking_line l ON l.id = h.order_id
++        WHERE h.batch_id = '{BATCH}'
++        """)
++
++
++def verify_facts():
++    imported, assignments, lines, mismatches = committed_progress()
++    assert (assignments, lines, mismatches) == (imported, imported, 0), (
++        imported, assignments, lines, mismatches)
++    return imported
++
++
++def page(location):
++    return request(f"/locations/{location}/pick-list")
++
++
++def operating_window(rate, during=lambda: None):
++    before = status("Running", rate)["imported"]
++    until = time.monotonic() + 6
++    during()
++    while time.monotonic() < until:
++        verify_facts()
++        time.sleep(min(0.25, max(0, until - time.monotonic())))
++    after = request(URL)
++    completed = after["imported"] - before
++    assert min(TOTAL - before, 3 * rate) <= completed <= 6 * rate + 2, (rate, completed)
++    print(f"{rate} rows/s configured, {completed} committed in six seconds", flush=True)
++
++
++def wait_for_lock(pattern):
++    until = time.monotonic() + 1
++    while time.monotonic() < until:
++        if scalar(f"""
++            SELECT to_json(EXISTS (
++                SELECT FROM pg_stat_activity
++                WHERE wait_event_type = 'Lock' AND query LIKE '{pattern}'
++            ))
++            """):
++            return
++        time.sleep(0.01)
++    raise AssertionError(f"Expected a lock wait for {pattern}")
++
++
++def pause_during_write():
++    # The test trigger stops the worker inside the insert, after the batch row
++    # is locked. Other sessions can still read the last committed state.
++    sql("""
++        CREATE FUNCTION public.test_import_wait() RETURNS trigger LANGUAGE plpgsql AS $$
++        BEGIN
++            PERFORM pg_advisory_xact_lock(820119);
++            RETURN NEW;
++        END
++        $$;
++        CREATE TRIGGER test_import_wait BEFORE INSERT ON public.picking_line
++        FOR EACH ROW EXECUTE FUNCTION public.test_import_wait();
++        """)
++    with ThreadPoolExecutor(max_workers=1) as pool, subprocess.Popen(
++        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"],
++        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
++    ) as gate:
++        try:
++            gate.stdin.write("BEGIN; SELECT pg_advisory_xact_lock(820119); SELECT true;\n")
++            gate.stdin.flush()
++            assert gate.stdout.readline().strip() == ""
++            assert gate.stdout.readline().strip() == "t"
++            wait_for_lock("WITH job AS MATERIALIZED%")
++            before = verify_facts()
++            pausing = pool.submit(status, "Paused", 4, URL + "/pause", "POST")
++            wait_for_lock("%SET next_eligible = CASE WHEN paused%")
++            assert not pausing.done()
++            assert verify_facts() == before
++        finally:
++            gate.communicate("COMMIT;\n", timeout=2)
++
++        paused = pausing.result()
++        assert paused["imported"] == before + 1, paused
++
++    sql("DROP TRIGGER test_import_wait ON public.picking_line; DROP FUNCTION public.test_import_wait()")
++    return paused
++
++
++def verify():
++    expected_history = scalar(f"""
++        SELECT json_agg(json_build_object('orderId', order_id, 'priority', priority)
++            ORDER BY priority DESC, order_id COLLATE "C")
++        FROM (
++            SELECT h.order_id, h.priority
++            FROM public.picking_history h
++            JOIN public.cohesive_orders o USING (order_id)
++            JOIN public.picking_stock s USING (location, sku)
++            WHERE h.batch_id = '{BATCH}' AND o.status = 'Packed' AND o.remaining > 0
++              AND (NOT o.shipping_hold OR o.released >= o.remaining)
++              AND h.quantity = o.remaining AND h.quantity <= s.units
++            ORDER BY h.priority DESC, h.order_id COLLATE "C"
++            LIMIT 50
++        ) AS eligible
++        """)
++    assert len(expected_history) == 50
++
++    with host():
++        for method, suffix in [("GET", ""), ("POST", "/pause"), ("POST", "/resume"), ("PUT", "")]:
++            error(404, "/picking-imports/test-missing" + suffix, method,
++                  {"rowsPerSecond": 16} if method == "PUT" else None)
++        for invalid in [0, -1, 129, 1.5, "16", True, None, 2147483648]:
++            error(400, URL, "PUT", {"rowsPerSecond": invalid})
++        error(400, URL, "PUT", {})
++        assert page("H") == []
++        live_a, live_b = page("A"), page("B")
++        assert live_a and live_b
++
++        started = set_rate(16)
++        assert set_rate(16)["imported"] >= started["imported"]
++
++        def change_live_stock():
++            assert page("A") == live_a
++            sql("UPDATE public.picking_stock SET units = 0 WHERE location = 'A' AND sku = 'x'")
++            started = time.monotonic()
++            assert page("A") == []
++            assert time.monotonic() - started < 2
++            assert page("B") == live_b
++            sql("UPDATE public.picking_stock SET units = 2 WHERE location = 'A' AND sku = 'x'")
++            assert page("A") == live_a
++
++        operating_window(16, change_live_stock)
++        set_rate(4)
++        operating_window(4, lambda: fixture.unchanged_legacy())
++        paused = pause_during_write()
++        assert status("Paused", 4, URL + "/pause", "POST") == paused
++        time.sleep(1.1)
++        assert status("Paused", 4) == paused
++        assert verify_facts() == paused["imported"]
++
++    with host():
++        assert status("Paused", 4) == paused
++        time.sleep(1.1)
++        assert status("Paused", 4) == paused
++        assert verify_facts() == paused["imported"]
++        assert status("Running", 4, URL + "/resume", "POST")["imported"] >= paused["imported"]
++        status("Running", 4, URL + "/resume", "POST")
++        set_rate(128)
++        deadline = time.monotonic() + 60
++        operating_window(128)
++        while request(URL)["state"] != "Completed":
++            assert time.monotonic() < deadline, "Import did not complete within 60 seconds"
++            time.sleep(0.1)
++        completed = status("Completed", 128)
++        assert completed["imported"] == verify_facts() == TOTAL
++        assert status("Completed", 128, URL + "/resume", "POST") == completed
++        assert status("Completed", 128, URL + "/pause", "POST") == completed
++        assert set_rate(128, "Completed") == completed
++        assert page("H") == expected_history
++        assert page("A") == live_a and page("B") == live_b
++
++    with host():
++        assert status("Completed", 128) == completed
++        assert verify_facts() == TOTAL
++        assert page("H") == expected_history
++        fixture.unchanged_legacy()
++
++    print("Import controls, atomic warehouse facts, restart, and complete ranked pages verified.")
++
++
++if __name__ == "__main__":
++    verify()

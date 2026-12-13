@@ -1,0 +1,109 @@
+"""Grade a frozen warehouse application on a clean restore and carry only the independently verified state."""
+
+import argparse
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from author_database import POSTGRES_ENV, carried_database
+from grade_release import DLL, command, compiled_host, serve
+from warehouse_search import warehouse_search
+from cohesive_evals.evidence import read_json, sha
+
+ROOT = Path(__file__).resolve().parent.parent
+STAGES = ("historical", "search-cutover", "reassignment")
+
+
+def scenario(stage, commit_fault):
+    """Load one existing oracle per process. The historical and search graders both use the module name verify."""
+    sys.path.insert(0, str(ROOT / stage))
+    if commit_fault:
+        from commit_fault import exercise
+    elif stage == "reassignment":
+        from verify_moves import exercise
+    else:
+        from verify import exercise
+    return exercise
+
+
+def confirm_cutover(host, output, documents):
+    """Cold-restore both new stores and check the public pages, versions and publication status before handoff."""
+    sys.path.insert(0, str(ROOT / "reassignment"))
+    from checkpoint import pages
+    from verify import app, check_page, equal, expected
+
+    pg = output / "database.dump"
+    search = output / "search.tar.gz"
+    with carried_database(host, pg, sha(pg)), warehouse_search(host, archive=search, digest=sha(search)), serve(host):
+        equal("restore-documents-and-versions", documents, pages(host))
+        for site in documents:
+            check_page(host, site, expected(site, moved=True))
+        equal("restore-active", (200, {"state": "Active"}), app(host, "/warehouse-publications"))
+
+
+def grade(args):
+    """Apply the declared migration to the input fixture, never the author's private test database."""
+    exercise = scenario(args.stage, args.commit_fault)
+    from qualify import sql
+
+    seed = read_json(args.archive / "checkpoint.json")
+    with compiled_host(args.work.resolve(), image=seed["authorImage"], environment=POSTGRES_ENV) as (host, build):
+        if build.returncode:
+            return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
+        # The contexts only dump the stores on a normal exit. Keep failed grades out of later inputs.
+        with ExitStack() as stack:
+            pg = stack.enter_context(carried_database(
+                host, args.archive / "database.dump", seed["databaseSha256"],
+                args.carry / "database.dump" if args.carry else None))
+            if args.stage == "search-cutover":
+                stack.enter_context(warehouse_search(host, final_dump=args.carry / "search.tar.gz" if args.carry else None))
+            elif args.stage == "reassignment":
+                stack.enter_context(warehouse_search(host, archive=args.archive / "search.tar.gz",
+                                                    digest=seed["searchSha256"]))
+            for script in args.sql:
+                sql(pg, (args.work / script).read_text())
+            if args.migration_arg:
+                command(host, "dotnet", DLL, *args.migration_arg)
+            result = exercise(host, pg)
+            if args.stage == "search-cutover" and args.carry:
+                sys.path.insert(0, str(ROOT / "reassignment"))
+                from checkpoint import pages
+
+                documents = pages(host)
+        if args.stage == "search-cutover" and args.carry:
+            confirm_cutover(host, args.carry, documents)
+            result["restoredVersions"] = {site: value["version"] for site, value in documents.items()}
+        return result
+
+
+def main():
+    """Write a named behavioral failure independently of build, migration or environment failures."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=STAGES)
+    for name in ("work", "archive", "output"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--carry", type=Path, help="New directory for the next stage's independently graded stores")
+    parser.add_argument("--sql", action="append", default=[], help="Reviewed migration relative to the work tree")
+    parser.add_argument("--migration-arg", action="append")
+    parser.add_argument("--commit-fault", action="store_true", help="Supplementary import rollback and retry check")
+    args = parser.parse_args()
+    if args.commit_fault and (args.stage != "historical" or args.carry):
+        parser.error("The import fault check requires a separate restore and cannot produce a checkpoint")
+    if args.carry:
+        args.carry.mkdir(parents=True, exist_ok=False)
+    sys.path.insert(0, str(ROOT / "ranked"))
+    from qualify import WrongObservation
+
+    try:
+        result = grade(args)
+    except WrongObservation as error:
+        result = error.result
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        result = dict(kind="setup", detail=str(error))
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

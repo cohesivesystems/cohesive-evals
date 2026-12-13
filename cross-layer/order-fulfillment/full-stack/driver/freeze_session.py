@@ -25,7 +25,7 @@ def freeze(source, session, destination):
     paths = set(files(source))
     for item in work.rglob("*"):
         relative = item.relative_to(work)
-        if {"obj", "bin"}.intersection(relative.parts):
+        if {"obj", "bin", "__pycache__"}.intersection(relative.parts):
             continue
         if item.is_symlink():
             raise ValueError(f"Participant published a linked file: {relative}")
