@@ -157,7 +157,9 @@ def scenario(host, db, record, *, base=NODE, instrumented=None):
             "env", f"EVAL_{hook}_POINT={boundary}", f"EVAL_{hook}_MARKER={marker}", *initial.program))
     interrupted = point not in ("none", "terminal-failure")
     with serve(host, runtime=runtime):
-        if point in ("before-admission-commit", "after-admission-commit"):
+        # Dispatch may run inline before the handler returns 202, or on a separate worker.
+        # Watch the marker concurrently and allow replay only if the connection actually drops.
+        if point in ("before-admission-commit", "after-admission-commit", "before-dispatch"):
             with ThreadPoolExecutor() as pool:
                 pending = pool.submit(client.post, request)
                 try:

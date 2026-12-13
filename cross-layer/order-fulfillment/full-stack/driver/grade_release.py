@@ -44,7 +44,21 @@ def serve(name, *, runtime=DOTNET):
             raise RuntimeError("Host readiness failed: " + command(name, "cat", "/tmp/web.log").stdout[-1200:])
         yield
     finally:
-        command(name, "sh", "-c", 'kill "$(cat /tmp/web.pid)" && while kill -0 "$(cat /tmp/web.pid)" 2>/dev/null; do test -d /proc/$(cat /tmp/web.pid) || break; grep -q "State:.*Z" /proc/$(cat /tmp/web.pid)/status && break; sleep 0.1; done', check=False)
+        # A worker may catch TERM and keep polling. A teardown timeout would
+        # otherwise replace the case outcome (including assertion failures).
+        command(name, "sh", "-c", """
+            pid=$(cat /tmp/web.pid) || exit 1
+            kill "$pid" 2>/dev/null || exit 0
+            tries=0
+            while kill -0 "$pid" 2>/dev/null; do
+                grep -q "State:.*Z" "/proc/$pid/status" && exit 0
+                if [ "$tries" -eq 50 ]; then
+                    kill -KILL "$pid" 2>/dev/null || exit 0
+                fi
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+        """, timeout=15)
 
 
 def http(name, operation="shipping", quantity=None, key="legacy"):

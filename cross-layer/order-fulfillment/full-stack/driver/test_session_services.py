@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import author_session as driver
 from freeze_session import freeze
+from grade_release import serve
 
 
 class SessionServicesTests(unittest.TestCase):
@@ -130,3 +131,34 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     watcher.cancel()
                     await asyncio.gather(watcher, return_exceptions=True)
+
+
+class HostShutdownTests(unittest.TestCase):
+    """Exercise the disposal script with a simulated worker and no real signals."""
+
+    def test_worker_shutdown(self):
+        """An ignored TERM triggers KILL while an already exited worker needs no further signal."""
+        with patch("grade_release.command") as command:
+            command.return_value.returncode = 0
+            with self.assertRaisesRegex(AssertionError, "case failed"), serve("test"):
+                raise AssertionError("case failed")
+        cleanup = command.call_args
+        self.assertEqual(cleanup.kwargs["timeout"], 15)
+        # Simulate the recorded PID and process state entirely in the child shell.
+        script = """
+            cat() { echo 123; }
+            grep() { return 1; }
+            sleep() { :; }
+            kill() {
+                case "$1" in
+                    -0) test "$state" = running ;;
+                    -KILL) echo forced; state=gone ;;
+                    *) echo term; state="$after_term" ;;
+                esac
+            }
+        """
+        for state, expected in (("gone", ["term"]), ("running", ["term", "forced"])):
+            with self.subTest(state=state):
+                result = subprocess.run(["sh", "-c", script + cleanup.args[-1]], text=True,
+                                        env={"after_term": state}, capture_output=True, check=True, timeout=2)
+                self.assertEqual(result.stdout.splitlines(), expected)

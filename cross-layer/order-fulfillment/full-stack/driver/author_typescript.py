@@ -19,7 +19,7 @@ from cohesive_evals.evidence import read_json, sha
 ARMS = read_json(CAMPAIGN)["conditions"]
 
 
-def prepare(arm, output, *, packages=None):
+def prepare(arm, output, *, packages=None, image=None):
     """Stage only verified participant inputs and expose locked packages above the writable tree."""
     output.mkdir(parents=True, exist_ok=False)
     roots = output / "inputs"
@@ -34,9 +34,10 @@ def prepare(arm, output, *, packages=None):
             shutil.copyfile(packages / name, work / name)
     record(roots / "inputs.json", {arm: files(work)})
     # Node and npm resolve parent dependencies without putting a link in the submitted tree.
-    dockerfile = (work / "Dockerfile").read_text() + "\nRUN ln -s /opt/preview/node_modules /node_modules\n"
-    image = subprocess.check_output(["docker", "build", "-q", "-f", "-", str(work)],
-                                    input=dockerfile, text=True, timeout=300).strip()
+    if image is None:
+        dockerfile = (work / "Dockerfile").read_text() + "\nRUN ln -s /opt/preview/node_modules /node_modules\n"
+        image = subprocess.check_output(["docker", "build", "-q", "-f", "-", str(work)],
+                                        input=dockerfile, text=True, timeout=300).strip()
     subprocess.run(["docker", "run", "--rm", "--network", "none", "--user", "1654:1654",
                     "--read-only", "--tmpfs", "/tmp:rw,exec,mode=1777", "-e", "HOME=/tmp",
                     "-v", f"{work}:/input:ro", image, "sh", "-ec",

@@ -318,6 +318,16 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
     return dict(kind="passed" if all(r["kind"] == "passed" for r in records) else "behavior", cases=records, **evidence)
 
 
+def verify_claude_fixture(arm, dispatch):
+    """Require exact TypeScript baseline parity except the model, controller and Codex-only binary."""
+    reference = read_json(DURABLE / "matched-01" / arm / "dispatch.json")
+    del reference["execServerSha256"]
+    for key in ("controller", "model"):
+        reference[key] = dispatch[key]
+    if dispatch != reference:
+        raise ValueError("Claude inputs differ from matched TypeScript baseline")
+
+
 def evaluate(arm, output, destination, temporal_image, binary, *, observer=False, fixed_core=False):
     """Reconstruct and meter the frozen turn, keeping test outcomes separate from protocol grades."""
     sys.path.insert(0, str(PILOT))
@@ -325,20 +335,21 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
 
     stage = output / "stage"
     dispatch = read_json(output / "session/dispatch.json")
-    if arm in DOTNET_ARMS:
+    if binary == Path("claude"):
         import claude_author
 
-        if binary == Path("claude"):
-            if (dispatch["controller"], dispatch["model"]) != (claude_author.VERSION, claude_author.MODEL):
-                raise ValueError("Claude controller or model differs from the pilot")
-        elif dispatch["controller"].endswith("(Claude Code)"):
-            raise ValueError("Use claude to grade a Claude dispatch")
+        if (dispatch["controller"], dispatch["model"]) != (claude_author.VERSION, claude_author.MODEL):
+            raise ValueError("Claude controller or model differs from the pilot")
+        if arm in ARMS:
+            verify_claude_fixture(arm, dispatch)
+    elif dispatch["controller"].endswith("(Claude Code)"):
+        raise ValueError("Use claude to grade a Claude dispatch")
+    elif arm in ARMS and sha(binary) != dispatch["execServerSha256"]:
+        raise ValueError("Exec server differs from dispatch")
     expected = observer_packet() if observer else packet(arm)
     if (not dispatch["packet"].startswith(POLICY.prompt(expected)) or dispatch["tokens"] != POLICY.limit
             or dispatch.get("temporalImage") != temporal_image):
         raise ValueError("Wrong task or budget")
-    if arm in ARMS and sha(binary) != dispatch["execServerSha256"]:
-        raise ValueError("Exec server differs from dispatch")
     dotnet = arm in DOTNET_ARMS
     if dotnet:
         # Historical packets did not declare an entry point. Keep their original invocation.
@@ -365,8 +376,6 @@ def main():
     args = parser.parse_args()
     arm = args.arm
     claude = args.binary == Path("claude")
-    if claude and arm not in DOTNET_ARMS:
-        parser.error("Claude pilot supports only matched .NET arms")
     output = args.output.resolve()
     if bool(args.temporal_image) != (arm == "conventional-typescript"):
         parser.error("Only the Temporal condition requires --temporal-image")
@@ -393,7 +402,13 @@ def main():
                  observer=args.observer, fixed_core=args.fixed_core)
         return
     if arm in ARMS:
-        stage, image = stage_inputs(arm, output, args.temporal_image)
+        baseline = read_json(DURABLE / "matched-01" / arm / "dispatch.json") if claude else {}
+        stage, image = stage_inputs(arm, output, args.temporal_image, image=baseline.get("authorImage"))
+        if claude:
+            checkpoint = read_json(stage / "evidence" / arm / "checkpoint.json")
+            if (checkpoint["source"] != baseline["source"] or args.temporal_image != baseline.get("temporalImage")
+                    or checkpoint["databaseSha256"] != baseline["databaseSha256"]):
+                raise ValueError("Wrong starting fixture for the Claude comparison")
     else:
         options = dict(retention=args.service_retention, observer=args.observer, fixed_core=args.fixed_core)
         stage = dotnet_stage(arm, output, **options)

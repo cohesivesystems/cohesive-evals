@@ -218,7 +218,9 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
         path.chmod(0o777 if path.is_dir() else 0o666)
     if node_image:
         image = node_image
-        environment = dict(authorImage=image, execServerSha256=hashlib.sha256(binary.read_bytes()).hexdigest())
+        environment = dict(authorImage=image)
+        if not claude:
+            environment["execServerSha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
         extra = ["-e", "HOME=/tmp", "-e", "npm_config_offline=true"]
         packet = policy.prompt(task.read_text()) + """
 Your writable application is in /work. The existing PostgreSQL database is on loopback.

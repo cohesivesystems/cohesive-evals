@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -16,6 +17,7 @@ from matched_durability import (
     ARMS, DOTNET, DOTNET_ARMS, DURABLE, OBSERVER_RUNTIME, PILOT, POLICY, ROOT, dotnet_inputs,
     TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, files, legacy_test_packet, observer_packet, packet,
     prepare_observer, read_json, replay_observer, run_recovery_tests, sha, test_instructions as recovery_instructions,
+    verify_claude_fixture,
 )
 
 sys.path.insert(0, str(PILOT))
@@ -111,20 +113,77 @@ class MatchedTests(unittest.TestCase):
                 self.assertEqual(dispatch["tokens"], POLICY.limit)
                 self.assertEqual(dispatch["tokenPolicy"], POLICY.name)
                 settings.add((dispatch["model"], dispatch["controller"], dispatch["seconds"]))
-                work = Path(tmp) / "work"
-                if arm in DOTNET_ARMS:
-                    # Reconstruct public inputs without requiring a local NuGet cache.
-                    with patch("matched_durability.stage_packages"):
-                        dotnet_inputs(arm, work)
-                else:
-                    shutil.copytree(ROOT / "conditions" / arm, work,
-                                    ignore=shutil.ignore_patterns("node_modules", "dist"))
-                    for name in ("package.json", "package-lock.json"):
-                        shutil.copyfile(PILOT / "native" / arm / name, work / name)
-                self.assertEqual(files(work), {name: digest for name, digest in dispatch["source"].items()
-                                               if not name.startswith("packages/")})
-                self.check_submission(folder, work)
+                self.check_starting_files(folder, dispatch, arm, Path(tmp) / "work")
         self.assertEqual(len(settings), 1)
+
+    def check_starting_files(self, folder, dispatch, arm, work):
+        """Reconstruct each provider's public files before applying its own submission."""
+        if arm in DOTNET_ARMS:
+            # Reconstruct public inputs without requiring a local NuGet cache.
+            with patch("matched_durability.stage_packages"):
+                dotnet_inputs(arm, work)
+        else:
+            shutil.copytree(ROOT / "conditions" / arm, work,
+                            ignore=shutil.ignore_patterns("node_modules", "dist"))
+            for name in ("package.json", "package-lock.json"):
+                shutil.copyfile(PILOT / "native" / arm / name, work / name)
+        self.assertEqual(files(work), {name: digest for name, digest in dispatch["source"].items()
+                                       if not name.startswith("packages/")})
+        self.check_submission(folder, work)
+
+    def test_claude_dispatches(self):
+        """Compare four new sessions with their historical GPT fixtures and replay their counters."""
+        for arm in ["conventional", *ARMS]:
+            with self.subTest(arm=arm), tempfile.TemporaryDirectory() as tmp:
+                folder = DURABLE / "claude-02" / arm
+                dispatch = read_json(folder / "dispatch.json")
+                self.assertEqual(dispatch["controller"], claude_author.VERSION)
+                self.assertEqual(dispatch["model"], claude_author.MODEL)
+                self.assertEqual(read_json(folder / "session.json")["tools"], {"participant": ["shell"]})
+                if arm in ARMS:
+                    verify_claude_fixture(arm, dispatch)
+                else:
+                    expected = read_json(DURABLE / "matched-01" / arm / "dispatch.json")
+                    # Each cold .NET build exports its own blank PostgreSQL dump.
+                    expected.update(controller=claude_author.VERSION, model=claude_author.MODEL,
+                                    databaseSha256=dispatch["databaseSha256"])
+                    expected["packet"] = expected["packet"].replace(
+                        "You may use executable .NET test\nprojects.", recovery_instructions())
+                    self.assertEqual(dispatch, expected)
+                self.check_starting_files(folder, dispatch, arm, Path(tmp) / "work")
+
+    def test_claude_recovery_results(self):
+        """Preserve the dispatch timing distinction, setup retries and the named Effect failure."""
+        for arm in ["conventional", *ARMS]:
+            with self.subTest(arm=arm):
+                folder = DURABLE / "claude-02" / arm
+                grade = read_json(folder / "grade.json")
+                cases = {c["point"]: c for c in grade["cases"]}
+                failures = [point for point, case in cases.items() if case["kind"] != "passed"]
+                self.assertEqual(failures, ["terminal-failure"] if arm == "effect" else [])
+                self.assertFalse(cases["before-dispatch"]["acknowledgedBeforeRestart"])
+                self.assertTrue(cases["after-reserve"]["acknowledgedBeforeRestart"])
+                self.assertEqual(read_json(folder / "tests.json")["kind"], "passed")
+                if arm != "alchemy":
+                    prior = read_json(folder / "prior-attempts.json")
+                    self.assertEqual(prior["patchSha256"], sha(folder / "submission.patch"))
+                    self.assertEqual(len(prior["attempts"]), 2 if arm == "conventional-typescript" else 1)
+                    for attempt in prior["attempts"]:
+                        self.assertEqual(attempt["grade"]["kind"], "setup")
+                if arm in ("effect", "alchemy"):
+                    observed = [c["scheduler"]["messages"] for c in cases.values() if "scheduler" in c]
+                    self.assertEqual(len(observed), 9)
+                    for messages in observed:
+                        tags = {m["tag"] for m in messages}
+                        self.assertEqual(tags, {"run", "activity"} if arm == "alchemy" else {"run"})
+
+    def test_changed_claude_fixture(self):
+        """Reject a changed dependency image even if the source and task are identical."""
+        dispatch = read_json(DURABLE / "matched-01/effect/dispatch.json")
+        del dispatch["execServerSha256"]
+        dispatch["authorImage"] = "wrong"
+        with self.assertRaises(ValueError):
+            verify_claude_fixture("effect", dispatch)
 
     def check_submission(self, folder, work):
         """Replay an archived patch and reconcile its metering, database and protocol grades."""
@@ -423,6 +482,36 @@ class MatchedTests(unittest.TestCase):
         self.assertEqual(initial.program[-2:], OBSERVER_RUNTIME.program)
         self.assertEqual(recovered, DOTNET)
         self.assertEqual(repeated, DOTNET)
+
+    def test_dispatch_before_or_after_acknowledgment(self):
+        """An inline dispatch can block the POST. A delivered receipt must still suppress resubmission."""
+        saved = dict(operationId="x", resultUrl="/fulfillment/results/x")
+        for acknowledged in (False, True):
+            with self.subTest(acknowledged=acknowledged):
+                killed = Event()
+                started = Event()
+                evidence = dict(point="before-dispatch", receipt=saved, completion=[200, {}], physical={})
+
+                def post(request):
+                    """Block the first inline request until the evaluator interrupts the host."""
+                    first = not started.is_set()
+                    started.set()
+                    if first and not acknowledged:
+                        self.assertTrue(killed.wait(2))
+                        raise recovery.protocol.ConnectionDropped("worker killed")
+                    return 202, saved
+
+                with (patch.object(recovery, "serve"), patch.object(recovery, "Client") as client,
+                      patch.object(recovery, "barrier") as barrier,
+                      patch.object(recovery, "kill", side_effect=lambda host: killed.set()),
+                      patch.object(recovery, "verify_completion") as finish,
+                      patch.object(recovery, "ledger", return_value={}),
+                      patch.object(recovery, "get", return_value=evidence["completion"])):
+                    client.return_value.post.side_effect = post
+                    barrier.side_effect = lambda *args, **kwargs: self.assertTrue(started.wait(2))
+                    recovery.scenario("host", "db", evidence)
+                barrier.assert_called_once()
+                self.assertEqual(finish.call_args.args[-2], saved if acknowledged else None)
 
     def test_unobserved_boundary(self):
         """Missing observer evidence is distinct from a participant failing its own hook contract."""

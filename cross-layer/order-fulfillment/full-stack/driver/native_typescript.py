@@ -35,9 +35,9 @@ commits but before the activity returns to the engine. Use the installed locked 
         "before advancing to the next step.", "before reporting activity success.")
 
 
-def stage_inputs(arm, output, temporal_image):
+def stage_inputs(arm, output, temporal_image, *, image=None):
     """Prepare a verified starting tree, independent seed, task and optional Temporal service."""
-    roots, image = prepare(arm, output, packages=NATIVE / arm)
+    roots, image = prepare(arm, output, packages=NATIVE / arm, image=image)
     work = output / "trees" / arm / "work"
     work.parent.mkdir(parents=True)
     (roots / arm).rename(work)
