@@ -1,5 +1,7 @@
 # Isolated lifecycle authoring driver
 
+The [integration continuation](evidence/integrations-01/README.md) follows the same applications through partner reservations and payment decisions.
+
 The [warehouse continuation](evidence/warehouse-01/README.md) carries ranked picking through historical import, publication and independent review delivery.
 
 The [cancellation repeat](evidence/growth-02/README.md) compares SDK and MCP discovery against the original trial. The [60,000 growth-token rehearsal](evidence/growth-01/README.md) runs both tasks with cache-independent accounting and a shared SDK example.

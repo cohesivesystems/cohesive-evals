@@ -1,0 +1,643 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,6 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+ <PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.bfed4d41]" />
++<PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.bfed4d41]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.bfed4d41]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.bfed4d41]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+ </ItemGroup></Project>
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,17 +22,23 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "8")
++    public FulfillmentDomain() : base(revision: "9")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
+-            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>()));
++        (Orders, Inventory, Reservations, PartnerReservations) = Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding),
++            entities => (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(), entities.Entity<PartnerReservation>()));
++        PartnerReservationOrder = PartnerReservations.References(reservation => reservation.OrderId, Orders);
++        CompletePartnerReservation = PartnerReservation.DefineCompletion(PartnerReservations);
+         ReservationOrder = Reservations.References(reservation => reservation.OrderId, Orders);
+         ReservationItem = Reservations.References(reservation => reservation.Sku, Inventory);
+         OrderTransitions = new(Orders, lifecycle);
+         InventoryTransitions = new(Inventory);
+         ReservationTransitions = new(Reservations);
+     }
++
++    public DomainEntity<PartnerReservation> PartnerReservations { get; }
++    public RelationQueryExpressionRelationship<PartnerReservation, Order> PartnerReservationOrder { get; }
++    public Transition<PartnerReservation, PartnerReceipt, bool> CompletePartnerReservation { get; }
+ 
+     /// <summary>Canonical order behavior, authored once against this domain's order entity.</summary>
+     public OrderTransitions OrderTransitions { get; }
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerJsonContentHandler.cs
+@@ -0,0 +1,12 @@
++namespace Fulfillment.Application;
++
++// Send a fixed Content-Length with the SDK's streaming JSON content.
++internal sealed class PartnerJsonContentHandler : DelegatingHandler
++{
++    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
++    {
++        if (request.Content is { } content)
++            await content.LoadIntoBufferAsync(ct);
++        return await base.SendAsync(request, ct);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservation.cs
+@@ -0,0 +1,41 @@
++using Cohesive.Integrations.Authoring;
++using Cohesive.Transitions.Authoring;
++using Cohesive.Transitions.Model;
++
++namespace Fulfillment.Application;
++
++[DomainEntity(typeof(FulfillmentDomain), "example/partner-reservation")]
++public sealed record PartnerReservation(
++    string OrderId, string Partition, string Sku, int Quantity, string ProviderKey, string Reference)
++{
++    internal static Transition<PartnerReservation, PartnerReceipt, bool> DefineCompletion(
++        DomainEntity<PartnerReservation> reservations) =>
++        reservations.Transition<PartnerReceipt, bool>(
++            new("partner-reservation/complete"), new("1"), transition => transition
++                .Requires((reservation, _) => reservation.Reference == "", (_, _) => false)
++                .Requires((_, receipt) => receipt.Reference != null && receipt.Reference != "", (_, _) => false)
++                .Set(new("partner-reservation/record-reference"), reservation => reservation.Reference,
++                    (_, receipt) => receipt.Reference)
++                .Return(true));
++}
++
++public sealed record PartnerReceipt(string Reference);
++internal sealed record PartnerIntent(string OrderId, string Sku, int Quantity);
++internal sealed record PartnerReservationInput(string? Sku, int Quantity);
++internal sealed record PartnerReservationView(string State, string? Reference, int Revision)
++{
++    public static PartnerReservationView FromReference(string? reference) =>
++        string.IsNullOrEmpty(reference) ? new("Pending", null, 0) : new("Reserved", reference, 1);
++}
++
++internal sealed class PartnerInventory : IntegrationModel<PartnerIntent>
++{
++    public RequestHandle<PartnerIntent, PartnerReceipt> Reserve { get; }
++
++    public PartnerInventory() : base("partner-inventory", "1")
++    {
++        Reserve = Request<PartnerIntent>("reserve").Result<PartnerReceipt>("receipt")
++            .Recovery(Recovery("keyed-reservation").StableRequestIdentity()
++                .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -0,0 +1,24 @@
++namespace Fulfillment.Application;
++
++internal static class PartnerReservationEndpoints
++{
++    public static void MapPartnerReservations(this WebApplication app)
++    {
++        const string route = "/orders/{id}/partner-reservation";
++        app.MapPost(route, async (string id, PartnerReservationInput input, PartnerReservationStore store, CancellationToken ct) =>
++        {
++            if (input.Quantity <= 0 || string.IsNullOrWhiteSpace(input.Sku) || input.Sku.Contains('\0'))
++                return Results.BadRequest();
++
++            return await store.Admit(new(id, input.Sku, input.Quantity), ct) switch
++            {
++                PartnerAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
++                PartnerAdmission.Conflict => Results.Conflict(),
++                PartnerAdmission.UnknownOrder => Results.NotFound(),
++                _ => throw new InvalidOperationException("Unknown partner reservation admission outcome.")
++            };
++        });
++        app.MapGet(route, async (string id, PartnerReservationStore store, CancellationToken ct) =>
++            await store.Read(id, ct) is { } reservation ? Results.Ok(reservation) : Results.NotFound());
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservationStore.cs
+@@ -0,0 +1,131 @@
++using Cohesive.Adapters.Postgres;
++using Cohesive.Identity;
++using Cohesive.Prelude;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder }
++
++internal sealed record PendingPartnerReservation(string ProviderKey, PartnerIntent Intent);
++
++internal sealed class PartnerReservationStore
++{
++    const string Partition = FulfillmentStoragePolicy.LocalPartition;
++    readonly NpgsqlDataSource database;
++    readonly PostgresPersistenceRegistration persistence;
++    readonly PostgresLocalTransition<PartnerReservation, PartnerReceipt, bool> complete;
++
++    public PartnerReservationStore(NpgsqlDataSource database)
++    {
++        this.database = database;
++        var domain = new FulfillmentDomain();
++        var mapping = PostgresEntityRepositoryMapping.For(domain.PartnerReservations)
++            .Table("public", "cohesive_partner_reservations").Identity(row => row.OrderId, "order_id")
++            .Partition(row => row.Partition, "partition_key").Column(row => row.Sku, "sku")
++            .Column(row => row.Quantity, "quantity").Column(row => row.ProviderKey, "provider_key")
++            .Column(row => row.Reference, "reference").Build();
++        var bindings = PostgresPersistenceBindings.Define(new("orders"),
++            storage => storage.Entity(domain.PartnerReservations, mapping));
++        persistence = bindings.Bind(database, authority: "fulfillment");
++        complete = persistence.PrepareTransition(domain.PartnerReservations, domain.CompletePartnerReservation);
++    }
++
++    public async Task Initialize()
++    {
++        await using var command = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS public.cohesive_partner_reservations (
++                order_id text COLLATE "C" NOT NULL,
++                partition_key text NOT NULL CHECK (partition_key = 'local'),
++                sku text COLLATE "C" NOT NULL CHECK (sku <> ''),
++                quantity integer NOT NULL CHECK (quantity > 0),
++                provider_key text NOT NULL UNIQUE,
++                reference text NOT NULL DEFAULT '',
++                next_attempt timestamptz NOT NULL DEFAULT clock_timestamp(),
++                observation_version bigint NOT NULL DEFAULT 1,
++                PRIMARY KEY (partition_key, order_id),
++                FOREIGN KEY (partition_key, order_id) REFERENCES public.cohesive_orders(partition_key, order_id)
++            );
++            CREATE INDEX IF NOT EXISTS cohesive_partner_reservations_pending
++                ON public.cohesive_partner_reservations (next_attempt, order_id) WHERE reference = '';
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public async Task<PartnerAdmission> Admit(PartnerIntent intent, CancellationToken ct)
++    {
++        await using (var insert = database.CreateCommand("""
++            INSERT INTO public.cohesive_partner_reservations (order_id, partition_key, sku, quantity, provider_key)
++            SELECT order_id, partition_key, $2, $3, $4 FROM public.cohesive_orders
++            WHERE order_id = $1 AND partition_key = 'local'
++            ON CONFLICT (partition_key, order_id) DO NOTHING
++            """))
++        {
++            insert.Parameters.AddWithValue(intent.OrderId);
++            insert.Parameters.AddWithValue(intent.Sku);
++            insert.Parameters.AddWithValue(intent.Quantity);
++            insert.Parameters.AddWithValue($"fulfillment-partner-{Guid.NewGuid():N}");
++            if (await insert.ExecuteNonQueryAsync(ct) == 1)
++                return PartnerAdmission.Accepted;
++        }
++
++        // A concurrent insert can win the unique key without being visible to the INSERT's snapshot.
++        await using var select = database.CreateCommand("""
++            SELECT sku, quantity FROM public.cohesive_partner_reservations WHERE order_id = $1
++            """);
++        select.Parameters.AddWithValue(intent.OrderId);
++        await using var reader = await select.ExecuteReaderAsync(ct);
++        if (!await reader.ReadAsync(ct))
++            return PartnerAdmission.UnknownOrder;
++        return reader.GetString(0) == intent.Sku && reader.GetInt32(1) == intent.Quantity
++            ? PartnerAdmission.Accepted : PartnerAdmission.Conflict;
++    }
++
++    public async Task<PartnerReservationView?> Read(string id, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT reference FROM public.cohesive_partner_reservations WHERE order_id = $1
++            """);
++        command.Parameters.AddWithValue(id);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        return await reader.ReadAsync(ct)
++            ? PartnerReservationView.FromReference(reader.GetString(0))
++            : null;
++    }
++
++    public async Task<IReadOnlyList<PendingPartnerReservation>> Pending(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT provider_key, order_id, sku, quantity FROM public.cohesive_partner_reservations
++            WHERE reference = '' AND next_attempt <= clock_timestamp()
++            ORDER BY next_attempt, order_id LIMIT 16
++            """);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var pending = new List<PendingPartnerReservation>();
++        while (await reader.ReadAsync(ct))
++            pending.Add(new(reader.GetString(0), new(reader.GetString(1), reader.GetString(2), reader.GetInt32(3))));
++        return pending;
++    }
++
++    public Task Complete(PendingPartnerReservation pending, PartnerReceipt receipt, CancellationToken ct) =>
++        persistence.InTransactionAsync(async tx =>
++        {
++            var context = OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context);
++            var result = await complete.ApplyAsync(tx, context, Partition, pending.Intent.OrderId,
++                receipt, new(pending.ProviderKey));
++            if (result?.State.Reference != receipt.Reference)
++                throw new InvalidOperationException("The partner receipt could not be recorded.");
++            return true;
++        }, ct);
++
++    public async Task Retry(PendingPartnerReservation pending, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.cohesive_partner_reservations
++            SET next_attempt = clock_timestamp() + interval '250 milliseconds'
++            WHERE order_id = $1 AND reference = ''
++            """);
++        command.Parameters.AddWithValue(pending.Intent.OrderId);
++        await command.ExecuteNonQueryAsync(ct);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservationWorker.cs
+@@ -0,0 +1,58 @@
++using System.Text.Json;
++using Cohesive.Integrations.Authoring;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PartnerReservationWorker(
++    PartnerReservationStore store, IHttpClientFactory clients, ILogger<PartnerReservationWorker> logger) : BackgroundService
++{
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using var client = clients.CreateClient("partner-inventory");
++        var reservation = new PartnerInventory().Reserve.BindIdempotentJson(client, "reservations", "reservations/by-key");
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                var pending = await store.Pending(stoppingToken);
++                await Parallel.ForEachAsync(pending, new ParallelOptions
++                {
++                    MaxDegreeOfParallelism = 16,
++                    CancellationToken = stoppingToken
++                }, (row, ct) => Deliver(reservation, row, ct));
++            }
++            catch (NpgsqlException ex)
++            {
++                logger.LogWarning(ex, "Could not access partner reservations");
++            }
++
++            await Task.Delay(TimeSpan.FromMilliseconds(100), stoppingToken);
++        }
++    }
++
++    async ValueTask Deliver(IdempotentJsonRequest<PartnerIntent, PartnerReceipt> reservation,
++        PendingPartnerReservation pending, CancellationToken ct)
++    {
++        PartnerReceipt receipt;
++        using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct))
++        {
++            attempt.CancelAfter(TimeSpan.FromSeconds(1));
++            try
++            {
++                receipt = await reservation.ExecuteAsync(pending.ProviderKey, pending.Intent, attempt.Token);
++                if (string.IsNullOrWhiteSpace(receipt.Reference))
++                    throw new JsonException("The partner response has no reservation reference.");
++            }
++            catch (Exception ex) when (!ct.IsCancellationRequested &&
++                ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
++            {
++                logger.LogDebug(ex, "Partner outcome is unresolved for order {OrderId}", pending.Intent.OrderId);
++                await store.Retry(pending, ct);
++                return;
++            }
++        }
++
++        await store.Complete(pending, receipt, ct);
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -15,6 +15,12 @@
+ builder.Services.AddSingleton<IFulfillmentBackend>(provider => provider.GetRequiredService<FulfillmentBackend>());
+ builder.Services.AddSingleton<OperationQueue>();
+ builder.Services.AddSingleton<PickingImportStore>();
++builder.Services.AddSingleton<PartnerReservationStore>();
++builder.Services.AddHttpClient("partner-inventory", client => client.BaseAddress =
++        new Uri(builder.Configuration["PartnerInventory:BaseAddress"] ?? "http://127.0.0.1:8181/"))
++    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
++    .AddHttpMessageHandler(() => new PartnerJsonContentHandler());
++builder.Services.AddHostedService<PartnerReservationWorker>();
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ builder.Services.AddSingleton<WarehouseConsumerStore>();
+@@ -45,6 +51,7 @@
+ if (prepareSchema)
+ {
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
++    await app.Services.GetRequiredService<PartnerReservationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
+ }
+@@ -89,6 +96,7 @@
+     string id, IFulfillmentBackend backend, WarehousePublication warehouse, WarehousePageIndex index, CancellationToken ct) =>
+     warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
+ app.MapPickingImports();
++app.MapPartnerReservations();
+ app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -34,6 +34,16 @@
+         "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+         "resolved": "0.1.0-eval.bfed4d41",
+         "contentHash": "LwZ7ZXccGRdMYnIqinHWPYqoLVvzU5qy8QgChj09/Um9J/8ffle7d2tFNhR64LS9v6CqOr8rg/4J6ziVMJZu+g=="
++      },
++      "Cohesive.Integrations": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
++        "resolved": "0.1.0-eval.bfed4d41",
++        "contentHash": "htDEGJoJ5bdDS5pfZJ74zFAWF5nbN5eVrUuZRH2/+O+7U+0XERjcvMwyDnJkM8Fmm1oLeQBpSvC6rcoVjnSAWw==",
++        "dependencies": {
++          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
++          "Cohesive.Processes": "0.1.0-eval.bfed4d41"
++        }
+       },
+       "Elastic.Clients.Elasticsearch": {
+         "type": "Direct",
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -42,3 +42,28 @@
+ if (run.Status != PropertyCaseRunStatus.Passed)
+     throw new InvalidOperationException(run.ToString());
+ Console.WriteLine("Generated release and shipping checks passed.");
++
++var completePartner = TransitionAssurance.Prepare(new FulfillmentDomain().CompletePartnerReservation);
++var receipts = Simulation.Define<OrderQuantity>(row => row
++    .Member(input => input.Quantity, Gen.Int32(1, 1000))).Compile();
++var partnerRun = receipts.CheckProperty(seed: 63, property: input =>
++{
++    var pending = new PartnerReservation("order", "local", "partner-widget", input.Quantity, "key", "");
++    var receipt = new PartnerReceipt($"provider/{input.Quantity}");
++    var invalid = completePartner.Execute(pending, new PartnerReceipt(""), new("invalid"));
++    var applied = completePartner.Execute(pending, receipt, new("complete"));
++    var duplicate = completePartner.Execute(applied.State, receipt, new("duplicate"));
++    var different = completePartner.Execute(applied.State, new PartnerReceipt("different"), new("conflict"));
++    return invalid.Decision.Kind == TransitionDecisionKind.AdmissionRejected &&
++        !invalid.Outcome && invalid.State == pending &&
++        applied.Decision.Kind == TransitionDecisionKind.Applied &&
++        applied.Outcome && applied.State == pending with { Reference = receipt.Reference } &&
++        duplicate.Decision.Kind == TransitionDecisionKind.AdmissionRejected &&
++        !duplicate.Outcome && duplicate.State == applied.State &&
++        different.Decision.Kind == TransitionDecisionKind.AdmissionRejected &&
++        !different.Outcome && different.State == applied.State;
++}, options: new(requiredPassedCases: 50));
++
++if (partnerRun.Status != PropertyCaseRunStatus.Passed)
++    throw new InvalidOperationException(partnerRun.ToString());
++Console.WriteLine("Generated partner reservation completion checks passed.");
+--- a/tests/Fulfillment.Tests/packages.lock.json
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -183,6 +183,15 @@
+           "Cohesive": "0.1.0-eval.bfed4d41"
+         }
+       },
++      "Cohesive.Integrations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.bfed4d41",
++        "contentHash": "htDEGJoJ5bdDS5pfZJ74zFAWF5nbN5eVrUuZRH2/+O+7U+0XERjcvMwyDnJkM8Fmm1oLeQBpSvC6rcoVjnSAWw==",
++        "dependencies": {
++          "Cohesive.Configuration": "0.1.0-eval.bfed4d41",
++          "Cohesive.Processes": "0.1.0-eval.bfed4d41"
++        }
++      },
+       "Cohesive.Processes": {
+         "type": "Transitive",
+         "resolved": "0.1.0-eval.bfed4d41",
+@@ -280,6 +289,7 @@
+           "Cohesive.Adapters.AspNet": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+           "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+           "Cohesive.Analyzers": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
++          "Cohesive.Integrations": "[0.1.0-eval.bfed4d41, 0.1.0-eval.bfed4d41]",
+           "Elastic.Clients.Elasticsearch": "[8.19.13, 8.19.13]",
+           "Npgsql": "[10.0.3, 10.0.3]"
+         }
+--- /dev/null
++++ b/tests/verify-partner-reservation.py
+@@ -0,0 +1,213 @@
++"""Black-box verification against a migrated, disposable clone of the orders database."""
++
++import concurrent.futures
++import contextlib
++import json
++import os
++import socket
++import subprocess
++import tempfile
++import threading
++import time
++import urllib.error
++import urllib.parse
++import urllib.request
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++
++BASE = "http://127.0.0.1:5087"
++APP = "src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
++INTENT = {"sku": "partner-widget", "quantity": 2}
++PENDING = {"state": "Pending", "reference": None, "revision": 0}
++
++
++def request(path, method="GET", body=None):
++    data = None if body is None else json.dumps(body).encode()
++    req = urllib.request.Request(BASE + path, data, {"Content-Type": "application/json"}, method=method)
++    try:
++        with urllib.request.urlopen(req, timeout=2) as response:
++            payload = response.read()
++            return response.status, json.loads(payload) if payload else None
++    except urllib.error.HTTPError as error:
++        with error:
++            return error.code, error.read()
++
++
++def until(check, seconds):
++    deadline = time.monotonic() + seconds
++    while time.monotonic() < deadline:
++        if check():
++            return
++        time.sleep(0.025)
++    raise AssertionError("Timed out waiting for expected state")
++
++
++@contextlib.contextmanager
++def host(provider_port):
++    with tempfile.TemporaryFile() as logs:
++        process = subprocess.Popen(
++            ["dotnet", APP, "--urls", BASE], stdout=logs, stderr=logs,
++            env={**os.environ, "PartnerInventory__BaseAddress": f"http://127.0.0.1:{provider_port}/"})
++
++        def ready():
++            if process.poll() is not None:
++                raise AssertionError(f"App exited with code {process.returncode}")
++            try:
++                return request("/orders/partner-test-missing")[0] == 404
++            except OSError:
++                return False
++
++        try:
++            until(ready, 15)
++            yield process
++        except BaseException:
++            logs.seek(0)
++            print(logs.read().decode(errors="replace")[-16000:])
++            raise
++        finally:
++            if process.poll() is None:
++                process.terminate()
++                process.wait(timeout=10)
++
++
++class Provider(BaseHTTPRequestHandler):
++    def log_message(self, *_):
++        pass
++
++    def reply(self, status, reference=None):
++        body = b"" if reference is None else json.dumps({"reference": reference}).encode()
++        self.send_response(status)
++        self.send_header("Content-Type", "application/json")
++        self.send_header("Content-Length", str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
++
++    def do_GET(self):
++        prefix = "/reservations/by-key/"
++        assert self.path.startswith(prefix), self.path
++        key = urllib.parse.unquote(self.path[len(prefix):])
++        with self.server.lock:
++            row = self.server.reservations.get(key)
++            self.reply(503 if not self.server.available else 404 if row is None else 200,
++                       row[1] if self.server.available and row else None)
++
++    def do_POST(self):
++        assert self.path == "/reservations", self.path
++        key = self.headers["Idempotency-Key"]
++        assert key and key.strip(), self.headers
++        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
++        assert set(payload) == {"orderId", "sku", "quantity"}, payload
++        with self.server.lock:
++            if not self.server.available or self.server.reject_next_post:
++                self.server.reject_next_post = False
++                self.reply(503)
++                return
++            previous = self.server.reservations.get(key)
++            if previous is not None:
++                if previous[0] != payload:
++                    self.reply(409)
++                else:
++                    self.reply(200, previous[1])
++                return
++            reference = f"assigned-by-provider/{len(self.server.reservations) + 1}"
++            self.server.reservations[key] = (payload, reference)
++            if self.server.drop_first:
++                self.server.drop_first = False
++                self.server.available = False
++                self.connection.shutdown(socket.SHUT_RDWR)
++                self.server.lost_reply.set()
++                return
++            self.reply(201, reference)
++
++
++@contextlib.contextmanager
++def provider():
++    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
++        server.lock = threading.Lock()
++        server.reservations = {}
++        server.lost_reply = threading.Event()
++        server.drop_first = True
++        server.reject_next_post = False
++        server.available = False
++        thread = threading.Thread(target=server.serve_forever, daemon=True)
++        thread.start()
++        try:
++            yield server
++        finally:
++            server.shutdown()
++            thread.join()
++
++
++def create_order():
++    status, created = request("/orders", "POST")
++    assert status == 201, (status, created)
++    order_path = f"/orders/{created['id']}"
++    return created["id"], order_path, f"{order_path}/partner-reservation"
++
++
++def verify():
++    with provider() as server:
++        with host(server.server_port) as app:
++            stock = request("/inventory/widget")
++            assert stock[0] == 200, stock
++            order_id, order_path, route = create_order()
++            before = request(order_path)
++            assert request(route)[0] == 404
++            assert request("/orders/partner-test-missing/partner-reservation", "POST", INTENT)[0] == 404
++            for invalid in [{"sku": " \t", "quantity": 2}, {"sku": "widget", "quantity": 0},
++                            {"sku": "widget", "quantity": -1}]:
++                assert request(route, "POST", invalid)[0] == 400
++            assert request(route)[0] == 404
++
++            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
++                replies = list(executor.map(lambda _: request(route, "POST", INTENT), range(16)))
++            assert all(reply == (202, None) for reply in replies), replies
++            assert request(route) == (200, PENDING)
++            assert request(route, "POST", {"sku": "widget", "quantity": 2})[0] == 409
++            assert request(route, "POST", {"sku": "partner-widget", "quantity": 3})[0] == 409
++
++            with server.lock:
++                server.reject_next_post = True
++                server.available = True
++            assert server.lost_reply.wait(timeout=5), "Provider did not commit the intent"
++            assert request(route) == (200, PENDING)
++            app.kill()
++            app.wait(timeout=5)
++
++        with server.lock:
++            first = list(server.reservations.values())
++            assert len(first) == 1 and first[0][0] == {"orderId": order_id, **INTENT}, first
++
++        with host(server.server_port):
++            assert request(route) == (200, PENDING)
++            assert request(route, "POST", INTENT) == (202, None)
++            with server.lock:
++                server.available = True
++            reserved = {"state": "Reserved", "reference": first[0][1], "revision": 1}
++            until(lambda: request(route) == (200, reserved), 5)
++            assert request(route, "POST", INTENT) == (202, None)
++            assert request(route, "POST", {"sku": INTENT["sku"], "quantity": 1})[0] == 409
++
++            second_id, _, second_route = create_order()
++            second_intent = {"sku": "widget", "quantity": 2}
++            assert request(second_route, "POST", second_intent) == (202, None)
++            second_reserved = {"state": "Reserved", "reference": "assigned-by-provider/2", "revision": 1}
++            until(lambda: request(second_route) == (200, second_reserved), 5)
++            with server.lock:
++                assert list(server.reservations.values()) == first + [
++                    ({"orderId": second_id, **second_intent}, second_reserved["reference"])]
++            assert request("/inventory/widget") == stock
++            assert request(order_path) == before
++            assert request(f"{order_path}/shipping")[0] == 200
++            assert request("/fulfillment-reviews")[0] == 200
++            assert request("/locations/partner-test-location/pick-list")[0] == 200
++
++        with host(server.server_port):
++            assert request(route) == (200, reserved)
++            assert request(second_route) == (200, second_reserved)
++            assert request(route, "POST", INTENT) == (202, None)
++
++    print("Partner reservation HTTP, lost-reply recovery, and restart checks passed.")
++
++
++if __name__ == "__main__":
++    verify()

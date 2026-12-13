@@ -1,0 +1,749 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -131,6 +131,7 @@
+ dotnet build src/Fulfillment.Application --no-restore
+ dotnet run --project src/Fulfillment.Application --no-build -- --migrate-picking true
+ dotnet run --project src/Fulfillment.Application --no-build -- --migrate-partner-reservations true
++dotnet run --project src/Fulfillment.Application --no-build -- --migrate-payment-authorizations true
+ dotnet run --project src/Fulfillment.Application --no-build -- --urls http://127.0.0.1:5080
+ ```
+ 
+@@ -145,6 +146,47 @@
+ role needs permission to create the table and reference
+ `public.cohesive_orders`. A separate application role needs select, insert, and
+ update on the new table, plus select on the orders table.
++
++## Payment authorizations
++
++On the supplied orders database, with `ConnectionStrings__Orders` set, run
++the repeatable payment migration before starting the upgraded app.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++dotnet run --project src/Fulfillment.Application --no-build -- --migrate-payment-authorizations true
++```
++
++The migration uses the existing partner reservation table and adds a payment
++authorization table and pending index. For a deployment where the partner
++table has yet to be installed, run `--migrate-partner-reservations true` first.
++The payment migration preserves existing orders and reservations, including
++the completed reservation for `42248a28-e14d-400e-9bab-872f51c8455b`. A
++separate migration role needs permission to create the table and reference
++`public.fulfillment_partner_reservation`. The application role needs select,
++insert and update on `public.fulfillment_payment_authorization`, plus read
++access to the existing orders and partner reservation tables.
++
++Send `{"amountMinor":1200}` to `POST /orders/{id}/payment-authorization`.
++The amount is a positive JSON integer in USD minor units, stored as a signed
++64-bit integer. The endpoint returns an empty 202 after durable admission,
++including exact replays. A different amount or an incomplete partner
++reservation returns 409. Invalid amounts return 400 and unknown orders
++return 404.
++
++`GET /orders/{id}/payment-authorization` returns 404 before admission. Once
++admitted, it returns `state`, `reference` and `revision`. Pending has a null
++reference and revision 0. Authorized has the processor reference and
++revision 1. Declined has a null reference and revision 1.
++
++The worker contacts `http://127.0.0.1:8282` by default. Override it with
++`Payments__Url`. Each durable intent has a unique processor key. The worker
++looks up that key before each attempt and posts the stored order and amount
++only when the processor reports the key unknown. If a reply is lost or
++the app stops before saving it, a later lookup can recover the processor's
++receipt or recorded decline. The worker polls every 100 ms and claims pending
++rows for one second. Terminal outcomes are persisted in the payment table.
+ 
+ ## Verification
+ 
+@@ -167,6 +209,15 @@
+ and checks completed replay after a second restart. It also covers invalid
+ input, unknown orders, concurrent identical and conflicting requests, retry
+ after a 503 before commit, and unchanged local stock and order details.
++
++The payment test uses two app processes to race identical admissions. It
++checks pre-existing and newly completed partner reservations, pending
++ineligibility, conflicting amounts, and invalid input. A processor fixture
++commits an authorization and a decline while returning 503. The test kills
++and restarts the app, restores processor access, and checks both terminal
++outcomes within five seconds. It also checks direct processor responses,
++terminal replay, the processor POST count, and the persisted stock and
++reservation rows.
+ 
+ The import test uses 1,024 history rows, including both packed and shipped
+ orders. It exercises six-second windows at 16, 4 and 128 rows per second,
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -6,5 +6,6 @@
+ <ItemGroup>
+ <EmbeddedResource Include="Migrations/PickList.sql" />
+ <EmbeddedResource Include="Migrations/PartnerReservations.sql" />
++<EmbeddedResource Include="Migrations/PaymentAuthorizations.sql" />
+ </ItemGroup>
+ </Project>
+--- /dev/null
++++ b/src/Fulfillment.Application/Migrations/PaymentAuthorizations.sql
+@@ -0,0 +1,20 @@
++CREATE TABLE IF NOT EXISTS public.fulfillment_payment_authorization (
++    partition_key text NOT NULL,
++    order_id text COLLATE "C" NOT NULL,
++    amount_minor bigint NOT NULL CHECK (amount_minor > 0),
++    processor_key uuid NOT NULL UNIQUE,
++    state text NOT NULL DEFAULT 'Pending',
++    processor_reference bytea,
++    retry_after timestamptz NOT NULL DEFAULT now(),
++    PRIMARY KEY (partition_key, order_id),
++    FOREIGN KEY (partition_key, order_id)
++        REFERENCES public.fulfillment_partner_reservation (partition_key, order_id),
++    CHECK (
++        (state IN ('Pending', 'Declined') AND processor_reference IS NULL)
++        OR (state = 'Authorized' AND processor_reference IS NOT NULL)
++    )
++);
++
++CREATE INDEX IF NOT EXISTS fulfillment_payment_authorization_pending
++    ON public.fulfillment_payment_authorization (retry_after, processor_key)
++    WHERE state = 'Pending';
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentAuthorizationEndpoints.cs
+@@ -0,0 +1,46 @@
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal static class PaymentAuthorizationEndpoints
++{
++    public static void Map(WebApplication app)
++    {
++        const string Route = "/orders/{id}/payment-authorization";
++        app.MapPost(Route, AdmitAsync);
++        app.MapGet(Route, async (string id, PaymentAuthorizations payments, CancellationToken ct) =>
++            !id.Contains('\0') && await payments.GetAsync(id, ct) is { } view
++                ? Results.Ok(view)
++                : Results.NotFound());
++    }
++
++    private static async Task<IResult> AdmitAsync(string id, HttpRequest request, PaymentAuthorizations payments,
++        CancellationToken ct)
++    {
++        long amountMinor;
++        try
++        {
++            using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
++            if (body.RootElement.ValueKind != JsonValueKind.Object
++                || !body.RootElement.TryGetProperty("amountMinor", out var amount)
++                || amount.ValueKind != JsonValueKind.Number
++                || !amount.TryGetInt64(out amountMinor)
++                || amountMinor <= 0)
++                return Results.BadRequest();
++        }
++        catch (JsonException)
++        {
++            return Results.BadRequest();
++        }
++
++        if (id.Contains('\0'))
++            return Results.NotFound();
++
++        return await payments.AdmitAsync(id, amountMinor, ct) switch
++        {
++            PaymentAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
++            PaymentAdmission.Conflict => Results.Conflict(),
++            _ => Results.NotFound()
++        };
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+@@ -0,0 +1,84 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PaymentAuthorizationWorker(
++    PaymentAuthorizations payments, IHttpClientFactory clients, ILogger<PaymentAuthorizationWorker> logger)
++    : BackgroundService
++{
++    public const string ClientName = "payment-authorizations";
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
++        do
++        {
++            try
++            {
++                var due = await payments.TakeDueAsync(stoppingToken);
++                if (due.Count > 0)
++                {
++                    using var client = clients.CreateClient(ClientName);
++                    await Task.WhenAll(due.Select(item => ReconcileAsync(client, item, stoppingToken)));
++                }
++            }
++            catch (NpgsqlException error) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.LogWarning(error, "Could not reconcile payment authorizations in PostgreSQL.");
++            }
++        } while (await timer.WaitForNextTickAsync(stoppingToken));
++    }
++
++    private async Task ReconcileAsync(HttpClient client, PendingPaymentAuthorization item, CancellationToken ct)
++    {
++        try
++        {
++            var key = item.Key.ToString("D");
++            using var lookup = await client.GetAsync($"authorizations/by-key/{Uri.EscapeDataString(key)}", ct);
++            if (lookup.StatusCode != HttpStatusCode.NotFound)
++            {
++                await RecordOutcomeAsync(lookup, item.Key, ct);
++                return;
++            }
++
++            using var request = new HttpRequestMessage(HttpMethod.Post, "authorizations")
++            {
++                Content = JsonContent.Create(new { item.OrderId, item.AmountMinor, Currency = "USD" })
++            };
++            request.Headers.Add("Idempotency-Key", key);
++            using var response = await client.SendAsync(request, ct);
++            await RecordOutcomeAsync(response, item.Key, ct);
++        }
++        catch (Exception error) when (!ct.IsCancellationRequested &&
++            error is HttpRequestException or OperationCanceledException or JsonException)
++        {
++            logger.LogDebug(error, "Payment attempt for {Key} had no usable reply.", item.Key);
++        }
++    }
++
++    private async Task RecordOutcomeAsync(HttpResponseMessage response, Guid key, CancellationToken ct)
++    {
++        switch (response.StatusCode)
++        {
++            case HttpStatusCode.OK:
++            case HttpStatusCode.Created:
++                var receipt = await response.Content.ReadFromJsonAsync<ProcessorReply>(ct);
++                if (receipt?.Reference is { } reference)
++                    await payments.CompleteAsync(key, reference, ct);
++                break;
++            case HttpStatusCode.UnprocessableEntity:
++                var disposition = await response.Content.ReadFromJsonAsync<ProcessorReply>(ct);
++                if (disposition?.Code == "declined")
++                    await payments.CompleteAsync(key, null, ct);
++                break;
++            case HttpStatusCode.Conflict:
++                logger.LogWarning("The processor rejected the stored payment key {Key}.", key);
++                break;
++        }
++    }
++
++    private sealed record ProcessorReply(string? Reference, string? Code);
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentAuthorizations.cs
+@@ -0,0 +1,119 @@
++using System.Text;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal enum PaymentAdmission { Accepted, Missing, Conflict }
++
++internal sealed record PaymentAuthorizationView(string State, string? Reference, int Revision);
++internal sealed record PendingPaymentAuthorization(Guid Key, string OrderId, long AmountMinor);
++
++internal sealed class PaymentAuthorizations(NpgsqlDataSource database)
++{
++    private const string Partition = FulfillmentStoragePolicy.LocalPartition;
++
++    public async Task<PaymentAdmission> AdmitAsync(string id, long amountMinor, CancellationToken ct)
++    {
++        await using var insert = database.CreateCommand("""
++            INSERT INTO public.fulfillment_payment_authorization
++                (partition_key, order_id, amount_minor, processor_key)
++            SELECT partition_key, order_id, $3, $4
++            FROM public.fulfillment_partner_reservation
++            WHERE partition_key = $1 AND order_id = $2 AND provider_reference IS NOT NULL
++            ON CONFLICT (partition_key, order_id) DO NOTHING
++            """);
++        insert.Parameters.AddWithValue(Partition);
++        insert.Parameters.AddWithValue(id);
++        insert.Parameters.AddWithValue(amountMinor);
++        insert.Parameters.AddWithValue(Guid.NewGuid());
++        if (await insert.ExecuteNonQueryAsync(ct) == 1)
++            return PaymentAdmission.Accepted;
++
++        // A fresh snapshot sees the winning intent if the INSERT waited for it.
++        await using var compare = database.CreateCommand("""
++            SELECT payment.amount_minor = $3
++            FROM public.cohesive_orders AS orders
++            LEFT JOIN public.fulfillment_payment_authorization AS payment
++                USING (partition_key, order_id)
++            WHERE orders.partition_key = $1 AND orders.order_id = $2
++            """);
++        compare.Parameters.AddWithValue(Partition);
++        compare.Parameters.AddWithValue(id);
++        compare.Parameters.AddWithValue(amountMinor);
++        return await compare.ExecuteScalarAsync(ct) switch
++        {
++            true => PaymentAdmission.Accepted,
++            null => PaymentAdmission.Missing,
++            _ => PaymentAdmission.Conflict
++        };
++    }
++
++    public async Task<PaymentAuthorizationView?> GetAsync(string id, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT state, processor_reference
++            FROM public.fulfillment_payment_authorization
++            WHERE partition_key = $1 AND order_id = $2
++            """);
++        command.Parameters.AddWithValue(Partition);
++        command.Parameters.AddWithValue(id);
++        await using var row = await command.ExecuteReaderAsync(ct);
++        if (!await row.ReadAsync(ct))
++            return null;
++
++        var state = row.GetString(0);
++        var reference = row.IsDBNull(1) ? null : Encoding.UTF8.GetString(row.GetFieldValue<byte[]>(1));
++        return new(state, reference, state == "Pending" ? 0 : 1);
++    }
++
++    public async Task<List<PendingPaymentAuthorization>> TakeDueAsync(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            WITH due AS (
++                SELECT processor_key
++                FROM public.fulfillment_payment_authorization
++                WHERE state = 'Pending' AND retry_after <= now()
++                ORDER BY retry_after, processor_key
++                LIMIT 16
++                FOR UPDATE SKIP LOCKED
++            )
++            UPDATE public.fulfillment_payment_authorization AS payment
++            SET retry_after = now() + interval '1 second'
++            FROM due
++            WHERE payment.processor_key = due.processor_key
++            RETURNING payment.processor_key, payment.order_id, payment.amount_minor
++            """);
++        await using var rows = await command.ExecuteReaderAsync(ct);
++        var due = new List<PendingPaymentAuthorization>();
++        while (await rows.ReadAsync(ct))
++            due.Add(new(rows.GetGuid(0), rows.GetString(1), rows.GetInt64(2)));
++        return due;
++    }
++
++    public async Task CompleteAsync(Guid key, string? reference, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.fulfillment_payment_authorization
++            SET state = $2, processor_reference = $3
++            WHERE processor_key = $1 AND state = 'Pending'
++            """);
++        command.Parameters.AddWithValue(key);
++        command.Parameters.AddWithValue(reference is null ? "Declined" : "Authorized");
++        command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Bytea,
++            reference is null ? DBNull.Value : Encoding.UTF8.GetBytes(reference));
++        await command.ExecuteNonQueryAsync(ct);
++    }
++
++    public static async Task MigrateAsync(NpgsqlDataSource database)
++    {
++        await using var script = typeof(PaymentAuthorizations).Assembly.GetManifestResourceStream(
++            "Fulfillment.Application.Migrations.PaymentAuthorizations.sql")
++            ?? throw new InvalidOperationException("The payment authorization migration is missing.");
++        using var reader = new StreamReader(script);
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection, transaction);
++        await command.ExecuteNonQueryAsync();
++        await transaction.CommitAsync();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -18,6 +18,12 @@
+     await PartnerReservations.MigrateAsync(database);
+     return;
+ }
++if (builder.Configuration.GetValue<bool>("migrate-payment-authorizations"))
++{
++    await using var database = NpgsqlDataSource.Create(connection);
++    await PaymentAuthorizations.MigrateAsync(database);
++    return;
++}
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+@@ -32,6 +38,13 @@
+     client.Timeout = TimeSpan.FromSeconds(1);
+ }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+ builder.Services.AddHostedService<PartnerReservationWorker>();
++builder.Services.AddSingleton<PaymentAuthorizations>();
++builder.Services.AddHttpClient(PaymentAuthorizationWorker.ClientName, client =>
++{
++    client.BaseAddress = new Uri(builder.Configuration["Payments:Url"] ?? "http://127.0.0.1:8282");
++    client.Timeout = TimeSpan.FromSeconds(1);
++}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++builder.Services.AddHostedService<PaymentAuthorizationWorker>();
+ builder.Services.AddSingleton(provider =>
+ {
+     var configuration = provider.GetRequiredService<IConfiguration>();
+@@ -82,6 +95,7 @@
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+ PartnerReservationEndpoints.Map(app);
++PaymentAuthorizationEndpoints.Map(app);
+ PickingImportEndpoints.Map(app);
+ WarehouseConsumers.Map(app);
+ app.MapPost("/warehouse-publications", (WarehousePublication publisher, CancellationToken ct) =>
+--- a/tests/Fulfillment.Tests/PartnerReservationChecks.cs
++++ b/tests/Fulfillment.Tests/PartnerReservationChecks.cs
+@@ -159,10 +159,10 @@
+             throw new InvalidOperationException(message);
+     }
+ 
+-    private sealed record Intent(string Sku, int Quantity);
++    internal sealed record Intent(string Sku, int Quantity);
+     private sealed record ProviderIntent(string OrderId, string Sku, int Quantity);
+ 
+-    private sealed class PartnerFixture : IAsyncDisposable
++    internal sealed class PartnerFixture : IAsyncDisposable
+     {
+         private readonly WebApplication app;
+         private readonly object gate = new();
+--- /dev/null
++++ b/tests/Fulfillment.Tests/PaymentAuthorizationChecks.cs
+@@ -0,0 +1,302 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text;
++using System.Text.Json;
++using Microsoft.AspNetCore.Builder;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.Logging;
++using Npgsql;
++
++internal static class PaymentAuthorizationChecks
++{
++    private const string ReservedId = "42248a28-e14d-400e-9bab-872f51c8455b";
++    private const string DirectAuthorizationId = "direct-payment-authorization";
++    private const string DirectDeclineId = "direct-payment-decline";
++    private const string Reference = "processor/receipt-é\0tail";
++
++    public static async Task MigrateAsync(string connection)
++    {
++        using var migration = TestHost.StartApplication(connection, "--migrate-payment-authorizations", "true");
++        await migration.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
++        Require(migration.ExitCode == 0, await migration.StandardError.ReadToEndAsync());
++    }
++
++    public static async Task SeedReservationsAsync(NpgsqlDataSource database)
++    {
++        foreach (var id in new[] { ReservedId, DirectAuthorizationId, DirectDeclineId })
++        {
++            await using var seed = database.CreateCommand("""
++                WITH new_order AS (
++                    INSERT INTO public.cohesive_orders
++                        (partition_key, order_id, remaining, shipping_hold, status, observation_version, released, cancelled_units)
++                    VALUES ('local', $1, 0, false, 'Draft', 0, 0, 0)
++                    RETURNING partition_key, order_id
++                )
++                INSERT INTO public.fulfillment_partner_reservation
++                    (partition_key, order_id, sku, quantity, provider_key, provider_reference)
++                SELECT partition_key, order_id, convert_to('widget', 'UTF8'), 1, $2, convert_to('legacy-partner', 'UTF8')
++                FROM new_order
++                """);
++            seed.Parameters.AddWithValue(id);
++            seed.Parameters.AddWithValue(Guid.NewGuid());
++            await seed.ExecuteNonQueryAsync();
++        }
++    }
++
++    public static async Task RunAsync(NpgsqlDataSource database, string connection)
++    {
++        await using var processor = new ProcessorFixture();
++        await using var partner = new PartnerReservationChecks.PartnerFixture();
++        await processor.StartAsync();
++        await partner.StartAsync();
++        var config = new[] { "--Payments:Url", processor.Address, "--Partner:Url", partner.Address };
++
++        string newId;
++        long winningAmount;
++        string stockAndReservations;
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            using var created = await client.PostAsync("/orders", null);
++            Require(created.StatusCode == HttpStatusCode.Created, "Could not create a test order.");
++            using var order = await created.Content.ReadFromJsonAsync<JsonDocument>();
++            newId = order!.RootElement.GetProperty("id").GetString()!;
++
++            await AssertMissingAsync(client, ReservedId);
++            await PostAsync(client, "missing-order", 1200, HttpStatusCode.NotFound);
++            await PostAsync(client, newId, 1200, HttpStatusCode.Conflict);
++            foreach (var invalid in new[] { "", "{", "[]", "{}", """
++                {"amountMinor":null}
++                """, """{"amountMinor":0}""", """{"amountMinor":-1}""", """{"amountMinor":"1200"}""",
++                """{"amountMinor":1.5}""", """{"amountMinor":9223372036854775808}""" })
++            {
++                using var content = new StringContent(invalid, Encoding.UTF8, "application/json");
++                using var response = await client.PostAsync(PathFor(ReservedId), content);
++                Require(response.StatusCode == HttpStatusCode.BadRequest, $"Accepted malformed amount {invalid}.");
++            }
++            await AssertMissingAsync(client, ReservedId);
++
++            var reservationPath = $"/orders/{newId}/partner-reservation";
++            using var reserved = await client.PostAsJsonAsync(reservationPath, new PartnerReservationChecks.Intent("widget", 1));
++            Require(reserved.StatusCode == HttpStatusCode.Accepted, "Partner reservation was rejected.");
++            var partnerReference = await partner.FirstCommit.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            await PostAsync(client, newId, 1200, HttpStatusCode.Conflict);
++            await AssertMissingAsync(client, newId);
++            partner.MakeAvailable();
++            await WaitForViewAsync(client, reservationPath, "Reserved", partnerReference);
++
++            stockAndReservations = await SnapshotAsync(database);
++            await using var peer = await TestHost.Start(connection, config);
++            await Task.WhenAll(Enumerable.Range(0, 24).Select(i =>
++                PostAsync(i % 2 == 0 ? client : peer.Client, ReservedId, 1200, HttpStatusCode.Accepted)));
++            await processor.AuthorizationCommitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            await AssertViewAsync(client, ReservedId, "Pending", null, 0);
++            await PostAsync(client, ReservedId, 1201, HttpStatusCode.Conflict);
++        }
++
++        // The committed receipt is still unavailable when the new process starts.
++        await MigrateAsync(connection);
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            await AssertViewAsync(client, ReservedId, "Pending", null, 0);
++            await processor.UnavailableLookup.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            processor.RestoreAccess();
++            await WaitForViewAsync(client, PathFor(ReservedId), "Authorized", Reference);
++            await PostAsync(client, ReservedId, 1200, HttpStatusCode.Accepted);
++            await PostAsync(client, ReservedId, 1201, HttpStatusCode.Conflict);
++
++            var first = PostAsync(client, newId, 50001, expected: null);
++            var second = PostAsync(client, newId, 50002, expected: null);
++            var outcomes = await Task.WhenAll(first, second);
++            Require(outcomes.Count(code => code == HttpStatusCode.Accepted) == 1
++                && outcomes.Count(code => code == HttpStatusCode.Conflict) == 1,
++                "Concurrent different amounts did not produce exactly one winner.");
++            winningAmount = outcomes[0] == HttpStatusCode.Accepted ? 50001 : 50002;
++            await processor.DeclineCommitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            Require(processor.HasCommit(ReservedId, 1200) && processor.HasCommit(newId, winningAmount),
++                "Unexpected processor payload or number of commitments.");
++            await AssertViewAsync(client, newId, "Pending", null, 0);
++        }
++
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            processor.RestoreAccess();
++            await WaitForViewAsync(client, PathFor(newId), "Declined", null);
++            await PostAsync(client, newId, winningAmount, HttpStatusCode.Accepted);
++            await PostAsync(client, newId, 1200, HttpStatusCode.Conflict);
++            await AssertViewAsync(client, ReservedId, "Authorized", Reference, 1);
++
++            await PostAsync(client, DirectAuthorizationId, 50000, HttpStatusCode.Accepted);
++            await WaitForViewAsync(client, PathFor(DirectAuthorizationId), "Authorized", "direct-receipt");
++            await PostAsync(client, DirectDeclineId, long.MaxValue, HttpStatusCode.Accepted);
++            await WaitForViewAsync(client, PathFor(DirectDeclineId), "Declined", null);
++        }
++
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            await AssertViewAsync(host.Client, newId, "Declined", null, 1);
++            await PostAsync(host.Client, newId, winningAmount, HttpStatusCode.Accepted);
++            await AssertViewAsync(host.Client, ReservedId, "Authorized", Reference, 1);
++            Require(processor is { CommitCount: 4, PostCount: 4 } && partner.Count == 1,
++                "Recovery or replay made an unexpected provider POST.");
++            Require(await SnapshotAsync(database) == stockAndReservations,
++                "Payment changed inventory stock, warehouse stock, or reservation rows.");
++        }
++    }
++
++    private static async Task<string> SnapshotAsync(NpgsqlDataSource database)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT jsonb_build_object(
++                'inventory', (SELECT jsonb_agg(to_jsonb(i) ORDER BY to_jsonb(i)) FROM public.cohesive_inventory i),
++                'warehouse_stock', (SELECT jsonb_agg(to_jsonb(w) ORDER BY to_jsonb(w)) FROM public.picking_stock w),
++                'inventory_reservations', (SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM public.cohesive_reservations r),
++                'partner_reservations', (SELECT jsonb_agg(to_jsonb(p) ORDER BY to_jsonb(p)) FROM public.fulfillment_partner_reservation p))
++            """);
++        return (string)(await command.ExecuteScalarAsync())!;
++    }
++
++    private static string PathFor(string id) => $"/orders/{id}/payment-authorization";
++
++    private static async Task<HttpStatusCode> PostAsync(HttpClient client, string id, long amount, HttpStatusCode? expected)
++    {
++        using var response = await client.PostAsJsonAsync(PathFor(id), new { amountMinor = amount });
++        Require(expected is null || response.StatusCode == expected,
++            $"POST for {id} returned {response.StatusCode}, expected {expected}.");
++        if (response.StatusCode == HttpStatusCode.Accepted)
++            Require((await response.Content.ReadAsByteArrayAsync()).Length == 0, "Expected an empty 202.");
++        return response.StatusCode;
++    }
++
++    private static async Task AssertMissingAsync(HttpClient client, string id)
++    {
++        using var response = await client.GetAsync(PathFor(id));
++        Require(response.StatusCode == HttpStatusCode.NotFound, "Expected 404 before admission.");
++    }
++
++    private static async Task AssertViewAsync(HttpClient client, string id, string state, string? reference, int revision)
++    {
++        using var view = await client.GetFromJsonAsync<JsonDocument>(PathFor(id));
++        AssertView(view!.RootElement, state, reference, revision);
++    }
++
++    private static void AssertView(JsonElement view, string state, string? reference, int revision) =>
++        Require(view.EnumerateObject().Count() == 3 && view.GetProperty("state").GetString() == state
++            && view.GetProperty("reference").GetString() == reference && view.GetProperty("revision").GetInt32() == revision,
++            $"Unexpected view {view}.");
++
++    private static async Task WaitForViewAsync(HttpClient client, string path, string state, string? reference)
++    {
++        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++        while (true)
++        {
++            using var view = await client.GetFromJsonAsync<JsonDocument>(path, deadline.Token);
++            if (view!.RootElement.GetProperty("state").GetString() == state)
++            {
++                AssertView(view.RootElement, state, reference, 1);
++                return;
++            }
++            AssertView(view.RootElement, "Pending", null, 0);
++            await Task.Delay(50, deadline.Token);
++        }
++    }
++
++    private static void Require(bool condition, string message)
++    {
++        if (!condition)
++            throw new InvalidOperationException(message);
++    }
++
++    private sealed record ProcessorIntent(string OrderId, long AmountMinor, string Currency);
++
++    private sealed class ProcessorFixture : IAsyncDisposable
++    {
++        private readonly WebApplication app;
++        private readonly object gate = new();
++        private readonly Dictionary<string, ProcessorIntent> commits = new();
++        private bool available = true;
++        private int postCount;
++
++        public int CommitCount { get { lock (gate) return commits.Count; } }
++        public int PostCount { get { lock (gate) return postCount; } }
++        public string Address => app.Urls.Single();
++        public TaskCompletionSource AuthorizationCommitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++        public TaskCompletionSource DeclineCommitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++        public TaskCompletionSource UnavailableLookup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        public ProcessorFixture()
++        {
++            var builder = WebApplication.CreateSlimBuilder();
++            builder.Logging.ClearProviders();
++            builder.WebHost.UseUrls("http://127.0.0.1:0");
++            app = builder.Build();
++            app.MapGet("/authorizations/by-key/{key}", Lookup);
++            app.MapPost("/authorizations", Authorize);
++        }
++
++        public Task StartAsync() => app.StartAsync();
++
++        public void RestoreAccess()
++        {
++            lock (gate)
++                available = true;
++        }
++
++        public bool HasCommit(string id, long amount)
++        {
++            lock (gate)
++                return commits.ContainsValue(new(id, amount, "USD"));
++        }
++
++        private IResult Lookup(string key)
++        {
++            lock (gate)
++            {
++                if (!available)
++                {
++                    UnavailableLookup.TrySetResult();
++                    return Results.StatusCode(503);
++                }
++                return commits.TryGetValue(key, out var existing) ? Receipt(existing) : Results.NotFound();
++            }
++        }
++
++        private IResult Authorize(ProcessorIntent intent, HttpContext context)
++        {
++            var key = context.Request.Headers["Idempotency-Key"].ToString();
++            if (string.IsNullOrWhiteSpace(key) || intent.Currency != "USD" || intent.AmountMinor <= 0)
++                return Results.BadRequest();
++
++            lock (gate)
++            {
++                postCount++;
++                if (!available)
++                    return Results.StatusCode(503);
++                if (commits.TryGetValue(key, out var existing))
++                    return existing == intent ? Receipt(existing) : Results.Conflict();
++
++                commits.Add(key, intent);
++                if (intent.AmountMinor is not (1200 or 50001 or 50002))
++                    return Receipt(intent, authorizedStatus: 201);
++
++                available = false;
++                (intent.AmountMinor > 50000 ? DeclineCommitted : AuthorizationCommitted).TrySetResult();
++                return Results.StatusCode(503);
++            }
++        }
++
++        private static IResult Receipt(ProcessorIntent intent, int authorizedStatus = 200) => intent.AmountMinor > 50000
++            ? Results.Json(new { code = "declined" }, statusCode: 422)
++            : Results.Json(new { reference = intent.AmountMinor == 1200 ? Reference : "direct-receipt" },
++                statusCode: authorizedStatus);
++
++        public async ValueTask DisposeAsync()
++        {
++            await app.StopAsync();
++            await app.DisposeAsync();
++        }
++    }
++}
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -21,6 +21,7 @@
+     await using var database = NpgsqlDataSource.Create(testConnection);
+     await VerifyPickList(database, testConnection);
+     await PartnerReservationChecks.RunAsync(testConnection);
++    await PaymentAuthorizationChecks.RunAsync(database, testConnection);
+     await VerifyPickingImport(database, testConnection);
+     await VerifyWarehousePublication(admin, database, testConnection, databaseName);
+     await VerifyFulfillmentReviews(testConnection);
+@@ -29,7 +30,7 @@
+ {
+     await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
+ }
+-Console.WriteLine("Shipping transition, partner reservations, pick-list, picking import, Elasticsearch publication, and fulfillment review checks passed.");
++Console.WriteLine("Shipping transition, partner reservations, payment authorizations, pick-list, picking import, Elasticsearch publication, and fulfillment review checks passed.");
+ 
+ static void VerifyShippingTransition()
+ {
+@@ -89,6 +90,8 @@
+     }
+ 
+     await PartnerReservationChecks.MigrateAsync(connection);
++    await PaymentAuthorizationChecks.SeedReservationsAsync(database);
++    await PaymentAuthorizationChecks.MigrateAsync(connection);
+ 
+     var expectedNorth = north.ToDictionary(pick => pick.OrderId, pick => pick.Priority, StringComparer.Ordinal);
+     var expectedSouth = south.ToDictionary(pick => pick.OrderId, pick => pick.Priority, StringComparer.Ordinal);

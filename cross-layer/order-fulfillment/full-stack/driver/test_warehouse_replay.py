@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from cohesive_evals.evidence import dump, sha
-from warehouse_replay import check_control, check_stores, publication_checks
+from warehouse_grade import verify_reservation
+from warehouse_replay import check_control, check_stores, publication_checks, wire_grade
 
 
 class StoreTests(unittest.TestCase):
@@ -29,6 +30,35 @@ class StoreTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         check_stores(root, True)
                     store.write_bytes(contents)
+
+    def test_payment_requires_original_reservation(self):
+        """A valid digest alone cannot admit an unrelated order, changed receipt or duplicated effect."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "provider-ledger.json"
+            row = ["key", "order", "partner-widget", 2, "receipt"]
+            grade = dict(orderId="order", reference="receipt")
+            dump(path, [row])
+            seed = dict(reservedOrderId="order", providerSha256=sha(path))
+            verify_reservation(root, seed, grade)
+            with self.assertRaises(ValueError):
+                verify_reservation(root, dict(seed, reservedOrderId="other"), grade)
+            for rows in ([], [row, row], [[*row[:-1], "wrong"]], [["", *row[1:]]]):
+                with self.subTest(rows=rows):
+                    dump(path, rows)
+                    with self.assertRaises(ValueError):
+                        verify_reservation(root, seed, grade)
+                    with self.assertRaises(ValueError):
+                        verify_reservation(root, dict(seed, providerSha256=sha(path)), grade)
+
+    def test_wire_requires_both_payment_decisions(self):
+        """Preserve failed workloads and reject a superficially complete run without a decline."""
+        self.assertEqual("setup", wire_grade("payment", dict(kind="setup")))
+        self.assertEqual("behavioral", wire_grade("payment", dict(kind="behavioral")))
+        result = dict(seed=114, commands=64, restartGroups=4, authorized=6, declined=0)
+        with self.assertRaises(ValueError):
+            wire_grade("payment", result)
+        self.assertEqual("passed", wire_grade("payment", dict(result, authorized=5, declined=1)))
 
     def test_version_only_failure_preserves_the_distinct_task_grade(self):
         """A version-only handoff failure needs separate task evidence and identical page contents."""
