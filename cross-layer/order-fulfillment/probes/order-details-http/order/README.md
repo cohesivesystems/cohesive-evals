@@ -52,7 +52,7 @@ In the [raw HTTP evidence](evidence/summary.json), `decode` denotes the original
 
 ## Reproduce
 
-The original timed run used a disposable SDK patch. Fresh comparisons export the [tuple baseline](https://github.com/cohesivesystems/cohesive/commit/ceab9d13fa29047ed3a10f897f4513e74084e167) and [compact ordering](https://github.com/cohesivesystems/cohesive/commit/169fc639efa2c37883ebe894d3c37b6d5be53e50) revisions with the same strict guard API into independent build directories.
+The original timed run used a disposable SDK patch. Fresh comparisons export the [tuple baseline](https://github.com/cohesivesystems/cohesive/commit/ac68738e382bec15c1dbdc54b8ed12b1c35f4b43) and [compact ordering](https://github.com/cohesivesystems/cohesive/commit/631a137a29934a606004a97283fd5f83ba140026) revisions with the same strict guard API into independent build directories.
 
 Run from the evaluation checkout with Python 3.13. For fresh measurements, supply .NET 10, Node and [the published SDK history](../README.md#published-sdk-inputs) at `COHESIVE_SDK`.
 

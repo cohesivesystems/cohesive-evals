@@ -128,8 +128,8 @@
      static void ChargeText(PostgresNpgsqlResultBudget budget, string value) =>
 --- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
 +++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
-@@ -157,24 +157,28 @@
-             return new NpgsqlCommand(command.Text, connection, current);
+@@ -161,24 +161,28 @@
+             return new NpgsqlCommand(sql, connection, current);
          }
  
 -        async ValueTask Decode(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken cancellation)

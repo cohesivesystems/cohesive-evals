@@ -5,9 +5,9 @@ from dataclasses import dataclass, replace
 from enum import Enum, auto
 from types import MappingProxyType
 
-TUPLE = "ceab9d13fa29047ed3a10f897f4513e74084e167"
-COMPACT = "169fc639efa2c37883ebe894d3c37b6d5be53e50"
-ALIGNED = "70bbb8c276fb4f3b6b86cd820df9532a1af23597"
+TUPLE = "ac68738e382bec15c1dbdc54b8ed12b1c35f4b43"
+COMPACT = "631a137a29934a606004a97283fd5f83ba140026"
+ALIGNED = "5067a6653fe349135beba517eef6d6499e5585ec"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
