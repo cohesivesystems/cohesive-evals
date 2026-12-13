@@ -1,5 +1,7 @@
 # Fusing the prepared Order Details reader
 
+The [measured builds](evidence/sdk.json) used `archive-hot` at SDK `dd90c209` plus the recorded edits. [Fresh decoder trials](../README.md#published-sdk-inputs) use a later SDK revision.
+
 **Keep the existing reader.** Combining the per-child checks and reads produced no reliable HTTP improvement. Application CPU per request increased in all three trials at both sizes. The [prototype and its test](fusion.patch) stay in this probe. The SDK has no new option or default change.
 
 ## Results

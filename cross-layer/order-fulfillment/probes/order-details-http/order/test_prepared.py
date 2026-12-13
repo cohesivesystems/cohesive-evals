@@ -1,6 +1,8 @@
 """Check native verification without requiring a Docker daemon."""
 
 import unittest
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
@@ -39,6 +41,16 @@ class PreparedChecks(unittest.TestCase):
             "custom": 5,
             "generic": WARM - 5,
         }
+        tables = [
+            "public.cohesive_inventory",
+            "public.cohesive_orders",
+            "public.cohesive_reservations",
+        ]
+        self.before.update(
+            sources=tables,
+            mapped=tables,
+            statementSha256=sha256(self.before["sql"].encode()).hexdigest(),
+        )
         self.after = dict(self.before, generic=self.before["generic"] + self.calls)
         self.data = {
             "engine": "native",
@@ -60,29 +72,62 @@ class PreparedChecks(unittest.TestCase):
 
     def test_lookup_bindings(self):
         """Stable counters cannot legitimize another table or a different binding layout."""
-        sql = self.before["sql"]
-        types = self.before["types"]
-        for changed, parameters in (
-            (
-                sql.replace("cohesive_orders", "other_orders")
-                + " /* FROM cohesive_orders */",
-                types,
-            ),
-            (sql.replace(" AND $3 AND $4", ""), "text,text"),
-            (sql.replace("$3", "$2"), types),
-            (sql, "uuid,text,boolean,boolean"),
-            (sql, None),
-            (
-                sql.replace('"public"."cohesive_orders"', '"cohesive_orders"."other"'),
-                types,
-            ),
-            ("SELECT id FROM another_table WHERE id=$1", "uuid"),
+        for field, changed in (
+            ("sources", ["other.cohesive_orders"]),
+            ("mapped", ["public.unrelated"]),
+            ("statementSha256", None),
+            ("types", "text,text"),
+            ("types", "uuid,text,boolean,boolean"),
+            ("types", None),
+            ("sql", "SELECT id FROM another_table WHERE id=$1"),
         ):
-            with self.subTest(sql=changed, types=parameters):
+            with self.subTest(field=field, value=changed):
+                original = self.before[field]
                 for snapshot in (self.before, self.after):
-                    snapshot.update(sql=changed, types=parameters)
-                with self.assertRaisesRegex(ValueError, "parameter types"):
+                    snapshot[field] = changed
+                with self.assertRaises(ValueError):
                     checked_hosts(self.data, self.study)
+                for snapshot in (self.before, self.after):
+                    snapshot[field] = original
+
+    def test_reader_order_does_not_select_the_lookup_contract(self):
+        """Verify a CTE using recorded metadata with the candidate scheduled first."""
+        study = replace(self.study, labels=tuple(reversed(self.study.labels)))
+        sql = "WITH result AS (" + self.before["sql"] + ") SELECT * FROM result"
+        for snapshot in (self.before, self.after):
+            snapshot.update(sql=sql, statementSha256=sha256(sql.encode()).hexdigest())
+        self.assertEqual(
+            checked_hosts(self.data, study)["direct"]["lookup"]["sql"], sql
+        )
+        with self.assertRaisesRegex(ValueError, "Lookup labels"):
+            replace(study, lookups={"direct": study.lookups["direct"]})
+
+    def test_server_sources_without_sdk_mapping(self):
+        """The conventional reader uses only the physical plan and a single text binding."""
+        host = self.data["hosts"].pop("direct")
+        self.data["hosts"]["conventional"] = host
+        sql = "SELECT * FROM orders JOIN reservations USING(id) JOIN inventory USING(id) WHERE id=$1"
+        for snapshot in (self.before, self.after):
+            snapshot.update(
+                sql=sql,
+                statementSha256=sha256(sql.encode()).hexdigest(),
+                sources=["public.inventory", "public.orders", "public.reservations"],
+                mapped=None,
+                types="text",
+            )
+        self.assertIn("conventional", checked_hosts(self.data, self.study))
+        self.before["types"] = self.after["types"] = "text,text"
+        with self.assertRaisesRegex(ValueError, "parameter types"):
+            checked_hosts(self.data, self.study)
+
+    def test_archive_cannot_substitute_another_statement(self):
+        """A protocol capture has no server plan metadata and must match its reviewed SQL."""
+        data = {
+            "engine": "pglite",
+            "hosts": {"direct": {"initial": {"statements": ["SELECT 1"]}}},
+        }
+        with self.assertRaisesRegex(ValueError, "archived lookup"):
+            checked_hosts(data, REGISTRY["archive-hot"].study)
 
     def test_counter_drift_and_query_changes_fail(self):
         """Do not accept an unmatched count, changed query or changed parameter types."""

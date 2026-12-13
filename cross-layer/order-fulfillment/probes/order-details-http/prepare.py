@@ -134,13 +134,13 @@ def stage_files(work, spec):
 def render_guard(work, name):
     """Generate a standalone check from the selected SDK API and fixture limits."""
     exact = guard_limits()["transaction"]
-    build = REGISTRY[name].build
-    reader = build.guard
+    guard = REGISTRY[name].build.guard
+    reader = guard.reader
     template = Template((HERE / "generated/ReadGuard.cs.in").read_text())
     source = template.substitute(
         json="#define JSON_READER" if reader else "",
-        chunks="#define CHECK_CHUNKS" if build.chunks else "",
-        query=build.query,
+        chunks="#define CHECK_CHUNKS" if guard.chunks else "",
+        query=guard.query,
         reader=reader,
         rows=exact["rows"],
         bytes=exact["bytes"],
@@ -189,8 +189,13 @@ def build_service(work, name, label, sdk):
             if kind == "conventional"
             else 'backend.DetailsReply("small", default)'
         )
+        mapped = (
+            "null"
+            if kind == "conventional"
+            else "((FulfillmentBackend)backend).LookupTables"
+        )
         (folder / PROJECT.parent / "LookupProbe.cs").write_text(
-            probe.replace("@LOOKUP@", call)
+            probe.replace("@LOOKUP@", call).replace("@MAPPED@", mapped)
         )
     if sdk and kind == "cohesive":
         link_sdk(folder, sdk)
@@ -204,8 +209,6 @@ def build_service(work, name, label, sdk):
 def adapters(work, sdk, spec):
     """Swap only the PostgreSQL DLL in cloned services and record each variant."""
     copy = work / "adapter-source"
-    variants = spec.build.variants
-    manifest = spec.build.manifest
     study = spec.study
     if study.baseline:
         export_sdk(sdk, study.baseline, copy)
@@ -213,6 +216,8 @@ def adapters(work, sdk, spec):
         variants = ((candidate, study.revision, ""), (control, study.baseline, ""))
         manifest = "readers.json"
     else:
+        variants = spec.build.variants.steps
+        manifest = spec.build.variants.manifest
         copy_sdk(sdk, copy)
     project = copy / "src/adapters/Cohesive.Adapters.Postgres"
     data = {}

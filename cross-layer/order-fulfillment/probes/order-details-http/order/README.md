@@ -1,5 +1,7 @@
 # Ordering children during JSON projection
 
+The [measured builds](evidence/sdk.json) used `archive-order` at SDK `dd90c209` plus the recorded edits. [Fresh ordering trials](../README.md#published-sdk-inputs) use later SDK revisions.
+
 **[Native PostgreSQL 17.10 results](native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
 
 **For 512 children, compact ordering cut ordering and JSON time by 40–48% and warm PGlite HTTP latency by 3.8–4.9% versus the previous Cohesive reader.** This change is integrated into the existing opt-in PostgreSQL Web JSON reader. The default DTO path is unchanged.
@@ -50,7 +52,7 @@ In the [raw HTTP evidence](evidence/summary.json), `decode` denotes the original
 
 ## Reproduce
 
-The original timed run used a disposable SDK patch. Fresh comparisons export the [tuple baseline](https://github.com/cohesivesystems/cohesive/commit/550a40d97bc95cbad11369de5976aadd64859530) and [compact ordering](https://github.com/cohesivesystems/cohesive/commit/ed04848ac937bf6c83d760d47982827ed1150115) revisions with the same strict guard API into independent build directories.
+The original timed run used a disposable SDK patch. Fresh comparisons export the [tuple baseline](https://github.com/cohesivesystems/cohesive/commit/ceab9d13fa29047ed3a10f897f4513e74084e167) and [compact ordering](https://github.com/cohesivesystems/cohesive/commit/169fc639efa2c37883ebe894d3c37b6d5be53e50) revisions with the same strict guard API into independent build directories.
 
 Run from the evaluation checkout with Python 3.13. For fresh measurements, supply .NET 10, Node and [the published SDK history](../README.md#published-sdk-inputs) at `COHESIVE_SDK`.
 

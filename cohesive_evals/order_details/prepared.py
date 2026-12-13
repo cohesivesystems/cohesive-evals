@@ -1,9 +1,14 @@
 """Compare prepared Order Details readers or partition collations with conventional C#."""
 
-import re
+from hashlib import sha256
 
 from cohesive_evals.evidence import read_json
-from cohesive_evals.order_details.experiments import ADAPTER, PROVIDER, REGISTRY
+from cohesive_evals.order_details.experiments import (
+    ADAPTER,
+    PROVIDER,
+    REGISTRY,
+    PreparedStudy,
+)
 from cohesive_evals.order_details.fixture import (
     AUTO_PREPARE_MIN_USAGES,
     COUNTS,
@@ -35,7 +40,7 @@ def comparison(out):
     """Verify a recorded comparison against its recipe before reading trial data."""
     sdk = read_json(out / "sdk.json")
     experiment = REGISTRY.get(sdk.get("experiment"))
-    if not experiment or not experiment.study.lookups:
+    if not experiment or not isinstance(experiment.study, PreparedStudy):
         raise ValueError("Unknown prepared comparison")
     spec = experiment.study
     # Published pairs are clean Git exports. The earlier single-revision builds
@@ -82,23 +87,22 @@ def collect(root, out, engine):
         )
 
 
-def check_lookup(sql, expected):
-    """Check the physical sources and parameter contract of this probe's generated SELECT."""
-    # SELECT wrappers have a parenthesized source. Only base relations belong to
-    # the contract. Ignore comments and literals so they cannot stand in for a table.
-    statement = re.sub(r"(?s)/\*.*?\*/|--[^\n]*|'(?:''|[^'])*'", " ", sql)
-    tables = re.findall(
-        r'\b(?:FROM|JOIN)\s+(?:(?:"public"|public)\.)?"?(\w+)"?(?=\s|\)|$)',
-        statement,
-        re.IGNORECASE,
-    )
-    positions = {int(n) for n in re.findall(r"\$(\d+)", statement)}
-    if (
-        not re.match(r"\s*SELECT\b", statement, re.IGNORECASE)
-        or sorted(tables) != sorted(expected.tables)
-        or positions != set(range(1, len(expected.types) + 1))
-    ):
-        raise ValueError("Unexpected lookup SQL or parameter types")
+def check_lookup(sql, expected, archived, snapshot=None):
+    """Check the exact archived statement or live server and SDK source evidence."""
+    digest = sha256(sql.encode()).hexdigest()
+    if archived:
+        if digest != expected.archived_sql_sha256:
+            raise ValueError("Unexpected archived lookup SQL")
+    else:
+        if not snapshot or snapshot.get("statementSha256") != digest:
+            raise ValueError("Prepared statement disagrees with explained lookup")
+        tables = sorted(expected.tables)
+        if snapshot.get("sources") != tables:
+            raise ValueError("Unexpected PostgreSQL lookup sources")
+        if snapshot.get("mapped") != (tables if expected.sdk_mapping else None):
+            raise ValueError("Unexpected SDK lookup sources")
+    if snapshot is not None and snapshot.get("types") != ",".join(expected.types):
+        raise ValueError("Unexpected lookup parameter types")
 
 
 def checked_hosts(data, study):
@@ -106,7 +110,7 @@ def checked_hosts(data, study):
     engine = data["engine"]
     if engine not in ("pglite", "native"):
         raise ValueError("Unknown database engine")
-    expected = dict(zip(study.labels, study.lookups, strict=True))
+    expected = study.lookups
     result = {}
     for label, raw in data["hosts"].items():
         if label not in expected:
@@ -115,7 +119,7 @@ def checked_hosts(data, study):
         # Earlier WebAssembly trials recorded protocol frames alone.
         if engine == "pglite" and "before" not in host and "after" not in host:
             (sql,) = host["initial"]["statements"]
-            check_lookup(sql, expected[label])
+            check_lookup(sql, expected[label], study.archived)
             result[label] = host
             continue
         if "before" not in host or "after" not in host:
@@ -135,9 +139,7 @@ def checked_hosts(data, study):
             or sum(end) - sum(start) != calls
         ):
             raise ValueError("Prepared execution count mismatch")
-        check_lookup(before["sql"], expected[label])
-        if before["types"] != ",".join(expected[label].types):
-            raise ValueError("Unexpected lookup parameter types")
+        check_lookup(before["sql"], expected[label], study.archived, before)
         if engine == "native":
             image = host["version"]
             if not before["server"].startswith(

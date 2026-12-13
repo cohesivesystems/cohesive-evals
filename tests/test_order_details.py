@@ -85,7 +85,7 @@ class OrderDetailsTests(unittest.TestCase):
         """Each child keeps shared patches and replaces only the final reader."""
         parent = Build(files=("base",), patches=("sdk.patch",), reader="original.patch")
         child = parent.extend(
-            files=("extra",), common=("{label}.patch",), reader="child.patch"
+            files=("extra",), shared=("{label}.patch",), reader="child.patch"
         )
         self.assertEqual(
             child.service_patches("c_collation"),
@@ -156,18 +156,18 @@ class OrderDetailsTests(unittest.TestCase):
                     )
                     for patch in build.service_patches(label):
                         run("git", "apply", PROBE / patch, cwd=work)
-                    if label == candidate and build.query:
+                    if label == candidate and build.guard:
                         shutil.copy2(PROBE / "generated/guard.patch", work)
                         render_guard(work, name)
                         guard = (work / "ReadGuard.cs").read_text()
                         self.assertNotIn("$", guard)
-                        self.assertIn("persistence." + build.query + "(", guard)
+                        self.assertIn("persistence." + build.guard.query + "(", guard)
                         self.assertEqual(
                             "#define CHECK_CHUNKS" in guard,
-                            bool(build.chunks),
+                            bool(build.guard.chunks),
                         )
                         self.assertEqual(
                             "#define JSON_READER" in guard,
-                            bool(build.guard),
+                            bool(build.guard.reader),
                         )
                         run("git", "apply", "guard.patch", cwd=work)

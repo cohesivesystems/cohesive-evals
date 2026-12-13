@@ -41,7 +41,7 @@ def verify(work, engine):
         cwd=folder,
     )
     counts = dict(COUNTS)
-    if REGISTRY[name].build.chunks:
+    if REGISTRY[name].build.guard.chunks:
         counts["chunks"] = CHUNK_COUNT
     seed, expected = fixture(counts)
     seed_path = output / "seed.json"

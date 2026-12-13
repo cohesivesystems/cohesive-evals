@@ -1,5 +1,7 @@
 # Prepared Order Details reads on PostgreSQL 17.10
 
+The [measured builds](native/sdk.json) used `archive-order` at SDK `dd90c209` plus the recorded edits. [Fresh ordering trials](../README.md#published-sdk-inputs) use later SDK revisions.
+
 **Follow-up.** The [partition collation comparison](../partition/README.md) found a sequential scan on the parent order. Matching the column and query collations reduced eight-child latency by 19.3% in a fresh paired trial series. The ordering results below use the original schema.
 
 **Compact ordering narrowed the latency gap at 512 children. Conventional C# remained faster in all three trials.** With sequential IDs, the gap fell from 14.3% to 9.5%. With random hexadecimal IDs, it fell from 13.8% to 10.6%. The small lead over C# in the [PGlite validation](#validation-on-pglite) did not carry over to native PostgreSQL on Docker Desktop.

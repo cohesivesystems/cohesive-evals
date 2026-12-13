@@ -8,6 +8,18 @@ sealed class LookupProbe
 {
     readonly List<(string Sql, string[] Values)> commands = [];
 
+    string[]? sources;
+
+    // Read physical scans from the server, including nested joins and CTE definitions.
+    static IEnumerable<string> Relations(JsonElement node)
+    {
+        if (node.TryGetProperty("Relation Name", out var name))
+            yield return node.GetProperty("Schema").GetString() + "." + name.GetString();
+        if (node.TryGetProperty("Plans", out var children))
+            foreach (var child in children.EnumerateArray())
+                foreach (var relation in Relations(child)) yield return relation;
+    }
+
     public NpgsqlDataSource Build(string connection)
     {
         var builder = new NpgsqlDataSourceBuilder(connection);
@@ -38,6 +50,13 @@ sealed class LookupProbe
             await @LOOKUP@;
         }
         var lookup = commands.Single();
+        if (sources is null)
+        {
+            // Resolve the exact prepared statement once before sampling the counters.
+            var inspection = await Inspect(db, analyze: false);
+            sources = Relations(inspection.Plan[0].GetProperty("Plan")).Order(StringComparer.Ordinal).ToArray();
+        }
+        string[]? mapped = @MAPPED@;
         await using var command = db.CreateCommand("""
             SELECT version(), statement, array_to_string(parameter_types, ','),
                    generic_plans, custom_plans
@@ -49,20 +68,26 @@ sealed class LookupProbe
         if (!await reader.ReadAsync()) throw new InvalidOperationException("Missing prepared lookup");
         var result = new {
             server = reader.GetString(0), sql = reader.GetString(1), types = reader.GetString(2),
-            generic = reader.GetInt64(3), custom = reader.GetInt64(4)
+            generic = reader.GetInt64(3), custom = reader.GetInt64(4), sources, mapped,
+            statementSha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(lookup.Sql)))
         };
         if (await reader.ReadAsync()) throw new InvalidOperationException("Ambiguous lookup");
         return result;
     }
 
-    public async Task<object> Plan(NpgsqlDataSource db)
+    public Task<Inspection> Plan(NpgsqlDataSource db) => Inspect(db, analyze: true);
+
+    public sealed record Inspection(JsonElement? Partitions, JsonElement Plan);
+
+    async Task<Inspection> Inspect(NpgsqlDataSource db, bool analyze)
     {
         var lookup = commands.Single();
         await using var connection = await db.OpenConnectionAsync();
         // Let PostgreSQL quote the prepared name and captured literals in binding order.
         await using var query = new NpgsqlCommand("""
-            SELECT format('EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE %I(%s)',
-                       name, (SELECT string_agg(quote_nullable(v), ',' ORDER BY n)
+            SELECT format('EXPLAIN (%s, FORMAT JSON) EXECUTE %I(%s)',
+                       $3::text, name, (SELECT string_agg(quote_nullable(v), ',' ORDER BY n)
                               FROM unnest($2::text[]) WITH ORDINALITY AS vals(v,n))),
                    (SELECT json_object_agg(t.relname, c.collname)
                     FROM pg_index i JOIN pg_class t ON i.indrelid=t.oid
@@ -74,6 +99,7 @@ sealed class LookupProbe
             """, connection);
         query.Parameters.AddWithValue(lookup.Sql);
         query.Parameters.AddWithValue(lookup.Values);
+        query.Parameters.AddWithValue(analyze ? "ANALYZE, BUFFERS, TIMING OFF" : "VERBOSE");
         string sql;
         JsonElement? partitions;
         await using (var reader = await query.ExecuteReaderAsync())
@@ -85,6 +111,6 @@ sealed class LookupProbe
         }
         await using var explain = new NpgsqlCommand(sql, connection);
         var plan = JsonSerializer.Deserialize<JsonElement>((string)(await explain.ExecuteScalarAsync())!);
-        return new { partitions, plan };
+        return new(partitions, plan);
     }
 }
