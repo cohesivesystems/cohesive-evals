@@ -1,10 +1,12 @@
 # Order Details over HTTP
 
-The headline results below use archived builds. The [original partition trial](partition/native/sdk.json), [ordering trial](order/native/sdk.json) and [decoder trial](hot/evidence/sdk.json) used SDK `dd90c209` with the local changes recorded in each manifest. The [published rerun](partition/pinned/sdk.json) used `dea9eaa7` and `f5239409` (`archive-pinned`). The [current build recipes](#published-sdk-inputs) use later SDK revisions for validation.
+**[Final native results](final/README.md)** — Compact ordering alone left a latency gap to C#. Matching the partition collation to the query narrowed the eight-child gap from 37.3% to 5.7%. At 512 children, the aligned reader was effectively tied with C# for sequential IDs and 1.9% slower for random IDs.
 
-**[Matching the partition collation](partition/README.md)** let PostgreSQL use the existing composite primary key for Order Details. In the initial native comparison the eight-child latency gap with conventional C# fell from 30.2% to 2.9%. Warm latency improved by 19.3% at eight children and 6.5–8.1% at 512 against the same compact reader using default partition collation. The [published SDK rerun](partition/README.md#rerun-from-published-sdk-commits) reproduced the plan change and reduced eight-child latency by 16.8%.
+[Six fresh PostgreSQL 17.10 trials](final/README.md#evidence) checked 194,400 timed HTTP responses on the [published SDK revisions](#published-sdk-inputs). See the [per-trial changes](final/README.md#variation-across-trials) and [application costs](final/README.md#service-costs).
 
-**[Native PostgreSQL 17.10 results](order/native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
+## Earlier experiments
+
+The original [ordering](order/native.md), [collation](partition/README.md) and [decoder](hot/evidence/sdk.json) studies used SDK `dd90c209` with recorded changes. The [first comparison on published commits](partition/README.md#rerun-from-published-sdk-commits) used `dea9eaa7` and `f5239409`. Those trials remain separate from the final measurements.
 
 **Earlier PGlite results.** [Ordering children during JSON projection](order/README.md) cut isolated ordering and JSON time by 40–48% for 512 children. Prepared HTTP latency fell 3.8–4.9% versus the previous Cohesive reader on PGlite. The random-ID comparison with conventional C# was close.
 

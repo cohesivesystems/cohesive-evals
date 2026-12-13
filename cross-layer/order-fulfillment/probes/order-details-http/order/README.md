@@ -1,8 +1,10 @@
 # Ordering children during JSON projection
 
+See the [final SDK measurements](../final/README.md#child-ordering) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
+
 The [measured builds](evidence/sdk.json) used `archive-order` at SDK `dd90c209` plus the recorded edits. [Fresh ordering trials](../README.md#published-sdk-inputs) use later SDK revisions.
 
-**[Native PostgreSQL 17.10 results](native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
+**[Earlier native PostgreSQL 17.10 results](native.md)** show that compact ordering reduced warm HTTP latency by 4.2% for 512 sequential IDs and 2.5% for 512 random IDs versus the previous Cohesive reader. Conventional C# still led. Cohesive took 9.5% and 10.6% longer respectively, and 32.4% longer at eight children.
 
 **For 512 children, compact ordering cut ordering and JSON time by 40–48% and warm PGlite HTTP latency by 3.8–4.9% versus the previous Cohesive reader.** This change is integrated into the existing opt-in PostgreSQL Web JSON reader. The default DTO path is unchanged.
 

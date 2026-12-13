@@ -1,5 +1,7 @@
 # Matching the Order Details partition collation
 
+See the [final SDK measurements](../final/README.md#partition-collation) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
+
 The [initial comparison](native/sdk.json) used `archive-partition` at SDK `dd90c209` with recorded changes. The [published rerun](pinned/sdk.json) used `archive-pinned` at `dea9eaa7` and `f5239409`. Both eight-child gaps below come from those runs. [Current recipes](../README.md#published-sdk-inputs) use later revisions.
 
 **The eight-child latency gap with conventional C# fell from 30.2% to 2.9% on native PostgreSQL 17.10.** Declaring `"C"` on the partition key let PostgreSQL use the existing primary key for the order lookup. Warm HTTP latency fell 19.3% against the same Cohesive reader with default partition collation. The change won 34 of 36 paired rounds at eight children and improved both 512-child cases in every trial.

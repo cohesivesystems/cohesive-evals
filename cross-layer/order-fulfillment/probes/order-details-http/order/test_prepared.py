@@ -15,6 +15,7 @@ from cohesive_evals.order_details.prepared import (
     report,
 )
 from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
+from cohesive_evals.paired import TRIALS
 
 HERE = Path(__file__).resolve().parent
 PARTITION = HERE.parent / "partition"
@@ -157,6 +158,49 @@ class PreparedChecks(unittest.TestCase):
 
 class ArchivedComparison(unittest.TestCase):
     """Check the saved native run against the independent PGlite protocol capture."""
+
+    def test_final_native_comparisons(self):
+        """Replay both SDK comparisons against the prior protocol, fixture and boundary evidence."""
+        root = HERE.parent / "final"
+        protocol = read_json(HERE / "validation/first/prepared.json")["hosts"]
+        reference = read_json(HERE / "native/first/prepared.json")["hosts"]
+        boundaries = read_json(HERE / "native/boundaries/checked.json")["observations"]
+        for name in ("order", "partition"):
+            out = root / name
+            with self.subTest(comparison=name):
+                self.assertEqual(read_json(out / "sdk.json")["experiment"], name)
+                self.assertEqual(report(out), read_json(out / "summary.json"))
+                self.assertEqual(
+                    read_json(out / "boundaries/checked.json")["observations"],
+                    boundaries,
+                )
+                for trial in TRIALS:
+                    data = read_json(out / trial / "prepared.json")
+                    self.assertEqual(data["engine"], "native")
+                    for label, host in data["hosts"].items():
+                        control = (
+                            "conventional" if label == "conventional" else "direct"
+                        )
+                        self.assertEqual(host["version"], reference[control]["version"])
+                        self.assertEqual(host["seed"], reference[control]["seed"])
+                        lookup = host["before"]
+                        self.assertEqual(
+                            [lookup["sql"]], protocol[control]["initial"]["statements"]
+                        )
+                        self.assertEqual(
+                            lookup["types"], protocol[control]["before"]["types"]
+                        )
+                        self.assertEqual(host["after"]["custom"], lookup["custom"])
+
+        # Pin observations only for this evidence. Fresh runs may choose other plans.
+        for trial in TRIALS:
+            plans = read_json(root / "partition" / trial / "plans.json")
+            scans = partition_scans(plans, COLLATIONS)
+            self.assertEqual(scans["default_collation"]["Node Type"], "Seq Scan")
+            aligned = scans["c_collation"]
+            self.assertEqual(aligned["Index Name"], "cohesive_orders_pkey")
+            for column in ("partition_key", "order_id"):
+                self.assertIn(column, aligned["Index Cond"])
 
     def test_pinned_evidence(self):
         """Verify the repeated scans and reject missing catalog evidence on a new run."""

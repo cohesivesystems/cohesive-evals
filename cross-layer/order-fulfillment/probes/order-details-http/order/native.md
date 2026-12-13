@@ -1,5 +1,7 @@
 # Prepared Order Details reads on PostgreSQL 17.10
 
+See the [final SDK measurements](../final/README.md#child-ordering) for the latest PostgreSQL 17.10 comparison. The results below preserve the earlier runs.
+
 The [measured builds](native/sdk.json) used `archive-order` at SDK `dd90c209` plus the recorded edits. [Fresh ordering trials](../README.md#published-sdk-inputs) use later SDK revisions.
 
 **Follow-up.** The [partition collation comparison](../partition/README.md) found a sequential scan on the parent order. Matching the column and query collations reduced eight-child latency by 19.3% in a fresh paired trial series. The ordering results below use the original schema.
