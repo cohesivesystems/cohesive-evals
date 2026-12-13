@@ -5,6 +5,15 @@ from dataclasses import dataclass, replace
 from enum import Enum, auto
 from types import MappingProxyType
 
+BUILD = (
+    "-c",
+    "Release",
+    "-m:1",
+    "-nr:false",
+    "-p:UseSharedCompilation=false",
+    "-p:NuGetAudit=false",
+)
+
 TUPLE = "ac68738e382bec15c1dbdc54b8ed12b1c35f4b43"
 COMPACT = "631a137a29934a606004a97283fd5f83ba140026"
 ALIGNED = "5067a6653fe349135beba517eef6d6499e5585ec"
@@ -13,6 +22,7 @@ BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
+ASYNC_STATE = "51b28dc41cfe16730f31d602d41f10685c02992a"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
 ORIGINAL_ALIGNED = "f5239409b514c98ccaea8feaaaf8e0b5ee057075"
 ADAPTER = "Cohesive.Adapters.Postgres.dll"
@@ -257,6 +267,8 @@ PREPARED = COMPACT_READER.extend(
     lookup="hot/LookupProbe.cs.in",
 )
 
+MEASURED = PREPARED.extend(shared=("allocation/counters.patch",))
+
 # Study derivation is independent of how the binaries are built.
 DEFAULT = Study()
 FOUR_READERS = Study(labels=STREAMING)
@@ -422,13 +434,21 @@ REGISTRY = {
     ),
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
+    "async-state": same_lookup(
+        "scratch",
+        SCRATCH,
+        "recycled",
+        ASYNC_STATE,
+        lookup=INLINE_LOOKUP,
+        build=MEASURED,
+    ),
     "allocation": same_lookup(
         "inline",
         EXECUTION,
         "scratch",
         SCRATCH,
         lookup=INLINE_LOOKUP,
-        build=PREPARED.extend(shared=("allocation/counters.patch",)),
+        build=MEASURED,
     ),
     "session": Experiment(
         PREPARED.extend(shared=("npgsql/{label}.patch",)),

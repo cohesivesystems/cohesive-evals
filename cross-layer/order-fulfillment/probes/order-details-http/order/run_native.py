@@ -44,6 +44,13 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--async-state",
+        dest="study",
+        action="store_const",
+        const="async-state",
+        help="Compare the previous SDK and recycled projection async state",
+    )
+    study.add_argument(
         "--allocation",
         dest="study",
         action="store_const",

@@ -1,5 +1,7 @@
 # Native Order Details allocations and concurrency
 
+The [32-client follow-up](../tail/README.md) replays the original p99 calculation, traces request stages and measures async state reuse.
+
 **Small Order Details reads allocated about 568 fewer bytes each, but both serial comparisons were slower.** Eight-child HTTP latency rose 9.3% against the previous SDK in the first three trials and 2.4% in three more with reversed startup. Across 1, 8, 32 and 64 clients the new reader used 5.1–6.2% fewer bytes per request and delivered 0.4–2.1% lower paired throughput.
 
 **Recommendation.** Stop tuning the JSON writer for latency. The allocation reduction is consistent. It comes with an extra copy, 4 KiB retained per prepared plan, and a possible latency regression. Keep this change separate for review before merging it as a default. For latency-sensitive workloads, the previous SDK remains the safer choice pending a longer controlled run. The next place to investigate is the 32-client tail, with request-level waits and scheduling measured alongside GC.

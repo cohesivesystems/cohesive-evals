@@ -1,0 +1,18 @@
+--- a/PostgresNpgsqlExecution.cs
++++ b/PostgresNpgsqlExecution.cs
+@@ -219,4 +219,6 @@
+-        await using var reader = await command
+-            .ExecuteReaderAsync(behavior, cancellationToken)
+-            .ConfigureAwait(false);
++        TailTiming.Execute();
++        var pending = command.ExecuteReaderAsync(behavior, cancellationToken);
++        TailTiming.Pending(pending.IsCompleted);
++        await using var reader = await pending.ConfigureAwait(false);
++        TailTiming.Resumed();
+         var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+@@ -235,4 +237,5 @@
+             await consume(reader, budget, cancellationToken).ConfigureAwait(false);
+             count++;
+         }
++        TailTiming.Rows();
+     }

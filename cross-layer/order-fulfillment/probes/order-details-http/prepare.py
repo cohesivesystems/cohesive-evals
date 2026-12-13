@@ -11,6 +11,7 @@ from string import Template
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import (
     ADAPTER,
+    BUILD,
     REGISTRY,
 )
 from cohesive_evals.order_details.fixture import (
@@ -64,14 +65,6 @@ def copy_sdk(sdk, copy):
 
 PROJECT = Path("src/Fulfillment.Application/Fulfillment.Application.csproj")
 BIN = PROJECT.parent / "bin/Release/net10.0"
-BUILD = (
-    "-c",
-    "Release",
-    "-m:1",
-    "-nr:false",
-    "-p:UseSharedCompilation=false",
-    "-p:NuGetAudit=false",
-)
 
 
 def export_sdk(sdk, revision, dest):

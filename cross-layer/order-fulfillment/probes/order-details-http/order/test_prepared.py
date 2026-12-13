@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
+from cohesive_evals.order_details import load
 from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
 from cohesive_evals.order_details.fixture import expanded_counts
 from cohesive_evals.order_details.prepared import (
@@ -245,14 +246,67 @@ class ArchivedComparison(unittest.TestCase):
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
 
+    def test_async_state_comparison(self):
+        """Reconcile the pinned baseline, execution counts, default collation and binary swap."""
+        root = HERE.parent / "tail"
+        hosts = load.expected_hosts(root / "serial", "async-state")
+        baseline = load.expected_hosts(HERE.parent / "allocation/serial")
+        for label in ("scratch", "recycled"):
+            self.assertEqual(hosts[label]["before"], baseline["scratch"]["before"])
+        for trial in TRIALS:
+            scans = partition_scans(
+                read_json(root / "serial" / trial / "plans.json"),
+                REGISTRY["async-state"].study.lookups,
+            )
+            for label in ("scratch", "recycled"):
+                self.assertIn("partition_key", scans[label]["Index Cond"])
+                self.assertIn("order_id", scans[label]["Index Cond"])
+        probe = runpy.run_path(str(root.parent / "profile_tail.py"))
+        probe["verify"](root)
+
+    def test_tail_diagnostics(self):
+        """Reject impossible intervals, swapped worker binaries and missing slow observations."""
+        import gzip
+        import json
+        from tempfile import TemporaryDirectory
+
+        from cohesive_evals.evidence import dump
+
+        root = HERE.parent / "tail"
+        probe = runpy.run_path(str(root.parent / "profile_tail.py"))
+        diagnostic = root / "diagnostic"
+        with gzip.open(diagnostic / "first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        batch = data["observations"][0]
+        sample = batch["stages"][0]
+        total = batch["ticks"][0]
+        spans = probe["segments"](total, sample, data["frequency"])
+        self.assertAlmostEqual(sum(spans), total * 1e6 / data["frequency"])
+        sample[3] = total
+        with self.assertRaisesRegex(ValueError, "timestamps"):
+            probe["segments"](total, sample, data["frequency"])
+        inputs = read_json(diagnostic / "inputs.json")
+        inputs["binaries"]["workers"] = inputs["binaries"]["conventional"]
+        with TemporaryDirectory() as tmp:
+            dump(Path(tmp) / "inputs.json", inputs)
+            with self.assertRaisesRegex(ValueError, "diagnostic inputs"):
+                probe["diagnostic_hosts"](Path(tmp))
+        for result in read_json(diagnostic / "stages.json").values():
+            self.assertGreaterEqual(
+                result["tail"]["count"], result["all"]["count"] * 0.01
+            )
+            self.assertGreater(
+                result["tail"]["meanTotalUs"], result["all"]["meanTotalUs"]
+            )
+        self.assertEqual(probe["percentile"](list(range(1, 101))), 99)
+
     def test_json_allocations(self):
         """Replay the two startup orders, byte profiles and identical primary-key plans."""
         root = HERE.parent / "allocation"
-        probe = runpy.run_path(str(root.parent / "profile_allocations.py"))
-        hosts = probe["expected_hosts"](root / "serial")
+        hosts = load.expected_hosts(root / "serial")
         for name in ("serial", "reverse"):
             folder = root / name
-            self.assertEqual(probe["expected_hosts"](folder), hosts)
+            self.assertEqual(load.expected_hosts(folder), hosts)
             for trial in TRIALS:
                 data = read_json(folder / trial / "prepared.json")
                 if name == "reverse":
@@ -269,12 +323,12 @@ class ArchivedComparison(unittest.TestCase):
         original = read_json(EXECUTION / "execution/first/prepared.json")["hosts"]
         inputs = {label: original[label] for label in ("conventional", "inline")}
         self.assertEqual(
-            probe["trace_summary"](root / "discovery", inputs),
+            load.trace_summary(root / "discovery", inputs),
             read_json(root / "discovery/summary.json"),
         )
         folder = root / "serial/traces"
         self.assertEqual(
-            probe["trace_summary"](folder, hosts), read_json(folder / "summary.json")
+            load.trace_summary(folder, hosts), read_json(folder / "summary.json")
         )
         finish = runpy.run_path(str(HERE / "compare_finish.py"))
         self.assertEqual(
@@ -288,29 +342,28 @@ class ArchivedComparison(unittest.TestCase):
         import json
 
         root = HERE.parent / "allocation/serial"
-        probe = runpy.run_path(str(root.parents[1] / "profile_allocations.py"))
-        hosts = probe["expected_hosts"](root)
+        hosts = load.expected_hosts(root)
         folder = root / "concurrent"
         self.assertEqual(
-            probe["concurrent_summary"](folder, hosts),
+            load.concurrent_summary(folder, hosts),
             read_json(folder / "summary.json"),
         )
         with gzip.open(folder / "first.json.gz", "rt") as stream:
             data = json.load(stream)
         batch = data["observations"][0]
         freq = data["frequency"]
-        row = probe["metrics"](batch, freq)
+        row = load.metrics(batch, freq)
         ticks = sorted(batch["ticks"])
         self.assertAlmostEqual(
             row["p99Us"], ticks[-(len(ticks) // 100 + 1)] * 1e6 / freq
         )
         batch["end"]["collections"][0] = batch["start"]["collections"][0] - 1
         with self.assertRaisesRegex(ValueError, "GC"):
-            probe["metrics"](batch, freq)
+            load.metrics(batch, freq)
         digest = hosts["scratch"]["before"]["statementSha256"]
         data["after"]["scratch"][0]["plans"][digest][0] += 1
         with self.assertRaisesRegex(ValueError, "Pool execution"):
-            probe["validate"](data, hosts)
+            load.validate(data, hosts)
 
     def test_native_execution(self):
         """Check both connection policies and reject a missed leased request."""
