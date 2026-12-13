@@ -3,7 +3,7 @@ from hashlib import sha256
 from statistics import median
 from zipfile import ZipFile
 
-from budget import Meter, token_updates
+from budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
     ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, concurrency_packet, observer_packet, packet,
@@ -13,6 +13,7 @@ from native_history import REPORT, archive, classify, compliance, recovery
 
 OUTPUT = DURABLE / "matched-02"
 PREVIEW = DURABLE / "concurrency-02"
+REPEATS = DURABLE / "concurrency-03"
 STACKS = {
     "cohesive": "Cohesive .NET",
     "conventional": "Conventional .NET",
@@ -322,32 +323,38 @@ def concurrency_dispatch(arm, provider, folder):
     return expected
 
 
+def contention_trial(arm, provider, folder):
+    """Verify one concurrent author submission against its exact dispatch and audit hashes."""
+    expected = concurrency_dispatch(arm, provider, folder)
+    row = verified_trial(folder, expected)
+    if sha(folder / "database.dump") != read_json(folder / "checkpoint.json")["databaseSha256"]:
+        raise ValueError(f"Final database archive mismatch at {folder}")
+    patch = sha(folder / "submission.patch")
+    for name in ("concurrency", "callers") if arm == "cohesive" else ("concurrency",):
+        evidence = read_json(folder / f"{name}.json")
+        if evidence["patchSha256"] != patch or evidence["dispatchSha256"] != sha(folder / "dispatch.json"):
+            raise ValueError(f"Unmatched {name} evidence at {folder}")
+        row[name] = evidence["kind"]
+        if name == "concurrency":
+            cases = evidence.get("cases", [])
+            if evidence["kind"] in ("passed", "behavior"):
+                if [c["initial"] for c in cases] != [12, 5]:
+                    raise ValueError(f"Incomplete concurrency schedule at {folder}")
+                passed = all(c["kind"] == "passed" for c in cases)
+                if passed != (evidence["kind"] == "passed"):
+                    raise ValueError(f"Inconsistent concurrency verdict at {folder}")
+            row["inventory"] = [c.get("failure", c.get("kind", "setup")) for c in cases]
+    row.update(arm=arm, model=expected["model"], patchSha256=patch)
+    return row
+
+
 def concurrency_trials():
     """Verify budget, dispatch, grade provenance and all ten distinct author turns."""
     rows = []
     for arm in STACKS:
         for provider in PROVIDERS:
-            folder = PREVIEW / arm / provider
-            expected = concurrency_dispatch(arm, provider, folder)
-            row = verified_trial(folder, expected)
-            if sha(folder / "database.dump") != read_json(folder / "checkpoint.json")["databaseSha256"]:
-                raise ValueError(f"Final database archive mismatch at {folder}")
-            patch = sha(folder / "submission.patch")
-            for name in ("concurrency", "callers") if arm == "cohesive" else ("concurrency",):
-                evidence = read_json(folder / f"{name}.json")
-                if evidence["patchSha256"] != patch or evidence["dispatchSha256"] != sha(folder / "dispatch.json"):
-                    raise ValueError(f"Unmatched {name} evidence at {folder}")
-                row[name] = evidence["kind"]
-                if name == "concurrency":
-                    cases = evidence.get("cases", [])
-                    if evidence["kind"] in ("passed", "behavior"):
-                        if [c["initial"] for c in cases] != [12, 5]:
-                            raise ValueError(f"Incomplete concurrency schedule at {folder}")
-                        passed = all(c["kind"] == "passed" for c in cases)
-                        if passed != (evidence["kind"] == "passed"):
-                            raise ValueError(f"Inconsistent concurrency verdict at {folder}")
-                    row["inventory"] = [c.get("failure", c.get("kind", "setup")) for c in cases]
-            row.update(arm=arm, model=expected["model"], patchSha256=patch, session=f"{arm}/{provider}")
+            row = contention_trial(arm, provider, PREVIEW / arm / provider)
+            row["session"] = f"{arm}/{provider}"
             rows.append(row)
     if len({row["traceSha256"] for row in rows}) != len(rows):
         raise ValueError("Repeated author transcript")
@@ -371,6 +378,82 @@ def concurrency_table(rows):
     return "\n".join(lines) + "\n"
 
 
+def budget_landmarks(path):
+    """Report the last known charge before shell milestones, without attributing tokens to commands."""
+    meter = Meter(POLICY)
+    first = {}
+    for event in trace_events(path):
+        update = token_update(event)
+        if update is not None:
+            meter.update(*update)
+        elif event["method"] == "item/completed":
+            item = event["params"]["item"]
+            if item["type"] == "commandExecution":
+                first.setdefault(item["category"], meter.charged if meter.usage else 0)
+    return first
+
+
+def repeated_contention():
+    """Join first-turn replays and two new turns per pairing without changing the preview."""
+    rows = []
+    for arm in STACKS:
+        for provider in PROVIDERS:
+            for turn in (1, 2, 3):
+                folder = PREVIEW / arm / provider if turn == 1 else REPEATS / arm / f"{provider}{turn}"
+                history = REPEATS / arm / f"{provider}1.json" if turn == 1 else folder / "native.json"
+                row = contention_trial(arm, provider, folder)
+                native = read_json(history)
+                cases = native.get("cases", {})
+                if (native["patchSha256"] != row["patchSha256"]
+                        or native["dispatchSha256"] != sha(folder / "dispatch.json")
+                        or native["compliance"] != compliance(native)
+                        or (cases and native.get("protocol") != "committed-effects-v2")):
+                    raise ValueError(f"Invalid committed effects audit at {history}")
+                for case in cases.values():
+                    if "runs" in case and (case["baseline"] or classify(case["runs"]) != case["kind"]):
+                        raise ValueError(f"Invalid scheduler history at {history}")
+                row.update(provider=provider, turn=turn, session=str(folder.relative_to(DURABLE)),
+                           nativePath=str(history.relative_to(DURABLE)), native=native["compliance"],
+                           activityOnly=compliance(dict(cases=cases)),
+                           firstCharge=budget_landmarks(folder / "events.jsonl.gz"))
+                rows.append(row)
+    if len({r["traceSha256"] for r in rows}) != len(rows):
+        raise ValueError("Repeated transcript in contention comparison")
+    return rows
+
+
+def repeated_table(rows):
+    """Link each score to evidence and show pass counts for the same three submissions."""
+    lines = ["# Concurrent admissions across 30 turns", "",
+             "Counts are passes out of three. Joint requires concurrency, recovery and native effects on "
+             "the same turn. The submitted suite and Cohesive caller checks are separate. See the [notes](README.md).",
+             "", "| Stack | Model | Concurrent | Recovery | Native effects | Joint | Suite | Median charged |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for arm, stack in STACKS.items():
+        for provider, model in PROVIDERS.items():
+            group = [r for r in rows if (r["arm"], r["provider"]) == (arm, provider)]
+            concurrent = sum(r["concurrency"] == "passed" for r in group)
+            recovered = sum(r["recovery"]["kind"] == "passed" for r in group)
+            native = sum(r["native"] == "passed" for r in group)
+            joint = sum(r["recovery"]["kind"] == r["native"] == r["concurrency"] == "passed" for r in group)
+            suite = sum(r["suite"] == "passed" for r in group)
+            lines.append(f'| {stack} | {model} | {concurrent} | {recovered} | {native} | {joint} | {suite} '
+                         f'| {median(r["charged"] for r in group):,} |')
+    lines.extend(["", "## Individual trials", "",
+                  "| Stack | Author | Ample | Scarce | Recovery | Activity count | Native effects | Suite | Callers | Stop | Charged |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: |"])
+    for row in rows:
+        path = "../" + row["session"]
+        ample, scarce = (row["inventory"] + [row["concurrency"]] * 2)[:2]
+        caller = f'[{row["callers"]}]({path}/callers.json)' if "callers" in row else "—"
+        lines.append(f'| {STACKS[row["arm"]]} | [{PROVIDERS[row["provider"]]} {row["turn"]}]({path}/submission.patch) '
+                     f'| [{ample}]({path}/concurrency.json) | [{scarce}]({path}/concurrency.json) '
+                     f'| [{row["recovery"]["kind"]}]({path}/grade.json) | {row["activityOnly"]} '
+                     f'| [{row["native"]}](../{row["nativePath"]}) | [{row["suite"]}]({path}/tests.json) '
+                     f'| {caller} | {row["stop"]} | {row["charged"]:,} |')
+    return "\n".join(lines) + "\n"
+
+
 if __name__ == "__main__":
     rows = matrix()
     dump(OUTPUT / "sessions.json", rows)
@@ -382,3 +465,6 @@ if __name__ == "__main__":
     preview = concurrency_trials()
     dump(PREVIEW / "sessions.json", preview)
     (PREVIEW / "results.md").write_text(concurrency_table(preview))
+    repeats = repeated_contention()
+    dump(REPEATS / "sessions.json", repeats)
+    (REPEATS / "results.md").write_text(repeated_table(repeats))

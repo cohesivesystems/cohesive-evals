@@ -382,3 +382,50 @@ class PreviewTests(unittest.TestCase):
                 self.assertEqual(final["ledger"]["stock"], {"stock": 2})
                 running, = (run for run in final["runs"] if run["status"] == "Running")
                 self.assertEqual(running["activities"], [dict(id=0, name="ReserveActivity", completed=False)])
+
+
+class RepeatTests(unittest.TestCase):
+    """Verify all fresh repeats, the stronger first-turn audits and the isolated suite control."""
+
+    def test_cohesive_test_restore(self):
+        """The experiment changes one test reference and preserves the original test failure."""
+        folder = matched_report.REPEATS / "diagnostics"
+        source = matched_report.PREVIEW / "cohesive/gpt"
+        original = read_json(folder / "original.json")
+        updated = read_json(folder / "framework.json")
+        for result in (original, updated):
+            self.assertEqual(result["patchSha256"], sha(source / "submission.patch"))
+        self.assertEqual(original["kind"], "build")
+        self.assertIn("Microsoft.Extensions.Logging.Abstractions", original["output"])
+        self.assertEqual(updated["kind"], "passed")
+        changes = [line for line in (folder / "framework.patch").read_text().splitlines()
+                   if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
+        self.assertEqual(changes, ['+    <FrameworkReference Include="Microsoft.AspNetCore.App" />'])
+
+    def test_repeated_contention(self):
+        """Require three distinct verified observations per pairing with independent ledger checks."""
+        root = matched_report.REPEATS
+        rows = matched_report.repeated_contention()
+        self.assertEqual(read_json(root / "sessions.json"), rows)
+        self.assertEqual((root / "results.md").read_text(), matched_report.repeated_table(rows))
+        self.assertEqual([(r["arm"], r["provider"], r["turn"]) for r in rows],
+                         list(product(matched_report.STACKS, matched_report.PROVIDERS, (1, 2, 3))))
+        for row in rows:
+            with self.subTest(session=row["session"]):
+                folder = driver.DURABLE / row["session"]
+                if row["native"] == "passed":
+                    effects = read_json(driver.DURABLE / row["nativePath"])["cases"]
+                    self.assertEqual(effects["fulfillment"]["inventoryChanges"], [[5, 2, 1]])
+                    changes = effects["compensation"]["inventoryChanges"]
+                    self.assertEqual([change[:2] for change in changes], [[5, 2], [2, 5]])
+                    self.assertNotEqual(changes[0][2], changes[1][2])
+                for case in read_json(folder / "concurrency.json").get("cases", []):
+                    if case.get("kind") == "passed":
+                        replies = {key: tuple(value) for key, value in case["results"].items()}
+                        winners = contention.verify(case["initial"], replies, case["ledger"],
+                                                    inherited=row["arm"] in driver.ARMS)
+                        self.assertEqual(case["winners"], winners)
+                        self.assertEqual(case["ledger"], case["afterReplay"])
+        control = read_json(root / "conventional-typescript/claude1.json")
+        self.assertEqual(control["cases"]["compensation"]["inventoryChanges"], [])
+        self.assertEqual(control["compliance"], "failed")

@@ -147,11 +147,53 @@ def seed_orders(host, db, arm, orders, stock):
         command(host, *NODE.program, "--migrate")
 
 
+def watch_inventory(db, arm):
+    """Record committed stock changes after setup, including their transaction boundaries."""
+    table = "cohesive_inventory" if arm == "cohesive" else "inventory"
+    # Trigger writes roll back with the application transaction. A no-op update is not a debit.
+    recovery.sql(db, f"""
+        CREATE TABLE public.eval_inventory_changes (
+            seq bigserial PRIMARY KEY, txn bigint NOT NULL, before_units integer, after_units integer);
+        CREATE FUNCTION public.eval_inventory_change() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            INSERT INTO public.eval_inventory_changes(txn, before_units, after_units)
+            VALUES (txid_current(), OLD.available, NEW.available);
+            RETURN NULL;
+        END $$;
+        CREATE TRIGGER eval_inventory_update AFTER UPDATE ON public.{table}
+        FOR EACH ROW WHEN (OLD.sku = 'stock' AND OLD.available IS DISTINCT FROM NEW.available)
+        EXECUTE FUNCTION public.eval_inventory_change();
+    """)
+
+
+def inventory_changes(db):
+    """Read committed effects in order, replacing local transaction IDs with ordinal numbers."""
+    return json.loads(recovery.scalar(db, """
+        SELECT coalesce(json_agg(json_build_array(before_units, after_units, batch)
+               ORDER BY seq), '[]') FROM (
+          SELECT *, dense_rank() OVER (ORDER BY txn) AS batch FROM public.eval_inventory_changes
+        ) AS changes
+    """))
+
+
+def verified_effects(changes, compensate):
+    """Require the exact reserve and, on rejection, a later separately committed refund."""
+    if changes is None:
+        return "unverified"
+    if not compensate:
+        return "passed" if changes == [[5, 2, 1]] else "failed"
+    expected = [[5, 2], [2, 5]]
+    if [row[:2] for row in changes] != expected:
+        return "failed"
+    return "passed" if {row[2] for row in changes} == {1, 2} else "failed"
+
+
 def observe(host, db, arm, scheduler, work, compensate):
     """Compare a blank scheduler with history after one successful or compensated operation."""
     status = "Submitted" if compensate else "Draft"
     dotnet = arm in DOTNET_ARMS
     seed_orders(host, db, arm, {"a": status}, 5)
+    watch_inventory(db, arm)
 
     def history():
         """Read the native service independently of the public receipt and application state."""
@@ -182,7 +224,8 @@ def observe(host, db, arm, scheduler, work, compensate):
             if kind not in ("incomplete", "no-workflow") or time.monotonic() >= deadline:
                 break
             time.sleep(1)
-        return dict(kind=kind, baseline=baseline, ledger=facts, completion=completion, runs=runs)
+        return dict(kind=kind, baseline=baseline, ledger=facts, completion=completion, runs=runs,
+                    inventoryChanges=inventory_changes(db))
 
 
 def replay(root, arm, dispatch, patch):
@@ -198,6 +241,14 @@ def compliance(result):
         return "unverified"
     kinds = {case["kind"] for case in cases.values()}
     if kinds == {"separate-activities"}:
+        # Historical evidence predates transaction observation. Preserve its count-only verdict.
+        if result.get("protocol") == "committed-effects-v2":
+            effects = {verified_effects(case.get("inventoryChanges"), name == "compensation")
+                       for name, case in cases.items()}
+            if "failed" in effects:
+                return "failed"
+            if "unverified" in effects:
+                return "unverified"
         return "passed"
     if kinds & {"workflow-only", "single-activity"}:
         return "failed"
@@ -253,7 +304,7 @@ def probe(work, dispatch, snapshot, digest):
             except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 cases[case] = dict(kind="setup", detail=str(error)[-1600:])
         kinds = {case["kind"] for case in cases.values()}
-        return dict(kind=kinds.pop() if len(kinds) == 1 else "mixed", cases=cases)
+        return dict(protocol="committed-effects-v2", kind=kinds.pop() if len(kinds) == 1 else "mixed", cases=cases)
 
 
 def main():

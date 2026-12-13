@@ -68,13 +68,22 @@ async def stream(process, meter, log):
     pending = None
     calls = 0
     labels = {}
+    reset = None
+    limited = False
     async for line in process.stdout:
         item = json.loads(line)
         kind = item["type"]
         if kind == "system" and item.get("subtype") == "init":
             admit(item)
             ready = True
+        elif kind == "rate_limit_event":
+            info = item.get("rate_limit_info") or {}
+            if info.get("status") == "rejected":
+                limited = True
+                if isinstance(info.get("resetsAt"), int):
+                    reset = info["resetsAt"]
         elif kind == "assistant":
+            limited = limited or item.get("error") == "rate_limit"
             for block in item["message"].get("content", []):
                 if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == TOOL:
                     labels[block["id"]] = category(block["input"].get("command"))
@@ -109,8 +118,15 @@ async def stream(process, meter, log):
             log.write(json.dumps(dict(method="item/completed", params=dict(item=dict(
                 type="commandExecution", exitCode=code, status="completed", **measure(label, output))))) + "\n")
         elif kind == "result":
-            if item["is_error"] or item.get("permission_denials") or not calls:
-                raise RuntimeError(f"Claude provider or tool failure: {item.get('subtype')}")
+            # Never include raw provider messages, tool arguments or model text in diagnostics.
+            if item["is_error"]:
+                if limited:
+                    raise RuntimeError(f"Claude provider limit (reset epoch {reset})")
+                raise RuntimeError("Claude provider failure")
+            if item.get("permission_denials"):
+                raise RuntimeError("Claude tool permission denied")
+            if not calls:
+                raise RuntimeError("Claude returned without using the participant shell")
             if pending or list(item["modelUsage"]) != [MODEL] or counts(item["usage"]) != meter.usage:
                 raise ValueError("Claude final usage or model differs from stream")
             return "completed"

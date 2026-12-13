@@ -38,6 +38,24 @@ class NativeHistoryTests(unittest.TestCase):
         cases["compensation"] = dict(kind="separate-activities")
         self.assertEqual(compliance(dict(cases=cases)), "passed")
 
+    def test_committed_effects(self):
+        """Reject publication-only, atomic net-zero and repeated refunds regardless of activity names."""
+        success = dict(kind="separate-activities", inventoryChanges=[[5, 2, 1]])
+        rejection = dict(kind="separate-activities")
+        result = dict(protocol="committed-effects-v2", cases=dict(fulfillment=success, compensation=rejection))
+        self.assertEqual(compliance(result), "unverified")
+        for changes in ([], [[5, 2, 1]], [[5, 2, 1], [2, 5, 1]], [[5, 4, 1], [4, 5, 2]],
+                        [[5, 2, 1], [2, 5, 2]] * 2):
+            rejection["inventoryChanges"] = changes
+            self.assertEqual(compliance(result), "failed")
+        rejection["inventoryChanges"] = [[5, 2, 1], [2, 5, 2]]
+        self.assertEqual(compliance(result), "passed")
+        rejection["kind"] = "single-activity"
+        self.assertEqual(compliance(result), "failed")
+        rejection["kind"] = "separate-activities"
+        success["inventoryChanges"] = []
+        self.assertEqual(compliance(result), "failed")
+
     def test_audit_setup(self):
         """Infrastructure errors preserve both the setup detail and the unverified verdict."""
         dispatch = dict(arm="effect", databaseSha256="digest")

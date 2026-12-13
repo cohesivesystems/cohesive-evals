@@ -81,6 +81,20 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await self.replay()
 
+    async def test_limit(self):
+        """Report a provider reset without persisting private text or misgrading a failed turn."""
+        self.events.insert(-1, dict(type="rate_limit_event", rate_limit_info=dict(status="rejected", resetsAt=456)))
+        self.events[-1].update(is_error=True, subtype="success", result="private")
+        with self.assertRaisesRegex(RuntimeError, "provider limit .*456") as caught:
+            await self.replay()
+        self.assertNotIn("private", str(caught.exception) + self.log.getvalue())
+
+    async def test_denied_tool(self):
+        """Keep permission failures distinct from provider limits and participant outcomes."""
+        self.events[-1]["permission_denials"] = ["private"]
+        with self.assertRaisesRegex(RuntimeError, "tool permission denied"):
+            await self.replay()
+
     async def test_parallel_tool_labels(self):
         """Join interleaved tool responses by ID without storing input, output or identifiers."""
         self.events[2]["message"]["content"] = [
