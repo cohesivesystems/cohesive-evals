@@ -14,7 +14,11 @@ The [application patch](admission.patch) replaces `AdmitRefund` and its HTTP han
 
 A 202 confirms intent. The capture reference may still be missing. The existing worker waits for that reference before using the stable refund key. Processor I/O never holds the database transaction open.
 
-The app still owns capture admission, receipt recording, polling and the public read. The change adds 65 lines and removes 26 across four C# files, including service registration and response declarations. It removes transaction plumbing from the refund command. It does not eliminate the settlement store or establish a performance advantage.
+The [typed binding](admission.patch#L63-L76) uses `RunEphemerally(process, timeout)` and `PostSubject`. The model supplies its dependencies. Registration checks the response mapping once and requires an atomic target. The app supplies PostgreSQL placement and the ownership policy.
+
+Compared with the [first replay](https://github.com/cohesivesystems/cohesive-evals/blob/db00f2716cff821cd16f1372d9341ff90afbadd5/cross-layer/order-fulfillment/full-stack/driver/evidence/settlement-01/atomic-replay/admission.patch), the binding removes three lines and the repeated operation ID, definition and dependency arguments. Relative to the frozen submission, the application patch adds 62 lines and removes 26 across four C# files. Capture admission, polling, receipt recording and the public read stay in the app. No performance comparison was run.
+
+All six recorded results matched both the first replay and the frozen MCP run on a fresh restore with [SDK eb1555f1](https://github.com/cohesivesystems/cohesive/releases/tag/eval-atomic-eb1555f1). Reconstructing the replay reproduced all 94 files, including the offline packages.
 
 ## Reproduce
 
@@ -23,7 +27,7 @@ Follow the [settlement reconstruction](../../../../settlement/README.md#reproduc
 ```sh
 trial=$(mktemp -d)
 replay="$d/evidence/settlement-01/atomic-replay"
-gh release download eval-atomic-77a4c3d1 -R cohesivesystems/cohesive -D "$trial/sdk"
+gh release download eval-atomic-eb1555f1 -R cohesivesystems/cohesive -D "$trial/sdk"
 cp -R "$output/cohesive-mcp" "$trial/app"
 python3.13 - "$trial/app" "$trial/sdk" "$replay" <<'PY'
 """Verify the SDK packages before applying the test pin and the refund admission changes."""
@@ -33,7 +37,7 @@ from sdk_release import upgrade
 from warehouse_replay import apply
 
 app, feed, replay = (Path(arg).resolve() for arg in sys.argv[1:])
-upgrade(app, feed, "b096bceb", "307d39d025eac7b8d78e08de3e4abbe8553307d204e9a79f2ef38fde4d5f1817")
+upgrade(app, feed, "b096bceb", "76ecca2e77239a9dd057f1c92ff4801422a40e1c3c2fa5dd8ab3d4d5aeb85447")
 apply(app, replay / "test-sdk.patch")
 apply(app, replay / "admission.patch")
 PY
@@ -46,4 +50,4 @@ for name in grade wire retained-offline; do
 done
 ```
 
-Use the same [retained checks](../../../../settlement/README.md#reproduce) with version `0.1.0-eval.77a4c3d1` for the simulation. Compare the [double crash](grade.json), [wire retries](wire.json), [earlier payment recovery](retained-payment.json), [offline lifecycle](retained-offline.json), [submitted tests](submitted-tests.json) and [independent simulation](simulation.json) with the frozen results. The simulation exercises the bounded model. The process kills and processor ledger exercise the application.
+Use the same [retained checks](../../../../settlement/README.md#reproduce) with version `0.1.0-eval.eb1555f1` for the simulation. Compare the [double crash](grade.json), [wire retries](wire.json), [earlier payment recovery](retained-payment.json), [offline lifecycle](retained-offline.json), [submitted tests](submitted-tests.json) and [independent simulation](simulation.json) with the frozen results. The simulation exercises the bounded model. The process kills and processor ledger exercise the application.
