@@ -14,7 +14,7 @@ Run from the materialized-view directory with a fresh output path and a trusted 
 
 - [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
 - [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
-- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. Compare diagnostic counts separately from end-to-end timing.
+- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. Compare diagnostic counts separately from end-to-end timing.
 
 ## Graph and contract
 
@@ -215,6 +215,27 @@ The candidate rebuilt faster in four of six rounds in each series. Median rebuil
 In separate instrumented rebuilds on the same workload, the dependency statement inserted 5,696 rows on each revision. Across two runs per revision in parent, candidate, candidate, parent order, PostgreSQL reported 3.5–4.3 ms planning and 64–74 ms executing reconciliation. Direct insertion took 0.5–0.6 ms planning and 56–61 ms executing. These measurements include server-side work on the dependency statement only.
 
 A separate [EXPLAIN ANALYZE diagnostic](dependency-insert-plan.txt) copied the 5,696 dependencies of one completed candidate build into a temporary source table. Each trial inserted that set into an empty destination in one transaction and rolled it back. With the normal persistent table, PostgreSQL recorded 5,696 foreign-key trigger calls taking 33.6 of 46.8 ms and 33.3 of 45.7 ms. Temporary destinations took about 1 ms without indexes, 8 ms with the primary key and 10 ms with both indexes. Temporary and persistent tables differ in logging and buffer usage. The trigger timings come directly from the persistent table's plans. This single-statement diagnostic excludes page boundaries and does not measure an entire backfill.
+
+### Dependency persistence per root
+
+[Issue #226](https://github.com/cohesivesystems/cohesive-evals/issues/226) compares two logged PostgreSQL layouts on the same 5,696 dependencies from a validated 512-Load build at #741. The [SQL experiment](dependencies.sql) copies the current table and indexes for the edge layout. The owner layout stores a sorted array of length-prefixed input and lookup pairs per root, with a GIN index for containment. GIN fast updates are off so the write includes index maintenance. Both layouts reference the same documents with a cascading foreign key.
+
+**Grouping by root reduced median insert execution by 63%** and cut foreign-key calls from 5,696 to 512. Trigger time fell from 33.48 to 3.37 ms. The owner layout inserted faster in all six rounds. The 64-owner lookup took longer in all six. Planning also cost more for every reverse lookup size.
+
+| Operation | Edge execution ms | Owner execution ms | Edge planning ms | Owner planning ms |
+| --- | ---: | ---: | ---: | ---: |
+| Insert 26 pages | 46.656 | 17.053 | 0.287 | 0.785 |
+| Reconcile 20 unchanged roots | 0.396 | 0.354 | 0.121 | 0.040 |
+| Change one lookup on that page | 1.042 | 0.394 | 0.090 | 0.033 |
+| Find 1 owner | 0.023 | 0.024 | 0.091 | 0.150 |
+| Find 64 owners | 0.060 | 0.219 | 0.079 | 0.193 |
+| Find 512 owners | 0.365 | 0.304 | 0.398 | 0.995 |
+
+The table gives medians of [per-round totals](dependencies.json) from EXPLAIN ANALYZE. One warmup preceded six measured rounds alternating layout order. The input is a temporary copy of the actual dependency set. Each insert reads a page of up to 20 roots. The owner timing includes grouping and encoding. The edge timing measures direct insertion without reconciliation on an empty destination. Reverse queries use a single key and ordered pages of 20 including a final empty read. Cursors come from the source. The checks compare every reverse owner set, verify exact membership after changing a key, reject an orphan, and confirm cascade and rollback. Both test tables disappear on rollback.
+
+These are server timings within one transaction. They exclude client work, network traffic, page commits and document writes. They do not estimate total backfill latency. The test has one generation and every root has dependencies. The owner upsert would need explicit handling for roots that lose their last dependency. Before adopting a new schema, test that case, high fan-out, multiple generations, migration and restart recovery in the SDK. Keep #741 as the baseline.
+
+To reproduce, run `python3.13 twelve/dependencies.py /tmp/new-dependency-run /path/to/cohesive` from the materialized-view directory with the same prerequisites as the comparison. The [runner](dependencies.py) builds #741 from its pinned revision and verifies the original workload before measuring storage.
 
 ## Reproduce
 

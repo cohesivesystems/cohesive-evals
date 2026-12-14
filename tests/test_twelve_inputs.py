@@ -143,6 +143,36 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(series["joins-review"]["candidate"], "46e8753d5294ffc56c329d2c2b9c71a996d73b87")
         self.assertEqual(series["fresh-repeat"], series["fresh-comparison"])
 
+    def test_dependency_layouts(self):
+        """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
+        report = read_json(CASE / "dependencies.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"])
+        paths = ("dependencies.py", "dependencies.sql", "compare.py", "benchmark/Program.cs",
+                 "qualified.json", "scan-comparison.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        checks = {"fixture", "selectivity", "reverse", "distinct-pairs", "cascade", "rollback", "orphan"}
+        checks.update(f"{name}-{i}" for name in ("all-keys", "changed") for i in range(7))
+        self.assertEqual(data["checks"], dict.fromkeys(checks, True))
+        # Each reverse lookup ends with an empty page. The rebuild scans 512 roots in pages of 20.
+        calls = dict(insert=26, single=2, group=5, all=27, changed=1, unchanged=1)
+        inserts = dict(edges=5696, owners=512)
+        expected = {(i, layout, op) for i in range(1, 7) for layout in inserts for op in calls}
+        for row in data["runs"]:
+            op = row["operation"]
+            key = row["round"], row["layout"], op
+            self.assertIn(key, expected)
+            expected.remove(key)
+            self.assertEqual(row["calls"], calls[op])
+            count = inserts[row["layout"]] if op == "insert" else int(op == "changed")
+            self.assertEqual(row["fk_calls"], count)
+            self.assertGreater(row["ms"], 0)
+            self.assertGreater(row["plan_ms"], 0)
+            if count:
+                self.assertGreater(row["fk_ms"], 0)
+        self.assertFalse(expected)
+
     def test_diagnostics(self):
         """Cross-check traced SQL counts against the original untraced workloads."""
         for experiment in ("postgres", "joins", "fresh", "joins-review"):
