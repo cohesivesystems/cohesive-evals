@@ -25,9 +25,12 @@ ARMS = ("cohesive", PARENT)
 PAIR = REPEAT.parent / "settlement-03"
 INDEXED = PAIR.parent / "settlement-04"
 RECEIPT = PAIR.parent / "settlement-05"
+IDEMPOTENT = PAIR.parent / "settlement-06"
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
 RELEASE = PAIR / "tools.json"
+# Each repeat starts from the preceding payment input before either author made edits.
+RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT}
 
 
 def prepare_tools(destination, feed):
@@ -165,12 +168,13 @@ def check_registration(work, probe=INDEXED / "compatibility", expected=INDEXED /
             raise ValueError(f"Receipt registration evidence changed: {result.stdout}")
 
 
-def receipt_starter(source, feed, tools, destination):
+def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     """Repin the indexed payment starter and both lookup manifests without changing the guide."""
-    prior = read_json(INDEXED / PARENT / "dispatch.json")
+    parent = RECEIPT_PARENTS[pair]
+    prior = read_json(parent / PARENT / "dispatch.json")
     if files(source) != prior["source"]:
-        raise ValueError("Expected the indexed payment starter before settlement")
-    pin = read_json(WORKER / "release.json")
+        raise ValueError("Expected the preceding payment starter before settlement")
+    pin = read_json(parent / "sdk-delivery/release.json")
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools)
     shutil.copyfile(manifest, cli / manifest.name)
@@ -180,19 +184,20 @@ def receipt_starter(source, feed, tools, destination):
     # The author sees the exact old guide. Check its example against the installed references
     # using a separate file outside either participant's mount.
     example = destination / "guide-check.md"
-    example.write_text((work / GUIDE.name).read_text().replace(pin["previous"], pin["sourceRevision"][:8]))
+    guide_version = read_json(WORKER / "release.json")["previous"]
+    example.write_text((work / GUIDE.name).read_text().replace(guide_version, pin["sourceRevision"][:8]))
     print(check(work, prior["authorImage"], example))
 
-    if tool_digest(cli) != read_json(RECEIPT / "environment.json")["cliTree"]:
+    if tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
         raise ValueError("Unexpected CLI or lookup manifest")
-    stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, RECEIPT)
+    stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, pair)
 
 
-def receipt_source(source, updated):
+def receipt_source(source, updated, *, pair=RECEIPT):
     """Check every dependency hash and reject changes to the historical guide or application."""
-    release = WORKER / "release.json"
+    release = RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
     check_upgrade(PARENT, source, updated, previous=read_json(release)["previous"],
-                  release_path=release, manifest_path=RECEIPT / "sdk.json")
+                  release_path=release, manifest_path=pair / "sdk.json")
 
 
 def upgrade_submission(submission, feed, destination, pin, trees):
@@ -397,12 +402,11 @@ def audit_pair(*, pair=PAIR):
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
     hashes = read_json(RELEASE)
     source = dict(parent["source"])
-    guide_pair = INDEXED if pair == RECEIPT else pair
+    previous = RECEIPT_PARENTS.get(pair)
+    guide_pair = INDEXED if previous else pair
     source[GUIDE.name] = sha(guide_pair / GUIDE.name)
-    if pair == RECEIPT:
-        upgraded = read_json(pair / PARENT / "dispatch.json")["source"]
-        receipt_source(source, upgraded)
-        source = upgraded
+    if previous:
+        source = read_json(pair / PARENT / "dispatch.json")["source"]
         hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
     excerpt = None
     if guide_pair == INDEXED:
@@ -426,9 +430,9 @@ def audit_pair(*, pair=PAIR):
         result["guideReadLines"] = list(guide_reads(trace))
         if excerpt is not None:
             # Verify the sole intervention against the frozen counterpart, including its original packet.
-            if pair == RECEIPT:
-                baseline = read_json(INDEXED / arm / "dispatch.json")
-                receipt_source(baseline["source"], source)
+            if previous:
+                baseline = read_json(previous / arm / "dispatch.json")
+                receipt_source(baseline["source"], source, pair=pair)
                 baseline.update(source=source, discoveryCliSha256=hashes["cliTree"])
             else:
                 baseline = read_json(PAIR / arm / "dispatch.json")
@@ -473,12 +477,15 @@ if __name__ == "__main__":
     audit = commands.add_parser("audit")
     audit.add_argument("report", type=Path)
     receipt = commands.add_parser("receipt", help="Repeat discovery on the receipt guard SDK")
-    receipt.add_argument("starter", type=Path, help="Reconstructed indexed input before author edits")
+    receipt.add_argument("starter", type=Path, help="Preceding payment input before author edits")
     receipt.add_argument("feed", type=Path)
     receipt.add_argument("tools", type=Path)
     receipt.add_argument("destination", type=Path)
     receipt.add_argument("--rebuild", action="store_true", help="Also apply both submissions and controls")
-    audit.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
+    receipt.add_argument("--idempotent", action="store_true", help="Use the later idempotent receipt SDK")
+    trial = audit.add_mutually_exclusive_group()
+    trial.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
+    trial.add_argument("--idempotent", action="store_true", help="Verify the idempotent receipt repeat")
     replay_sdk = commands.add_parser("replay", help="Verify SDK delivery on a frozen receipt trial")
     replay_sdk.add_argument("arm", choices=ARMS)
     replay_sdk.add_argument("submission", type=Path)
@@ -490,9 +497,10 @@ if __name__ == "__main__":
     if args.action == "prepare":
         prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
     elif args.action == "receipt":
-        receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve())
+        pair = IDEMPOTENT if args.idempotent else RECEIPT
+        receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve(), pair=pair)
         if args.rebuild:
-            apply_pair(args.destination.resolve(), RECEIPT)
+            apply_pair(args.destination.resolve(), pair)
     elif args.action == "replay":
         build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve())
         if args.qualify:
@@ -504,9 +512,13 @@ if __name__ == "__main__":
     elif args.action == "rebuild":
         reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve(), pair=selected)
     else:
-        if args.receipt and args.indexed:
+        if (args.receipt or args.idempotent) and args.indexed:
             parser.error("Choose one archived pair")
-        report = audit_pair(pair=RECEIPT if args.receipt else selected)
+        if args.idempotent:
+            selected = IDEMPOTENT
+        elif args.receipt:
+            selected = RECEIPT
+        report = audit_pair(pair=selected)
         if args.indexed:
             results = WORKER / "results"
             check_delivery(results)
@@ -515,4 +527,11 @@ if __name__ == "__main__":
             for arm in ARMS:
                 check_receipt_replay(arm, REPLAY / arm)
                 check_retained(REPLAY / arm, RECEIPT / arm)
+        if args.idempotent:
+            # Separate post-session check. No retroactive changes to either author's grade.
+            prior = IDEMPOTENT / "prior-sdk"
+            pending = read_json(prior / "pending.json")
+            if pending["kind"] != "passed" or pending != read_json(IDEMPOTENT / PARENT / "pending.json"):
+                raise ValueError("Prior SDK did not reproduce the pending refund scenario")
+            check_movements(read_json(prior / "pending.attempts.json"), 1, 1)
         dump(args.report, report)

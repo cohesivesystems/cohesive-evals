@@ -127,16 +127,17 @@ class DeliveryRepeatTests(unittest.TestCase):
 
     def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
         """Reject helpful hints, unrelated package changes and a substituted SDK package."""
-        from discovery_pair import GUIDE, INDEXED, PARENT, RECEIPT, receipt_source
+        from discovery_pair import GUIDE, PARENT, RECEIPT_PARENTS, receipt_source
 
-        previous = read_json(INDEXED / PARENT / "dispatch.json")["source"]
-        updated = read_json(RECEIPT / PARENT / "dispatch.json")["source"]
-        receipt_source(previous, updated)
-        external = next(path for path in updated if path.startswith("packages/Npgsql."))
-        sdk = next(path for path in updated if path.startswith("packages/Cohesive.Integrations."))
-        for path in (GUIDE.name, external, sdk, "extra-example.md"):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
-                receipt_source(previous, {**updated, path: "edited"})
+        for pair, parent in RECEIPT_PARENTS.items():
+            previous = read_json(parent / PARENT / "dispatch.json")["source"]
+            updated = read_json(pair / PARENT / "dispatch.json")["source"]
+            receipt_source(previous, updated, pair=pair)
+            external = next(path for path in updated if path.startswith("packages/Npgsql."))
+            sdk = next(path for path in updated if path.startswith("packages/Cohesive.Integrations."))
+            for path in (GUIDE.name, external, sdk, "extra-example.md"):
+                with self.subTest(pair=pair.name, path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                    receipt_source(previous, {**updated, path: "edited"}, pair=pair)
 
     def test_conventional_must_match_exactly(self):
         """Even project changes are out of scope for the conventional starter."""

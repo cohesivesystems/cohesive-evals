@@ -1,0 +1,15 @@
+--- a/tests/verify-payment-settlement.py
++++ b/tests/verify-payment-settlement.py
+@@ -186,7 +186,11 @@
+             repeats(capture)
+             repeats(refund)
+             assert request(settlement) == view("Refunded", capture_receipt, refund_receipt)
+-            assert [request(route) for route in protected_routes] == before
++            after = [request(route) for route in protected_routes]
++            for route, old, new in zip(protected_routes, before, after):
++                if old != new:
++                    print("DIFF",route,repr(old)[:240],repr(new)[:240],flush=True)
++            assert after == before
+ 
+             with inventory.lock:
+                 inventory.drop_first = False
