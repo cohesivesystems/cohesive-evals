@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Fresh sessions with entity delivery](../driver/evidence/settlement-02/README.md)
+
 [Post-session check of refunds retried during an outage](../driver/evidence/settlement-01/refund-replay/README.md)
 
 [Results and frozen submissions](../driver/evidence/settlement-01/README.md)
@@ -61,3 +63,20 @@ PY
 The earlier payment fault check uses the original payment input with its reservation ledger and an empty processor. Apply the payment and settlement migrations once per distinct command before running [the payment exercise](../payment/verify_payment.py). The [offline lifecycle suite](../remainder/offline_release.py) uses each final application. Submitted test commands and exit codes are recorded separately.
 
 Build [SettlementSimulation.cs](SettlementSimulation.cs) as a .NET 10 console program with the native arm's offline feed, a framework reference to Microsoft.AspNetCore.App and Cohesive.Simulation.Assurance at 0.1.0-eval.b096bceb. The independent model starts with one approved order. It distinguishes intent, acknowledged commands, committed effects, volatile replies and local receipts. Exhaustive exploration checks safety and a recovery path from each reachable state given eventual availability and dispatch. This bounded check cannot establish liveness or prove the implementations correct.
+
+## Delivery repeat
+
+The [fresh repeat](../driver/evidence/settlement-02/README.md) reuses the original inputs and private checks. With the environment above, verify [the report](../driver/evidence/settlement-02/report.json) offline. For a full reconstruction, set `delivery` to the unpacked [evaluation SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-delivery-isolation-6d792c0b) and use the payment parents and original package directory from the first rebuild.
+
+```sh
+repeat="$d/evidence/settlement-02"
+python3.13 "$f/settlement/audit.py" /tmp/repeat.json --delivery
+diff -u "$repeat/report.json" /tmp/repeat.json
+fresh=$(mktemp -d)
+python3.13 "$f/settlement/audit.py" /tmp/rebuilt-repeat.json --delivery \
+  --rebuild "$parents" "$packages" "$fresh" --delivery-feed "$delivery"
+```
+
+The rebuild verifies the predecessor, regenerates application and test locks, checks the dispatched source and MCP package, then applies each frozen patch. For the grading loop above, keep the original `case_dir/input`, use `$fresh/$arm` for the work tree and load migration arguments from `$repeat/$arm/migration-args.json`. Include a third run with `--settlement-mode pending`. Use the recorded commands in each `submitted-tests.json` only in the disposable participant environment.
+
+For the [post-session discovery control](../driver/evidence/settlement-02/discovery.json), rebuild the MCP starter with `submitted=False` before applying the patch. Use the [query exporter](../driver/evidence/growth-02/export.patch) with the [search adjustment](../driver/evidence/warehouse-01/search-export.patch) and the same SDK. Call `lookup` with each recorded symbol at default limits. In a copy add `Cohesive.Adapters.Postgres.Integrations` at `[0.1.0-eval.6d792c0b]`, restore the application and exporter locks, refresh and repeat. The control runs after authoring.

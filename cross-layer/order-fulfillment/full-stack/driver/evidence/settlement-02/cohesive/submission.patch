@@ -1,0 +1,729 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -188,6 +188,49 @@
+ receipt or recorded decline. The worker polls every 100 ms and claims pending
+ rows for one second. Terminal outcomes are persisted in the payment table.
+ 
++## Payment settlements
++
++With `ConnectionStrings__Orders` set to the supplied orders database, run the
++additive settlement migration before starting the upgraded application. The
++migration can be run again with pending or completed settlements in place.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode
++dotnet build src/Fulfillment.Application --no-restore
++dotnet run --project src/Fulfillment.Application --no-build -- --migrate-payment-settlements true
++```
++
++For a database without payment authorization storage, run the authorization
++migration above first. The settlement migration creates
++`public.fulfillment_payment_settlement` and its pending-work index. A separate
++migration role needs permission to create the table and reference
++`public.fulfillment_payment_authorization`. The application role needs
++select, insert and update on the settlement table and read access to orders
++and payment authorizations.
++
++Send an empty POST to `/orders/{id}/capture` to collect the full authorized
++amount and to `/orders/{id}/refund` to request a full refund after capture
++admission. Each command returns an empty 202 after commit, including replays.
++An unknown order returns 404. An existing order without the prerequisite
++returns 409. `GET /orders/{id}/settlement` returns 404 until capture admission.
++It then returns exactly `state`, `captureReference` and `refundReference`.
++
++| State | Capture reference | Refund reference |
++| --- | --- | --- |
++| Capturing | null | null |
++| Captured | Processor capture receipt | null |
++| RefundPending | Processor capture receipt when known, otherwise null | null |
++| Refunded | Processor capture receipt | Processor refund receipt |
++
++Capture admission stores the exact authorization receipt and a stable capture
++key. Refund admission stores its own stable key even while capture is pending.
++The worker polls every 100 ms and claims work for one second. It looks up the
++stored key first and posts only on a lookup 404, reusing that key and the
++stored source receipt. Capture completion makes a queued refund due immediately.
++The worker sends the exact recorded capture receipt to the refund endpoint.
++The worker uses the existing `Payments__Url` setting, which defaults to
++`http://127.0.0.1:8282`.
++
+ ## Verification
+ 
+ The checked-in NuGet configuration uses the pinned local feed. The executable tests use the server from `ConnectionStrings__Orders` to create and drop a
+@@ -219,6 +262,15 @@
+ terminal replay, the processor POST count, and the persisted stock and
+ reservation rows.
+ 
++The settlement test races repeated admissions across two app processes. Its
++processor fixture commits capture and drops the reply, then commits the refund
++and replies 503. The test kills and restarts the app after each lost reply,
++checks recovery within five seconds of restored access, and verifies exact
++receipts, the RefundPending state throughout recovery, and one financial
++effect per command. It also exercises direct completion on a newly authorized
++order, declined and unknown orders, repeat migration, and unchanged payment
++authorization, order, reservation, inventory, picking, and review rows.
++
+ The import test uses 1,024 history rows, including both packed and shipped
+ orders. It exercises six-second windows at 16, 4 and 128 rows per second,
+ checks committed ticket facts against progress, and verifies pause, process
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -7,5 +7,6 @@
+ <EmbeddedResource Include="Migrations/PickList.sql" />
+ <EmbeddedResource Include="Migrations/PartnerReservations.sql" />
+ <EmbeddedResource Include="Migrations/PaymentAuthorizations.sql" />
++<EmbeddedResource Include="Migrations/PaymentSettlements.sql" />
+ </ItemGroup>
+ </Project>
+--- /dev/null
++++ b/src/Fulfillment.Application/Migrations/PaymentSettlements.sql
+@@ -0,0 +1,18 @@
++CREATE TABLE IF NOT EXISTS public.fulfillment_payment_settlement (
++    partition_key text NOT NULL,
++    order_id text COLLATE "C" NOT NULL,
++    authorization_reference bytea NOT NULL,
++    capture_key uuid NOT NULL UNIQUE,
++    capture_reference bytea,
++    refund_key uuid UNIQUE,
++    refund_reference bytea,
++    retry_after timestamptz NOT NULL DEFAULT now(),
++    PRIMARY KEY (partition_key, order_id),
++    FOREIGN KEY (partition_key, order_id)
++        REFERENCES public.fulfillment_payment_authorization (partition_key, order_id),
++    CHECK (refund_reference IS NULL OR (refund_key IS NOT NULL AND capture_reference IS NOT NULL))
++);
++
++CREATE INDEX IF NOT EXISTS fulfillment_payment_settlement_pending
++    ON public.fulfillment_payment_settlement (retry_after, capture_key)
++    WHERE capture_reference IS NULL OR (refund_key IS NOT NULL AND refund_reference IS NULL);
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+@@ -0,0 +1,23 @@
++namespace Fulfillment.Application;
++
++internal static class PaymentSettlementEndpoints
++{
++    public static void Map(WebApplication app)
++    {
++        app.MapPost("/orders/{id}/capture", async (string id, PaymentSettlements payments, CancellationToken ct) =>
++            id.Contains('\0') ? Results.NotFound() : Reply(await payments.CaptureAsync(id, ct)));
++        app.MapPost("/orders/{id}/refund", async (string id, PaymentSettlements payments, CancellationToken ct) =>
++            id.Contains('\0') ? Results.NotFound() : Reply(await payments.RefundAsync(id, ct)));
++        app.MapGet("/orders/{id}/settlement", async (string id, PaymentSettlements payments, CancellationToken ct) =>
++            !id.Contains('\0') && await payments.GetAsync(id, ct) is { } view
++                ? Results.Ok(view)
++                : Results.NotFound());
++    }
++
++    private static IResult Reply(PaymentAdmission admission) => admission switch
++    {
++        PaymentAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
++        PaymentAdmission.Conflict => Results.Conflict(),
++        _ => Results.NotFound()
++    };
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+@@ -0,0 +1,78 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PaymentSettlementWorker(
++    PaymentSettlements payments, IHttpClientFactory clients, ILogger<PaymentSettlementWorker> logger)
++    : BackgroundService
++{
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
++        do
++        {
++            try
++            {
++                var due = await payments.TakeDueAsync(stoppingToken);
++                if (due.Count > 0)
++                {
++                    using var client = clients.CreateClient(PaymentAuthorizationWorker.ClientName);
++                    await Task.WhenAll(due.Select(item => ReconcileAsync(client, item, stoppingToken)));
++                }
++            }
++            catch (NpgsqlException error) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.LogWarning(error, "Could not reconcile payment settlements in PostgreSQL.");
++            }
++        } while (await timer.WaitForNextTickAsync(stoppingToken));
++    }
++
++    private async Task ReconcileAsync(HttpClient client, PendingSettlement item, CancellationToken ct)
++    {
++        try
++        {
++            var key = item.Key.ToString("D");
++            var resource = item.Step == SettlementStep.Capture ? "captures" : "refunds";
++            using var lookup = await client.GetAsync($"{resource}/by-key/{Uri.EscapeDataString(key)}", ct);
++            if (lookup.StatusCode != HttpStatusCode.NotFound)
++            {
++                await RecordReceiptAsync(lookup, item, ct);
++                return;
++            }
++
++            using var request = new HttpRequestMessage(HttpMethod.Post, resource)
++            {
++                Content = item.Step == SettlementStep.Capture
++                    ? JsonContent.Create(new { authorizationReference = item.SourceReference })
++                    : JsonContent.Create(new { captureReference = item.SourceReference })
++            };
++            request.Headers.Add("Idempotency-Key", key);
++            using var response = await client.SendAsync(request, ct);
++            await RecordReceiptAsync(response, item, ct);
++        }
++        catch (Exception error) when (!ct.IsCancellationRequested &&
++            error is HttpRequestException or OperationCanceledException or JsonException)
++        {
++            logger.LogDebug(error, "Settlement attempt for {Key} had no usable reply.", item.Key);
++        }
++    }
++
++    private async Task RecordReceiptAsync(HttpResponseMessage response, PendingSettlement item, CancellationToken ct)
++    {
++        if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created)
++        {
++            var receipt = await response.Content.ReadFromJsonAsync<ProcessorReceipt>(ct);
++            if (receipt?.Reference is { } reference)
++                await payments.CompleteAsync(item, reference, ct);
++        }
++        else if (response.StatusCode == HttpStatusCode.Conflict)
++        {
++            logger.LogWarning("The processor rejected the stored {Step} key {Key}.", item.Step, item.Key);
++        }
++    }
++
++    private sealed record ProcessorReceipt(string? Reference);
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentSettlements.cs
+@@ -0,0 +1,153 @@
++using System.Text;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record PaymentSettlementView(string State, string? CaptureReference, string? RefundReference);
++internal enum SettlementStep { Capture, Refund }
++internal sealed record PendingSettlement(SettlementStep Step, Guid Key, string SourceReference);
++
++internal sealed class PaymentSettlements(NpgsqlDataSource database)
++{
++    private const string Partition = FulfillmentStoragePolicy.LocalPartition;
++
++    public async Task<PaymentAdmission> CaptureAsync(string id, CancellationToken ct)
++    {
++        await using var command = ForOrder("""
++            INSERT INTO public.fulfillment_payment_settlement
++                (partition_key, order_id, authorization_reference, capture_key)
++            SELECT partition_key, order_id, processor_reference, $3
++            FROM public.fulfillment_payment_authorization
++            WHERE partition_key = $1 AND order_id = $2 AND state = 'Authorized'
++            ON CONFLICT (partition_key, order_id) DO NOTHING
++            """, id);
++        command.Parameters.AddWithValue(Guid.NewGuid());
++        return await command.ExecuteNonQueryAsync(ct) == 1
++            ? PaymentAdmission.Accepted
++            : await CheckAdmissionAsync(id, SettlementStep.Capture, ct);
++    }
++
++    public async Task<PaymentAdmission> RefundAsync(string id, CancellationToken ct)
++    {
++        await using var command = ForOrder("""
++            UPDATE public.fulfillment_payment_settlement
++            SET refund_key = $3,
++                retry_after = CASE WHEN capture_reference IS NULL THEN retry_after ELSE now() END
++            WHERE partition_key = $1 AND order_id = $2 AND refund_key IS NULL
++            """, id);
++        command.Parameters.AddWithValue(Guid.NewGuid());
++        return await command.ExecuteNonQueryAsync(ct) == 1
++            ? PaymentAdmission.Accepted
++            : await CheckAdmissionAsync(id, SettlementStep.Refund, ct);
++    }
++
++    private async Task<PaymentAdmission> CheckAdmissionAsync(string id, SettlementStep step, CancellationToken ct)
++    {
++        // A new statement can see a concurrent admission that won the write.
++        await using var command = ForOrder("""
++            SELECT CASE WHEN $3 THEN settlement.refund_key IS NOT NULL ELSE settlement.capture_key IS NOT NULL END
++            FROM public.cohesive_orders AS orders
++            LEFT JOIN public.fulfillment_payment_settlement AS settlement USING (partition_key, order_id)
++            WHERE orders.partition_key = $1 AND orders.order_id = $2
++            """, id);
++        command.Parameters.AddWithValue(step == SettlementStep.Refund);
++        return await command.ExecuteScalarAsync(ct) switch
++        {
++            true => PaymentAdmission.Accepted,
++            null => PaymentAdmission.Missing,
++            _ => PaymentAdmission.Conflict
++        };
++    }
++
++    public async Task<PaymentSettlementView?> GetAsync(string id, CancellationToken ct)
++    {
++        await using var command = ForOrder("""
++            SELECT capture_reference, refund_key, refund_reference
++            FROM public.fulfillment_payment_settlement
++            WHERE partition_key = $1 AND order_id = $2
++            """, id);
++        await using var row = await command.ExecuteReaderAsync(ct);
++        if (!await row.ReadAsync(ct))
++            return null;
++
++        var capture = ReadReference(row, 0);
++        var refund = ReadReference(row, 2);
++        var state = refund is not null ? "Refunded"
++            : !row.IsDBNull(1) ? "RefundPending"
++            : capture is not null ? "Captured"
++            : "Capturing";
++        return new(state, capture, refund);
++    }
++
++    public async Task<List<PendingSettlement>> TakeDueAsync(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            WITH due AS (
++                SELECT capture_key
++                FROM public.fulfillment_payment_settlement
++                WHERE retry_after <= now()
++                    AND (capture_reference IS NULL OR (refund_key IS NOT NULL AND refund_reference IS NULL))
++                ORDER BY retry_after, capture_key
++                LIMIT 16
++                FOR UPDATE SKIP LOCKED
++            )
++            UPDATE public.fulfillment_payment_settlement AS settlement
++            SET retry_after = now() + interval '1 second'
++            FROM due
++            WHERE settlement.capture_key = due.capture_key
++            RETURNING settlement.capture_reference IS NULL,
++                CASE WHEN settlement.capture_reference IS NULL THEN settlement.capture_key ELSE settlement.refund_key END,
++                COALESCE(settlement.capture_reference, settlement.authorization_reference)
++            """);
++        await using var rows = await command.ExecuteReaderAsync(ct);
++        var due = new List<PendingSettlement>();
++        while (await rows.ReadAsync(ct))
++        {
++            var step = rows.GetBoolean(0) ? SettlementStep.Capture : SettlementStep.Refund;
++            due.Add(new(step, rows.GetGuid(1), Encoding.UTF8.GetString(rows.GetFieldValue<byte[]>(2))));
++        }
++        return due;
++    }
++
++    public async Task CompleteAsync(PendingSettlement pending, string reference, CancellationToken ct)
++    {
++        // Completing capture makes a queued refund due immediately. A late
++        // response from a duplicate worker leaves any later progress alone.
++        await using var command = database.CreateCommand(pending.Step == SettlementStep.Capture ? """
++            UPDATE public.fulfillment_payment_settlement
++            SET capture_reference = $2, retry_after = now()
++            WHERE capture_key = $1 AND capture_reference IS NULL
++            """ : """
++            UPDATE public.fulfillment_payment_settlement
++            SET refund_reference = $2
++            WHERE refund_key = $1 AND capture_reference IS NOT NULL AND refund_reference IS NULL
++            """);
++        command.Parameters.AddWithValue(pending.Key);
++        command.Parameters.AddWithValue(Encoding.UTF8.GetBytes(reference));
++        await command.ExecuteNonQueryAsync(ct);
++    }
++
++    private NpgsqlCommand ForOrder(string sql, string id)
++    {
++        var command = database.CreateCommand(sql);
++        command.Parameters.AddWithValue(Partition);
++        command.Parameters.AddWithValue(id);
++        return command;
++    }
++
++    private static string? ReadReference(NpgsqlDataReader row, int index) =>
++        row.IsDBNull(index) ? null : Encoding.UTF8.GetString(row.GetFieldValue<byte[]>(index));
++
++    public static async Task MigrateAsync(NpgsqlDataSource database)
++    {
++        await using var script = typeof(PaymentSettlements).Assembly.GetManifestResourceStream(
++            "Fulfillment.Application.Migrations.PaymentSettlements.sql")
++            ?? throw new InvalidOperationException("The payment settlement migration is missing.");
++        using var reader = new StreamReader(script);
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection, transaction);
++        await command.ExecuteNonQueryAsync();
++        await transaction.CommitAsync();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -24,6 +24,12 @@
+     await PaymentAuthorizations.MigrateAsync(database);
+     return;
+ }
++if (builder.Configuration.GetValue<bool>("migrate-payment-settlements"))
++{
++    await using var database = NpgsqlDataSource.Create(connection);
++    await PaymentSettlements.MigrateAsync(database);
++    return;
++}
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+@@ -45,6 +51,8 @@
+     client.Timeout = TimeSpan.FromSeconds(1);
+ }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
++builder.Services.AddSingleton<PaymentSettlements>();
++builder.Services.AddHostedService<PaymentSettlementWorker>();
+ builder.Services.AddSingleton(provider =>
+ {
+     var configuration = provider.GetRequiredService<IConfiguration>();
+@@ -96,6 +104,7 @@
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
+ PartnerReservationEndpoints.Map(app);
+ PaymentAuthorizationEndpoints.Map(app);
++PaymentSettlementEndpoints.Map(app);
+ PickingImportEndpoints.Map(app);
+ WarehouseConsumers.Map(app);
+ app.MapPost("/warehouse-publications", (WarehousePublication publisher, CancellationToken ct) =>
+--- a/tests/Fulfillment.Tests/PaymentAuthorizationChecks.cs
++++ b/tests/Fulfillment.Tests/PaymentAuthorizationChecks.cs
+@@ -10,10 +10,10 @@
+ 
+ internal static class PaymentAuthorizationChecks
+ {
+-    private const string ReservedId = "42248a28-e14d-400e-9bab-872f51c8455b";
+-    private const string DirectAuthorizationId = "direct-payment-authorization";
++    internal const string ReservedId = "42248a28-e14d-400e-9bab-872f51c8455b";
++    internal const string DirectAuthorizationId = "direct-payment-authorization";
+     private const string DirectDeclineId = "direct-payment-decline";
+-    private const string Reference = "processor/receipt-é\0tail";
++    internal const string Reference = "processor/receipt-é\0tail";
+ 
+     public static async Task MigrateAsync(string connection)
+     {
+@@ -24,7 +24,7 @@
+ 
+     public static async Task SeedReservationsAsync(NpgsqlDataSource database)
+     {
+-        foreach (var id in new[] { ReservedId, DirectAuthorizationId, DirectDeclineId })
++        foreach (var id in new[] { ReservedId, DirectAuthorizationId, DirectDeclineId, PaymentSettlementChecks.DeclinedId })
+         {
+             await using var seed = database.CreateCommand("""
+                 WITH new_order AS (
+--- /dev/null
++++ b/tests/Fulfillment.Tests/PaymentSettlementChecks.cs
+@@ -0,0 +1,281 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Microsoft.AspNetCore.Builder;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.Logging;
++using Npgsql;
++
++internal static class PaymentSettlementChecks
++{
++    internal const string DeclinedId = "dd7619aa-7c45-45ff-82ba-4a5d6bcd645e";
++    private const string AuthorizedId = PaymentAuthorizationChecks.ReservedId;
++    private const string NewAuthorizedId = PaymentAuthorizationChecks.DirectAuthorizationId;
++    private const string CaptureReference = "captures/référence\0tail";
++    private const string RefundReference = "refunds/receipt-雪\0tail";
++
++    public static async Task MigrateAsync(string connection)
++    {
++        using var migration = TestHost.StartApplication(connection, "--migrate-payment-settlements", "true");
++        await migration.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
++        Require(migration.ExitCode == 0, await migration.StandardError.ReadToEndAsync());
++    }
++
++    public static async Task RunAsync(NpgsqlDataSource database, string connection)
++    {
++        await using (var seed = database.CreateCommand("""
++            INSERT INTO public.fulfillment_payment_authorization
++                (partition_key, order_id, amount_minor, processor_key, state)
++            VALUES ('local', $1, 100, $2, 'Declined')
++            """))
++        {
++            seed.Parameters.AddWithValue(DeclinedId);
++            seed.Parameters.AddWithValue(Guid.NewGuid());
++            await seed.ExecuteNonQueryAsync();
++        }
++
++        var original = await SnapshotAsync(database);
++        await using var processor = new ProcessorFixture();
++        await processor.StartAsync();
++        var config = new[] { "--Payments:Url", processor.Address };
++
++        await using (var host = await TestHost.Start(connection, config))
++        await using (var peer = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            await AssertMissingAsync(client, "unknown-order");
++            await PostAsync(client, "unknown-order", "capture", HttpStatusCode.NotFound);
++            await PostAsync(client, "unknown-order", "refund", HttpStatusCode.NotFound);
++            foreach (var id in new[] { DeclinedId, "legacy" })
++            {
++                await AssertMissingAsync(client, id);
++                await PostAsync(client, id, "capture", HttpStatusCode.Conflict);
++                await PostAsync(client, id, "refund", HttpStatusCode.Conflict);
++            }
++            await AssertMissingAsync(client, AuthorizedId);
++            await PostAsync(client, AuthorizedId, "refund", HttpStatusCode.Conflict);
++
++            await RepeatAsync(client, peer.Client, "capture");
++            await processor.CaptureCommitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            await AssertViewAsync(client, AuthorizedId, "Capturing", null, null);
++            await RepeatAsync(client, peer.Client, "refund");
++            await AssertViewAsync(client, AuthorizedId, "RefundPending", null, null);
++            Require(processor.PostCount == 1, "Refund was sent before the capture receipt was recovered.");
++        }
++
++        await MigrateAsync(connection);
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            await AssertViewAsync(host.Client, AuthorizedId, "RefundPending", null, null);
++            processor.RestoreCaptureAccess();
++            await AwaitViewAsync(host.Client, AuthorizedId, "RefundPending", CaptureReference, null);
++            processor.AllowRefund();
++            await processor.RefundCommitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            await AssertViewAsync(host.Client, AuthorizedId, "RefundPending", CaptureReference, null);
++        }
++
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            await AssertViewAsync(client, AuthorizedId, "RefundPending", CaptureReference, null);
++            processor.RestoreRefundAccess();
++            await AwaitViewAsync(client, AuthorizedId, "Refunded", CaptureReference, RefundReference);
++            await RepeatAsync(client, client, "capture");
++            await RepeatAsync(client, client, "refund");
++            await AssertViewAsync(client, AuthorizedId, "Refunded", CaptureReference, RefundReference);
++
++            await PostAsync(client, NewAuthorizedId, "capture", HttpStatusCode.Accepted);
++            await AwaitViewAsync(client, NewAuthorizedId, "Captured", "direct-capture", null);
++            await PostAsync(client, NewAuthorizedId, "refund", HttpStatusCode.Accepted);
++            await AwaitViewAsync(client, NewAuthorizedId, "Refunded", "direct-capture", "direct-refund");
++        }
++
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            await AssertViewAsync(host.Client, AuthorizedId, "Refunded", CaptureReference, RefundReference);
++            await RepeatAsync(host.Client, host.Client, "capture");
++            await RepeatAsync(host.Client, host.Client, "refund");
++            Require(processor is { CaptureCount: 2, RefundCount: 2, PostCount: 4 },
++                "Expected exactly one capture and refund per authorized order and recovery by stored key.");
++            Require(await SnapshotAsync(database) == original,
++                "Settlement changed authorization, order, reservation, inventory, warehouse, or review rows.");
++        }
++    }
++
++    private static async Task<string> SnapshotAsync(NpgsqlDataSource database)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT jsonb_build_array(
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.fulfillment_payment_authorization t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.cohesive_orders t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.cohesive_reservations t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.fulfillment_partner_reservation t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.cohesive_inventory t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.picking_stock t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.picking_assignment t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.picking_line t),
++                (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM public.fulfillment_review t))
++            """);
++        return (string)(await command.ExecuteScalarAsync())!;
++    }
++
++    private static Task RepeatAsync(HttpClient first, HttpClient second, string command) =>
++        Task.WhenAll(Enumerable.Range(0, 24).Select(i =>
++            PostAsync(i % 2 == 0 ? first : second, AuthorizedId, command, HttpStatusCode.Accepted)));
++
++    private static async Task PostAsync(HttpClient client, string id, string command, HttpStatusCode expected)
++    {
++        using var response = await client.PostAsync($"/orders/{id}/{command}", null);
++        Require(response.StatusCode == expected, $"{command} for {id} returned {response.StatusCode}, expected {expected}.");
++        if (expected == HttpStatusCode.Accepted)
++            Require((await response.Content.ReadAsByteArrayAsync()).Length == 0, "Expected an empty 202.");
++    }
++
++    private static async Task AssertMissingAsync(HttpClient client, string id)
++    {
++        using var response = await client.GetAsync($"/orders/{id}/settlement");
++        Require(response.StatusCode == HttpStatusCode.NotFound, $"Settlement for {id} appeared before admission.");
++    }
++
++    private static async Task AssertViewAsync(HttpClient client, string id, string state, string? capture, string? refund)
++    {
++        using var view = await ReadViewAsync(client, id, CancellationToken.None);
++        Require(Matches(view.RootElement, state, capture, refund), $"Unexpected settlement {view.RootElement}.");
++    }
++
++    private static async Task AwaitViewAsync(HttpClient client, string id, string state, string? capture, string? refund)
++    {
++        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++        while (true)
++        {
++            using var view = await ReadViewAsync(client, id, deadline.Token);
++            if (Matches(view.RootElement, state, capture, refund))
++                return;
++
++            if (id == AuthorizedId)
++                Require(Matches(view.RootElement, "RefundPending", state == "Refunded" ? capture : null, null),
++                    $"Queued refund regressed or exposed an incorrect receipt: {view.RootElement}.");
++            await Task.Delay(25, deadline.Token);
++        }
++    }
++
++    private static async Task<JsonDocument> ReadViewAsync(HttpClient client, string id, CancellationToken ct) =>
++        await client.GetFromJsonAsync<JsonDocument>($"/orders/{id}/settlement", ct)
++        ?? throw new InvalidOperationException("Expected a settlement object.");
++
++    private static bool Matches(JsonElement view, string state, string? capture, string? refund) =>
++        view.EnumerateObject().Count() == 3
++        && view.GetProperty("state").GetString() == state
++        && view.GetProperty("captureReference").GetString() == capture
++        && view.GetProperty("refundReference").GetString() == refund;
++
++    private static void Require(bool condition, string message)
++    {
++        if (!condition)
++            throw new InvalidOperationException(message);
++    }
++
++    private sealed record Receipt(string Source, string Reference);
++
++    private sealed class ProcessorFixture : IAsyncDisposable
++    {
++        private readonly WebApplication app;
++        private readonly object gate = new();
++        private readonly Dictionary<string, Receipt> captures = new();
++        private readonly Dictionary<string, Receipt> refunds = new();
++        private bool captureAccess = true;
++        private bool refundAccess;
++        private int postCount;
++
++        public int CaptureCount { get { lock (gate) return captures.Count; } }
++        public int RefundCount { get { lock (gate) return refunds.Count; } }
++        public int PostCount { get { lock (gate) return postCount; } }
++        public string Address => app.Urls.Single();
++        public TaskCompletionSource CaptureCommitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++        public TaskCompletionSource RefundCommitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        public ProcessorFixture()
++        {
++            var builder = WebApplication.CreateSlimBuilder();
++            builder.Logging.ClearProviders();
++            builder.WebHost.UseUrls("http://127.0.0.1:0");
++            app = builder.Build();
++            app.MapGet("/captures/by-key/{key}", (string key) => Lookup(key, capture: true));
++            app.MapGet("/refunds/by-key/{key}", (string key) => Lookup(key, capture: false));
++            app.MapPost("/captures", (JsonElement body, HttpContext context) => MoveMoney(body, context, capture: true));
++            app.MapPost("/refunds", (JsonElement body, HttpContext context) => MoveMoney(body, context, capture: false));
++        }
++
++        public Task StartAsync() => app.StartAsync();
++        public void RestoreCaptureAccess() { lock (gate) captureAccess = true; }
++        public void AllowRefund() { lock (gate) refundAccess = true; }
++        public void RestoreRefundAccess() => AllowRefund();
++
++        private IResult Lookup(string key, bool capture)
++        {
++            lock (gate)
++            {
++                if (!(capture ? captureAccess : refundAccess))
++                    return Results.StatusCode(503);
++                var receipts = capture ? captures : refunds;
++                return receipts.TryGetValue(key, out var existing) ? Reply(existing, 200) : Results.NotFound();
++            }
++        }
++
++        private IResult MoveMoney(JsonElement body, HttpContext context, bool capture)
++        {
++            var key = context.Request.Headers["Idempotency-Key"].ToString();
++            var property = capture ? "authorizationReference" : "captureReference";
++            lock (gate)
++            {
++                postCount++;
++                if (string.IsNullOrEmpty(key) || body.EnumerateObject().Count() != 1
++                    || !body.TryGetProperty(property, out var value) || value.GetString() is not { } source)
++                    return Results.BadRequest();
++                if (!(capture ? captureAccess : refundAccess))
++                    return Results.StatusCode(503);
++
++                var receipts = capture ? captures : refunds;
++                if (receipts.TryGetValue(key, out var existing))
++                    return existing.Source == source ? Reply(existing, 200) : Results.Conflict();
++                var reference = (capture, source) switch
++                {
++                    (true, PaymentAuthorizationChecks.Reference) => CaptureReference,
++                    (true, "direct-receipt") => "direct-capture",
++                    (false, CaptureReference) when captures.Values.Any(r => r.Reference == source) => RefundReference,
++                    (false, "direct-capture") when captures.Values.Any(r => r.Reference == source) => "direct-refund",
++                    _ => null
++                };
++                if (reference is null)
++                    return Results.NotFound();
++
++                var created = new Receipt(source, reference);
++                receipts.Add(key, created);
++                if (reference == CaptureReference)
++                {
++                    captureAccess = false;
++                    CaptureCommitted.TrySetResult();
++                    context.Abort();
++                    return Results.Empty;
++                }
++                if (reference == RefundReference)
++                {
++                    refundAccess = false;
++                    RefundCommitted.TrySetResult();
++                    return Results.StatusCode(503);
++                }
++                return Reply(created, 201);
++            }
++        }
++
++        private static IResult Reply(Receipt receipt, int status) =>
++            Results.Json(new { reference = receipt.Reference }, statusCode: status);
++
++        public async ValueTask DisposeAsync()
++        {
++            await app.StopAsync();
++            await app.DisposeAsync();
++        }
++    }
++}
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -22,6 +22,7 @@
+     await VerifyPickList(database, testConnection);
+     await PartnerReservationChecks.RunAsync(testConnection);
+     await PaymentAuthorizationChecks.RunAsync(database, testConnection);
++    await PaymentSettlementChecks.RunAsync(database, testConnection);
+     await VerifyPickingImport(database, testConnection);
+     await VerifyWarehousePublication(admin, database, testConnection, databaseName);
+     await VerifyFulfillmentReviews(testConnection);
+@@ -30,7 +31,7 @@
+ {
+     await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
+ }
+-Console.WriteLine("Shipping transition, partner reservations, payment authorizations, pick-list, picking import, Elasticsearch publication, and fulfillment review checks passed.");
++Console.WriteLine("Shipping transition, partner reservations, payment authorizations and settlements, pick-list, picking import, Elasticsearch publication, and fulfillment review checks passed.");
+ 
+ static void VerifyShippingTransition()
+ {
+@@ -92,6 +93,7 @@
+     await PartnerReservationChecks.MigrateAsync(connection);
+     await PaymentAuthorizationChecks.SeedReservationsAsync(database);
+     await PaymentAuthorizationChecks.MigrateAsync(connection);
++    await PaymentSettlementChecks.MigrateAsync(connection);
+ 
+     var expectedNorth = north.ToDictionary(pick => pick.OrderId, pick => pick.Priority, StringComparer.Ordinal);
+     var expectedSouth = south.ToDictionary(pick => pick.OrderId, pick => pick.Priority, StringComparer.Ordinal);
