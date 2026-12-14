@@ -116,6 +116,63 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_committed_generations(self):
+        """Require distinct publications, stable memberships and committed page writes in both arms."""
+        report = read_json(CASE / "generations.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        fixture = read_json(CASE / "packing.json")["conditions"]
+        self.assertEqual(data["revision"], fixture["revision"])
+        paths = ("generations.py", "GenerationProbe.cs", "RebuildCosts.cs", "persistence.py", "child_latency.py",
+                 "benchmark/Program.cs", "benchmark/Sustained.cs", "compare.py", "typescript_compare.py",
+                 "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("normal", "vacuum")
+        expected = [(i, arm) for i in range(4) for arm in (arms if i % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]], expected)
+        digests = set()
+        for run in data["runs"]:
+            previous = None
+            published = set()
+            for i, sample in enumerate(run["samples"]):
+                for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
+                    self.assertEqual(sample[key], fixture["samples"][i % 3][key])
+                trace = sample["trace"]
+                if i % 3:
+                    self.assertIsNone(trace)
+                    continue
+                self.assertEqual(trace["generation"], i // 3 + 1)
+                self.assertEqual(trace["vacuumMs"] is not None, run["arm"] == "vacuum" and i == 12)
+                before, after = trace["before"], trace["after"]
+                self.assertEqual(before["published"], previous)
+                if previous:
+                    self.assertEqual(before["digest"], after["digest"])
+                previous = after["published"]
+                self.assertIsNotNone(previous)
+                published.add(previous)
+                digests.add(after["digest"])
+                self.assertEqual((after["generations"], after["documents"], after["roots"], after["memberships"]),
+                                 (1, 512, 512, 5696))
+                self.check_generation_costs(trace, data["statements"])
+            self.assertEqual(len(run["samples"]), 36)
+            self.assertEqual(len(published), 12)
+        self.assertEqual(len(digests), 1)
+        self.assertNotIn(None, digests)
+
+    def check_generation_costs(self, trace, statements):
+        """Validate PostgreSQL counters independently of the measured times and GIN layout."""
+        costs = [(statements[c["statement"]], c) for c in trace["costs"]]
+        commits, = [c for sql, c in costs if sql == "COMMIT"]
+        self.assertEqual(commits["calls"], 13)
+        dependency, = [c for sql, c in costs if "cohesive_root_dependencies" in sql]
+        self.assertEqual((dependency["calls"], dependency["rows"]), (11, 512))
+        self.assertGreater(dependency["walBytes"], 0)
+        retirement, = [c for sql, c in costs if sql.startswith("delete from")]
+        self.assertEqual(retirement["rows"], int(trace["generation"] > 1))
+        for snapshot in (trace["before"], trace["after"]):
+            self.assertGreaterEqual(snapshot["dataPages"], 0)
+            self.assertGreater(snapshot["indexBytes"], 0)
+
     def test_dependency_packing(self):
         """Verify the SDK fixture and balanced packing/index controls without latency gates."""
         report = read_json(CASE / "packing.json")

@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [committed rebuilds](#committed-rebuilds-across-generations) show why dependency costs changed across generations. After GIN posting trees appeared, median dependency writes settled near 18 ms.
+
 The [dependency replay](#dependency-packing-and-gin-maintenance) measured 6.5–11.8 ms for GIN maintenance and 2.9–3.6 ms for SQL packing with the index present, depending on generation history.
 
 The [persistence and round-trip comparison](#persistence-and-database-round-trips) reduced median rebuild time by 34.5% by fitting this fixture into 11 pages instead of 26.
@@ -30,6 +32,49 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Committed rebuilds across generations
+
+**The earlier 31 ms dependency cost included a change in GIN storage.** The [page-size study](#persistence-and-database-round-trips) measured 30.74 ms over generations 3–7. Repeating that window here gave 31.91 ms. Across generations 6–12 the normal-run median was 18.29 ms, close to the [older index replay](#dependency-packing-and-gin-maintenance) at 16.29 ms. Retiring the old generation took a separate 3.71 ms over generations 6–12.
+
+The [runner](generations.py) used the untouched [SDK at 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789), 512 loads, 50-root pages and immediate GIN maintenance. Four pairs of fresh databases alternated which history ran first. Both ran 12 continuous cycles of rebuild, single-owner refresh and 64-owner refresh. The control added one `VACUUM (INDEX_CLEANUP ON)` on the dependency table after cycle four. Normal autovacuum remained enabled. The [probe](GenerationProbe.cs) read PostgreSQL statistics and inspected the index before and after each rebuild outside the client timer.
+
+[All 96 rebuilds](generations.json) committed 11 pages plus setup and publication. Each left one newly published generation, 512 documents and 5,696 dependency memberships. Every operation passed the original document and exact-write checks. A digest over the ordered root and key arrays stayed constant across histories and after the refreshes.
+
+### What changed during the run
+
+Each cell is a median across four databases at the same generation. Times and write-ahead log (WAL) bytes cover the dependency upsert only. Page counts show GIN data pages after publication. These pages hold posting trees for keys with many matching rows.
+
+| Generation | Normal ms | Normal WAL MiB | Normal pages | Control ms | Control WAL MiB | Control pages |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 21.38 | 3.01 | 0 | 20.98 | 3.01 | 0 |
+| 2 | 29.26 | 4.61 | 0 | 23.90 | 4.62 | 0 |
+| 3 | 32.94 | 6.62 | 0 | 26.76 | 6.62 | 0 |
+| 4 | 41.30 | 8.64 | 0 | 36.75 | 8.64 | 0 |
+| 5 | 38.41 | 5.09 | 7 | 24.00 | 4.61 | 0 |
+| 6 | 18.75 | 1.27 | 7 | 34.11 | 6.62 | 0 |
+| 7 | 18.82 | 1.29 | 7 | 41.63 | 8.65 | 0 |
+| 8 | 18.66 | 1.30 | 7 | 33.16 | 5.10 | 7 |
+| 9 | 18.05 | 1.30 | 7 | 18.26 | 1.26 | 7 |
+| 10 | 17.86 | 1.32 | 7 | 19.19 | 1.28 | 7 |
+| 11 | 18.29 | 1.33 | 7 | 17.63 | 1.30 | 7 |
+| 12 | 17.36 | 1.35 | 7 | 18.38 | 1.30 | 7 |
+
+The control ran one extra vacuum between generations 4 and 5. The vacuum itself took a median 1.65 ms, excluded from the table.
+
+All four normal databases gained seven GIN data pages during generation 5. With the extra vacuum, all four gained seven during generation 8. In both cases, dependency WAL fell to about 1.3 MiB on the next rebuild. The same pattern moving by three generations after cleanup points to index history as a major contributor to the discrepancy. The experiment did not independently control heap state or cache residency.
+
+The extra vacuum made generation 5 cheaper but repeated the earlier rise in cost. Summing generations 5–12 per database, then taking medians, dependency execution totaled 165.82 ms normally and 207.38 ms with the extra vacuum. Corresponding WAL totaled 14.25 and 30.12 MiB. By generations 9–12 execution medians converged at 17.99 and 18.29 ms. One control database also reported an automatic vacuum by generation 9. None of the normal databases reported one during measurement.
+
+**Keep normal maintenance enabled.** This fixture gives no reason to add a vacuum between rebuilds. For comparisons, report the first publication, the transition and later generations separately. Record actual posting-tree pages and WAL because the transition point can vary with key distribution and cleanup.
+
+These are successive observations on four databases per arm. The first rebuild includes startup work and has no prior generation to retire. PostgreSQL statement execution and statement WAL exclude client work and commit records. Retirement includes cascaded deletes. Inspection reads the index and can warm its pages. This workload keeps the same shared keys across generations and has no concurrent writers.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned commit.
+
+```sh
+python3.13 twelve/generations.py /tmp/load-search-generations "$sdk"
+```
 
 ## Dependency packing and GIN maintenance
 
@@ -62,7 +107,7 @@ The following effects are median differences within each four-arm round, so they
 
 GIN was the larger cost in both histories. The older index was cheaper to maintain here. PostgreSQL `pageinspect` found zero GIN data pages in the first history and seven in the second, both before and after each indexed replay. Data pages hold posting trees for keys with many matching rows. This layout difference coincided with much less write-ahead logging. The histories also differ in heap and cache state, so the comparison cannot attribute the entire effect to posting trees. A preliminary run without page inspection showed the same direction (10.96 and 5.81 ms of GIN overhead with SDK packing).
 
-**Keep the indexed SQL path for now.** The plain table loses indexed reverse lookup. Moving packing to C# would have to cover its own CPU, allocation and transfer costs out of roughly 3 ms of server savings. The previous [buffering comparison](#buffered-gin-maintenance) also found little reason to defer maintenance. The history check did not explain the slower live upserts. A useful next step is to capture posting-tree pages, WAL and execution time together across real committed rebuilds, including the prior generation's retirement.
+**Keep the indexed SQL path for now.** The plain table loses indexed reverse lookup. Moving packing to C# would have to cover its own CPU, allocation and transfer costs out of roughly 3 ms of server savings. The previous [buffering comparison](#buffered-gin-maintenance) also found little reason to defer maintenance. The history check did not explain the slower live upserts. The [committed rebuild follow-up](#committed-rebuilds-across-generations) tracks this transition and retirement on live generations.
 
 The synthetic histories share one PostgreSQL transaction and one fixture. They omit per-page commits, application work, network waits and concurrent maintenance. The reconstructed inputs preserve memberships but can differ in order from the original SDK inputs. Use the paired differences to compare mechanisms within this replay. They cannot predict the end-to-end improvement from an SDK change.
 
