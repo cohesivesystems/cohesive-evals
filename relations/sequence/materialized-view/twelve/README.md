@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [compact child projection](#compact-child-fields-and-collection-assembly) reduced grouped rebuild allocations by 15%. The in-memory page was faster while median end-to-end rebuild time increased.
+
 The [single-owner and evaluator changes](#single-owner-tracking-and-deferred-evaluator-binding) reduced grouped rebuild allocations by about 8% across two series. Rebuild timing was mixed.
 
 The [buffered GIN comparison](#buffered-gin-maintenance) supports keeping immediate index maintenance.
@@ -24,6 +26,71 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Compact child fields and collection assembly
+
+[SDK #764 at 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) projects up to eight child fields into the SDK's existing small immutable field storage. Wider children keep the dictionary path. Each independent collection reuses a page-local identity map and sort buffer across roots. The shared assembler checks conflicting duplicate identities, sorts by the optional numeric field with ordinal identity as the tie breaker, and transfers a fresh immutable array to the parent. A large collection can retain scratch capacity until its page ends.
+
+All comparisons use [2236b0a0](https://github.com/cohesivesystems/cohesive/commit/2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f) as the parent, grouped storage with immediate GIN maintenance on both SDKs, and conventional C# as a control. Both SDKs passed all eleven checks and caught both seeded omissions. The timing runs used all six orders. The two changes are measured together.
+
+### Short runs and allocation trace
+
+[First series](children-comparison.json) / [repeat](children-repeat.json), 512 loads with two stops each. Cells show medians and the final column counts paired wins over the parent SDK.
+
+| Workload | Conventional | Parent SDK | New SDK | Paired wins |
+|---|---:|---:|---:|---:|
+| Rebuild, MiB | 5.078 / 5.333 | 12.461 / 12.705 | 10.573 / 10.796 | 12/12 |
+| Refresh 1, MiB | 0.131 / 0.134 | 0.184 / 0.191 | 0.184 / 0.189 | 9/12 |
+| Refresh 64, MiB | 0.720 / 0.729 | 1.652 / 1.722 | 1.432 / 1.484 | 12/12 |
+| Rebuild, ms | 378.87 / 213.41 | 321.79 / 243.49 | 369.74 / 252.31 | 5/12 |
+| Refresh 1, ms | 11.87 / 5.65 | 11.91 / 6.47 | 12.80 / 7.76 | 4/12 |
+| Refresh 64, ms | 43.38 / 28.13 | 38.95 / 26.27 | 41.83 / 31.53 | 4/12 |
+
+Rebuild allocations fell 15.2% and 15.0%. Median rebuild time rose 14.9% and 3.6%. Both short refresh medians also rose in both series. The conventional rebuild median varied from 379 to 213 ms across series. The mixed-store measurements show a latency risk that the isolated timings below cannot resolve.
+
+A [separate allocation trace](children-allocations.json) measured 20 verified rebuilds per arm without losing events. Process allocations averaged 5.05 MiB conventional, 12.28 MiB on the parent and 10.49 MiB on the candidate. Samples attributed to independent collections and nested assembly fell from 3.52 to 1.56 MiB. Sampling estimates differ from process counters.
+
+### In-memory page control
+
+The [focused comparison](child-pages.json) retains the twelve-input relation and calls `ReadPageAsync` with precomputed arrays, two children per collection and shared targets. It includes input admission, dependency tracking, projection, validation and DTO conversion. It excludes database work, provider I/O and persistence. Each process verifies ordered document contents and dependency counts before and after timing. Each shape gets 500 warmup pages and 2,000 measured pages. Six pairs alternate order, with tiered compilation disabled for this control only.
+
+| Roots per page | Parent µs | New µs | Faster | Parent KiB | New KiB |
+|---|---:|---:|---:|---:|---:|
+| 1 | 58.13 | 53.89 | 5/6 | 85.94 | 83.84 |
+| 20 | 265.95 | 240.50 | 6/6 | 342.04 | 265.42 |
+
+These are medians of process means. At 20 roots the page took 9.6% less time and allocated 22.4% less. Keep the change for the repeatable memory reduction. An end-to-end throughput benefit remains unproven.
+
+### Sustained child updates
+
+The [sustained series](children-sustained.json) used 2,048 loads with five stops each. Each process verified 17,216 document writes over eight cycles, then checked all documents before and after a final replacement. Both SDKs retained 28,736 memberships. Values are median process means in milliseconds.
+
+| Operation | Conventional | Parent SDK | New SDK | Change | Faster than parent |
+|---|---:|---:|---:|---:|---:|
+| Reassign stop | 7.80 | 7.33 | 7.15 | −2.5% | 4/6 |
+| Rename vacated facility | 1.62 | 1.83 | 1.77 | −3.6% | 3/6 |
+| Rename new facility | 9.06 | 7.24 | 6.79 | −6.3% | 5/6 |
+| Fixed single owner | 8.52 | 6.84 | 7.04 | +2.9% | 3/6 |
+| 64 owners | 33.97 | 27.23 | 27.81 | +2.1% | 5/6 |
+| 2,047 owners | 806.50 | 718.93 | 696.43 | −3.1% | 4/6 |
+| Full cycle | 1,205.30 | 1,088.69 | 1,045.62 | −4.0% | 4/6 |
+
+The new build won all six cycles against conventional C#. Elapsed times varied widely on the shared host. In one pair the new SDK took 1,405 ms against 931 ms on the parent. The vacated-facility control also shifted despite skipping child assembly. Treat the timing differences as local observations.
+
+From the materialized-view directory, use the benchmark prerequisites and a trusted SDK clone containing both revisions. The profiler takes the pair and storage options from the checked-in first series.
+
+```sh
+revision=2b6b6696488c655adba93a7ed1782a7b8065c789
+python3.13 twelve/compare.py /tmp/children-short "$sdk" "$revision" --grouped --grouped-baseline
+python3.13 twelve/compare.py /tmp/children-long "$sdk" "$revision" --grouped --grouped-baseline --sustained
+python3.13 -c 'from pathlib import Path
+import sys
+sys.path.insert(0, "twelve")
+from allocations import profile
+profile(Path("/tmp/children-alloc"), Path(sys.argv[1]).resolve(), "children")' "$sdk"
+python3.13 twelve/compare.py /tmp/children-repeat "$sdk" "$revision" --grouped --grouped-baseline
+python3.13 twelve/child_pages.py /tmp/child-pages /tmp/children-short
+```
 
 ## Single-owner tracking and deferred evaluator binding
 

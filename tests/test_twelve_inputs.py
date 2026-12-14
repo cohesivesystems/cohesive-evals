@@ -107,13 +107,39 @@ class TwelveInputTests(unittest.TestCase):
         self.check_large_diagnostics("layout-diagnostics.json", timed, timed["inputs"])
 
     def test_single_owner_and_deferred_binding(self):
-        """Require the optimized SDK and its parent to use the same grouped layout throughout."""
-        revisions = dict(parent="aec25cab6806347491498113c8ee864c04ef8495",
-                         candidate="2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f")
-        self.check_short_series(["owners-comparison.json", "owners-repeat.json"], revisions, {},
-                                grouped=True, grouped_baseline=True)
-        self.check_sustained("owners", grouped=True, grouped_baseline=True)
-        self.check_profile("owners", revisions, {}, grouped=True, grouped_baseline=True)
+        """Verify ownership and evaluator changes against the prior single-key revision."""
+        self.check_grouped_change("owners", "aec25cab6806347491498113c8ee864c04ef8495",
+                                  "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f")
+
+    def test_child_assembly(self):
+        """Verify compact child projections against the single-owner revision."""
+        self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
+                                  "2b6b6696488c655adba93a7ed1782a7b8065c789")
+
+    def test_in_memory_child_pages(self):
+        """Verify that the database-free control uses the same pair, page shapes and plan."""
+        data = read_json(CASE / "child-pages.json")
+        comparison = read_json(CASE / "children-comparison.json")["conditions"]
+        self.assertEqual(data["revisions"], comparison["revisions"])
+        paths = ("child_pages.py", "ChildPages.cs", "Contract.cs", "references/Cohesive.cs", "../LoadSearch.csproj",
+                 "children-comparison.json", "compare.py", "typescript_compare.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("parent", "candidate")
+        expected = [(i, arm) for i in range(6) for arm in (arms if i % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]], expected)
+        for run in data["runs"]:
+            self.assertEqual([(s["count"], s["pages"]) for s in run["samples"]], [(1, 2000), (20, 2000)])
+            for sample in run["samples"]:
+                self.assertGreater(sample["ms"], 0)
+                self.assertGreater(sample["allocated"], 0)
+
+    def check_grouped_change(self, experiment, parent, candidate):
+        """Require both grouped layouts throughout timing, sustained and allocation runs."""
+        revisions = dict(parent=parent, candidate=candidate)
+        series = [f"{experiment}-comparison.json", f"{experiment}-repeat.json"]
+        self.check_short_series(series, revisions, {}, grouped=True, grouped_baseline=True)
+        self.check_sustained(experiment, grouped=True, grouped_baseline=True)
+        self.check_profile(experiment, revisions, {}, grouped=True, grouped_baseline=True)
 
     def test_single_key_paging(self):
         """Separate the grouped SDK change from the layout choice on the optimized build."""
