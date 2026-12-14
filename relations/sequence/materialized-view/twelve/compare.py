@@ -81,8 +81,9 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
     # A review fix can be several commits above the original comparison base.
     base = baseline + "^{commit}" if baseline else head + "^"
     parent = capture("git", "rev-parse", "--verify", "--end-of-options", base, cwd=sdk)
-    if parent == head:
-        raise ValueError("The candidate and baseline must differ")
+    # A matched SDK pair isolates the storage switch. Both layouts are checked after every run.
+    if parent == head and not grouped:
+        raise ValueError("Identical SDK revisions require --grouped to vary the storage layout")
     revisions = {"parent": parent, "candidate": head}
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
     if diagnose:
@@ -186,7 +187,7 @@ if __name__ == "__main__":
     parser.add_argument("revision")
     parser.add_argument("--baseline", help="Explicit comparison revision (defaults to the candidate parent)")
     parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
-    parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage")
+    parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage, allowing the same baseline revision")
     parser.add_argument("--scale", action="store_true", help="measure four load and stop counts with --grouped")
     parser.add_argument("--sustained", action="store_true", help="reuse analyzed databases across update cycles")
     args = parser.parse_args()

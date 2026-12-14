@@ -2,6 +2,8 @@
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [same-revision comparison](#storage-on-the-same-sdk-revision) isolates grouped storage on SDK #764. Grouping reduced rebuild time and storage size. Sustained updates were slower in four of six rounds.
+
 The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Effect and Alchemy Domain. Grouped Cohesive and conventional TypeScript each won three of six incremental cycles. Conventional TypeScript rebuilt faster in five of six rounds.
 
 The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submissions. The [rebuild diagnostic](#where-rebuild-time-goes) measures PostgreSQL costs on the final replacement.
@@ -544,7 +546,48 @@ The [sustained run](combined-sustained.json) reused an analyzed database for [ei
 | 2,047 owners | 685.90 | 626.15 | 689.22 | +10.1% | 0/6 | 3/6 |
 | Full cycle | 1016.59 | 904.48 | 1018.65 | +12.6% | 0/6 | 2/6 |
 
-The dependency table including indexes occupied 11.27–11.28 MiB after churn on #741 and 6.69–6.75 MiB on #764. Both retained 28,736 memberships. The 2,047-owner refresh accounted for most of the cycle. Even the vacated-facility path with zero document writes slowed down in all six pairs, so the slowdown also appears on a path that skips document projection. The earlier grouped-only series ran separately. To isolate the effect of the storage choice, compare this same integrated revision with grouping enabled and disabled under the same schedule.
+The dependency table including indexes occupied 11.27–11.28 MiB after churn on #741 and 6.69–6.75 MiB on #764. Both retained 28,736 memberships. The 2,047-owner refresh accounted for most of the cycle. Even the vacated-facility path with zero document writes slowed down in all six pairs, so the slowdown also appears on a path that skips document projection. The earlier grouped-only series ran separately. The [follow-up](#storage-on-the-same-sdk-revision) holds the integrated revision fixed.
+
+### Storage on the same SDK revision
+
+Both SDK arms used [#764 at bdad3ebd](https://github.com/cohesivesystems/cohesive/commit/bdad3ebdb23c3c612f9a26e6e828d73c7ef90177). The only application change was calling `GroupDependenciesByRoot()` for the candidate. The parent used the default layout with one row per membership (v3). The candidate used one row per root (v4). Each passed all eleven checks and failed the two negative controls at the expected checks. Each timing series ran all six orders of the three arms on fresh databases. Migration costs are excluded.
+
+The [sustained series](layout-sustained.json) repeated the 2,048-load workload above. Values are medians of six process means in milliseconds. The final column counts paired rounds where grouping was faster than the default.
+
+| Operation | Conventional | Default | Grouped | Change vs default | Faster with grouping |
+|---|---:|---:|---:|---:|---:|
+| Reassign stop | 4.41 | 5.46 | 5.27 | −3.6% | 4/6 |
+| Vacated facility | 0.97 | 1.35 | 1.36 | +1.1% | 2/6 |
+| New facility | 5.25 | 5.37 | 5.15 | −4.1% | 3/6 |
+| Fixed single owner | 4.89 | 5.61 | 5.46 | −2.7% | 3/6 |
+| 64 owners | 19.14 | 22.59 | 20.98 | −7.1% | 3/6 |
+| 2,047 owners | 520.35 | 557.38 | 586.19 | +5.2% | 2/6 |
+| Full cycle | 757.75 | 831.27 | 852.95 | +2.6% | 2/6 |
+
+Grouping reduced dependency storage including indexes by about 40% (11.27–11.28 to 6.74–6.75 MiB) while preserving 28,736 memberships. The broad refresh dominated each cycle. Grouping lost four of six cycles, with paired differences ranging from 9.9% faster to 8.0% slower. The two slowest SDK runs both came in the last round. This mixed result gives little reason to enable grouping for sustained update speed. The previous #741 comparison ran separately, so subtracting the two percentages cannot isolate the cost of the other SDK changes.
+
+The [short series](layout-comparison.json) measured 512 loads with two stops each. Both layouts retained 5,696 memberships and read identical numbers of source rows. Rebuild allocations differed by less than 0.1%, consistent with the earlier allocation savings coming from the other SDK changes. Short refresh timings varied. For 64 owners the grouped median was higher even though grouping won four pairs.
+
+| Operation | Conventional | Default | Grouped | Change vs default | Lower with grouping |
+|---|---:|---:|---:|---:|---:|
+| Rebuild 512, ms | 152.00 | 276.85 | 231.45 | −16.4% | 5/6 |
+| Rebuild 512, MiB | 5.385 | 13.812 | 13.808 | <0.1% lower | 5/6 |
+| Refresh 1, ms | 6.56 | 7.63 | 9.05 | +18.6% | 2/6 |
+| Refresh 1, MiB | 0.136 | 0.211 | 0.212 | +0.4% | 1/6 |
+| Refresh 64, ms | 22.32 | 26.00 | 27.97 | +7.6% | 4/6 |
+| Refresh 64, MiB | 0.747 | 1.848 | 1.874 | +1.4% | 1/6 |
+
+The [PostgreSQL diagnostic](layout-diagnostics.json) ran the 2,048-load fixture separately in both SDK orders. With explicit `ANALYZE` on the dependency table before each operation, both orders showed the same tradeoff. Values below are server execution milliseconds for the two runs in matching order.
+
+| Statement | Default | Grouped |
+|---|---:|---:|
+| Rebuild dependency inserts | 666.0 / 669.8 | 96.0 / 129.4 |
+| Find 2,047 owners across 104 queries | 3.8 / 4.2 | 75.1 / 83.8 |
+| Reconcile those owners’ dependencies | 52.1 / 58.8 | 35.4 / 39.7 |
+
+The extra lookup time exceeded the reconciliation savings in both analyzed pairs. Without explicit statistics the results varied sharply. Default reconciliation took 328 and 4,270 ms, and grouped lookups took 44.4 and 2.5 ms. All observations are retained. The sustained run analyzed once after warmup and included repeated changes, so the diagnostic identifies a likely bottleneck without accounting for the exact cycle difference.
+
+**Keep grouping opt-in.** It helps rebuilds and storage footprint. For update-heavy views, the next experiment should inspect the grouped reverse lookup plan across pages of a widely shared key.
 
 ### Reproduction
 
@@ -557,6 +600,11 @@ python3.13 twelve/compare.py /tmp/combined-first "$sdk" "$candidate" --baseline 
 python3.13 twelve/compare.py /tmp/combined-repeat "$sdk" "$candidate" --baseline "$baseline" --grouped
 python3.13 twelve/compare.py /tmp/combined-long "$sdk" "$candidate" --baseline "$baseline" --grouped --sustained
 python3.13 twelve/allocations.py /tmp/combined-trace "$sdk" --combined
+
+# Hold the SDK fixed and vary the storage layout.
+python3.13 twelve/compare.py /tmp/layout-long "$sdk" "$candidate" --baseline "$candidate" --grouped --sustained
+python3.13 twelve/compare.py /tmp/layout-short "$sdk" "$candidate" --baseline "$candidate" --grouped
+python3.13 twelve/compare.py /tmp/layout-diagnostics "$sdk" "$candidate" --baseline "$candidate" --grouped --scale --diagnose
 ```
 
 ## Reproduce

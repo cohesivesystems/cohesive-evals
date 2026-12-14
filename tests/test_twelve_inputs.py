@@ -96,16 +96,40 @@ class TwelveInputTests(unittest.TestCase):
         self.check_sdk_pair("combined", "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177", grouped=True, repeat=True)
         self.check_sustained("combined", grouped=True)
 
+    def test_storage_layout_on_one_revision(self):
+        """Verify that only the grouped opt-in differs on the pinned integrated SDK."""
+        revision = "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177"
+        self.check_short_series(["layout-comparison.json"], dict(parent=revision, candidate=revision),
+                                {}, grouped=True)
+        self.check_sustained("layout", grouped=True)
+        timed = read_json(CASE / "layout-comparison.json")["conditions"]
+        self.check_large_diagnostics("layout-diagnostics.json", timed, timed["inputs"])
+
     def check_sdk_pair(self, experiment, candidate, *, repeat=False, grouped=False):
         """Match qualification, traffic and allocation windows to one pinned comparison."""
         baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
         revisions = dict(parent=baseline, candidate=candidate)
         history = {"projection": "directProjection", "inputs": "inputs"}
-        archived = HISTORY[history[experiment]]["inputs"] if experiment in history else {}
+        archived = {"compare.py": HISTORY["combinedRunner"]["sha256"]}
+        if experiment in history:
+            archived.update(HISTORY[history[experiment]]["inputs"])
         comparison = f"{experiment}-comparison.json"
         series = [comparison]
         if repeat:
             series.append(f"{experiment}-repeat.json")
+        self.check_short_series(series, revisions, archived, grouped=grouped)
+        profile = read_json(CASE / f"{experiment}-allocations.json")
+        self.assertTrue(profile["passed"])
+        traced = profile["conditions"]
+        self.assertEqual(traced["revisions"], revisions)
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
+                 comparison)
+        self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
+        self.check_allocation_windows(traced, grouped=grouped)
+
+    def check_short_series(self, series, revisions, archived, *, grouped):
+        """Check balanced timing runs, identical reads and physical storage for the expected pair."""
         reads = {}
         for name in series:
             report = read_json(CASE / name)
@@ -117,7 +141,8 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual(timed["groupedSource"], original["groupedSource"])
             else:
                 self.assertNotIn("groupedSource", timed)
-            self.check_schedule(timed, ("conventional", "parent", "candidate"))
+            self.check_schedule(timed, ("conventional", "parent", "candidate"),
+                                same_revision=revisions["parent"] == revisions["candidate"])
             self.assertEqual(timed["revisions"], revisions)
             inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs")
             self.assertEqual(timed["inputs"], {path: archived.get(path, sha(CASE / path)) for path in inputs})
@@ -131,16 +156,6 @@ class TwelveInputTests(unittest.TestCase):
                     if run["arm"] != "conventional":
                         counts = tuple(sample[key] for key in ("selects", "rows", "finds", "returned"))
                         self.assertEqual(counts, reads.setdefault(sample["mode"], counts))
-
-        profile = read_json(CASE / f"{experiment}-allocations.json")
-        self.assertTrue(profile["passed"])
-        traced = profile["conditions"]
-        self.assertEqual(traced["revisions"], revisions)
-        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
-                 "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
-                 comparison)
-        self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
-        self.check_allocation_windows(traced, grouped=grouped)
 
     def check_allocation_windows(self, data, *, grouped):
         """Check all marked rebuild windows and the expected storage layout of each SDK arm."""
@@ -354,18 +369,23 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_grouped_scale_diagnostics(self):
         """Separate planner maintenance from timing and verify matching reads on the largest fixture."""
-        report = read_json(CASE / "grouped-scale-diagnostics.json")
+        timed = read_json(CASE / "grouped-scale.json")["conditions"]
+        self.check_large_diagnostics("grouped-scale-diagnostics.json", timed, HISTORY["scaleDiagnostic"]["inputs"])
+
+    def check_large_diagnostics(self, filename, timed, inputs):
+        """Require paired planner settings and the same large fixture traffic across experiments."""
+        report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
         data = report["conditions"]
-        timed = read_json(CASE / "grouped-scale.json")["conditions"]
         for field in ("cases", "groupedSource", "revisions"):
             self.assertEqual(data[field], timed[field])
         self.assertTrue(data["diagnostics"])
-        self.assertEqual(data["inputs"], HISTORY["scaleDiagnostic"]["inputs"])
+        self.assertEqual(data["inputs"], inputs)
         expected = [(i, analyze, arm) for i, order in enumerate(permutations(("parent", "candidate")))
                     for analyze in (bool(i), not bool(i)) for arm in order]
         self.assertEqual([(row["round"], row["analyze"], row["arm"]) for row in data["runs"]], expected)
-        workload = {r["arm"]: r for r in timed["runs"] if (r["loads"], r["stops"]) == (2048, 5)}
+        scale = read_json(CASE / "grouped-scale.json")["conditions"]
+        workload = {r["arm"]: r for r in scale["runs"] if (r["loads"], r["stops"]) == (2048, 5)}
         drivers = {}
         for row in data["runs"]:
             self.assertEqual((row["loads"], row["stops"]), (2048, 5))
@@ -399,6 +419,8 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(data[key], prior[key])
         paths = ("compare.py", "benchmark.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json")
         expected = {path: sha(CASE / path) for path in paths}
+        if experiment in ("projection", "combined"):
+            expected["compare.py"] = HISTORY["combinedRunner"]["sha256"]
         if grouped:
             self.assertEqual(data["groupedSource"], prior["groupedSource"])
             if experiment == "grouped":
@@ -522,7 +544,9 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("rebuild_costs.py", "RebuildCosts.cs", "typescript_compare.py", "compare.py",
                  "typescript/Metric.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
                  "grouped-sustained.json", "qualified.json")
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        expected = {path: sha(CASE / path) for path in paths}
+        expected["compare.py"] = HISTORY["combinedRunner"]["sha256"]
+        self.assertEqual(data["inputs"], expected)
         orders = permutations(("csharp", "parent", "candidate"))
         self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]],
                          [(i, arm) for i, order in enumerate(orders) for arm in order])
@@ -647,11 +671,15 @@ class TwelveInputTests(unittest.TestCase):
                         self.assertGreater(group["planMs"], 0)
                         self.assertGreater(group["execMs"], 0)
 
-    def check_schedule(self, report, arms):
+    def check_schedule(self, report, arms, *, same_revision=False):
         """Require complete obligations, both expected failures and every arm ordering."""
         cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
         self.assertEqual(set(report["revisions"]), {"parent", "candidate"})
-        self.assertNotEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
+        if same_revision:
+            self.assertIn("groupedSource", report)
+            self.assertEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
+        else:
+            self.assertNotEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
         for arm in report["revisions"]:
             for mode in ("reference", "drop_type", "drop_move"):
                 self.assertEqual(report["cases"][f"{arm}_{mode}"], cases[f"cohesive_{mode}"])
