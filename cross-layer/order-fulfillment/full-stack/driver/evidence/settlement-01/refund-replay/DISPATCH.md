@@ -1,0 +1,25 @@
+# Can the SDK deliver an already admitted refund?
+
+The [delivery replay](dispatch.patch) starts from the [atomic admission replay](../atomic-replay/README.md) on SDK `40ce9a2d`. The original application has already chosen a key for each capture and refund. Once a processor might have committed a movement, those keys must survive a binary upgrade.
+
+| Responsibility | Where it lives |
+| --- | --- |
+| Refund admission | The existing `RefundAdmission` Process and service binding commit local intent. |
+| Status | The endpoint reads the mapped entity through `IEntityRepository<PaymentSettlement>` in the local partition. |
+| Provider recovery | The existing `BindIdempotentJson` bindings look up the retained key before attempting a POST. |
+| Receipt recording | The worker applies a prepared transition inside a short local transaction and checks the exact receipt. |
+| Application SQL | Table constraints, capture creation from an approved authorization, and selection of due work. |
+
+[PostgresRequest](https://github.com/cohesivesystems/cohesive/blob/40ce9a2d1fe76987f0d0c68c001a3c277e226d59/src/adapters/Cohesive.Adapters.Postgres.Integrations/PostgresRequest.cs) creates a fresh key in its own intent table. It cannot safely take over a payment with an outstanding key. The [next replay](ENTITY-DELIVERY.md) uses a newer SDK to deliver from the same entity and record the receipt through a transition.
+
+## Tradeoff
+
+The application patch adds 83 lines and removes 127. The worker grows from 63 to 97 lines because it now owns scheduling and completion. A single PostgreSQL statement selects up to 32 due rows with `SKIP LOCKED` and advances their retry time before HTTP. The old worker wrote a 250 ms delay only after a failed call. The new schedule writes on every attempt and can delay a queued refund by up to one second after capture. It limits contention. A slow request can still overlap a retry, so correctness depends on provider deduplication.
+
+## Upgrade checks
+
+The [results](dispatch.json) cover two separate restores. The old build admits both commands. After the processor commits capture or refund and drops its reply, the grader kills the host, switches binaries and continues on the same stores. Four retries occur during the refund outage. The third restart must recover the original receipts, one capture and one refund. The [negative control](dispatch-control.json) changes only the replacement worker’s refund key.
+
+## Reproduce
+
+After [preparing the replay](README.md#reproduce), run `python3.13 "$d/refund_replay.py" "$trial" --target dispatch`. The driver restores each predecessor separately at both lost replies.

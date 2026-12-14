@@ -37,11 +37,17 @@ def within(label, observe, predicate):
         time.sleep(.04)
 
 
+def simultaneous(send, clients=4):
+    """Return one result per concurrent caller, propagating transport errors to the grader."""
+    with ThreadPoolExecutor(max_workers=clients) as pool:
+        futures = [pool.submit(send) for _ in range(clients)]
+        return [future.result() for future in futures]
+
+
 def race(host, route, body):
     """Submit four independent clients' identical intents and require empty acknowledgments."""
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        replies = list(pool.map(post, [host] * 4, [route] * 4, [body] * 4))
-    equal("concurrent-acceptance", [(202, None)] * 4, replies)
+    replies = simultaneous(lambda: post(host, route, body))
+    equal("concurrent-acceptance", [(202, None)] * len(replies), replies)
 
 
 def exercise(host, node, *, concurrent=False):

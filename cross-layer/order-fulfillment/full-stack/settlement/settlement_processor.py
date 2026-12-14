@@ -12,9 +12,16 @@ from processor import DB, SCHEMA, Processor
 MOVES = """CREATE TABLE movements(
     operation TEXT, key TEXT, source TEXT NOT NULL, reference TEXT UNIQUE NOT NULL,
     PRIMARY KEY(operation,key));
+    CREATE TABLE attempts(method TEXT NOT NULL, operation TEXT NOT NULL);
     CREATE TABLE interruptions(operation TEXT PRIMARY KEY);"""
 SOURCES = {"captures": "authorizationReference", "refunds": "captureReference"}
 ARM = Path("/tmp/interrupt")
+
+
+def record_attempt(db, method, operation):
+    """Count every settlement request at ingress, even malformed, blocked or deduplicated attempts."""
+    with db:
+        db.execute("INSERT INTO attempts VALUES(?,?)", (method, operation))
 
 
 def interrupted(db, armed):
@@ -61,6 +68,7 @@ class SettlementProcessor(Processor):
             prefix = f"/{operation}/by-key/"
             if self.path.startswith(prefix):
                 with sqlite3.connect(DB) as db:
+                    record_attempt(db, "GET", operation)
                     if interrupted(db, fault_target()):
                         return self.reply(503)
                     row = db.execute("SELECT reference FROM movements WHERE operation=? AND key=?",
@@ -73,6 +81,8 @@ class SettlementProcessor(Processor):
         operation = self.path[1:]
         if operation not in SOURCES:
             return super().do_POST()
+        with sqlite3.connect(DB) as db:
+            record_attempt(db, "POST", operation)
         key = self.headers.get("Idempotency-Key")
         try:
             source = json.loads(self.body())[SOURCES[operation]]

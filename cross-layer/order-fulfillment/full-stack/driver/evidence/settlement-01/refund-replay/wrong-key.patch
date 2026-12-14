@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlement.cs
++++ b/src/Fulfillment.Application/PaymentSettlement.cs
+@@ -72,7 +72,7 @@
+             record: domain.SettlementTransitions.RecordCapture,
+             receipt: s => s.CaptureReference, reference: r => r.Reference);
+         RefundEffect = domain.PaymentSettlements.RequestEffect(Refund,
+-            key: s => s.RefundKey, input: s => new(s.CaptureReference),
++            key: s => s.CaptureKey, input: s => new(s.CaptureReference),
+             record: domain.SettlementTransitions.RecordRefund,
+             receipt: s => s.RefundReference, reference: r => r.Reference,
+             outstanding: s => s.RefundRequested);
