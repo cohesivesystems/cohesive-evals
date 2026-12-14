@@ -334,6 +334,7 @@ def page_traffic(captures, source, reference, revision):
             elif method.startswith(
                 (
                     "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadAsync>",
+                    "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadPositionedAsync>",
                     "Cohesive.Adapters.Postgres.PostgresNpgsqlBoundedResult+<ReadTextAsync>",
                     "Npgsql.Internal.PgReader+<GetTextReader>",
                 )

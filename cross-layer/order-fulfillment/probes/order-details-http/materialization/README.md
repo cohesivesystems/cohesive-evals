@@ -4,6 +4,8 @@
 
 The [earlier pagination work](../pagination/README.md) removed a sort. This study holds that SQL and its index order fixed. It measures the [standard typed page reader and hand-written Npgsql](../matrix/Reads.cs) against PostgreSQL 17.10 on Linux inside the Docker VM. Each process uses one client, ordinary pooling and a 65,536-byte SDK result limit. The reader returns an array of header records.
 
+The [scalar decoding follow-up](../scalars/README.md) separates text reader acquisition from row buffers and brings allocation to about 1.90× C#.
+
 ## Allocation profile
 
 The [diagnostic patch](profile.patch) warms each reader for 2,048 calls and then marks 16,384 reads in an independent process. It preallocates the result slots and checks every page after the second marker. The same four cursors return 8, 3, 0 and 8 rows per cycle. The profiler and the normal timing runs use different builds from the same SDK revisions.

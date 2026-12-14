@@ -1,4 +1,4 @@
-"""Isolate PostgreSQL page sorting costs using checked replays of captured Npgsql queries."""
+"""Isolate SQL ordering and provider allocation costs for the checked page workload."""
 
 import gzip
 import json
@@ -23,27 +23,40 @@ from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture
 
 CURSORS = [512, 1021, 1024, 0]
+# Archive filenames and command modes must agree with the instrumented client.
+PROBE_MODES = {"pagination": "page", "scalars": "scalars"}
 
 
 def collect(source, sdk, work, baseline):
     """Replay a captured page query with only null placement changed, outside normal trials."""
+    return collect_probe(source, sdk, work, baseline, "pagination")
+
+
+def collect_scalars(source, sdk, work, baseline):
+    """Measure allocation sites with identical page data and two acquisition methods."""
+    return collect_probe(source, sdk, work, baseline, "scalars")
+
+
+def collect_probe(source, sdk, work, baseline, study):
+    """Run a diagnostic against the exact revision and environment of a verified matrix."""
+    mode = PROBE_MODES[study]
     replay(baseline, source)
     revision = read_json(baseline / "inputs.json")["sdk"]
     export_sdk(sdk, revision, work / "sdk")
-    patch = source.parent / "pagination/profile.patch"
+    patch = source.parent / study / "profile.patch"
     client = build(source, work, patch=patch)
     with (
         runner("direct", []) as linux,
         verification_run(work / "db", "page-profile", WrongResult) as database,
     ):
-        record = execute(linux, database, client, "0", str(COUNT), str(ROUNDS), "page")
+        record = execute(linux, database, client, "0", str(COUNT), str(ROUNDS), mode)
         record["postgresImage"] = database.image_id
         record["runtimes"] = capture(
             "docker", "exec", linux.name, "dotnet", "--list-runtimes"
         ).splitlines()
     result = work / "results"
     result.mkdir()
-    path = result / "page.json.gz"
+    path = result / f"{mode}.json.gz"
     path.write_bytes(
         gzip.compress(json.dumps(record, separators=(",", ":")).encode(), mtime=0)
     )
@@ -106,8 +119,22 @@ def plan_summary(plans):
 
 def summarize(folder, source, baseline):
     """Verify pinned inputs, the one SQL difference, plan coverage and every timed batch."""
+    data = read_probe(folder, source, baseline, "pagination")
+    if data["frequency"] != 1_000_000_000:
+        raise ValueError("Unexpected page clock")
+    return report(data)
+
+
+def summarize_scalars(folder, source, baseline):
+    """Verify the allocation probe and compare the two acquisition methods."""
+    return scalar_report(read_probe(folder, source, baseline, "scalars"))
+
+
+def read_probe(folder, source, baseline, study):
+    """Reject a mismatched archive before interpreting any experimental counters."""
+    mode = PROBE_MODES[study]
     manifest = read_json(folder / "inputs.json")
-    path = folder / "page.json.gz"
+    path = folder / f"{mode}.json.gz"
     if (
         any(
             not re.fullmatch("[0-9a-f]{64}", manifest[key])
@@ -116,7 +143,7 @@ def summarize(folder, source, baseline):
         or manifest["trial"] != sha(path)
         or manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
         or manifest["sources"] != sources(source)
-        or manifest["patch"] != sha(source.parent / "pagination/profile.patch")
+        or manifest["patch"] != sha(source.parent / study / "profile.patch")
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
     ):
@@ -127,13 +154,68 @@ def summarize(folder, source, baseline):
         data["count"] != COUNT
         or data["rounds"] != ROUNDS
         or data["cursors"] != CURSORS
-        or data["frequency"] != 1_000_000_000
         or data["version"] != "17.10"
         or data["postgresImage"] != runtime["postgres"]
         or data["runtimes"] != runtime["dotnet"]
     ):
         raise ValueError("Unexpected page workload")
-    return report(data)
+    return data
+
+
+def scalar_report(data):
+    """Compare synchronous allocation windows around Npgsql calls and row buffering."""
+    expected = ((r, bool((r + i) % 2)) for r in range(ROUNDS) for i in range(2))
+    rows_per_batch = sum(min(8, 1024 - CURSORS[i % len(CURSORS)]) for i in range(COUNT))
+    counters = (
+        "textOpen",
+        "textCopy",
+        "numberRead",
+        "boxes",
+        "arrays",
+        "collection",
+        "allocated",
+    )
+    groups = {"task": [], "positioned": []}
+    for (r, positioned), row in zip(expected, data["observations"], strict=True):
+        if (
+            type(row["round"]) is not int
+            or type(row["rows"]) is not int
+            or row["round"] != r
+            or row["positioned"] is not positioned
+            or row["rows"] != rows_per_batch
+            or type(row["pending"]) is not int
+            or not 0 <= row["pending"] <= 2 * rows_per_batch
+            or (positioned and row["pending"] != 0)
+            or any(type(row[field]) is not int or row[field] < 0 for field in counters)
+            or row["allocated"] <= 0
+            or sum(row[field] for field in counters if field != "allocated")
+            > row["allocated"]
+        ):
+            raise ValueError("Invalid provider allocation batch")
+        groups["positioned" if positioned else "task"].append(row)
+
+    def values(label, field):
+        """Return bytes per call in original paired round order."""
+        return [row[field] / COUNT for row in groups[label]]
+
+    differences = [
+        a - b
+        for a, b in zip(
+            values("task", "textOpen"), values("positioned", "textOpen"), strict=True
+        )
+    ]
+    return {
+        "bytesPerPage": {
+            key: {field: median(values(key, field)) for field in counters}
+            for key in groups
+        },
+        "savedAtOpen": median(differences),
+        "savedPerTextField": median(differences) * COUNT / (2 * rows_per_batch),
+        "pending": sum(row["pending"] for row in groups["task"]),
+        "processBytes": compare(
+            values("positioned", "allocated"), values("task", "allocated")
+        ),
+    }
 
 
 def report(data):

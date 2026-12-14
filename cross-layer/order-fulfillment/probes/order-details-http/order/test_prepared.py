@@ -606,6 +606,70 @@ class ArchivedComparison(unittest.TestCase):
                     candidate["strategies"], {**control["strategies"], "detail": True}
                 )
 
+    def test_scalar_probe(self):
+        """Reconcile both arms and attribute the difference to opening text fields."""
+        root = HERE.parent / "scalars"
+        source = HERE.parent / "matrix"
+        result = pagination.summarize_scalars(root / "probe", source, root / "control")
+        self.assertEqual(result, read_json(root / "probe/summary.json"))
+        task = result["bytesPerPage"]["task"]
+        positioned = result["bytesPerPage"]["positioned"]
+        for field in ("textCopy", "numberRead", "boxes", "arrays", "collection"):
+            self.assertEqual(task[field], positioned[field])
+        self.assertGreater(result["savedAtOpen"], task["arrays"] + task["collection"])
+        self.assertEqual(
+            result["savedAtOpen"], task["textOpen"] - positioned["textOpen"]
+        )
+        with self.assertRaisesRegex(ValueError, "inputs"):
+            pagination.summarize_scalars(root / "probe", source, root / "native")
+
+    def test_scalar_probe_rejects_invalid_counts(self):
+        """Reject reordered arms, wrong row counts and inconsistent allocation windows."""
+        import gzip
+        import json
+
+        path = HERE.parent / "scalars/probe/scalars.json.gz"
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        first, *rest = data["observations"]
+        for change in (
+            {"positioned": not first["positioned"]},
+            {"rows": first["rows"] - 1},
+            {"pending": 2 * first["rows"] + 1},
+            {"arrays": -1},
+            {"allocated": first["textOpen"]},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "allocation batch"),
+            ):
+                pagination.scalar_report({"observations": [{**first, **change}, *rest]})
+
+    def test_scalar_native_trials(self):
+        """Verify matched strategies, lower page traffic and disappearance of reader tasks."""
+        root = HERE.parent / "scalars"
+        source = HERE.parent / "matrix"
+        control = matrix.replay(root / "control", source)
+        for run in ("native", "repeat"):
+            trial = matrix.replay(root / run, source)
+            self.assertEqual(trial["strategies"], control["strategies"])
+            self.assertLess(
+                trial["cases"]["page"]["bytes"]["pairedRatio"],
+                control["cases"]["page"]["bytes"]["pairedRatio"],
+            )
+        for folder, baseline, expected in (
+            (HERE.parent / "materialization/after", "control", True),
+            (root / "after", "native", False),
+        ):
+            summary = matrix.materialization_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            sites = read_json(folder / "sdk.json")["sites"]
+            tasks = [
+                site
+                for site in sites
+                if site["type"] == "System.Threading.Tasks.Task`1[System.IO.TextReader]"
+            ]
+            self.assertEqual(bool(tasks), expected)
+
     def test_materialization_profiles(self):
         """Reconcile paired process counters and verify that direct rows bypass observations."""
         root = HERE.parent / "materialization"

@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Scalar decoding
+
+[Opening text readers on the positioned column](scalars/README.md) reduced typed page allocation from 5,534 to 4,847 bytes at SDK `d5f1783e`, about 1.90× hand-written C#. Both runs saved 12.4%. Page p99 remained variable, with paired gaps of 6.9% and 15.2% versus 9.1% in the control.
+
 ## Typed row materialization
 
 [Direct DTO arrays](materialization/README.md) reduced the allocation gap on typed pages from 3.01× to 2.17× hand-written C# at SDK `751c4ebf`. SDK allocation fell 28% to 5.53 KB per page. The paired median latency gap was 8.4–9.7% across the two runs.
