@@ -93,8 +93,12 @@ sealed class Probe : IDisposable
                 if (values.Length == 2)
                 {
                     Scans.Add(limit);
-                    if (values[0] is string cursor &&
-                        text == "select * from loads where id collate c > $1 order by id collate c limit $2")
+                    // A joined scan must limit roots before any scalar lookup.
+                    const string scan = "select * from loads where id collate c > $1 order by id collate c limit $2";
+                    var joined = text.StartsWith("select r.*, ", StringComparison.Ordinal)
+                        && text.Contains($" from ({scan}) r left join ", StringComparison.Ordinal)
+                        && text.EndsWith(" order by r.id collate c limit ($2::bigint + 1)", StringComparison.Ordinal);
+                    if (values[0] is string cursor && (text == scan || joined))
                         FullRootCursors.Add(cursor);
                 }
                 else if (values.Length == 3)

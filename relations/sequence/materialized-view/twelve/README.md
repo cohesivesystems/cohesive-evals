@@ -141,6 +141,30 @@ The combined scan removes 26 source SELECTs and 512 returned rows per rebuild. T
 
 For a scan that returns full rows, the scorer checks the ordered query, page limits, cursor sequence through the terminal empty scan and the owner IDs sent to Stops. Resume must start after B and fetch C, D, E and Z. Incremental checks still inspect exact root IDs and committed writes. The [previous qualification](qualified-batches.json) records the [batching scorer](https://github.com/cohesivesystems/cohesive-evals/tree/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/scorer). The locked references, fixtures and control outcomes remain unchanged.
 
+### Scalar join follow-up
+
+[SDK PR #742](https://github.com/cohesivesystems/cohesive/pull/742) left joins Carrier, Customer, Equipment and EquipmentType after limiting the Load page. All four child tables stay separate. The [six balanced rounds](joins-comparison.json) compare [67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) and [684ed4e0](https://github.com/cohesivesystems/cohesive/commit/684ed4e0407e5be23debcfd42ede8332c2639f6b). The references, workload and benchmark runner are unchanged. Compare medians within this series.
+
+**Keep #741 as the baseline.** Both revisions passed all eleven obligations and failed both negative controls at the expected checks. The joins reduced statement counts but yielded no local speedup. The candidate was slower in four of six rebuilds, all six single-owner refreshes and four of six 64-owner refreshes. The small rebuild difference is within the variation across runs.
+
+| Operation | Conventional | SDK parent | Joined candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 125.6 | 216.8 | 218.5 |
+| Refresh 1, ms | 4.6 | 5.2 | 5.8 |
+| Refresh 64, ms | 18.0 | 23.3 | 24.3 |
+| Replace 512, allocated MiB | 5.40 | 16.82 | 17.06 |
+| Refresh 1, allocated MiB | 0.137 | 0.219 | 0.224 |
+| Refresh 64, allocated MiB | 0.77 | 2.25 | 2.28 |
+| Replace 512, source SELECTs | 157 | 235 | 131 |
+| Refresh 1, source SELECTs | 7 | 9 | 5 |
+| Refresh 64, source SELECTs | 25 | 36 | 20 |
+
+Each nonempty page saves four SQL lookups. On a rebuild the candidate runs 26 sets of five source SELECTs plus one terminal scan. Conventional C# also reads the root IDs separately on each page. The joined rows now repeat the shared target columns once per Load, so the lower count of result rows does not establish a reduction in bytes. MongoDB traffic stayed at 78 finds and 83 returned documents on both SDK revisions. This fixture measures short scalar fields with extensive sharing. Wider fields or different key distributions could change the tradeoff.
+
+The observer recognizes a joined scan only when the ordered root query retains its inner limit and the outer query orders by the same key with an overflow row. Cursor, owner, rollback and resume checks remain in force. The [previous qualification](qualified-scan.json) retains the [earlier observer](https://github.com/cohesivesystems/cohesive-evals/blob/24f43c704875d3a25f75e5317917182149dfb70a/relations/sequence/materialized-view/scorer/Probe.cs). The locked references and negative controls reproduced their prior outcomes.
+
+A separate diagnostic ran parent, candidate, candidate, parent with Npgsql command and batch callbacks and PostgreSQL planning statistics enabled. Counting each batch once, a rebuild used 115 driver calls on the parent and 89 on the candidate. The difference was only one call per page because the parent already batches ready lookups. Source planning took 2.3–3.7 ms on the parent and 5.5–5.8 ms on the candidate. Across all four rebuilds, executing source SELECTs took 5.3–7.4 ms while the dependency reconciliation statement took 55–64 ms. These are server execution times, excluding client and network costs. This diagnostic suggests profiling dependency writes on fresh generations next. Results may differ with more network latency.
+
 ## Reproduce
 
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
@@ -160,3 +184,7 @@ The timing runner omits the separate driver tracing diagnostic.
 For the combined scan comparison run
 `python3.13 twelve/compare.py /tmp/new-scan-run /path/to/cohesive 67f325e72d4f7d510d8beb7eab20042f6b0175bb`.
 Run separately from qualification and other benchmarks.
+
+For the scalar join comparison run
+`python3.13 twelve/compare.py /tmp/new-join-run /path/to/cohesive 684ed4e0407e5be23debcfd42ede8332c2639f6b`.
+The additional driver and planning diagnostics are separate from the timed comparison.
