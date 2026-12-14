@@ -30,6 +30,7 @@ EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
 POLICIES = DURABLE / "example-02"
 STORAGE = DURABLE / "shared-stock-02"
 CONCURRENCY = DURABLE / "concurrency-01"
+TRUSTED = DURABLE / "concurrency-06"
 FACTORIAL = DURABLE / "concurrency-05"
 CONFIGURATIONS = {"control": (), "discovery": ("discovery",), "scaffold": ("scaffold",),
                   "both": ("discovery", "scaffold")}
@@ -173,14 +174,46 @@ def expose_guides(output, *, retention=False, observer=False, fixed_core=False, 
     record(seed / "checkpoint.json", dict(source=files(work), databaseSha256=sha(original), schedulerImage=SCHEDULER))
 
 
+def trusted_inputs(work):
+    """Upgrade only the pinned ASP.NET adapter and replace the discovery files in a fresh tree."""
+    package, = read_json(TRUSTED / "dependency-manifest.json")["packages"]
+    path = TRUSTED / package["file"]
+    if sha(path) != package["sha256"]:
+        raise ValueError("Unexpected trusted caller adapter bytes")
+    prior, = (work / "packages").glob("Cohesive.Adapters.AspNet.*.nupkg")
+    prior.unlink()
+    shutil.copyfile(path, work / "packages" / path.name)
+    guide = work / "docs" / (prior.stem + ".md")
+    if guide.exists():
+        guide.unlink()
+        with zipfile.ZipFile(path) as archive:
+            (guide.parent / (path.stem + ".md")).write_bytes(archive.read("README.md"))
+    subprocess.run(["git", "apply", str(TRUSTED / "adapter.patch")], cwd=work, check=True)
+    shutil.copytree(TRUSTED / EXAMPLE.name, work / EXAMPLE.name, dirs_exist_ok=True)
+    for name in ("SDK-INDEX.md", "brief.sh"):
+        shutil.copyfile(TRUSTED / name, work / name)
+
+
+def observer_lock(source):
+    """Use the observer lock corresponding to the immutable authoring inputs."""
+    if configuration_for(source) == "trusted":
+        return TRUSTED / "observer.patch"
+    return STORAGE / "storage.patch" if fixture_flags(source)["concurrency"] else None
+
+
 def supplement(output, configuration):
-    """Add disjoint public inputs after the baseline checks and record the actual author tree."""
+    """Stage a selected experiment after baseline checks and record its actual author tree."""
     work = output / "trees/cohesive/work"
     checkpoint = output / "stage/evidence/cohesive/checkpoint.json"
     metadata = read_json(checkpoint)
     if files(work) != metadata["source"]:
         raise ValueError("Changed starter before applying experiment")
-    for factor in CONFIGURATIONS[configuration]:
+    factors = () if configuration == "trusted" else CONFIGURATIONS[configuration]
+    if configuration == "trusted":
+        trusted_inputs(work)
+        if files(work) != read_json(TRUSTED / "smoke.json")["source"]:
+            raise ValueError("Trusted fixture differs from the tested inputs")
+    for factor in factors:
         root = FACTORIAL / "inputs" / factor
         for name in files(root):
             target = work / name
@@ -194,6 +227,11 @@ def supplement(output, configuration):
 
 def configuration_for(source):
     """Identify experimental additions by their public entry points for offline restoration."""
+    if "brief.sh" in source and f"{EXAMPLE.name}/Recovery.cs" in source:
+        package, = read_json(TRUSTED / "dependency-manifest.json")["packages"]
+        if source.get("packages/" + package["file"]) != package["sha256"]:
+            raise ValueError("Trusted caller package mismatch")
+        return "trusted"
     discovery = "SDK-INDEX.md" in source
     scaffold = str(TEST_PROJECT) in source
     if discovery and scaffold:
@@ -458,7 +496,7 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
             return run_recovery_tests(host, work, folder, digest, legacy=legacy_tests, arm=arm)
         evidence = {}
         if observer:
-            lock = STORAGE / "storage.patch" if concurrency else None
+            lock = observer_lock(read_json(folder / "checkpoint.json")["source"]) if concurrency else None
             evidence = install_observer(host, core_replay=core_replay, policies=policies, lock_patch=lock)
         if "kind" in evidence:
             return evidence
@@ -582,7 +620,7 @@ def fixture_flags(source):
                 service_retention="packages/" + retention["file"] in source,
                 observer=all(source.get(key) == digest for key, digest in entry.items()),
                 fixed_core=f"packages/{core.name}" in source,
-                policies="packages/" + adapter["file"] in source,
+                policies="packages/" + adapter["file"] in source or configuration_for(source) == "trusted",
                 example=f"{EXAMPLE.name}/Program.cs" in source)
 
 
@@ -612,7 +650,7 @@ def main():
     parser.add_argument("arm", choices=[*ARMS, *DOTNET_ARMS])
     parser.add_argument("binary", type=Path, help="Codex exec server, or the literal claude for Claude Code")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--experiment", choices=CONFIGURATIONS, default="control")
+    parser.add_argument("--experiment", choices=[*CONFIGURATIONS, "trusted"], default="control")
     parser.add_argument("--temporal-image")
     parser.add_argument("--matched-image", action="store_true",
                         help="Reuse the original matched TypeScript image for a Codex repeat")

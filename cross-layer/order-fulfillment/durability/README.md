@@ -3,6 +3,8 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [trusted caller preview](concurrency-06) compares a tested restart example and the updated ASP.NET adapter with discovery alone.
+
 The [Cohesive experiment](concurrency-05) crosses SDK discovery and recovery
 test scaffolding in 24 fresh turns across Claude and GPT.
 

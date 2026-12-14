@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
-    CONFIGURATIONS, FACTORIAL, files,
+    CONFIGURATIONS, FACTORIAL, TRUSTED, files,
     ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, TEMPORAL_IMAGE, TEMPORAL_NET,
     concurrency_packet, observer_packet, packet, test_instructions,
 )
@@ -350,7 +350,12 @@ def concurrency_dispatch(arm, provider, folder):
 def contention_trial(arm, provider, folder, *, configuration="control"):
     """Verify one concurrent author submission against its exact dispatch and audit hashes."""
     expected = concurrency_dispatch(arm, provider, folder)
-    for factor in CONFIGURATIONS[configuration]:
+    factors = () if configuration == "trusted" else CONFIGURATIONS[configuration]
+    if configuration == "trusted":
+        expected["source"] = updated_source(expected["source"], TRUSTED, TRUSTED, "Cohesive.Adapters.AspNet")
+        if expected["source"] != read_json(TRUSTED / "smoke.json")["source"]:
+            raise ValueError("Trusted dispatch differs from the tested fixture")
+    for factor in factors:
         extra = files(FACTORIAL / "inputs" / factor)
         if arm != "cohesive" or not extra or extra.keys() & expected["source"].keys():
             raise ValueError(f"Invalid experimental input for {factor}")
@@ -546,26 +551,25 @@ def factorial_trials():
     return rows
 
 
-def factorial_table(rows):
-    """Show equal-sized cell means, marginal differences and links to every distinct grade."""
-    lines = ["# Cohesive discovery and recovery tests", "",
-             "See the [design and interpretation](README.md). Each configuration has three fresh turns per model. "
-             "Durability requires recovery, concurrent inventory and native effects. Independent also requires callers. "
-             "Complete also requires the participant suite.", "",
-             "| Configuration | Model | Turns | Later input | Output | Charged | Cutoffs | Suite | Durability | Callers | Independent | Complete |",
-             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
-    for configuration in CONFIGURATIONS:
-        for provider in (*PROVIDERS, "all"):
-            group = [r for r in rows if r["configuration"] == configuration
-                     and provider in ("all", r["provider"])]
-            lines.append(f'| {configuration} | {PROVIDERS.get(provider, "Both")} | {len(group)} '
-                         f'| {mean(r["budget"]["laterInput"] for r in group):,.0f} '
-                         f'| {mean(r["budget"]["output"] for r in group):,.0f} '
-                         f'| {mean(r["charged"] for r in group):,.0f} '
-                         f'| {sum(r["stop"] == "token-budget" for r in group)} '
-                         f'| {sum(r["suite"] == "passed" for r in group)} '
-                         f'| {sum(r["joint"] for r in group)} | {sum(r["callers"] == "passed" for r in group)} '
-                         f'| {sum(r["independent"] for r in group)} | {sum(r["complete"] for r in group)} |')
+def trusted_trials():
+    """Verify the six new requests and compare with the existing discovery-only submissions."""
+    prior = factorial_trials()
+    rows = [dict(r, session="../concurrency-05/" + r["session"]) for r in prior if r["configuration"] == "discovery"]
+    seen = {r["traceSha256"] for r in prior}
+    for provider in PROVIDERS:
+        for turn in (1, 2, 3):
+            folder = TRUSTED / "trusted" / f"{provider}{turn}"
+            row = factorial_trial(folder, "trusted", provider, turn)
+            if row["traceSha256"] in seen:
+                raise ValueError(f"Reused transcript at {folder}")
+            seen.add(row["traceSha256"])
+            rows.append(row)
+    return rows
+
+
+def factor_differences(rows):
+    """Pool the two settings of the other factor in the balanced discovery experiment."""
+    lines = []
     lines.extend(["", "## Average differences", "",
                   "Each row subtracts the 12 turns without the factor from the 12 with it. "
                   "Token columns compare means. Pass columns compare counts.", "",
@@ -580,12 +584,40 @@ def factorial_table(rows):
         independent = sum(r["independent"] for r in on) - sum(r["independent"] for r in off)
         complete = sum(r["complete"] for r in on) - sum(r["complete"] for r in off)
         lines.append(f"| {factor} | {later:+,.0f} | {charged:+,.0f} | {suite:+} | {independent:+} | {complete:+} |")
+    return lines
+
+
+def factorial_table(rows, *, trusted=False):
+    """Show equal-sized cell means, marginal differences and links to every distinct grade."""
+    title = "Trusted callers and recovery example" if trusted else "Cohesive discovery and recovery tests"
+    lines = [f"# {title}", "",
+             "See the [design and interpretation](README.md). Each configuration has three fresh turns per model. "
+             "Durability requires recovery, concurrent inventory and native effects. Independent also requires callers. "
+             "Complete also requires the participant suite.", "",
+             "| Configuration | Model | Turns | Later input | Output | Charged | Cutoffs | Suite | Durability | Callers | Independent | Complete |",
+             "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    configurations = ("discovery", "trusted") if trusted else CONFIGURATIONS
+    for configuration in configurations:
+        for provider in (*PROVIDERS, "all"):
+            group = [r for r in rows if r["configuration"] == configuration
+                     and provider in ("all", r["provider"])]
+            lines.append(f'| {configuration} | {PROVIDERS.get(provider, "Both")} | {len(group)} '
+                         f'| {mean(r["budget"]["laterInput"] for r in group):,.0f} '
+                         f'| {mean(r["budget"]["output"] for r in group):,.0f} '
+                         f'| {mean(r["charged"] for r in group):,.0f} '
+                         f'| {sum(r["stop"] == "token-budget" for r in group)} '
+                         f'| {sum(r["suite"] == "passed" for r in group)} '
+                         f'| {sum(r["joint"] for r in group)} | {sum(r["callers"] == "passed" for r in group)} '
+                         f'| {sum(r["independent"] for r in group)} | {sum(r["complete"] for r in group)} |')
+    if not trusted:
+        lines.extend(factor_differences(rows))
     lines.extend(["", "## Individual trials", "",
                   "| Submission | Recovery | Concurrent | Native | Callers | Suite | Stop | Charged |",
                   "| --- | --- | --- | --- | --- | --- | --- | ---: |"])
     for row in rows:
         path = row["session"]
-        lines.append(f'| [{path}]({path}/submission.patch) | [{row["recovery"]["kind"]}]({path}/grade.json) '
+        label = path.removeprefix("../concurrency-05/")
+        lines.append(f'| [{label}]({path}/submission.patch) | [{row["recovery"]["kind"]}]({path}/grade.json) '
                      f'| [{row["concurrency"]}]({path}/concurrency.json) | [{row["native"]}]({path}/native.json) '
                      f'| [{row["callers"]}]({path}/callers.json) | [{row["suiteOutcome"]}]({path}/tests.json) '
                      f'| [{row["stop"]}]({path}/session.json) | {row["charged"]:,} |')
@@ -612,3 +644,6 @@ if __name__ == "__main__":
     experiment = factorial_trials()
     dump(FACTORIAL / "sessions.json", experiment)
     (FACTORIAL / "results.md").write_text(factorial_table(experiment))
+    trusted = trusted_trials()
+    dump(TRUSTED / "sessions.json", trusted)
+    (TRUSTED / "results.md").write_text(factorial_table(trusted, trusted=True))

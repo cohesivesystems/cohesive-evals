@@ -19,6 +19,7 @@ import matched_report
 import suite_diagnostics
 from author_typescript import Meter, token_updates
 from matched_durability import (
+    TRUSTED, trusted_inputs, observer_lock,
     CONFIGURATIONS, CONCURRENCY, FACTORIAL, configuration_for, install_storage, supplement,
     ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
     TEMPORAL_IMAGE, TEMPORAL_NET, TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, apply_policies,
@@ -614,16 +615,20 @@ class MatchedTests(unittest.TestCase):
             dotnet_inputs("cohesive", work, retention=True)
         subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
         apply_fixed_core(work)
-        experimental = run.parent.parent == FACTORIAL
+        trusted = run.parent.parent == TRUSTED
+        experimental = run.parent.parent == FACTORIAL or trusted
         if run.parent == POLICIES or experimental:
             apply_policies(work)
             delta.update(read_json(POLICIES / "source.json"))
         if experimental:
             install_storage(work)
             delta.update(read_json(CONCURRENCY / "source.json"))
-            for factor in CONFIGURATIONS[run.parent.name]:
+            if trusted:
+                trusted_inputs(work)
+                delta.update(read_json(TRUSTED / "source.json"))
+            for factor in CONFIGURATIONS.get(run.parent.name, ()):
                 shutil.copytree(FACTORIAL / "inputs" / factor, work, dirs_exist_ok=True)
-        if f"{EXAMPLE.name}/Program.cs" in source:
+        if not trusted and f"{EXAMPLE.name}/Program.cs" in source:
             (work / EXAMPLE.name).mkdir()
             for name in ("Program.cs", "Echo.csproj"):
                 base = POLICIES if experimental else run.parent
@@ -656,6 +661,71 @@ class MatchedTests(unittest.TestCase):
         self.assertEqual(manifests["both"], manifests["discovery"] | manifests["scaffold"])
         starter = FACTORIAL / "inputs/scaffold" / Path(TEST_PROJECT).parent
         self.assertIn("return 1;", (starter / "Program.cs").read_text())
+
+    def test_trusted_example(self):
+        """Check the new SDK pin, recovery example and observer selection against the Docker smoke."""
+        smoke = read_json(TRUSTED / "smoke.json")
+        self.assertEqual(smoke["exitCode"], 0)
+        self.assertEqual(smoke["failureExit"], 7)
+        self.assertIn("host killed", smoke["output"])
+        self.assertIn("reader recovered", smoke["output"])
+        original = read_json(FACTORIAL / "discovery/gpt1/dispatch.json")["source"]
+        expected = matched_report.updated_source(original, TRUSTED, TRUSTED, "Cohesive.Adapters.AspNet")
+        self.assertEqual(smoke["source"], expected)
+        self.assertEqual(configuration_for(expected), "trusted")
+        self.assertEqual(observer_lock(expected), TRUSTED / "observer.patch")
+        package, = read_json(TRUSTED / "dependency-manifest.json")["packages"]
+        with self.assertRaises(ValueError):
+            observer_lock({**expected, "packages/" + package["file"]: "different"})
+        self.assertNotEqual(observer_lock(original), observer_lock(expected))
+        for name in ("SDK-INDEX.md", "brief.sh", "DURABLE-EXAMPLE/Recovery.cs",
+                     "DURABLE-EXAMPLE/Program.cs", "DURABLE-EXAMPLE/Echo.csproj"):
+            self.assertEqual(expected[name], sha(TRUSTED / name))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepare_observer(root, core_replay=True, policies=True)
+            subprocess.run(["git", "apply", str(observer_lock(expected))], cwd=root, check=True)
+            lock = read_json(root / "tests/Fulfillment.TestHost/packages.lock.json")
+            package = lock["dependencies"]["net10.0"]["Cohesive.Adapters.AspNet"]
+            self.assertEqual(package["resolved"], "0.1.0-eval.f6f7e271")
+
+    def test_trusted_identity_replays(self):
+        """Apply the two principal-preservation controls and verify both original denials were missed."""
+        for name in ("claude2", "claude3"):
+            folder = TRUSTED / "diagnostics"
+            replay = read_json(folder / f"{name}.json")
+            original = FACTORIAL / replay["session"]
+            change = folder / f"{name}.patch"
+            self.assertEqual(replay["dispatchSha256"], sha(original / "dispatch.json"))
+            self.assertEqual(replay["patchSha256"], sha(original / "submission.patch"))
+            self.assertEqual(replay["changeSha256"], sha(change))
+            self.assertEqual(read_json(original / "callers.json")["failure"], "reader-cannot-admit")
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                self.check_fixed_core_submission(original, work, read_json(original / "dispatch.json")["source"])
+                subprocess.run(["git", "apply", str(change)], cwd=work, check=True)
+                self.assertEqual(sha(work / "src/Fulfillment.Application/FulfillmentBackend.cs"),
+                                 replay["modifiedSha256"])
+            self.assertEqual(replay["kind"], "passed")
+            self.assertEqual(len(replay["checks"]), 22)
+            self.assertTrue(all(c["passed"] for c in replay["checks"]))
+
+    def test_trusted_comparison(self):
+        """Replay the six new submissions and preserve the six discovery controls."""
+        rows = matched_report.trusted_trials()
+        self.assertEqual(rows, read_json(TRUSTED / "sessions.json"))
+        self.assertEqual(matched_report.factorial_table(rows, trusted=True), (TRUSTED / "results.md").read_text())
+        self.assertEqual(len(rows), 12)
+        self.check_guide_archives(TRUSTED, rows[6:])
+        for row in rows[6:]:
+            folder = TRUSTED / row["session"]
+            callers = read_json(folder / "callers.json")
+            if row["callers"] == "passed":
+                self.assertEqual(len(callers["checks"]), 22)
+                self.assertTrue(all(case["passed"] for case in callers["checks"]))
+        limit = read_json(TRUSTED / "interrupted.json")
+        self.assertFalse(limit["graded"])
+        self.assertEqual(limit["dispatchSha256"], sha(TRUSTED / "trusted/claude1/dispatch.json"))
 
     def test_factorial_trials(self):
         """Check every new submission and ensure the verified table retains separate suite outcomes."""

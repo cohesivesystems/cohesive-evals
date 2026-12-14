@@ -10,7 +10,7 @@ import time
 
 from matched_durability import (
     DOTNET, DURABLE, OBSERVER_RUNTIME, POLICIES, SCHEDULER, SDK, carried_database, command,
-    STORAGE, compiled_host, fixture_flags, durable_task_scheduler, install_observer, read_json, record, sha,
+    observer_lock, compiled_host, durable_task_scheduler, install_observer, read_json, record, sha,
 )
 from native_history import HUB, recovery, restore
 
@@ -102,7 +102,7 @@ def audit(work, dispatch, stage):
         with compiled_host(work, image=SDK, environment=dict(ConnectionStrings__Scheduler=HUB)) as (host, build):
             if build.returncode:
                 return dict(kind="build")
-            lock = STORAGE / "storage.patch" if fixture_flags(dispatch["source"])["concurrency"] else None
+            lock = observer_lock(dispatch["source"])
             evidence = install_observer(host, core_replay=True, policies=True, entry=REPORT / "Program.cs",
                                         lock_patch=lock)
             if "kind" in evidence:
