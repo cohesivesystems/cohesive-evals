@@ -35,7 +35,8 @@ static (string Group, string Site) Site(TraceCallStack? stack)
 
 var file = TraceLog.CreateFromEventPipeDataFile(args[0], options: new TraceLogOptions { KeepAllEvents = true });
 using var log = new TraceLog(file);
-var ticks = new List<(string Group, string Site, string Type, long Bytes)>();
+var phases = args.Length > 1 ? args[1].Split(',') : null;
+var ticks = new List<(string Group, string Site, string Type, long Bytes, string? Phase)>();
 var windows = new List<long>();
 long? current = null;
 foreach (var item in log.Events)
@@ -52,18 +53,25 @@ foreach (var item in log.Events)
     }
     if (current == null || item is not GCAllocationTickTraceData tick) continue;
     var (group, site) = Site(item.CallStack());
-    ticks.Add((group, site, tick.TypeName, tick.AllocationAmount64));
+    ticks.Add((group, site, tick.TypeName, tick.AllocationAmount64, phases?[windows.Count]));
     current += tick.AllocationAmount64;
 }
 if (current != null || windows.Count == 0 || log.EventsLost != 0)
     throw new InvalidDataException("Incomplete allocation trace");
 
-var groups = ticks.GroupBy(t => t.Group).OrderByDescending(g => g.Sum(t => t.Bytes)).Select(g => new
+object Groups(string? phase) => ticks.Where(t => t.Phase == phase).GroupBy(t => t.Group).OrderByDescending(g => g.Sum(t => t.Bytes)).Select(g => new
 {
     group = g.Key, ticks = g.Count(), bytes = g.Sum(t => t.Bytes),
-    sites = g.GroupBy(t => t.Site).OrderByDescending(s => s.Sum(t => t.Bytes)).Take(3)
+    sites = g.GroupBy(t => t.Site).OrderByDescending(s => s.Sum(t => t.Bytes)).Take(phases is null ? 3 : 10)
         .Select(s => new { site = s.Key, bytes = s.Sum(t => t.Bytes) }),
-    types = g.GroupBy(t => t.Type).OrderByDescending(s => s.Sum(t => t.Bytes)).Take(3)
+    types = g.GroupBy(t => t.Type).OrderByDescending(s => s.Sum(t => t.Bytes)).Take(phases is null ? 3 : 10)
         .Select(s => new { type = s.Key, bytes = s.Sum(t => t.Bytes) })
 });
-Console.WriteLine(JsonSerializer.Serialize(new { windows, groups, lost = log.EventsLost }));
+if (phases == null)
+    Console.WriteLine(JsonSerializer.Serialize(new { windows, groups = Groups(null), lost = log.EventsLost }));
+else
+{
+    if (phases.Length != windows.Count) throw new InvalidDataException("Missing operation windows");
+    var operations = phases.Distinct().ToDictionary(phase => phase, phase => Groups(phase));
+    Console.WriteLine(JsonSerializer.Serialize(new { windows, operations, lost = log.EventsLost }));
+}

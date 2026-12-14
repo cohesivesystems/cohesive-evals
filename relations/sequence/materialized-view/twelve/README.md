@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [100K allocation profile](#allocation-profile-at-100k) measured 2.43× the conventional allocation volume on replacements. Input binding accounts for 402–432 MiB per SDK replacement.
+
 The [dependency allocation rerun](#allocations-with-source-lookups) saved about 110 MiB per 100K replacement. Elapsed time varied across runs.
 
 The [published SDK comparison](#published-sdk-source-lookups) measured 37–45% less total replacement time and 21–24% less total cycle time with opt-in source lookups.
@@ -48,6 +50,52 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Allocation profile at 100K
+
+**Cohesive allocated 2.43 times as much as conventional C# on each replacement.** Input binding was the largest sampled SDK category. Its largest site was converting each typed input row to a validated observation. The same site was prominent on the busiest skewed facility rename.
+
+| Operation | Conventional MiB | Cohesive MiB | Extra MiB |
+|---|---:|---:|---:|
+| Flat replacement | 742.32 | 1,801.52 | 1,059.20 |
+| Skewed replacement | 734.51 | 1,781.83 | 1,047.32 |
+| Flat rename, 200 loads | 1.43 | 3.50 | 2.08 |
+| Skewed rename, 4,451 loads | 31.48 | 77.19 | 45.70 |
+
+These are process counter totals per replacement and means of three warmed renames. Differences use unrounded values. The [recorded profile](scale-allocations.json) pairs conventional C# with [SDK 4957bb8d](https://github.com/cohesivesystems/cohesive/commit/4957bb8d945543cdc44f35df67062c8ef8f7f1dc) using the same source lookup binding as the [dependency allocation rerun](#allocations-with-source-lookups).
+
+### Where the bytes went
+
+The table shows selected, disjoint EventPipe stack categories in MiB per operation. Values are estimates. The first three rows break down SDK work, while conventional C# does much of the equivalent work in application code. Removing an SDK category would save only the work its replacement avoids.
+
+| Sampled Cohesive work | Flat replacement | Skewed replacement | Skewed rename |
+|---|---:|---:|---:|
+| Input binding | 432 | 402 | 14.2 |
+| Rooted page execution excluding lookup preparation and independent collections | 273 | 268 | 11.0 |
+| Independent collections and nested assembly | 260 | 276 | 15.2 |
+| Lookup preparation | 103 | 113 | 5.9 |
+| PostgreSQL adapter | 140 | 136 | 5.5 |
+| Model conversion and field storage | 114 | 98 | 1.5 |
+
+Within input binding, [scalar admission](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive.Relations/Execution/RootedInputAdmission.cs) accounted for 322 MiB flat and 311 MiB skewed. The main sampled types in the binding category were field arrays (153–154 MiB), Observation objects (99–103 MiB) and ordinal field views (59–65 MiB). Method and type totals describe the same samples and overlap.
+
+**First experiment.** Have the [complete projection validator](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive/Model/Observation.cs#L182-L197) return the validated value directly where [binding](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L216-L245) immediately extracts it from an Observation. Preserve scalar guards, detailed diagnostics, immutable field ownership and fallback for unsupported rows. This targets the wrapper alone. The estimated wrapper bytes are not a measured saving.
+
+A second candidate is [attaching admitted rows to the page](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive.Relations/Authoring/RootedPage.cs#L239-L251), which accounted for 156–159 MiB per replacement. Test reusing snapshot storage or pre-sizing row buffers separately. Preserve owner propagation, coverage checks and canonical evaluation fallback.
+
+Driver costs alone explain little of the overall difference. Npgsql's sampled costs were 97–102 MiB higher per replacement for Cohesive. MongoDB costs were 7 MiB higher on flat demand and 18 MiB lower on skewed demand. Conventional reference code itself accounted for 322–384 MiB versus 3–4 MiB in the Cohesive reference. The complete category breakdown is in the recorded profile.
+
+### Profile method
+
+The [profiler](allocations.py) reused the independent 100K verifier on fresh stores. One process per arm and distribution ran an initial publication, one replacement and four seven-change cycles. Conventional ran first for flat demand and second for skewed demand. Only the replacement and the busiest rename in cycles two through four were marked. This excludes initial setup, source mutations and document verification. All eight builds and 112 changes were verified.
+
+The [analyzer](allocations/Program.cs) attributes each allocation tick to the first recognized frame from the allocating leaf outward. The triggering type receives the entire interval, so individual type and method estimates can vary with sampling and inlining. No events were lost. Sampled totals were within 0.2% of counters for each replacement and within 0.4% for each set of three renames. Flat renames had only 41 conventional and 102 SDK ticks combined across their three windows per arm, too few for detailed attribution. These are managed allocation volumes. The trace does not measure retained memory or establish a timing improvement.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned commit.
+
+```sh
+python3.13 twelve/allocations.py /tmp/load-search-scale-profile "$sdk" --scale
+```
 
 ## Allocations with source lookups
 
@@ -223,11 +271,7 @@ The next comparison should isolate dependency writes during rebuilds and test wh
 
 ### Method
 
-The [runner](reference_scale.py) reuses the [seeded fixture](Scale.cs), [move and rename schedule](ScaleCycles.cs) and [alternating process barriers](scale_cycles.py). The synthetic distributions, key pools and child counts match the [scale study](#scale-and-key-sharing). The two processes run one at a time on separate databases on the same PostgreSQL and MongoThe largest measured rebuild cost specific to Cohesive was writing dependencies. The median replacement spent 6.30 s on this statement with flat demand and 5.67 s with skewed demand, generating 767 and 775 MiB of write-ahead log (WAL). Retiring the previous generation took another 1.11 and 0.87 s respectively, compared with 0.10 and 0.07 s for conventional C#. These are individual PostgreSQL execution medians. Server work can overlap client work, so the differences cannot be added to predict wall time.
-
-For a skewed rename affecting 4,451 loads, both references issued 91 paged owner queries including the final empty page. Median PostgreSQL execution across those queries was 4.4 ms for the conventional join and 52.3 ms for the grouped index. Cohesive spent another 42.3 ms checking dependency arrays even though the rename generated zero dependency WAL. Across all skewed cycles, document statements accounted for 88.85 of Cohesive's 89.79 MiB of WAL and 64.66 of the conventional 64.66 MiB (rounded).
-
-The next comparison should isolate dependency writes during rebuilds and test whether a name-only change can safely skip membership checks. A fast path would need to preserve moves and any concurrent changes to related inputs. servers. The starting position alternates each step and reverses for skewed demand. Both use 50-root pages, normal .NET tiering and automatic database maintenance. The runner uses the qualified SDK source without phase instrumentation. The C# application references are unchanged except for the previously qualified grouped-storage opt-in on Cohesive.
+The [runner](reference_scale.py) reuses the [seeded fixture](Scale.cs), [move and rename schedule](ScaleCycles.cs) and [alternating process barriers](scale_cycles.py). The synthetic distributions, key pools and child counts match the [scale study](#scale-and-key-sharing). The two processes run one at a time on separate databases on the same PostgreSQL and MongoDB servers. The starting position alternates each step and reverses for skewed demand. Both use 50-root pages, normal .NET tiering and automatic database maintenance. The runner uses the qualified SDK source without phase instrumentation. The C# application references are unchanged except for the previously qualified grouped-storage opt-in on Cohesive.
 
 Each process makes one initial publication, then four replacements and 12 cycles against the last generation. Each cycle moves a stop, renames the old and new facilities, moves the stop back, renames both facilities again and renames the busiest facility. This writes 1,002 documents per flat cycle and 4,937 per skewed cycle. The verifier checks every rebuilt document, the exact set of writes and the contents of each refreshed document after every operation. Timing excludes source mutations and verification. The [raw results](reference-scale.json) include elapsed time, managed bytes allocated during each operation and PostgreSQL statement counters.
 

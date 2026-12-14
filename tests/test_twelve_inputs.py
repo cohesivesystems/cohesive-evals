@@ -80,9 +80,38 @@ class TwelveInputTests(unittest.TestCase):
         archived = HISTORY["scaleDiagnostic"]["inputs"]
         expected = {path: archived[path] if path in ("compare.py", "benchmark/Program.cs")
                     else sha(CASE / path) for path in paths}
+        expected.update(HISTORY["scaleProfiler"]["inputs"])
         expected["allocations.py"] = HISTORY["allocationRunner"]["sha256"]
         self.assertEqual(data["inputs"], expected)
         self.check_allocation_windows(data, grouped=True)
+
+    def test_scale_profile(self):
+        """Check both 100K fixtures, operation windows and allocation accounting without timing gates."""
+        report = read_json(CASE / "scale-allocations.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "source-allocations.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 "source-allocations.json", "indexed_sources.py", "reference_scale.py",
+                 "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "conventional"), ("flat", "source"),
+                          ("skew", "source"), ("skew", "conventional")])
+        for run in data["runs"]:
+            self.assertEqual(run["lost"], 0)
+            busy = 200 if run["shape"] == "flat" else 4451
+            samples = run["samples"]
+            self.assertEqual([(s["mode"], s["roots"]) for s in samples],
+                             [("rebuild", 100000)] + [("busy", busy)] * 3)
+            self.assertEqual(set(run["operations"]), {"rebuild", "busy"})
+            for sample, window in zip(samples, run["windows"], strict=True):
+                self.assertGreater(sample["allocated"], 0)
+                self.assertGreater(window, 0)
+            for mode, groups in run["operations"].items():
+                windows = [w for s, w in zip(samples, run["windows"], strict=True) if s["mode"] == mode]
+                self.check_allocation_groups(groups, windows)
 
     def test_direct_projection(self):
         """Compare identical reads and v3 storage under the pinned direct projection change."""
@@ -802,6 +831,7 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
                  comparison)
+        archived = HISTORY["scaleProfiler"]["inputs"] | archived
         self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
         self.check_allocation_windows(traced, grouped=grouped, grouped_baseline=grouped_baseline)
 
@@ -835,6 +865,16 @@ class TwelveInputTests(unittest.TestCase):
                         counts = tuple(sample[key] for key in ("selects", "rows", "finds", "returned"))
                         self.assertEqual(counts, reads.setdefault(sample["mode"], counts))
 
+    def check_allocation_groups(self, groups, windows):
+        """Require disjoint attribution and bounded lists of sampled sites and types."""
+        self.assertEqual(len({g["group"] for g in groups}), len(groups))
+        self.assertEqual(sum(g["bytes"] for g in groups), sum(windows))
+        for group in groups:
+            self.assertGreater(group["ticks"], 0)
+            for field in ("sites", "types"):
+                self.assertTrue(group[field])
+                self.assertLessEqual(sum(item["bytes"] for item in group[field]), group["bytes"])
+
     def check_allocation_windows(self, data, *, grouped, grouped_baseline=False):
         """Check all marked rebuild windows and the expected storage layout of each SDK arm."""
         order = ["Conventional", "parent", "candidate"]
@@ -844,14 +884,7 @@ class TwelveInputTests(unittest.TestCase):
             for field in ("allocated", "windows"):
                 self.assertEqual(len(run[field]), 10)
                 self.assertGreater(min(run[field]), 0)
-            groups = run["groups"]
-            self.assertEqual(len({g["group"] for g in groups}), len(groups))
-            self.assertEqual(sum(g["bytes"] for g in groups), sum(run["windows"]))
-            for group in groups:
-                self.assertGreater(group["ticks"], 0)
-                for field in ("sites", "types"):
-                    self.assertTrue(group[field])
-                    self.assertLessEqual(sum(item["bytes"] for item in group[field]), group["bytes"])
+            self.check_allocation_groups(run["groups"], run["windows"])
             if run["arm"] == "Conventional":
                 self.assertIsNone(run["storage"])
             else:
@@ -1269,6 +1302,7 @@ class TwelveInputTests(unittest.TestCase):
                   "ordered-comparison.json")
         paths = (*shared, "allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj")
         inputs = {p: sha(CASE / p) for p in paths}
+        inputs.update(HISTORY["scaleProfiler"]["inputs"])
         inputs["allocations.py"] = HISTORY["preOwnersProfiler"]["sha256"]
         self.assertEqual(traced["inputs"], inputs)
         self.check_allocation_windows(traced, grouped=True)
