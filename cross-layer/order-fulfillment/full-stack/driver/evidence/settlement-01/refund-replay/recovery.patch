@@ -1,0 +1,35 @@
+--- a/src/Fulfillment.Application/SettlementStorage.cs
++++ b/src/Fulfillment.Application/SettlementStorage.cs
+@@ -43,6 +43,16 @@
+                     REFERENCES public.cohesive_payment_authorizations(partition_key, order_id),
+                 CHECK (refund_reference = '' OR (refund_requested AND capture_reference <> ''))
+             );
++            ALTER TABLE public.cohesive_payment_settlements
++                ADD COLUMN IF NOT EXISTS delivery_key text,
++                ADD COLUMN IF NOT EXISTS delivery_attempts integer NOT NULL DEFAULT 0;
++
++            -- A previous worker may have committed at the processor before losing its reply.
++            -- Carry its original key across the upgrade, even if the new selector is wrong.
++            UPDATE public.cohesive_payment_settlements
++            SET delivery_key = CASE WHEN capture_reference = '' THEN capture_key ELSE refund_key END
++            WHERE delivery_key IS NULL AND (capture_reference = '' OR (refund_requested AND refund_reference = ''));
++
+             CREATE INDEX IF NOT EXISTS cohesive_payment_settlements_pending
+                 ON public.cohesive_payment_settlements (next_attempt, order_id)
+                 WHERE capture_reference = '' OR (refund_requested AND refund_reference = '');
+--- a/src/Fulfillment.Application/PaymentSettlement.cs
++++ b/src/Fulfillment.Application/PaymentSettlement.cs
+@@ -46,10 +46,10 @@
+     }
+ }
+
+-internal sealed record CapturePayment(string AuthorizationReference);
+-internal sealed record RefundPayment(string CaptureReference);
++public sealed record CapturePayment(string AuthorizationReference);
++public sealed record RefundPayment(string CaptureReference);
+
+-internal sealed class PaymentSettlementProcessor : IntegrationModel<CapturePayment>
++public sealed class PaymentSettlementProcessor : IntegrationModel<CapturePayment>
+ {
+     public RequestHandle<CapturePayment, SettlementReceipt> Capture { get; }
+     public RequestHandle<RefundPayment, SettlementReceipt> Refund { get; }

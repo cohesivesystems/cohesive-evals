@@ -22,19 +22,4 @@ The [results](dispatch.json) cover two separate restores. The old build admits b
 
 ## Reproduce
 
-After [reconstructing the atomic copy](README.md#reproduce), use the same shell and run each restore separately.
-
-```sh
-cp -R "$trial/atomic" "$trial/dispatch"
-patch_file=$(realpath "$replay/refund-replay/dispatch.patch")
-(cd "$trial/dispatch" && git apply --no-index "$patch_file")
-cp -R "$trial/atomic" "$trial/upgrade"
-cp -R "$trial/dispatch" "$trial/upgrade/replacement"
-input="$replay/settlement/cohesive-mcp/input"
-for point in capture refund; do
-    python3.13 "$d/warehouse_grade.py" settlement "$trial/upgrade" "$input" \
-        "$trial/$point.json" --migration-arg=--migrate-only --settlement-upgrade-after "$point"
-done
-```
-
-For the control, change only `refund.ExecuteAsync(row.Key,` to `refund.ExecuteAsync(row.Key + "-new",` in the replacement’s `PaymentSettlementWorker.cs` and repeat the refund cut. Require `recovered-retry-ledger` with two refunds of the same capture. For the ordinary checks, grade `$trial/dispatch` directly with the MCP input and the original migration argument.
+After [preparing the replay](README.md#reproduce), run `python3.13 "$d/refund_replay.py" "$trial" --target dispatch`. The driver restores each predecessor separately at both lost replies.

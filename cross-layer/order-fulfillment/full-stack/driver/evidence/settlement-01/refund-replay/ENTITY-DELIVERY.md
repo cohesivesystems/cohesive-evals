@@ -31,34 +31,4 @@ The new application also matched the two-crash run, 64 seeded HTTP replays, the 
 
 ## Reproduce
 
-Start with the [dispatch reconstruction](DISPATCH.md#reproduce). Use the same shell and download the [SDK prerelease](https://github.com/cohesivesystems/cohesive/releases/tag/eval-delivery-5ab746ae). The patch adds the adapter reference before the existing upgrade helper changes the package pins and regenerates both locks offline.
-
-```sh
-gh release download eval-delivery-5ab746ae -R cohesivesystems/cohesive -D "$trial/delivery-feed"
-python3.13 - "$trial" "$replay/refund-replay" <<'PY'
-"""Apply only the delivery change to a copy and verify the SDK before preparing the upgrade."""
-from pathlib import Path
-from shutil import copytree
-import sys
-from sdk_release import upgrade
-from warehouse_replay import apply
-
-trial, evidence = map(Path, sys.argv[1:])
-app = copytree(trial / "dispatch", trial / "entity")
-apply(app, evidence / "entity-delivery.patch")
-upgrade(app, trial / "delivery-feed", "40ce9a2d",
-        "c1861f76846747bdffcaa9940bfbf1b80201a26a104be3fd10b2a905e2262e02", include_tests=True)
-old = copytree(trial / "dispatch", trial / "delivery-upgrade")
-copytree(app, old / "replacement")
-PY
-for point in capture refund; do
-    python3.13 "$d/warehouse_grade.py" settlement "$trial/delivery-upgrade" "$input" \
-        "$trial/delivery-$point.json" --migration-arg=--migrate-only --settlement-upgrade-after "$point"
-done
-```
-
-Repeat with a fresh upgrade directory copied from `$trial/atomic` and the same `$trial/entity` replacement to test the direct upgrade. Use separate result paths.
-
-For the control from `$trial/dispatch`, change only `key: s => s.RefundKey` to `key: s => s.CaptureKey` in the replacement's `PaymentSettlementWorker.cs` and repeat the refund cut. The processor scopes keys by operation. Require a behavioral failure at `recovered-retry-ledger` with two refunds for one capture. A setup failure is inconclusive.
-
-For the ordinary [settlement checks](README.md#reproduce), use `$trial/entity`, the MCP input and SDK `0.1.0-eval.5ab746ae`. Restore each fixture separately.
+After [preparing the replay](README.md#reproduce), run `python3.13 "$d/refund_replay.py" "$trial" --target entity`. The driver restores each predecessor separately at both lost replies.

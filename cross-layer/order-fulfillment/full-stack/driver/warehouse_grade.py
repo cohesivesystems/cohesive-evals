@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
-from functools import partial
+from enum import StrEnum
 import json
 from pathlib import Path
 import subprocess
@@ -20,13 +20,66 @@ STAGES = ("historical", "search-cutover", "reassignment")
 INTEGRATIONS = ("partner-reservation", "payment")
 
 
-def scenario(stage, commit_fault, fuzz, decline_fault, *, pending_retry=False, upgrade_after=None):
+class SettlementMode(StrEnum):
+    """One crash schedule. Both upgrade schedules include a third crash during pending retries."""
+
+    STANDARD = "two-crash"
+    PENDING = "pending"
+    CAPTURE = "upgrade-capture"
+    REFUND = "upgrade-refund"
+
+    @property
+    def pending(self):
+        """Whether staff retry during a lost refund reply."""
+        return self is not SettlementMode.STANDARD
+
+    @property
+    def upgrade_after(self):
+        """Return the committed operation before replacement, or None for a single build."""
+        return {self.CAPTURE: "capture", self.REFUND: "refund"}.get(self)
+
+
+REPLACEMENT = Path("replacement") / PROJECT
+
+
+def install_replacement(host, migration):
+    """Install the staged build while stopped, then run its declared, repeatable migration."""
+    command(host, "mv", f"{PROJECT}/bin", "original-bin")
+    command(host, "mv", str(REPLACEMENT / "bin"), f"{PROJECT}/bin")
+    if migration:
+        command(host, "dotnet", DLL, *migration)
+
+
+def settlement_check(exercise, args, host, inventory, processor):
+    """Record private processor attempts independently of deduplicated effects, including failed runs."""
+    samples = {}
+
+    def sample(label):
+        """Count calls without retaining provider keys or receipt values."""
+        calls = ledger(processor, attempts=True)
+        samples[label] = {f"{method} {op}": calls.count([method, op])
+                          for method in ("GET", "POST") for op in ("captures", "refunds")}
+
+    def replace():
+        """Measure attempts on the old build before migrating the same stores."""
+        sample("beforeUpgrade")
+        install_replacement(host, args.migration_arg)
+
+    try:
+        if args.fuzz:
+            return exercise(host, inventory, processor)
+        return exercise(host, inventory, processor, mode=args.settlement_mode, replace=replace)
+    finally:
+        sample("total")
+        samples["committed"] = len(ledger(processor, movements=True))
+        args.output.with_suffix(".attempts.json").write_text(json.dumps(samples, indent=2) + "\n")
+
+
+def scenario(stage, commit_fault, fuzz, decline_fault):
     """Load one existing oracle per process. The historical and search graders both use the module name verify."""
     sys.path.insert(0, str(ROOT / stage))
     if stage == "settlement":
         from verify_settlement import exercise, fuzz as replay
-        if pending_retry or upgrade_after:
-            return partial(exercise, pending_retry=True, upgrade_after=upgrade_after)
         return replay if fuzz else exercise
     if stage == "partner-reservation":
         if fuzz:
@@ -94,15 +147,14 @@ def verify_handoff(host, output, result, documents, items):
 
 def grade(args):
     """Apply the declared migration to the input fixture, never the author's private test database."""
-    exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault,
-                        pending_retry=args.pending_refund_retry, upgrade_after=args.settlement_upgrade_after)
+    exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault)
     from qualify import sql
 
     seed = read_json(args.archive / "checkpoint.json")
     with compiled_host(args.work.resolve(), image=seed["authorImage"], environment=POSTGRES_ENV) as (host, build):
-        if not build.returncode and args.settlement_upgrade_after:
+        if not build.returncode and args.settlement_mode.upgrade_after:
             # The predecessor migrates and starts. Build the replacement before the first fault.
-            build = command(host, "dotnet", "build", f"replacement/{PROJECT}", "-m:1",
+            build = command(host, "dotnet", "build", str(REPLACEMENT), "-m:1",
                             "-p:RestoreLockedMode=true", check=False)
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
@@ -136,7 +188,7 @@ def grade(args):
                 payments = checked(args.archive / "payment-ledger.json", seed["paymentSha256"])
                 inventory = stack.enter_context(vendor(host, initial=reservations))
                 processor = stack.enter_context(vendor(host, initial=payments, payment=True, settlement=True))
-                result = exercise(host, inventory, processor)
+                result = settlement_check(exercise, args, host, inventory, processor)
             elif args.stage == "payment":
                 book = args.archive / "provider-ledger.json"
                 verify_reservation(args.archive, seed, seed["priorPartner"])
@@ -173,13 +225,12 @@ def main():
     parser.add_argument("--commit-fault", action="store_true", help="Supplementary import rollback and retry check")
     parser.add_argument("--fuzz", action="store_true", help="Separate deterministic provider workload")
     parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
-    parser.add_argument("--pending-refund-retry", action="store_true",
-                        help="Repeat a refund during a lost reply, then kill the app a third time")
-    parser.add_argument("--settlement-upgrade-after", choices=("capture", "refund"),
-                        help="Switch to the app staged under replacement/ after losing this reply. Includes pending retries.")
+    parser.add_argument("--settlement-mode", type=SettlementMode, choices=list(SettlementMode),
+                        help="Upgrade modes switch to replacement/ and include pending retries and a third crash")
     args = parser.parse_args()
-    if (args.pending_refund_retry or args.settlement_upgrade_after) and (args.stage != "settlement" or args.fuzz):
-        parser.error("Pending refund retries require a separate settlement restore")
+    if args.settlement_mode and (args.stage != "settlement" or args.fuzz):
+        parser.error("A settlement crash schedule requires a separate settlement restore")
+    args.settlement_mode = args.settlement_mode or SettlementMode.STANDARD
     if args.decline_fault and (args.stage != "payment" or args.fuzz):
         parser.error("Loss of a decline requires its own payment restore")
     if args.fuzz and (args.carry or args.stage not in INTEGRATIONS + ("settlement",)):

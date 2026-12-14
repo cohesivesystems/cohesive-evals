@@ -6,13 +6,44 @@ import unittest
 from unittest.mock import patch
 
 from cohesive_evals.evidence import dump, sha
-from sdk_release import upgrade
-from warehouse_grade import verify_reservation
+from sdk_release import relock, upgrade
+from warehouse_grade import SettlementMode, main, verify_reservation
 from warehouse_replay import check_control, check_provider_upgrade, check_stores, publication_checks, wire_grade
 
 
 class StoreTests(unittest.TestCase):
     """Ensure a plausible application grade cannot conceal swapped physical inputs."""
+
+    def test_restore_failure_restores_lock_permissions(self):
+        """Run the actual permission change, failing only the container invocation."""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            lock = root / "packages.lock.json"
+            lock.touch()
+            lock.chmod(0o440)
+
+            def failed_restore(*args, **kwargs):
+                """Require a writable export before simulating a failed restore."""
+                self.assertEqual(0o666, lock.stat().st_mode & 0o777)
+                raise OSError("No container")
+
+            with patch("sdk_release.subprocess.run", side_effect=failed_restore):
+                with self.assertRaisesRegex(OSError, "No container"):
+                    relock(root, ".")
+            self.assertEqual(0o440, lock.stat().st_mode & 0o777)
+
+    def test_settlement_modes_and_incompatible_faults(self):
+        """Only explicit upgrades stage a replacement. Other stages cannot change settlement schedules."""
+        self.assertEqual([(False, None), (True, None), (True, "capture"), (True, "refund")],
+                         [(mode.pending, mode.upgrade_after) for mode in SettlementMode])
+        for stage, options in (("payment", ["--settlement-mode", "pending"]),
+                               ("settlement", ["--settlement-mode", "upgrade-refund", "--fuzz"]),
+                               ("settlement", ["--commit-fault"]), ("settlement", ["--decline-fault"])):
+            with self.subTest(stage=stage, options=options), patch("sys.stderr"), patch(
+                    "sys.argv", ["warehouse_grade", stage, "work", "input", "output", *options]):
+                with self.assertRaises(SystemExit) as error:
+                    main()
+                self.assertEqual(2, error.exception.code)
 
     def test_submitted_test_upgrade_is_opt_in(self):
         """Default upgrades preserve test pins. An integrated replay relocks both projects in order."""

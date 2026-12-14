@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.extend([str(ROOT / "payment"), str(ROOT / "partner-reservation")])
 from processor import SCHEMA, authorize
 from audit import verify_decisions
-from settlement_processor import MOVES, transfer
+from settlement_processor import MOVES, record_attempt, transfer
 
 
 class ProcessorTests(unittest.TestCase):
@@ -20,6 +20,14 @@ class ProcessorTests(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.executescript(SCHEMA + MOVES)
         _, self.approval, _ = authorize(self.db, "a", "order", 1200, "USD")
+
+    def test_attempts_count_duplicates_independently_of_movements(self):
+        """A blocked retry and a deduplicated POST both count without creating money movements."""
+        for armed in ("captures", "captures", None):
+            record_attempt(self.db, "POST", "captures")
+            transfer(self.db, "captures", "same", self.approval, armed)
+        self.assertEqual([("POST", "captures")] * 3, self.db.execute("SELECT * FROM attempts").fetchall())
+        self.assertEqual((1,), self.db.execute("SELECT count(*) FROM movements").fetchone())
 
     def test_two_ambiguous_commits(self):
         """Block replay after each commit, then recover the exact receipt using the old key."""

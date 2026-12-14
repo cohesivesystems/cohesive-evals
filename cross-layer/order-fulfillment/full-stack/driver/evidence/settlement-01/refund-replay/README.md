@@ -8,6 +8,8 @@ See the [entity-backed delivery replay](ENTITY-DELIVERY.md) for upgrades from bo
 
 [Portable request effects](EFFECTS.md) reuse the receipt guard for offline inspection and work selection. The report includes the six upgrade results and a submitted test that missed its deadline once.
 
+[Pinned delivery claims](RECOVERY.md) separate processor requests from committed movements and compare changing the key before and after the SDK fix.
+
 ## Results
 
 The [recorded results](results.json) show one capture and one linked refund after 20 concurrent submissions in five groups, four of them during the refund outage. The conventional, Cohesive and Cohesive + MCP applications all recovered. So did the separate [atomic admission replay](../atomic-replay/README.md). Its transaction covers local admission. The existing worker still resolves the processor receipt asynchronously.
@@ -24,51 +26,15 @@ In a disposable conventional copy, the [one-line defect](rotate-key.patch) repla
 
 ## Reproduce
 
-Follow the [settlement rebuild](../../../../settlement/README.md#reproduce) through the frozen submissions. Use its environment and run one restore at a time. The [release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-integrated-40ce9a2d) contains 34 packages. Each application uses only its existing package set.
+Follow the [settlement rebuild](../../../../settlement/README.md#reproduce) through the frozen submissions. Retain its environment and run serially with Docker, .NET and GitHub release access.
 
 ```sh
 trial=$(mktemp -d)
-replay="$d/evidence/settlement-01"
-gh release download eval-integrated-40ce9a2d -R cohesivesystems/cohesive -D "$trial/feed"
-python3.13 - "$output" "$trial" "$replay" <<'PY'
-"""Upgrade copies of the native applications and keep the atomic change separate."""
-from pathlib import Path
-from shutil import copytree
-import sys
-from sdk_release import upgrade
-from warehouse_replay import apply
-
-frozen, trial, replay = (Path(arg).resolve() for arg in sys.argv[1:])
-manifest = "79b06dc4b2015079e9893b4e4f172ae677d3f31050ea5d525faf9a99d4bc48c9"
-for arm in ("conventional", "cohesive", "cohesive-mcp"):
-    app = copytree(frozen / arm, trial / arm)
-    if arm != "conventional":
-        upgrade(app, trial / "feed", "b096bceb", manifest, include_tests=True)
-apply(copytree(trial / "cohesive-mcp", trial / "atomic"), replay / "atomic-replay/admission.patch")
-apply(copytree(trial / "conventional", trial / "control"), replay / "refund-replay/rotate-key.patch")
-PY
+python3.13 "$d/refund_replay.py" "$trial" --prepare "$output"
+python3.13 "$d/refund_replay.py" "$trial" --pending
+python3.13 "$d/refund_replay.py" "$trial" --target recovery --controls
 ```
 
-Run the [original grades](../../../../settlement/README.md#reproduce) on the copies. Use `$trial` for the application root. For the third crash, run the following from the same shell.
+The [driver](../../../refund_replay.py) verifies release manifests, applies each patch and relocks both projects in fresh copies. Each target runs against every earlier worker at both crash points. Use `--target dispatch`, `--target entity` or `--target effects` for the historical matrices. The revised grader runs the replacement's declared migration before startup. Older archived runs switched binaries against an already compatible schema.
 
-```sh
-python3.13 - "$trial" "$d" <<'PY'
-"""Run one independent restore per variant, reusing its own migration arguments."""
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-trial, driver = map(Path, sys.argv[1:])
-parents = {"atomic": "cohesive-mcp", "control": "conventional"}
-for name in ("conventional", "cohesive", "cohesive-mcp", "atomic", "control"):
-    case = driver / "evidence/settlement-01/settlement" / parents.get(name, name)
-    migration = json.loads((case / "session/migration-args.json").read_text())
-    result = trial / f"{name}.json"
-    subprocess.run([sys.executable, driver / "warehouse_grade.py", "settlement", trial / name,
-                    case / "input", result, *migration, "--pending-refund-retry"], check=True)
-    print(name, result.read_text())
-PY
-```
-
-The control must fail at the named ledger check with a second refund for the same capture. A build or setup result is inconclusive. Use version `0.1.0-eval.40ce9a2d` for the [simulation](../../../../settlement/SettlementSimulation.cs) and the atomic application for the [authorization matrix](../atomic-replay/README.md#run-the-authorization-matrix).
+Each grade has a sibling `.attempts.json` with the processor's calls before the swap and in total. A movement is a committed effect. A retry that the processor deduplicates still counts as a POST. A setup or build error cannot qualify a control.
