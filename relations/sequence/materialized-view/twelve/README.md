@@ -2,6 +2,20 @@
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+## SDK comparison baseline
+
+Use [#741 at 67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) for new PostgreSQL performance comparisons on this workload. Pass the revision explicitly so later commits on an experimental branch retain the same comparison point.
+
+```sh
+python3.13 twelve/compare.py "$output" "$sdk" "$candidate" --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb
+```
+
+Run from the materialized-view directory with a fresh output path and a trusted SDK checkout containing both commits. The [frozen authoring task](task.md) retains its original packages.
+
+- [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
+- [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
+- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. Compare diagnostic counts separately from end-to-end timing.
+
 ## Graph and contract
 
 | Path from Load | PostgreSQL inputs | MongoDB inputs | Result |

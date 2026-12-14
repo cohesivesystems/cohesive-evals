@@ -135,6 +135,8 @@ class TwelveInputTests(unittest.TestCase):
         scan = series["scan-comparison"]
         # Only the recovery example changed after the batching run.
         self.assertEqual(scan["parent"], "ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6")
+        # Pin #741 independently of the reports that use it as their comparison base.
+        self.assertEqual(scan["candidate"], "67f325e72d4f7d510d8beb7eab20042f6b0175bb")
         self.assertEqual(scan, series["scan-overlap"])
         for name in ("joins-comparison", "joins-review", "fresh-comparison"):
             self.assertEqual(scan["candidate"], series[name]["parent"])
