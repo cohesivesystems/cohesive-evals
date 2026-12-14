@@ -93,6 +93,16 @@ class DeliveryRepeatTests(unittest.TestCase):
                 dict(actions=[], inputGrowth=1)]
         self.assertEqual(dict(lookup=2, mixed=5, noAction=1), input_growth(rows))
 
+    def test_capability_list_is_the_only_guide_edit(self):
+        """Reject a targeted instruction or reordered topics, even if the example still builds."""
+        from discovery_pair import index_excerpt, with_capabilities
+        old = "# Offline checks with Cohesive\nExample"
+        indexed = with_capabilities(old, "a first\nb second")
+        self.assertEqual("- a first\n- b second", index_excerpt(indexed, old))
+        for invalid in (old, "Use b.\n" + indexed, indexed.replace("- a ", "- z ")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                index_excerpt(invalid, old)
+
     def test_cli_arms_share_the_same_parent_and_task(self):
         """Only the MCP refresh instructions and condition name may differ in the packet."""
         from discovery_pair import PARENT, dispatch_for

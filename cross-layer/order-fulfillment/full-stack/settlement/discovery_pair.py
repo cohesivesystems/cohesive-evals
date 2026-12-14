@@ -11,6 +11,7 @@ from author_session import record, tool_digest
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import GUIDE, check, render_guide, with_capabilities
 from discovery_report import guide_reads
+from grade_release import command, compiled_host
 from participant import files
 from transcripts import intervals
 from warehouse_replay import apply
@@ -81,9 +82,9 @@ def prepare(source, destination, feed, *, pair=PAIR):
         # Use the verified tool's complete output. Never select topics using participant requirements.
         catalog = subprocess.run(["dotnet", cli / "Cohesive.Sdk.Cli.dll", "capabilities"],
                                  text=True, stdout=subprocess.PIPE, check=True).stdout
-        if with_capabilities(guide, catalog) != (pair / GUIDE.name).read_text():
+        guide = with_capabilities(guide, catalog)
+        if guide != (pair / GUIDE.name).read_text():
             raise ValueError("The published index differs from the archived starter")
-        guide = (pair / GUIDE.name).read_text()
     stage = destination / "stage"
     stage.mkdir()
     shutil.copyfile(ROOT / "settlement/task.md", stage / "task.md")
@@ -129,6 +130,24 @@ def reconstruct(parents, packages, delivery, tools, destination, *, pair=PAIR):
         control = destination / "without-refund" / arm
         shutil.copytree(application, control)
         apply(control, frozen / "control/without-refund-delivery.patch")
+    if pair == INDEXED:
+        check_registration(destination / "submitted" / PARENT)
+
+
+def check_registration(work):
+    """Check the frozen receipt transitions in a disposable container without changing the submission."""
+    probe = INDEXED / "compatibility"
+    image = read_json(INDEXED / PARENT / "dispatch.json")["authorImage"]
+    project = "tests/Fulfillment.Tests"
+    with compiled_host(work, image=image) as (host, build):
+        build.check_returncode()
+        # The application stays unchanged. Only the isolated test entry point is replaced.
+        command(host, "sh", "-ec", 'printf "%s" "$1" > tests/Fulfillment.Tests/Program.cs',
+                "sh", (probe / "Program.cs").read_text())
+        command(host, "dotnet", "restore", project, "--locked-mode")
+        result = command(host, "dotnet", "run", "--project", project, "--no-restore")
+        if result.stdout != (probe / "output.txt").read_text():
+            raise ValueError(f"Receipt registration evidence changed: {result.stdout}")
 
 
 def input_growth(rows):
@@ -153,6 +172,19 @@ def check_control(result, attempts):
     return result["assertion"]
 
 
+def index_excerpt(guide, original):
+    """Reject additional edits and require the full published list in one completed read."""
+    heading = "## SDK capabilities"
+    _, marker, after = guide.partition(heading + "\n\n")
+    if not marker:
+        raise ValueError("Missing SDK index")
+    block = after.partition("\n\n")[0]
+    cards = "\n".join(line.removeprefix("- ") for line in block.splitlines())
+    if with_capabilities(original, cards) != guide:
+        raise ValueError("Only the alphabetized capability list may change")
+    return block
+
+
 def audit_pair(*, pair=PAIR):
     """Validate both arms against a single parent before replaying transcripts and checking grades."""
     parent = read_json(REPEAT / PARENT / "dispatch.json")
@@ -161,6 +193,9 @@ def audit_pair(*, pair=PAIR):
     hashes = read_json(RELEASE)
     source = dict(parent["source"])
     source[GUIDE.name] = sha(pair / GUIDE.name)
+    excerpt = None
+    if pair == INDEXED:
+        excerpt = index_excerpt((pair / GUIDE.name).read_text(), (PAIR / GUIDE.name).read_text())
     results = []
     for arm in ARMS:
         run = pair / arm
@@ -178,9 +213,21 @@ def audit_pair(*, pair=PAIR):
         result = grades(arm, run, PARENT, pending_required=True)
         trace = run / "events.jsonl.gz"
         result["guideReadLines"] = list(guide_reads(trace))
-        result["inputGrowth"] = input_growth(intervals(list(trace_events(trace)), {}))
-        if sum(result["inputGrowth"].values()) + result["output"] != result["charged"]:
-            raise ValueError(f"Growth attribution does not reconcile for {arm}")
+        if excerpt is not None:
+            # Verify the sole intervention against the frozen counterpart, including its original packet.
+            baseline = read_json(PAIR / arm / "dispatch.json")
+            baseline["source"][GUIDE.name] = source[GUIDE.name]
+            if actual != baseline:
+                raise ValueError(f"Indexed run differs from the paired starter for {arm}")
+            # Keep the budget audit above and the raw meters, without another cost report.
+            for key in ("charged", "output", "seconds"):
+                del result[key]
+            result["indexReadLines"] = list(guide_reads(trace, required=excerpt))
+            result["traceSha256"] = sha(trace)
+        else:
+            result["inputGrowth"] = input_growth(intervals(list(trace_events(trace)), {}))
+            if sum(result["inputGrowth"].values()) + result["output"] != result["charged"]:
+                raise ValueError(f"Growth attribution does not reconcile for {arm}")
         control = run / "control"
         result["withoutRefundDelivery"] = check_control(
             read_json(control / "pending.json"), read_json(control / "pending.attempts.json"))

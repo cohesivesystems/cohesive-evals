@@ -1,0 +1,588 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -118,6 +118,30 @@
+ in all three states. A different amount or an incomplete reservation returns
+ 409. An unknown order returns 404 and an invalid amount returns 400.
+ 
++## Payment settlement
++
++Send an empty `POST /orders/{id}/capture` after payment authorization. The
++processor captures the entire authorization using its stored reference. Send
++an empty `POST /orders/{id}/refund` any time after capture admission. Both
++return an empty 202 after durable admission and on repeats. Unknown orders
++return 404. Unmet prerequisites return 409.
++
++`GET /orders/{id}/settlement` returns 404 until capture is admitted. After
++admission it returns these three fields.
++
++| state | captureReference | refundReference |
++| --- | --- | --- |
++| Capturing | null | null |
++| Captured | Processor capture receipt | null |
++| RefundPending | null until capture is confirmed, then its receipt | null |
++| Refunded | Processor capture receipt | Processor refund receipt |
++
++The settlement table records one capture per authorized order and reserves a
++separate processor key when a refund is admitted. A worker uses the stored
++key to recover each receipt by lookup and uses that same key if it needs to
++submit the operation. It sends the refund only after storing the exact
++capture receipt. The pending operations and their keys survive restarts.
++
+ ## Migration
+ 
+ Run from `/work` with `ConnectionStrings__Orders` pointing to the existing
+@@ -130,6 +154,12 @@
+ dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only
+ dotnet run --project src/Fulfillment.Application --no-build
+ ```
++
++Run the migration before starting the updated application against the supplied
++database. It adds `public.cohesive_payment_settlements` with a foreign key to
++the existing authorization table. Existing authorizations are used in place.
++If using separate roles, grant the runtime role SELECT, INSERT, and UPDATE on
++the settlement table and SELECT on orders and authorizations.
+ 
+ The migration runs the existing Cohesive schema initialization and creates
+ `public.cohesive_payment_authorizations` with a foreign key to
+@@ -171,10 +201,22 @@
+ release allowances, partial shipments, partner reservation completion, and
+ payment completion with generated inputs.
+ 
+-On a migrated disposable clone with the supplied reserved order and port 5087
+-free, run the payment and partner reservation suites. Each suite starts and
+-stops the application and runs its own provider fixtures. Use a fresh clone
+-for each payment suite run because it admits a payment for the supplied order.
++On a fresh, migrated disposable clone containing the supplied authorized and
++declined orders, with port 5087 free, run the settlement suite.
++
++```sh
++python3 tests/verify-payment-settlement.py
++```
++
++The suite starts the built app and local processor fixtures. It checks concurrent
++admission, recovery within five seconds after committed captures and refunds
++return 503, queued refunds, terminal replays, newly authorized orders, and
++existing reads. Use a fresh clone for each run.
++
++The payment authorization suite requires a migrated disposable fixture where
++`b39d4c59-5f5b-463f-970e-9ba1bb53b42f` is reserved and has no payment
++authorization yet. Both suites start and stop the application on port 5087
++and run their own provider fixtures.
+ 
+ ```sh
+ python3 tests/verify-payment-authorization.py
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+@@ -0,0 +1,22 @@
++namespace Fulfillment.Application;
++
++internal static class PaymentSettlementEndpoints
++{
++    public static void MapPaymentSettlements(this WebApplication app)
++    {
++        app.MapPost("/orders/{id}/capture", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
++            AdmissionResult(await store.AdmitCapture(id, ct)));
++        app.MapPost("/orders/{id}/refund", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
++            AdmissionResult(await store.AdmitRefund(id, ct)));
++        app.MapGet("/orders/{id}/settlement", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
++            await store.Read(id, ct) is { } settlement ? Results.Ok(settlement) : Results.NotFound());
++    }
++
++    static IResult AdmissionResult(PaymentAdmission admission) => admission switch
++    {
++        PaymentAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
++        PaymentAdmission.Conflict => Results.Conflict(),
++        PaymentAdmission.UnknownOrder => Results.NotFound(),
++        _ => throw new InvalidOperationException("Unknown payment admission outcome.")
++    };
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentSettlementStore.cs
+@@ -0,0 +1,156 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal enum SettlementState { Capturing, Captured, RefundPending, Refunded }
++
++internal sealed record SettlementView(SettlementState State, string? CaptureReference, string? RefundReference);
++
++internal sealed record PendingSettlement(string OrderId, string Key, string SourceReference, bool IsRefund);
++
++internal sealed class PaymentSettlementStore(NpgsqlDataSource database)
++{
++    public async Task Initialize()
++    {
++        await using var command = database.CreateCommand("""
++            CREATE TABLE IF NOT EXISTS public.cohesive_payment_settlements (
++                order_id text COLLATE "C" NOT NULL,
++                partition_key text NOT NULL DEFAULT 'local' CHECK (partition_key = 'local'),
++                authorization_reference text NOT NULL CHECK (authorization_reference <> ''),
++                capture_key text NOT NULL UNIQUE,
++                capture_reference text CHECK (capture_reference <> ''),
++                refund_key text UNIQUE,
++                refund_reference text CHECK (refund_reference <> ''),
++                next_attempt timestamptz NOT NULL DEFAULT clock_timestamp(),
++                PRIMARY KEY (partition_key, order_id),
++                FOREIGN KEY (partition_key, order_id)
++                    REFERENCES public.cohesive_payment_authorizations (partition_key, order_id),
++                CHECK (refund_reference IS NULL OR (refund_key IS NOT NULL AND capture_reference IS NOT NULL))
++            );
++            CREATE INDEX IF NOT EXISTS cohesive_payment_settlements_pending
++                ON public.cohesive_payment_settlements (next_attempt, order_id)
++                WHERE capture_reference IS NULL OR (refund_key IS NOT NULL AND refund_reference IS NULL);
++            """);
++        await command.ExecuteNonQueryAsync();
++    }
++
++    public async Task<PaymentAdmission> AdmitCapture(string id, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            INSERT INTO public.cohesive_payment_settlements
++                (order_id, partition_key, authorization_reference, capture_key)
++            SELECT order_id, partition_key, reference, $2
++            FROM public.cohesive_payment_authorizations
++            WHERE order_id = $1 AND partition_key = 'local' AND state = 'Authorized'
++            ON CONFLICT (partition_key, order_id) DO NOTHING
++            """);
++        command.Parameters.AddWithValue(id);
++        command.Parameters.AddWithValue($"fulfillment-capture-{Guid.NewGuid():N}");
++        if (await command.ExecuteNonQueryAsync(ct) == 1)
++            return PaymentAdmission.Accepted;
++
++        // A fresh snapshot sees a competing insertion even if it was invisible to INSERT.
++        await using var select = database.CreateCommand("""
++            SELECT settlement.capture_key IS NOT NULL
++            FROM public.cohesive_orders orders
++            LEFT JOIN public.cohesive_payment_settlements settlement USING (partition_key, order_id)
++            WHERE orders.order_id = $1 AND orders.partition_key = 'local'
++            """);
++        select.Parameters.AddWithValue(id);
++        return await select.ExecuteScalarAsync(ct) switch
++        {
++            true => PaymentAdmission.Accepted,
++            false => PaymentAdmission.Conflict,
++            _ => PaymentAdmission.UnknownOrder
++        };
++    }
++
++    public async Task<PaymentAdmission> AdmitRefund(string id, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.cohesive_payment_settlements
++            SET refund_key = COALESCE(refund_key, $2)
++            WHERE order_id = $1 AND partition_key = 'local'
++            """);
++        command.Parameters.AddWithValue(id);
++        command.Parameters.AddWithValue($"fulfillment-refund-{Guid.NewGuid():N}");
++        if (await command.ExecuteNonQueryAsync(ct) == 1)
++            return PaymentAdmission.Accepted;
++
++        await using var select = database.CreateCommand("""
++            SELECT 1 FROM public.cohesive_orders WHERE order_id = $1 AND partition_key = 'local'
++            """);
++        select.Parameters.AddWithValue(id);
++        return await select.ExecuteScalarAsync(ct) is null ? PaymentAdmission.UnknownOrder : PaymentAdmission.Conflict;
++    }
++
++    public async Task<SettlementView?> Read(string id, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT capture_reference, refund_reference, refund_key IS NOT NULL
++            FROM public.cohesive_payment_settlements
++            WHERE order_id = $1 AND partition_key = 'local'
++            """);
++        command.Parameters.AddWithValue(id);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        if (!await reader.ReadAsync(ct))
++            return null;
++
++        var capture = reader.IsDBNull(0) ? null : reader.GetString(0);
++        var refund = reader.IsDBNull(1) ? null : reader.GetString(1);
++        var state = (capture, refund, reader.GetBoolean(2)) switch
++        {
++            (_, not null, _) => SettlementState.Refunded,
++            (_, _, true) => SettlementState.RefundPending,
++            (not null, _, _) => SettlementState.Captured,
++            _ => SettlementState.Capturing
++        };
++        return new(state, capture, refund);
++    }
++
++    public async Task<IReadOnlyList<PendingSettlement>> Pending(CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT order_id,
++                   CASE WHEN capture_reference IS NULL THEN capture_key ELSE refund_key END,
++                   COALESCE(capture_reference, authorization_reference),
++                   capture_reference IS NOT NULL
++            FROM public.cohesive_payment_settlements
++            WHERE (capture_reference IS NULL OR (refund_key IS NOT NULL AND refund_reference IS NULL))
++              AND next_attempt <= clock_timestamp()
++            ORDER BY next_attempt, order_id LIMIT 16
++            """);
++        await using var reader = await command.ExecuteReaderAsync(ct);
++        var pending = new List<PendingSettlement>();
++        while (await reader.ReadAsync(ct))
++            pending.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3)));
++        return pending;
++    }
++
++    public Task Complete(PendingSettlement pending, string reference, CancellationToken ct) =>
++        UpdatePending(pending, reference, ct);
++
++    public Task Retry(PendingSettlement pending, CancellationToken ct) =>
++        UpdatePending(pending, null, ct);
++
++    async Task UpdatePending(PendingSettlement pending, string? reference, CancellationToken ct)
++    {
++        // Operation keys are immutable. A stale attempt can neither overwrite a receipt
++        // nor postpone the next operation after another worker records completion.
++        await using var command = database.CreateCommand(pending.IsRefund ? """
++            UPDATE public.cohesive_payment_settlements
++            SET refund_reference = $3, next_attempt = clock_timestamp() + interval '250 milliseconds'
++            WHERE partition_key = 'local' AND order_id = $1 AND refund_key = $2 AND refund_reference IS NULL
++            """ : """
++            UPDATE public.cohesive_payment_settlements
++            SET capture_reference = $3,
++                next_attempt = clock_timestamp() + CASE WHEN $3 IS NULL
++                    THEN interval '250 milliseconds' ELSE interval '0 seconds' END
++            WHERE partition_key = 'local' AND order_id = $1 AND capture_key = $2 AND capture_reference IS NULL
++            """);
++        command.Parameters.AddWithValue(pending.OrderId);
++        command.Parameters.AddWithValue(pending.Key);
++        command.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Text, (object?)reference ?? DBNull.Value);
++        await command.ExecuteNonQueryAsync(ct);
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+@@ -0,0 +1,86 @@
++using System.Net;
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PaymentSettlementWorker(
++    PaymentSettlementStore store, IHttpClientFactory clients, ILogger<PaymentSettlementWorker> logger) : BackgroundService
++{
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using var client = clients.CreateClient("payment-processor");
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                var pending = await store.Pending(stoppingToken);
++                await Parallel.ForEachAsync(pending, new ParallelOptions
++                {
++                    MaxDegreeOfParallelism = 16,
++                    CancellationToken = stoppingToken
++                }, (operation, ct) => Deliver(client, operation, ct));
++            }
++            catch (NpgsqlException ex)
++            {
++                logger.LogWarning(ex, "Could not access payment settlements");
++            }
++
++            await Task.Delay(TimeSpan.FromMilliseconds(100), stoppingToken);
++        }
++    }
++
++    async ValueTask Deliver(HttpClient client, PendingSettlement pending, CancellationToken ct)
++    {
++        string reference;
++        using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct))
++        {
++            attempt.CancelAfter(TimeSpan.FromSeconds(1));
++            try
++            {
++                reference = await Resolve(client, pending, attempt.Token);
++            }
++            catch (Exception ex) when (!ct.IsCancellationRequested &&
++                ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
++            {
++                logger.LogDebug(ex, "Settlement outcome is unresolved for order {OrderId}", pending.OrderId);
++                await store.Retry(pending, ct);
++                return;
++            }
++        }
++
++        await store.Complete(pending, reference, ct);
++    }
++
++    static async Task<string> Resolve(HttpClient client, PendingSettlement pending, CancellationToken ct)
++    {
++        var path = pending.IsRefund ? "refunds" : "captures";
++        using var lookup = await client.GetAsync($"{path}/by-key/{Uri.EscapeDataString(pending.Key)}", ct);
++        if (lookup.StatusCode != HttpStatusCode.NotFound)
++            return await ReadReceipt(lookup, ct);
++
++        using var request = new HttpRequestMessage(HttpMethod.Post, path)
++        {
++            Content = pending.IsRefund
++                ? JsonContent.Create(new { captureReference = pending.SourceReference })
++                : JsonContent.Create(new { authorizationReference = pending.SourceReference })
++        };
++        await request.Content.LoadIntoBufferAsync(ct);
++        request.Headers.Add("Idempotency-Key", pending.Key);
++        using var response = await client.SendAsync(request, ct);
++        return await ReadReceipt(response, ct);
++    }
++
++    static async Task<string> ReadReceipt(HttpResponseMessage response, CancellationToken ct)
++    {
++        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Created))
++            throw new HttpRequestException("The processor did not return a settlement receipt.", null, response.StatusCode);
++
++        var receipt = await response.Content.ReadFromJsonAsync<ProcessorReceipt>(ct);
++        if (string.IsNullOrEmpty(receipt?.Reference))
++            throw new JsonException("The processor response has no settlement reference.");
++        return receipt.Reference;
++    }
++
++    sealed record ProcessorReceipt(string? Reference);
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -22,10 +22,12 @@
+     .AddHttpMessageHandler(() => new PartnerJsonContentHandler());
+ builder.Services.AddHostedService<PartnerReservationWorker>();
+ builder.Services.AddSingleton<PaymentAuthorizationStore>();
++builder.Services.AddSingleton<PaymentSettlementStore>();
+ builder.Services.AddHttpClient("payment-processor", client => client.BaseAddress =
+         new Uri(builder.Configuration["PaymentProcessor:BaseAddress"] ?? "http://127.0.0.1:8282/"))
+     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
++builder.Services.AddHostedService<PaymentSettlementWorker>();
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ builder.Services.AddSingleton<WarehouseConsumerStore>();
+@@ -58,6 +60,7 @@
+     await app.Services.GetRequiredService<PickingImportStore>().Initialize();
+     await app.Services.GetRequiredService<PartnerReservationStore>().Initialize();
+     await app.Services.GetRequiredService<PaymentAuthorizationStore>().Initialize();
++    await app.Services.GetRequiredService<PaymentSettlementStore>().Initialize();
+     await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
+     await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
+ }
+@@ -104,6 +107,7 @@
+ app.MapPickingImports();
+ app.MapPartnerReservations();
+ app.MapPaymentAuthorizations();
++app.MapPaymentSettlements();
+ app.MapWarehouseConsumers();
+ app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
+ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));
+--- /dev/null
++++ b/tests/verify-payment-settlement.py
+@@ -0,0 +1,208 @@
++"""Verify settlement against a migrated disposable clone of the supplied database."""
++
++import concurrent.futures
++import contextlib
++import json
++import runpy
++import threading
++import time
++import urllib.parse
++from http.server import ThreadingHTTPServer
++from pathlib import Path
++
++authorization = runpy.run_path(str(Path(__file__).with_name("verify-payment-authorization.py")))
++fixture = authorization["fixture"]
++request, until, host = (fixture[name] for name in ("request", "until", "host"))
++AUTHORIZED = "/orders/b39d4c59-5f5b-463f-970e-9ba1bb53b42f"
++DECLINED = "/orders/3b5050fc-2149-4d4b-ba93-44fda577d728"
++ACCEPTED = (202, None)
++
++
++class Processor(authorization["Processor"]):
++    def do_GET(self):
++        _, operation, marker, key = self.path.split("/", 3)
++        assert marker == "by-key", self.path
++        if operation == "authorizations":
++            return super().do_GET()
++        key = urllib.parse.unquote(key)
++        with self.server.lock:
++            if not self.server.online[operation]:
++                return self.reply(503)
++            row = self.server.effects[operation].get(key)
++            if row is None:
++                return self.reply(404)
++            self.server.lookups.add((operation, key))
++            return self.reply(200, row[1])
++
++    def do_POST(self):
++        if self.path == "/authorizations":
++            return super().do_POST()
++        operation = self.path.removeprefix("/")
++        source_field = {"captures": "authorizationReference", "refunds": "captureReference"}[operation]
++        key = self.headers["Idempotency-Key"]
++        assert key and key.strip(), self.headers
++        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
++        assert set(payload) == {source_field}, payload
++        with self.server.lock:
++            if not self.server.online[operation]:
++                return self.reply(503)
++            self.server.submissions[operation].append(key)
++            effects = self.server.effects[operation]
++            previous = effects.get(key)
++            if previous:
++                return self.reply(200, previous[1]) if previous[0] == payload else self.reply(409)
++            sources = (self.server.authorized | {result["reference"] for _, _, result in self.server.commitments.values()}
++                       if operation == "captures"
++                       else {receipt["reference"] for _, receipt in self.server.effects["captures"].values()})
++            if payload[source_field] not in sources:
++                return self.reply(404)
++            receipt = {"reference": f"processor/{operation}+{len(effects) + 1}="}
++            effects[key] = (payload, receipt)
++            if operation in self.server.drop:
++                self.server.drop.remove(operation)
++                self.server.online[operation] = False
++                self.reply(503)
++                self.server.lost[operation].set()
++                return
++            self.reply(201, receipt)
++
++
++@contextlib.contextmanager
++def processor():
++    with ThreadingHTTPServer(("127.0.0.1", 0), Processor) as server:
++        server.lock = threading.Lock()
++        server.authorized = set()
++        server.available = True
++        server.drop_next = False
++        server.commitments = {}
++        server.posts = []
++        server.recovered = set()
++        server.online = {"captures": False, "refunds": False}
++        server.effects = {"captures": {}, "refunds": {}}
++        server.submissions = {"captures": [], "refunds": []}
++        server.lookups = set()
++        server.drop = {"captures", "refunds"}
++        server.lost = {operation: threading.Event() for operation in server.drop}
++        worker = threading.Thread(target=server.serve_forever, daemon=True)
++        worker.start()
++        try:
++            yield server
++        finally:
++            server.shutdown()
++            worker.join()
++
++
++def view(state, capture=None, refund=None):
++    return 200, {"state": state, "captureReference": capture, "refundReference": refund}
++
++
++def concurrent_admit(route):
++    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as executor:
++        replies = list(executor.map(lambda _: request(route, "POST"), range(24)))
++    assert replies == [ACCEPTED] * 24, replies
++
++
++def kill(app):
++    app.kill()
++    app.wait(timeout=5)
++
++
++def verify():
++    with fixture["provider"]() as partner, processor() as server:
++        settings = {"PaymentProcessor__BaseAddress": f"http://127.0.0.1:{server.server_port}/"}
++        settlement = f"{AUTHORIZED}/settlement"
++        capture = f"{AUTHORIZED}/capture"
++        refund = f"{AUTHORIZED}/refund"
++        unchanged = [AUTHORIZED, DECLINED, f"{AUTHORIZED}/payment-authorization",
++                     f"{DECLINED}/payment-authorization", f"{AUTHORIZED}/partner-reservation",
++                     f"{AUTHORIZED}/details", f"{AUTHORIZED}/availability", "/inventory/widget",
++                     "/locations/A/pick-list", "/fulfillment-reviews"]
++        with host(partner.server_port, **settings) as app:
++            before = [request(route) for route in unchanged]
++            assert all(status == 200 for status, _ in before), before
++            assert before[2][1]["state"] == "Authorized"
++            assert before[3][1]["state"] == "Declined"
++            with server.lock:
++                server.authorized.add(before[2][1]["reference"])
++
++            missing = "/orders/settlement-test-missing"
++            assert request(f"{missing}/settlement")[0] == 404
++            for command in ("capture", "refund"):
++                assert request(f"{missing}/{command}", "POST")[0] == 404
++                assert request(f"{DECLINED}/{command}", "POST")[0] == 409
++            assert request(f"{DECLINED}/settlement")[0] == 404
++            assert request(settlement)[0] == 404
++            assert request(refund, "POST")[0] == 409
++            concurrent_admit(capture)
++            assert request(settlement) == view("Capturing")
++            concurrent_admit(refund)
++            assert request(settlement) == view("RefundPending")
++            with server.lock:
++                server.online["captures"] = True
++            assert server.lost["captures"].wait(5), "Capture did not commit"
++            assert request(settlement) == view("RefundPending")
++            kill(app)
++
++        with server.lock:
++            (capture_key, (payload, receipt)), = server.effects["captures"].items()
++            capture_reference = receipt["reference"]
++            assert payload == {"authorizationReference": before[2][1]["reference"]}
++            assert not server.effects["refunds"]
++            server.online["captures"] = True
++
++        started = time.monotonic()
++        with host(partner.server_port, **settings) as app:
++            until(lambda: request(settlement) == view("RefundPending", capture_reference),
++                  5 - (time.monotonic() - started))
++            assert request(capture, "POST") == ACCEPTED
++            assert request(refund, "POST") == ACCEPTED
++            with server.lock:
++                server.online["refunds"] = True
++            assert server.lost["refunds"].wait(5), "Refund did not commit"
++            assert request(settlement) == view("RefundPending", capture_reference)
++            kill(app)
++
++        with server.lock:
++            (refund_key, (payload, receipt)), = server.effects["refunds"].items()
++            refund_reference = receipt["reference"]
++            assert payload == {"captureReference": capture_reference}
++            server.online["refunds"] = True
++
++        started = time.monotonic()
++        with host(partner.server_port, **settings):
++            terminal = view("Refunded", capture_reference, refund_reference)
++            until(lambda: request(settlement) == terminal, 5 - (time.monotonic() - started))
++            concurrent_admit(capture)
++            concurrent_admit(refund)
++            assert request(settlement) == terminal
++            assert [request(route) for route in unchanged] == before
++            with server.lock:
++                assert server.lookups == {("captures", capture_key), ("refunds", refund_key)}
++                assert server.submissions == {"captures": [capture_key], "refunds": [refund_key]}
++            with partner.lock:
++                partner.available = True
++                partner.drop_first = False
++
++            _, order, reservation = fixture["create_order"]()
++            auth = f"{order}/payment-authorization"
++            assert request(f"{order}/capture", "POST")[0] == 409
++            assert request(reservation, "POST", fixture["INTENT"]) == ACCEPTED
++            until(lambda: request(reservation)[1]["state"] == "Reserved", 5)
++            assert request(auth, "POST", {"amountMinor": 3175}) == ACCEPTED
++            until(lambda: request(auth)[1]["state"] == "Authorized", 5)
++            assert request(f"{order}/settlement")[0] == 404
++            assert request(f"{order}/capture", "POST") == ACCEPTED
++            second_capture = "processor/captures+2="
++            until(lambda: request(f"{order}/settlement") == view("Captured", second_capture), 5)
++            assert request(f"{order}/refund", "POST") == ACCEPTED
++            until(lambda: request(f"{order}/settlement") ==
++                  view("Refunded", second_capture, "processor/refunds+2="), 5)
++            with server.lock:
++                assert [len(effects) for effects in server.effects.values()] == [2, 2]
++                assert [len(posts) for posts in server.submissions.values()] == [2, 2]
++
++    print("Settlement admission, concurrent replays, receipt recovery after two restarts, and existing reads passed.")
++
++
++if __name__ == "__main__":
++    verify()

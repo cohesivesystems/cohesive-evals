@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Passive capability index and delivery adoption](../driver/evidence/settlement-04/README.md)
+
 [Shared SDK discovery with and without MCP](../driver/evidence/settlement-03/README.md)
 
 [Fresh sessions with entity delivery](../driver/evidence/settlement-02/README.md)
@@ -150,3 +152,25 @@ done
 ```
 
 Each grade restores the original stores. Compare named assertions, committed movements and POST counts. The number of GET polls may vary. The application and control patches are applied in separate directories. For the earlier payment check use the **same** `integrations-01/payment/cohesive-mcp/input` for both submissions. Run the commands in each `submitted-tests.json` only in the disposable author container, with a fresh settlement restore.
+
+## Passive capability index
+
+The [indexed repeat](../driver/evidence/settlement-04/README.md) uses the same two arms, tools and payment checkpoint as [shared SDK discovery](#shared-sdk-discovery). Run the following from the repository root with the same Python environment.
+
+```sh
+indexed="$d/evidence/settlement-04"
+python3.13 "$f/settlement/discovery_pair.py" --indexed audit /tmp/indexed-report.json
+diff -u "$indexed/report.json" /tmp/indexed-report.json
+```
+
+For a full reconstruction, use the same downloads, .NET 10 and the pinned author image.
+
+```sh
+rebuilt=$(mktemp -d)
+python3.13 "$f/settlement/discovery_pair.py" --indexed rebuild \
+  "$parents" "$packages" "$delivery" "$tools" "$rebuilt"
+```
+
+This runs `capabilities` from the verified CLI, sorts every topic alphabetically and checks the starter guide against that output. Use the same grading loop above beginning at `input=`. Each control patch changes only the SQL that selects work for the settlement worker.
+
+The indexed rebuild also runs [the registration probe](../driver/evidence/settlement-04/compatibility/Program.cs) against the MCP submission in an isolated container. It replaces the test entry point only in the temporary copy. The expected result is a successful capture registration followed by a specific unsupported refund guard. A failed build or a different diagnostic fails the reproduction.
