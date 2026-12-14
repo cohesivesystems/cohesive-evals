@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Integrated settlement discovery](../driver/evidence/settlement-07/README.md)
+
 [Idempotent receipt discovery and SDK delivery](../driver/evidence/settlement-06/README.md)
 
 [Passive capability index and delivery adoption](../driver/evidence/settlement-04/README.md)
@@ -261,3 +263,34 @@ Omit `--qualify` for a reconstruction only. The full run restores the original c
 Both upgrades start the original submission and swap binaries on the same stores after a lost processor reply.
 The composition replay also restores separate copies with read-only and write-only grants. Each must deny
 the other capability with 403 for a known order and an unknown order.
+
+## Integrated settlement discovery
+
+[Results and protocol](../driver/evidence/settlement-07/README.md) compare two fresh submissions with #245. Use `rebuilt` from [idempotent receipt discovery](#idempotent-receipt-discovery). Start with the **payment input**, before either prior author touched settlement. Both tool and package arguments point to the same downloaded release.
+
+```sh
+pair07="$d/evidence/settlement-07"
+feed07=$(mktemp -d)
+trial07=$(mktemp -d)
+gh release download eval-integrated-settlement-d31e91ea -R cohesivesystems/cohesive -D "$feed07"
+python3.13 "$f/settlement/discovery_pair.py" receipt --integrated --rebuild \
+  "$rebuilt/inputs/cohesive-mcp/work" "$feed07" "$feed07" "$trial07"
+python3.13 "$f/settlement/discovery_pair.py" audit --integrated "$trial07/report.json"
+diff -u "$pair07/report.json" "$trial07/report.json"
+```
+
+The audit checks recorded evidence. To run the live schedules again on isolated restores, use each submission’s own migration argument.
+
+```sh
+input="$d/evidence/settlement-01/settlement/cohesive-mcp/input"
+for arm in cohesive cohesive-mcp; do
+  migration=$(jq -r '.[0]' "$pair07/$arm/migration-args.json")
+  app="$trial07/submitted/$arm"
+  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial07/$arm-grade.json" "$migration"
+  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial07/$arm-pending.json" "$migration" --settlement-mode pending
+  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial07/$arm-wire.json" "$migration" --fuzz
+  python3.13 "$d/warehouse_grade.py" settlement "$trial07/without-refund/$arm" "$input" "$trial07/$arm-control.json" "$migration" --settlement-mode pending
+done
+```
+
+For each control expect `commit-refunds`, one capture and no refund traffic. The archived `submitted-tests.json` files record the separate author commands and their exit codes.
