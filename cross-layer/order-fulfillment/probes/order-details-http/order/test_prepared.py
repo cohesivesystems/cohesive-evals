@@ -9,10 +9,27 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details import bursts, dispatch, load, profiles
-from cohesive_evals.order_details.build import Builder
-from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
-from cohesive_evals.order_details.fixture import BIN, Database, expanded_counts
+from cohesive_evals.order_details import (
+    bursts,
+    delivery,
+    dispatch,
+    load,
+    matrix,
+    pagination,
+    profiles,
+    scheduler,
+    tails,
+)
+from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
+from cohesive_evals.order_details.experiments import (
+    COLLATIONS,
+    CONTEXT_BUILDS,
+    PROVIDER,
+    REGISTRY,
+    Comparison,
+    concurrent_studies,
+)
+from cohesive_evals.order_details.fixture import APP, BIN, Database, expanded_counts
 from cohesive_evals.order_details.placement import IMAGE, Linux, check_route, runner
 from cohesive_evals.order_details.prepared import (
     SERVER_VERSION,
@@ -356,6 +373,1047 @@ class ArchivedComparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dispatch inputs"):
                 verify()
 
+    def test_context_allocation_evidence(self):
+        """Replay both protocols, with only the ASP.NET adapter changing across leases."""
+        folder = HERE.parent / "allocation/context"
+        PROFILES.context(folder)
+        hosts = PROFILES.context_hosts(
+            folder / "fixed",
+            HERE.parent / "burst/serial",
+            CONTEXT_BUILDS["fixed"],
+        )
+        old = hosts["leased"]["binaries"]
+        new = hosts["context"]["binaries"]
+        self.assertEqual(
+            {ASP_NET},
+            {
+                name
+                for name in old.keys() | new.keys()
+                if old.get(name) != new.get(name)
+            },
+        )
+        with TemporaryDirectory() as temp:
+            changed = read_json(folder / "fixed/inputs.json")
+            changed["adapter"] = old[ASP_NET]
+            dump(Path(temp) / "inputs.json", changed)
+            with self.assertRaisesRegex(ValueError, "context build"):
+                PROFILES.context_hosts(
+                    Path(temp),
+                    HERE.parent / "burst/serial",
+                    CONTEXT_BUILDS["fixed"],
+                )
+
+    def test_command_allocation_types(self):
+        """Own command and parameter storage but exclude SDK bindings and provider awaits."""
+        rows = [
+            {"type": "Npgsql.NpgsqlDataSourceCommand", "weight": 10},
+            {"type": "Npgsql.NpgsqlCommand", "weight": 12},
+            {
+                "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+                "weight": 4,
+            },
+            {"type": "Npgsql.NpgsqlParameter[]", "weight": 20},
+            {"type": "Npgsql.NpgsqlParameter", "weight": 50},
+            {
+                "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlParameter[]",
+                "weight": 40,
+            },
+            {"type": "StateMachineBox`1[Npgsql.NpgsqlCommand]", "weight": 60},
+        ]
+        weights = load.sampled_types(rows, 2)
+        self.assertEqual(13, weights["commands"])
+        self.assertEqual(35, weights["parameters"])
+        self.assertEqual(48, weights["commandTotal"])
+
+    def test_rebound_serial_controls(self):
+        """Preserve the original query, dataset and boundary responses across SDK builds."""
+        prior = HERE.parent / "burst/serial"
+        serial = HERE.parent / "allocation/rebind/serial"
+        self.assertEqual(
+            read_json(prior / "boundaries/checked.json")["observations"],
+            read_json(serial / "boundaries/checked.json")["observations"],
+        )
+        baseline = read_json(prior / "first/prepared.json")["hosts"]
+        for trial in TRIALS:
+            hosts = read_json(serial / trial / "prepared.json")["hosts"]
+            for label, host in hosts.items():
+                original = baseline[
+                    "conventional" if label == "conventional" else "leased"
+                ]
+                with self.subTest(trial=trial, label=label):
+                    for key in ("seed", "layout", "version"):
+                        self.assertEqual(original[key], host[key])
+                    self.assertEqual(
+                        original["binaries"]["Npgsql.dll"],
+                        host["binaries"]["Npgsql.dll"],
+                    )
+                    self.assertEqual(original["before"]["sql"], host["before"]["sql"])
+                    self.assertEqual(
+                        original["before"]["types"], host["before"]["types"]
+                    )
+
+    def test_request_allocation_groups(self):
+        """Do not attribute a wrapper or operation object to the frame that created it twice."""
+        rows = [
+            {
+                "type": "Microsoft.AspNetCore.Http.DefaultHttpRequest",
+                "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext()",
+                "weight": 10,
+            },
+            {
+                "type": "Cohesive.Prelude.OperationContext",
+                "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions.Create()",
+                "weight": 6,
+            },
+            {
+                "type": "HttpContextHolder",
+                "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext()",
+                "weight": 20,
+            },
+            {
+                "type": "Scope",
+                "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push()",
+                "weight": 4,
+            },
+            {"type": "Other.OperationContext", "site": "Other.Create()", "weight": 40},
+        ]
+        rows.append(
+            {
+                "type": "RequestBinding",
+                "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions.Invoke()",
+                "weight": 8,
+            }
+        )
+        traffic = load.request_allocations(rows, 2)
+        self.assertEqual(4, traffic["scopedBinding"])
+        self.assertEqual(5, traffic["httpObjects"])
+        self.assertEqual(10, traffic["httpAccessor"])
+        self.assertEqual(3, traffic["operation"])
+        self.assertEqual(2, traffic["ambientPush"])
+        self.assertEqual(24, sum(traffic.values()))
+
+    def test_scope_allocation_evidence(self):
+        """Replay actual 32-client controls and reject an unrelated assembly substitution."""
+        folder = HERE.parent / "allocation/scope"
+        PROFILES.scope(folder)
+        with TemporaryDirectory() as temp:
+            changed = read_json(folder / "inputs.json")
+            changed["changed"]["Npgsql.dll"] = "different"
+            dump(Path(temp) / "inputs.json", changed)
+            with self.assertRaisesRegex(ValueError, "scope build"):
+                PROFILES.scope(Path(temp))
+
+    def test_operation_allocation_types(self):
+        """Find inlined allocations and distinguish the middleware frame from its token."""
+        rows = [
+            {"type": "System.Security.Claims.ClaimsIdentity[]", "weight": 10},
+            {"type": "AnonymousPrincipal", "weight": 2},
+            {"type": "AnonymousFeature", "weight": 4},
+            {"type": "OperationContextScope", "weight": 8},
+            {"type": "Other.OperationContextScope", "weight": 20},
+            {
+                "type": "System.Threading.ExecutionContext",
+                "site": "Other.Create()",
+                "weight": 50,
+            },
+            {
+                "type": "ThreeElementAsyncLocalValueMap",
+                "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2.MoveNext()",
+                "weight": 14,
+            },
+            {
+                "type": "Box[RequestOperationContextMiddleware+<InvokeAsync>d__2]",
+                "weight": 12,
+            },
+        ]
+        self.assertEqual(
+            {
+                "claims": 5,
+                "snapshot": 3,
+                "token": 4,
+                "middlewareFrame": 6,
+                "asyncState": 7,
+            },
+            load.operation_types(rows, 2),
+        )
+
+    def test_pooling_evidence(self):
+        """Verify the same SDK on two connection lifetimes and preserve the counter failure."""
+        root = HERE.parent / "pooling"
+        PROFILES.pooling(root)
+        study = concurrent_studies(Comparison.POOLING)["pooling"]
+        self.assertEqual(("leased",), study.load.sessions)
+        with self.assertRaisesRegex(ValueError, "pooled"):
+            replace(study, pooled=("unknown",))
+        result = read_json(root / "native/summary.json")["32"]
+        self.assertEqual(
+            [{"trial": "second", "batch": 36, "label": "pooled"}],
+            result["invalidAllocationCounters"],
+        )
+        self.assertNotIn("bytesPerRequest", result["pooledVsConventional"])
+
+    def test_native_matrix(self):
+        """Recompute every normalized cost and reject missing or swapped measurements."""
+        root = HERE.parent / "matrix-results"
+        reference = matrix.replay(root, HERE.parent / "matrix")
+        repeat = matrix.replay(HERE.parent / "matrix-repeat", HERE.parent / "matrix")
+        matrix.regression_checks(reference, repeat)
+        trial = load.read_trials(root)["first"]
+        row = trial["observations"][0]
+        for key, value in (("reader", "csharp"), ("ticks", [1]), ("allocated", 0)):
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(ValueError, "native operation"),
+            ):
+                list(
+                    matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
+                )
+
+    def test_sibling_profiles(self):
+        """Bind each allocation capture to its actual SDK and independently measured traffic."""
+        root = HERE.parent / "siblings"
+        source = HERE.parent / "matrix"
+        for name in ("control", "projection", "native"):
+            with self.subTest(name=name):
+                folder = root / name
+                record = read_json(folder / "profile.json")
+                result = matrix.profile_summary(record, source, folder)
+                timed = read_json(folder / "summary.json")["cases"]["siblings"][
+                    "bytes"
+                ]["sdk"]
+                self.assertAlmostEqual(result["bytesPerCall"] / timed, 1, delta=0.05)
+                self.assertEqual(record["strategies"]["detail"], name != "control")
+        folder = root / "native"
+        record = read_json(folder / "profile.json")
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.profile_summary(record, source, root / "projection")
+        with self.assertRaisesRegex(ValueError, "traffic"):
+            matrix.profile_summary(
+                {**record, "allocated": record["allocated"] * 2}, source, folder
+            )
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.profile_summary({**record, "patch": "0" * 64}, source, folder)
+
+    def test_sibling_trials(self):
+        """Recompute the paired results against the same-session unmodified SDK."""
+        root = HERE.parent / "siblings"
+        source = HERE.parent / "matrix"
+        control = matrix.replay(root / "control", source)
+        for name in ("projection", "projection-repeat", "native", "repeat"):
+            with self.subTest(name=name):
+                candidate = matrix.replay(root / name, source)
+                matrix.regression_checks(control, candidate)
+                self.assertEqual(
+                    candidate["strategies"], {**control["strategies"], "detail": True}
+                )
+
+    def test_scalar_probe(self):
+        """Reconcile both arms and attribute the difference to opening text fields."""
+        root = HERE.parent / "scalars"
+        source = HERE.parent / "matrix"
+        result = pagination.summarize_scalars(root / "probe", source, root / "control")
+        self.assertEqual(result, read_json(root / "probe/summary.json"))
+        task = result["bytesPerPage"]["task"]
+        positioned = result["bytesPerPage"]["positioned"]
+        for field in ("textCopy", "numberRead", "boxes", "arrays", "collection"):
+            self.assertEqual(task[field], positioned[field])
+        self.assertGreater(result["savedAtOpen"], task["arrays"] + task["collection"])
+        self.assertEqual(
+            result["savedAtOpen"], task["textOpen"] - positioned["textOpen"]
+        )
+        with self.assertRaisesRegex(ValueError, "inputs"):
+            pagination.summarize_scalars(root / "probe", source, root / "native")
+
+    def test_scalar_probe_rejects_invalid_counts(self):
+        """Reject reordered arms, wrong row counts and inconsistent allocation windows."""
+        import gzip
+        import json
+
+        path = HERE.parent / "scalars/probe/scalars.json.gz"
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        first, *rest = data["observations"]
+        for change in (
+            {"positioned": not first["positioned"]},
+            {"rows": first["rows"] - 1},
+            {"pending": 2 * first["rows"] + 1},
+            {"arrays": -1},
+            {"allocated": first["textOpen"]},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "allocation batch"),
+            ):
+                pagination.scalar_report({"observations": [{**first, **change}, *rest]})
+
+    def check_page_allocations(self, root):
+        """Replay both builds against the control and check unchanged strategies and lower allocation."""
+        source = HERE.parent / "matrix"
+        control = matrix.replay(root / "control", source)
+        revision = read_json(root / "native/inputs.json")["sdk"]
+        self.assertNotEqual(revision, read_json(root / "control/inputs.json")["sdk"])
+        for run in ("native", "repeat"):
+            trial = matrix.replay(root / run, source)
+            self.assertEqual(read_json(root / run / "inputs.json")["sdk"], revision)
+            self.assertEqual(trial["strategies"], control["strategies"])
+            self.assertEqual(trial["runtime"], control["runtime"])
+            self.assertLess(
+                trial["cases"]["page"]["bytes"]["pairedRatio"],
+                control["cases"]["page"]["bytes"]["pairedRatio"],
+            )
+
+    def test_socket_profile(self):
+        """Replay every execution and verify the same SQL received less response traffic."""
+        root = HERE.parent / "socket"
+        source = HERE.parent / "matrix"
+        result = delivery.summarize(root / "profile", source, root / "control")
+        self.assertEqual(result, read_json(root / "profile/summary.json"))
+        for mode in result.values():
+            for label in ("csharp", "sdk"):
+                self.assertLess(
+                    mode[label + "NoReset"]["mean"]["size"], mode[label]["mean"]["size"]
+                )
+                self.assertEqual(mode[label]["calls"], mode[label + "NoReset"]["calls"])
+        with self.assertRaisesRegex(ValueError, "socket inputs"):
+            delivery.summarize(root / "profile", source, root / "native")
+
+    def test_socket_rejects_lost_durations_and_misordered_reads(self):
+        """Reject a wrong backend count, a missing duration and a duplicated receive sequence."""
+        import gzip
+        import json
+
+        root = HERE.parent / "socket"
+        data = json.loads(
+            gzip.decompress((root / "profile/first-logged.json.gz").read_bytes())
+        )
+        runtime = read_json(root / "control/summary.json")["runtime"]
+        server = data["server"]["sdk"]
+        lost = server.pop()
+        with self.assertRaisesRegex(ValueError, "executions"):
+            list(delivery.observations(data, "logged", runtime))
+        server.append(lost)
+        first = data["observations"][0]
+        before = data["before"][first["arm"]]
+        previous = before["pid"]
+        before["pid"] = -1
+        with self.assertRaisesRegex(ValueError, "executions"):
+            list(delivery.observations(data, "logged", runtime))
+        before["pid"] = previous
+        point = delivery.Timing(*map(int, first["timing"].split(":")))
+        first["timing"] = ":".join(map(str, point._replace(ordinal=point.ordinal + 1)))
+        with self.assertRaisesRegex(ValueError, "socket timing"):
+            list(delivery.observations(data, "logged", runtime))
+
+    def test_retained_evidence(self):
+        """Rebuild each allocation profile and all six paired session trials offline."""
+        self.check_session_evidence(HERE.parent / "retained")
+
+    def test_text_acquisition_evidence(self):
+        """Replay text acquisition profiles, checked trials and independent traces."""
+        self.check_reader_evidence(
+            HERE.parent / "text-read",
+            delivery.summarize_text_read,
+            pagination.summarize_text_cross,
+        )
+
+    def test_text_acquisition_pair(self):
+        """Require equal-clock trials to select the expected path for every field."""
+        root = HERE.parent / "text-read"
+        source = HERE.parent / "matrix"
+        folder = root / "paired"
+        self.assertEqual(
+            delivery.summarize_text_pair(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+        data = pagination.read_probe(
+            folder / "first", source, root / "native", "text-pair"
+        )
+        rows = data["observations"]
+        stream = rows[1]
+        with self.assertRaisesRegex(ValueError, "short stream count"):
+            delivery.row_batches(
+                [rows[0], stream | {"costs": stream["costs"] | {"ShortFields": 0}}],
+                "ShortFields",
+            )
+
+    def test_text_acquisition_accounting(self):
+        """Reject a mixed reader identity, impossible field counts and overlapping timings."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "text-read"
+        for name, baseline, counter in (
+            ("previous", "control", "Prepared"),
+            ("optimized", "native", "Inline"),
+        ):
+            data = pagination.read_probe(
+                root / name / "first", source, root / baseline, "text-read"
+            )
+            rows = data["observations"]
+            batch = rows[2]
+            costs = batch["costs"]
+            for change in (
+                {counter: costs["Strings"] + 1},
+                {"Release": costs["Text"]},
+                {"Open": costs["Text"] + 1},
+            ):
+                with (
+                    self.subTest(name=name, change=change),
+                    self.assertRaisesRegex(ValueError, "text acquisition"),
+                ):
+                    delivery.row_batches(
+                        [*rows[:2], batch | {"costs": costs | change}], counter
+                    )
+            with self.assertRaisesRegex(ValueError, "row loop batch"):
+                delivery.row_batches(
+                    rows, "Prepared" if counter == "Inline" else "Inline"
+                )
+
+    def test_row_loop_evidence(self):
+        """Rebuild both row diagnostics, every session profile and the retained crossover."""
+        self.check_reader_evidence(
+            HERE.parent / "row-loop",
+            delivery.summarize_row_loop,
+            pagination.summarize_row_cross,
+        )
+
+    def check_reader_evidence(self, root, summarize, crossover):
+        """Reject swapped SDK identities and compare each replay to its saved report."""
+        source = HERE.parent / "matrix"
+        self.check_tiered_evidence(root)
+        for name, baseline in (("previous", "control"), ("optimized", "native")):
+            folder = root / name
+            summary = summarize(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            with self.assertRaisesRegex(ValueError, "pagination inputs"):
+                summarize(
+                    folder,
+                    source,
+                    root / ("native" if baseline == "control" else "control"),
+                )
+        folder = root / "crossover"
+        self.assertEqual(
+            crossover(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+
+    def test_repeated_probe_requires_distinct_trials_with_identical_binaries(self):
+        """Reject duplicate captures and a changed client before combining round ratios."""
+        root = HERE.parent / "row-loop/previous"
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            for name in ("first", "second", "third"):
+                (scratch / name).mkdir()
+                dump(
+                    scratch / name / "inputs.json",
+                    read_json(root / name / "inputs.json"),
+                )
+            for field, value in (
+                ("trial", read_json(root / "first/inputs.json")["trial"]),
+                ("client", "0" * 64),
+            ):
+                dump(
+                    scratch / "third/inputs.json",
+                    read_json(root / "third/inputs.json") | {field: value},
+                )
+                with (
+                    self.subTest(field=field),
+                    self.assertRaisesRegex(ValueError, "independent trials"),
+                ):
+                    pagination.repeated_probe(scratch)
+
+    def test_row_loop_rejects_overlapping_clocks_and_wrong_workloads(self):
+        """Reject clocks in the wrong mode, nested costs outside text and incomplete pages."""
+        root = HERE.parent / "row-loop"
+        data = pagination.read_probe(
+            root / "previous/first",
+            HERE.parent / "matrix",
+            root / "control",
+            "row-loop",
+        )
+        rows = data["observations"]
+        for index, change in (
+            (0, {"Advance": 1}),
+            (1, {"Rows": 0}),
+            (2, {"Loop": -1}),
+            (2, {"Charge": 0}),
+            (2, {"Acquire": rows[2]["costs"]["Text"] + 1}),
+            (3, {"Integer": rows[3]["costs"]["Loop"]}),
+        ):
+            batch = rows[index]
+            altered = batch | {"costs": batch["costs"] | change}
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "row loop"),
+            ):
+                delivery.row_batches([*rows[:index], altered])
+        with self.assertRaisesRegex(ValueError, "row loop batch"):
+            delivery.row_batches(rows[1:])
+
+    def test_command_evidence(self):
+        """Replay all command profiles, unmodified sessions and three-commit crossover."""
+        root = HERE.parent / "command"
+        self.check_tiered_evidence(root)
+        source = HERE.parent / "matrix"
+        for arm, baseline in (("prior", "control"), ("current", "native")):
+            folder = root / arm
+            summary = delivery.summarize_command(
+                folder, source, HERE.parent / "boxing" / baseline
+            )
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+        folder = root / "bound"
+        self.assertEqual(
+            delivery.summarize_command(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+        folder = root / "crossover"
+        self.assertEqual(
+            pagination.summarize_command_cross(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+
+    def test_command_accounting(self):
+        """Reject negative phases, misattributed bytes and totals beyond process deltas."""
+        root = HERE.parent / "command"
+        data = pagination.read_probe(
+            root / "current",
+            HERE.parent / "matrix",
+            HERE.parent / "boxing/native",
+            "command",
+        )
+        rows = data["observations"]
+        sample = rows[0]["samples"][0]
+        for change in ({"Setup": -1}, {"Slots": 8}, {"Execute": 0}):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "command sample"),
+            ):
+                delivery.command_report(
+                    [
+                        {
+                            **rows[0],
+                            "samples": [sample | change, *rows[0]["samples"][1:]],
+                        }
+                    ],
+                    copied=True,
+                )
+        with self.assertRaisesRegex(ValueError, "exceed process"):
+            delivery.command_report([rows[0] | {"allocated": 1}], copied=True)
+        with self.assertRaisesRegex(ValueError, "command batch"):
+            delivery.command_report(rows[1:], copied=True)
+
+    def test_boxing_evidence(self):
+        """Replay typed array allocation profiles and both sets of matched sessions."""
+        self.check_tiered_evidence(HERE.parent / "boxing")
+
+    def check_tiered_evidence(self, root):
+        """Replay captures with and without tiering and reject misplaced runtime flags."""
+        self.check_session_evidence(root)
+        source = HERE.parent / "matrix"
+        for arm, baseline in (("before", "control"), ("after", "native")):
+            folder = root / arm / "untiered"
+            summary = matrix.untiered_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            with self.assertRaisesRegex(ValueError, "runtime settings"):
+                matrix.retained_summary(folder, source, root / baseline)
+
+    def test_integer_evidence(self):
+        """Replay the integer study and reject a counter run pinned to the other SDK."""
+        self.check_counter_evidence("integers", delivery.summarize_integers)
+
+    def test_buffer_evidence(self):
+        """Replay the row storage study with both matched session revisions."""
+        self.check_counter_evidence("buffers", delivery.summarize_buffers)
+
+    def check_counter_evidence(self, study, summarize):
+        """Compare counters to the correct control and verify the uninstrumented arms."""
+        root = HERE.parent / study
+        self.check_session_evidence(root)
+        source = HERE.parent / "matrix"
+        summary = summarize(root / "sites", source, root / "control")
+        self.assertEqual(summary, read_json(root / "sites/summary.json"))
+        with self.assertRaisesRegex(ValueError, "pagination inputs"):
+            summarize(root / "sites", source, root / "native")
+
+    def test_integer_counter_boundaries(self):
+        """Reject missing fields, impossible task counts and excessive byte attribution."""
+        changes = (
+            ("sdk", "Fields", 0),
+            ("sdkSession", "Pending", 10**6),
+            ("sdkSession", "Reused", -1),
+            ("sdkSession", "Boxing", 0),
+            ("sdk", "Provider", 10**9),
+            ("csharp", "Boxing", 1),
+        )
+        self.check_counter_changes(
+            "integers", "integers", delivery.integer_report, changes
+        )
+
+    def test_buffer_counter_boundaries(self):
+        """Reject missing rows, counter leakage to C# and totals beyond the process delta."""
+        changes = (
+            ("sdkSession", "Rows", 0),
+            ("sdk", "Pages", 1),
+            ("csharpSession", "Growth", 1),
+            ("sdkSession", "Copies", 10**9),
+        )
+        self.check_counter_changes(
+            "buffers", "storage", delivery.buffer_report, changes
+        )
+
+    def check_counter_changes(self, study, counters, report, changes):
+        """Corrupt one counter in an otherwise valid block and require rejection."""
+        root = HERE.parent / study
+        data = pagination.read_probe(
+            root / "sites", HERE.parent / "matrix", root / "control", study
+        )
+        for arm, key, value in changes:
+            with self.subTest(arm=arm, key=key):
+                observations = data["observations"].copy()
+                index = next(
+                    i for i, row in enumerate(observations) if row["label"] == arm
+                )
+                row = observations[index]
+                observations[index] = {**row, counters: {**row[counters], key: value}}
+                with self.assertRaisesRegex(ValueError, "accounting"):
+                    report(observations)
+
+    def check_session_evidence(self, root):
+        """Replay both revisions under one study and reject a mismatched SDK."""
+        source = HERE.parent / "matrix"
+        for arm, baseline in (("before", "control"), ("after", "native")):
+            folder = root / arm
+            summary = matrix.retained_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            trials = []
+            for name in ("first", "second", "third"):
+                trial = delivery.summarize_sessions(
+                    folder / name, source, root / baseline
+                )
+                self.assertEqual(trial, read_json(folder / name / "summary.json"))
+                trials.append(trial)
+            self.assertEqual(
+                delivery.session_summary(trials), read_json(folder / "sessions.json")
+            )
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.retained_summary(root / "before", source, root / "native")
+
+    def test_retained_driver_identity(self):
+        """Reject a pooled or modified session driver even when the marker patch matches."""
+        root = HERE.parent / "retained"
+        source = HERE.parent / "matrix"
+        captures = {
+            label: read_json(root / "before" / f"{label}.json")
+            for label in matrix.READERS
+        }
+        captures["sdk"].pop("sessionPatch")
+        with self.assertRaisesRegex(ValueError, "session driver"):
+            list(
+                matrix.checked_pages(
+                    captures,
+                    source,
+                    matrix.replay(root / "control", source),
+                    captures["sdk"]["sdk"],
+                    "retained",
+                )
+            )
+
+    def test_retained_state_attribution(self):
+        """Use the allocated state machine, independent of the frame that happens to sample it."""
+        self.assertEqual(
+            matrix.retained_group(
+                "AsyncStateMachineBox`1[Header[],Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__42]"
+            ),
+            "ReadTypedAsync",
+        )
+        self.assertEqual(
+            matrix.retained_group(
+                "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__8]"
+            ),
+            "providerAsync",
+        )
+
+    def test_typed_sessions(self):
+        """Verify all matched session builds and recompute the cross-trial ratios."""
+        root = HERE.parent / "socket"
+        source = HERE.parent / "matrix"
+        trials = []
+        for name in ("first", "second", "third"):
+            trial = delivery.summarize_sessions(root / name, source, root / "native")
+            self.assertEqual(trial, read_json(root / name / "summary.json"))
+            trials.append(trial)
+        summary = delivery.session_summary(trials)
+        self.assertEqual(summary, read_json(root / "sessions.json"))
+        self.assertLess(summary["bytes"]["sdkSession"], summary["bytes"]["sdk"])
+        self.assertRaisesRegex(
+            ValueError,
+            "session comparison",
+            delivery.session_report,
+            [{"round": 0, "cycle": 0, "label": "sdk", "ticks": [], "allocated": 1}],
+        )
+
+    def test_decoder_crossover(self):
+        """Require all three production adapters and every balanced round."""
+        root = HERE.parent / "decoder"
+        folder = root / "crossover"
+        result = pagination.summarize_crossover(
+            folder, HERE.parent / "matrix", root / "native"
+        )
+        self.assertEqual(result, read_json(folder / "summary.json"))
+        for key in ("p50Us", "p99Us"):
+            self.assertEqual(
+                result[key]["direct"]["vsReuse"]["pairs"], 3 * matrix.ROUNDS
+            )
+        with self.assertRaisesRegex(ValueError, "crossover batch"):
+            pagination.checked_crossover(
+                [{"round": 0, "arm": "copy", "ticks": [1] * matrix.COUNT}],
+                pagination.CONTROLS,
+            )
+
+    def test_decoder_timing_profiles(self):
+        """Replay the three rotated comparisons against the exact pre-change revision."""
+        root = HERE.parent / "decoder"
+        for name in ("probe1", "probe2", "probe3"):
+            folder = root / name
+            result = pagination.summarize_decoder(
+                folder, HERE.parent / "matrix", root / "control"
+            )
+            self.assertEqual(result, read_json(folder / "summary.json"))
+            self.assertLess(
+                result["Direct"]["fullDecodeP50Us"]["median"],
+                result["Reuse"]["fullDecodeP50Us"]["median"],
+            )
+        with self.assertRaisesRegex(ValueError, "inputs"):
+            pagination.summarize_decoder(
+                root / "probe1", HERE.parent / "matrix", root / "native"
+            )
+
+    def test_decoder_rejects_invalid_timings(self):
+        """Reject missing stages, impossible durations and changes to the paired schedule."""
+        first = {
+            "round": 0,
+            "page": 0,
+            "arm": "Copy",
+            "total": 95,
+            "execute": 70,
+            "decode": 3,
+        }
+        for change in (
+            {"page": 1},
+            {"arm": "Reuse"},
+            {"decode": 0},
+            {"execute": 0},
+            {"total": 72},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "decoder sample"),
+            ):
+                pagination.decoder_report([{**first, **change}])
+
+    def test_decoder_matrix(self):
+        """The latency change must retain the previous saving relative to the copying reader."""
+        root = HERE.parent / "decoder"
+        source = HERE.parent / "matrix"
+        copy = matrix.replay(HERE.parent / "strings/control", source)
+        control = matrix.replay(root / "control", source)
+        for name in ("native", "repeat"):
+            trial = matrix.replay(root / name, source)
+            self.assertEqual(trial["runtime"], control["runtime"])
+            self.assertEqual(trial["strategies"], control["strategies"])
+            self.assertLess(
+                trial["cases"]["page"]["bytes"]["sdk"],
+                copy["cases"]["page"]["bytes"]["sdk"],
+            )
+            self.assertLess(
+                trial["cases"]["page"]["bytes"]["sdk"],
+                control["cases"]["page"]["bytes"]["sdk"] * 1.01,
+            )
+        after = root / "after"
+        self.assertEqual(
+            matrix.materialization_summary(after, source, root / "native"),
+            read_json(after / "summary.json"),
+        )
+        strings = [
+            site["site"]
+            for site in read_json(after / "sdk.json")["sites"]
+            if site["type"] == "System.String"
+        ]
+        self.assertTrue(any("PgReader+<GetTextReader>" in site for site in strings))
+        self.assertFalse(
+            any(
+                "PostgresNpgsqlBoundedResult+<ReadTextAsync>" in site
+                for site in strings
+            )
+        )
+
+    def test_buffered_text_profiles(self):
+        """Verify that the bounded copy disappears while Npgsql still decodes the field."""
+        root = HERE.parent / "strings"
+        self.check_page_allocations(root)
+        source = HERE.parent / "matrix"
+        for name, baseline in (("before", "control"), ("after", "native")):
+            folder = root / name
+            summary = matrix.materialization_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            strings = [
+                site["site"]
+                for site in read_json(folder / "sdk.json")["sites"]
+                if site["type"] == "System.String"
+            ]
+            self.assertTrue(any("PgReader+<GetTextReader>" in site for site in strings))
+            self.assertEqual(
+                any(
+                    "PostgresNpgsqlBoundedResult+<ReadTextAsync>" in site
+                    for site in strings
+                ),
+                name == "before",
+            )
+
+    def test_scalar_native_trials(self):
+        """Verify matched strategies, lower page traffic and disappearance of reader tasks."""
+        root = HERE.parent / "scalars"
+        self.check_page_allocations(root)
+        source = HERE.parent / "matrix"
+        for folder, baseline, expected in (
+            (HERE.parent / "materialization/after", "control", True),
+            (root / "after", "native", False),
+        ):
+            summary = matrix.materialization_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            sites = read_json(folder / "sdk.json")["sites"]
+            tasks = [
+                site
+                for site in sites
+                if site["type"] == "System.Threading.Tasks.Task`1[System.IO.TextReader]"
+            ]
+            self.assertEqual(bool(tasks), expected)
+
+    def test_materialization_profiles(self):
+        """Reconcile paired process counters and verify that direct rows bypass observations."""
+        root = HERE.parent / "materialization"
+        source = HERE.parent / "matrix"
+        for name, baseline in (("before", "control"), ("after", "native")):
+            folder = root / name
+            summary = matrix.materialization_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            self.assertEqual(
+                summary["csharp"]["sampledBytesPerPage"]["observations"], 0
+            )
+            self.assertEqual(
+                summary["sdk"]["sampledBytesPerPage"]["observations"] > 0,
+                name == "before",
+            )
+            self.assertAlmostEqual(
+                summary["extraBytesPerPage"],
+                summary["sdk"]["bytesPerPage"] - summary["csharp"]["bytesPerPage"],
+            )
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.materialization_summary(root / "before", source, root / "native")
+
+    def test_materialization_rejects_mixed_readers_and_mismatched_counters(self):
+        """Reject swapped labels, mismatched builds, changed cursors and incomplete samples."""
+        root = HERE.parent / "materialization"
+        source = HERE.parent / "matrix"
+        reference = matrix.replay(root / "control", source)
+        captures = {
+            label: read_json(root / "before" / f"{label}.json")
+            for label in matrix.READERS
+        }
+        sdk = captures["sdk"]
+        for change, error in (
+            ({"reader": "csharp"}, "workload"),
+            ({"cursors": [0, 512, 1021, 1024]}, "workload"),
+            ({"adapter": "0" * 64}, "builds"),
+            ({"allocated": 2 * sdk["allocated"]}, "traffic"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                matrix.page_traffic(
+                    {**captures, "sdk": {**sdk, **change}},
+                    source,
+                    reference,
+                    sdk["sdk"],
+                )
+
+    def test_materialization_native_trials(self):
+        """Compare per-cursor timing and per-page allocation against the unmodified SDK."""
+        root = HERE.parent / "materialization"
+        source = HERE.parent / "matrix"
+        original = matrix.replay(root / "control", source)
+        self.assertFalse(original["strategies"]["page"])
+        for name in ("control", "native", "repeat"):
+            self.assertEqual(
+                pagination.native_pages(root / name),
+                read_json(root / name / "pages.json"),
+            )
+        for name in ("native", "repeat"):
+            result = matrix.replay(root / name, source)
+            self.assertEqual(result["runtime"], original["runtime"])
+            self.assertTrue(result["strategies"]["page"])
+            self.assertLess(
+                result["cases"]["page"]["bytes"]["pairedRatio"],
+                original["cases"]["page"]["bytes"]["pairedRatio"],
+            )
+
+    def test_pagination_profiles(self):
+        """Check the compiler changed exactly the order clause and the fast plan stops at eight."""
+        import gzip
+        import json
+
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "pagination"
+        statements = {}
+        for name, timed, placement in (
+            ("before", "control", "first"),
+            ("after", "native", "last"),
+        ):
+            folder = root / name
+            summary = pagination.summarize(folder, source, root / timed)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            self.assertEqual(summary["sdkOrder"], placement)
+            data = json.loads(gzip.decompress((folder / "page.json.gz").read_bytes()))
+            statements[name] = data["statements"]
+            plans = summary["plans"]
+            for cursor, matches in (("0", 1024), ("512", 512)):
+                self.assertEqual(plans["first"][cursor]["rows"], matches)
+                self.assertTrue(plans["first"][cursor]["sort"])
+                self.assertEqual(plans["last"][cursor], plans["csharp"][cursor])
+                self.assertFalse(plans["last"][cursor]["sort"])
+                self.assertEqual(plans["last"][cursor]["rows"], 8)
+        for label in ("csharp", "first", "last"):
+            self.assertEqual(statements["before"][label], statements["after"][label])
+
+    def test_pagination_rejects_confounded_or_incomplete_replays(self):
+        """Detect changed SQL beyond null placement, duplicate plans and missing samples."""
+        import gzip
+        import json
+
+        path = HERE.parent / "pagination/before/page.json.gz"
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        sql = data["statements"]
+        with self.assertRaisesRegex(ValueError, "null placement"):
+            pagination.report(
+                {**data, "statements": {**sql, "last": sql["last"] + " OFFSET 1"}}
+            )
+        with self.assertRaisesRegex(ValueError, "plan identity"):
+            pagination.plan_summary([*data["plans"], data["plans"][0]])
+        with self.assertRaisesRegex(ValueError, "Incomplete page plans"):
+            pagination.plan_summary(data["plans"][1:])
+        data["observations"][0]["ticks"].pop()
+        with self.assertRaisesRegex(ValueError, "page batch"):
+            pagination.report(data)
+
+    def test_pagination_native_trials(self):
+        """Recompute the matrix and compare page ratios with the fresh control."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "pagination"
+        for name in ("control", "native", "repeat"):
+            self.assertEqual(
+                pagination.native_pages(root / name),
+                read_json(root / name / "pages.json"),
+            )
+        control = matrix.replay(root / "control", source)
+        for name in ("native", "repeat"):
+            current = matrix.replay(root / name, source)
+            self.assertEqual(current["strategies"], control["strategies"])
+            self.assertEqual(current["runtime"], control["runtime"])
+            self.assertLess(
+                current["cases"]["page"]["p50Us"]["pairedRatio"],
+                control["cases"]["page"]["p50Us"]["pairedRatio"],
+            )
+
+    def test_relative_regressions(self):
+        """Only repeated relative slowdowns trip the gate, including lower throughput."""
+        from copy import deepcopy
+
+        native = read_json(HERE.parent / "matrix-results/summary.json")
+        changed = deepcopy(native)
+        for metric in ("bytes", "p50Us", "p99Us"):
+            item = changed["cases"]["transaction"][metric]
+            item["trials"] = [item["pairedRatio"] * factor for factor in (1, 2, 2)]
+            matrix.regression_checks(native, changed)
+            item["trials"][0] *= 2
+            with self.assertRaisesRegex(SystemExit, f"transaction {metric}"):
+                matrix.regression_checks(native, changed)
+            item["trials"] = [item["pairedRatio"]] * 3
+
+        changed["runtime"]["postgres"] = "different"
+        with self.assertRaisesRegex(ValueError, "runtime"):
+            matrix.regression_checks(native, changed)
+        http = read_json(HERE.parent / "pooling/native/summary.json")
+        changed = deepcopy(http)
+        changed["32"]["leasedVsConventional"]["requestsPerSecond"]["trials"] = [0.5] * 3
+        with self.assertRaisesRegex(
+            SystemExit, "leasedVsConventional requestsPerSecond"
+        ):
+            matrix.regression_checks(http, changed, http=True)
+
+    def test_principal_allocation_evidence(self):
+        """Reject control drift or identical SDK builds before comparing allocations."""
+        folder = HERE.parent / "allocation/principal"
+        PROFILES.principal(folder)
+        with TemporaryDirectory() as temp:
+            for name in (APP, CORE, ASP_NET):
+                with self.subTest(name=name):
+                    inputs = read_json(folder / "inputs.json")
+                    files = inputs["changed"]
+                    files["flow"][name] = (
+                        "changed" if name == APP else files["deferred"][name]
+                    )
+                    dump(Path(temp) / "inputs.json", inputs)
+                    with self.assertRaisesRegex(ValueError, "principal build"):
+                        PROFILES.principal(Path(temp))
+
+    def test_rebound_allocation_evidence(self):
+        """Replay native timings and tracing against the same verified SDK pair."""
+        folder = HERE.parent / "allocation/rebind"
+        PROFILES.rebind(folder)
+        with TemporaryDirectory() as temp:
+            copy = Path(temp)
+            (copy / "serial").symlink_to(folder / "serial", target_is_directory=True)
+            dump(copy / "inputs.json", {})
+            with self.assertRaisesRegex(ValueError, "allocation sources"):
+                PROFILES.rebind(copy)
+
+    def test_allocation_ticks_require_coverage(self):
+        """Reject a missing marker protocol or undercount even when all sites are named."""
+        study = concurrent_studies(Comparison.ALLOCATION)["traces"]
+        site = {
+            "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push",
+            "type": "Scope",
+            "samples": 1,
+            "weight": 100000,
+        }
+        data = {
+            "observations": [
+                {
+                    "label": label,
+                    "start": {"allocated": 0},
+                    "end": {"allocated": 100000},
+                }
+                for label in study.labels
+            ]
+        }
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            web = {
+                **site,
+                "site": "Microsoft.AspNetCore.Http.DefaultHttpContext.get_User",
+                "weight": 30000,
+            }
+            scope = {**site, "weight": 70000}
+            dump(
+                root / "first-sites.json",
+                {label: [scope, web] for label in study.labels},
+            )
+            with self.assertRaisesRegex(ValueError, "marked allocation"):
+                load.allocation_groups(root, {"first": data}, study)
+            data["eventPipe"] = "allocations"
+            groups = load.allocation_groups(root, {"first": data}, study)
+            traffic = groups["first"]["leased"]["sampledBySite"]
+            self.assertEqual(70000 / study.load.count, traffic["requestContext"])
+            self.assertEqual(30000 / study.load.count, traffic["aspNetCore"])
+            data["observations"][0]["end"]["allocated"] = 200000
+            with self.assertRaisesRegex(ValueError, "cover"):
+                load.allocation_groups(root, {"first": data}, study)
+
     def test_dispatch_schema(self):
         """Named rows survive key reordering and reject missing or misspelled fields."""
         old = [0, 10, 45, 5, 20, 50, 2, 4, 15000, 3, 6]
@@ -463,6 +1521,34 @@ class ArchivedComparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timeline"):
             list(dispatch.samples(batch))
 
+    def assert_bad_counter(self, data, workload, position, label):
+        """Require exactly one invalid counter at the recorded one-based batch position."""
+        rejected = []
+        for number, batch in enumerate(data["observations"], 1):
+            try:
+                load.metrics(batch, data["frequency"], workload)
+            except ValueError as error:
+                rejected.append((number, str(error)))
+        self.assertEqual(
+            [(position, f"Non-increasing allocation counter for {label}")], rejected
+        )
+
+    def test_rejected_principal_trial(self):
+        """Reproduce the invalid counter for each excluded principal trial."""
+        import gzip
+        import json
+
+        root = HERE.parent / "allocation/principal/rejected"
+        study = concurrent_studies(Comparison.PRINCIPAL)["native"]
+        failures = {
+            "second.json.gz": (46, "scoped"),
+            "second-2.json.gz": (30, "conventional"),
+        }
+        self.assertEqual(set(failures), {path.name for path in root.glob("*.json.gz")})
+        for name, (number, label) in failures.items():
+            with self.subTest(name=name), gzip.open(root / name, "rt") as stream:
+                self.assert_bad_counter(json.load(stream), study.load, number, label)
+
     def test_rejected_dispatch_trials(self):
         """Keep the nonmonotonic C# counters reproducible on the original samples."""
         import gzip
@@ -471,16 +1557,9 @@ class ArchivedComparison(unittest.TestCase):
         root = HERE.parent / "dispatch"
         for study in (DISPATCH["native"], DISPATCH["pause"]):
             with gzip.open(root / "excluded" / f"{study.name}.json.gz", "rt") as stream:
-                data = json.load(stream)
-            rejected = []
-            for number, batch in enumerate(data["observations"], 1):
-                try:
-                    load.metrics(batch, data["frequency"], study.load)
-                except ValueError as error:
-                    rejected.append((number, str(error)))
-            self.assertEqual(
-                [(35, "Non-increasing allocation counter for conventional")], rejected
-            )
+                self.assert_bad_counter(
+                    json.load(stream), study.load, 35, "conventional"
+                )
 
     def test_dispatch_controls(self):
         """Detect ineffective Kestrel configuration and collections in the no-GC arm."""
@@ -513,18 +1592,219 @@ class ArchivedComparison(unittest.TestCase):
             data = json.load(stream)
         load.validate(data, hosts, bursts.PROFILE)
         check_route("direct", data["placement"], hosts, load.POOL + 1)
-        rejected = []
-        for number, batch in enumerate(data["observations"], 1):
-            try:
-                load.metrics(batch, data["frequency"], bursts.PROFILE)
-            except ValueError as error:
-                rejected.append((number, str(error)))
+        self.assert_bad_counter(data, bursts.PROFILE, 30, "limited")
+
+    def test_paced_timing(self):
+        """Account for out-of-order starts without charging queueing to HTTP."""
+        batch = {
+            "slots": [1, 0],
+            "elapsed": 20,
+            "ticks": [6, 8],
+            "stages": [
+                [11, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1],
+                [4, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1],
+            ],
+        }
+        stats = scheduler.arrival_metrics(batch, 1_000_000, 100_000)
+        self.assertEqual(4, stats["startDelayP99Us"])
+        self.assertEqual(12, stats["scheduledP99Us"])
+        self.assertEqual(0.7, stats["meanInFlight"])
+        self.assertEqual(100_000, stats["requestsPerSecond"])
+        for slots in ([1, 1], [0], [True, 0], [3, 0]):
+            with self.assertRaisesRegex(ValueError, "arrival slots"):
+                scheduler.arrival_metrics({**batch, "slots": slots}, 1_000_000, 100_000)
+        with self.assertRaisesRegex(ValueError, "before"):
+            scheduler.arrival_metrics({**batch, "slots": [0, 1]}, 1_000_000, 100_000)
+
+    def test_paced_validation(self):
+        """Preserve under-target batches and reject mislabelled rate treatments."""
+        study = concurrent_studies(Comparison.STALLS)["ingress"]
+        data = {
+            "frequency": 1_000_000,
+            "rate": 100,
+            "observations": [
+                {
+                    "label": label,
+                    "ticks": [20],
+                    "elapsed": 20000,
+                    "stages": [[2000, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1]],
+                    "slots": [0],
+                }
+                for label in study.labels
+            ],
+        }
+        result = scheduler.pacing({"run": data}, study, 100)
+        summary = result["summary"][study.candidate]
+        self.assertEqual(0, summary["withinTwoPercent"])
+        self.assertEqual(50, summary["minRate"])
+        self.assertEqual(1, summary["median"]["lateBy1ms"])
+        self.assertIsNone(result["summary"]["scoped"]["onTargetHttp"])
+        for row in data["observations"]:
+            row["elapsed"] = 10000
+        matched = scheduler.pacing({"run": data}, study, 100)
+        self.assertEqual(1, matched["summary"]["scoped"]["onTargetHttp"]["pairs"])
+        with self.assertRaisesRegex(ValueError, "rate"):
+            scheduler.pacing({"run": data}, study, 120)
+        data["rate"] = 0
+        with self.assertRaisesRegex(ValueError, "slots"):
+            scheduler.pacing({"run": data}, study, 0)
+
+    def test_paced_stages(self):
+        """Rank by HTTP duration once and keep every phase from the same requests."""
+        batch = {
+            "ticks": list(range(200, 0, -1)),
+            "stages": [
+                [0, 200 - i if i < 3 else 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                for i in range(200)
+            ],
+            "elapsed": 200,
+            "concurrency": 200,
+        }
+        band = scheduler.near_p99(list(dispatch.samples(batch)), 1_000_000)
+        self.assertEqual(2, band["count"])
+        self.assertEqual(198.5, band["meanUs"]["http"])
+        self.assertEqual(198.5, band["meanUs"]["client"])
+        self.assertEqual(0, band["meanUs"]["delivery"])
+
+    def test_paced_evidence(self):
+        """Replay both rate targets and the uncapped controls with the same HTTP client and fixed SDK assemblies."""
+        PROFILES.paced(HERE.parent / "allocation/principal/stalls/paced")
+
+    def test_scheduler_clocks(self):
+        """Bound clock offset in both directions and reject nonoverlapping probes."""
+        probes = [{"before": 100, "after": 114, "guest": 200} for _ in range(16)]
+        probes[0] = {"before": 200, "after": 208, "guest": 296}
+        self.assertEqual((88, 96), scheduler.clock_bounds({"probes": probes}))
+        probes[-1]["guest"] = 160
+        with self.assertRaisesRegex(ValueError, "clocks"):
+            scheduler.clock_bounds({"probes": probes})
+
+    def test_scheduler_crossover(self):
+        """Correct cross-machine wire time without adjusting end-to-end duration."""
+        batch = {
+            "elapsed": 20,
+            "concurrency": 1,
+            "ticks": [14],
+            "stages": [[1, 2, 104, 1, 1, 4, 0, 0, 0, 0, 1]],
+        }
+        self.assertEqual((98, 104), scheduler.request_bounds(batch))
+        (point,) = dispatch.samples(batch, clock_offset=100)
         self.assertEqual(
-            [(30, "Non-increasing allocation counter for limited")], rejected
+            (14, 4, 2), (point.total, point.stage.write_to_pipe, point.delivery)
         )
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            list(dispatch.samples(batch, clock_offset=105))
+
+    def test_scheduler_uncertainty(self):
+        """Discard ambiguous intervals, monitor work and observer GC pauses."""
+        gaps = [
+            {"at": 0, "pause": 0},
+            {"at": 8_000_000, "begin": 5_100_000, "pause": 0},
+        ]
+        self.assertEqual([], list(scheduler.pauses(gaps, 0, 100_000, guest=True)))
+        self.assertEqual(
+            [(0, 5_100_000)], list(scheduler.pauses(gaps, 0, 0, guest=True))
+        )
+        gaps[1]["pause"] = 1
+        self.assertEqual([], list(scheduler.pauses(gaps, 0, 0, guest=True)))
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            scheduler.during(gaps, [0, 8_000_000], 0, 9_000_000)
+
+    def test_scheduler_evidence(self):
+        """Recompute every placement comparison and reject a changed observer."""
+        folder = HERE.parent / "allocation/principal/stalls/scheduler"
+        PROFILES.placement(folder)
+        with TemporaryDirectory() as destination:
+            root = Path(destination)
+            for name in ("inputs.json", "monitor.json", "samplers.json"):
+                dump(root / name, read_json(folder / name))
+            samplers = read_json(root / "samplers.json")
+            samplers["sources"]["Host.c"] = "changed"
+            dump(root / "samplers.json", samplers)
+            with self.assertRaisesRegex(ValueError, "monitor sources"):
+                PROFILES.placement(root)
+
+    def test_stall_evidence(self):
+        """Verify the legacy sensitivity, fresh trial clocks and heartbeat controls."""
+        PROFILES.stalls(HERE.parent / "allocation/principal/stalls")
+
+    def test_latency_survives_invalid_allocation_counter(self):
+        """Keep all valid timings but omit byte ratios for the affected load."""
+        root = HERE.parent / "allocation/principal"
+        hosts = PROFILES.principal_hosts(root)
+        study = concurrent_studies(Comparison.PRINCIPAL)["native"]
+        trials = load.read_trials(root / "native")
+        first = trials["first"]["observations"][0]
+
+        def report():
+            """Reduce the same raw trials after each independent mutation."""
+            return load.concurrent_summary(
+                trials, hosts, study.load, candidate=study.candidate
+            )["32"]
+
+        baseline = report()
+        first["end"]["allocated"] = first["start"]["allocated"] - 1
+        actual = report()
+        self.assertEqual(
+            [{"trial": "first", "batch": 1, "label": first["label"]}],
+            actual.pop("invalidAllocationCounters"),
+        )
+        for key, metrics in baseline.items():
+            del metrics["bytesPerRequest"]
+            self.assertEqual(metrics, actual[key])
+        first["ticks"][0] = 0
+        with self.assertRaisesRegex(ValueError, "Incomplete client"):
+            report()
+
+    def test_worker_overlap(self):
+        """Allow arbitrary unmeasured slack around each strided worker's requests."""
+        batch = {"concurrency": 2, "elapsed": 15, "ticks": [2, 1, 10, 11]}
+        self.assertEqual(7, tails.worker_overlap(batch))
+        batch["elapsed"] = 30
+        self.assertEqual(0, tails.worker_overlap(batch))
+        batch["elapsed"] = 11
+        with self.assertRaisesRegex(ValueError, "Worker durations"):
+            tails.worker_overlap(batch)
+
+    def test_heartbeat_controls(self):
+        """Require simultaneous gaps without a recorded pause in either process."""
+        beats = [{"at": 100 + i, "pause": 0} for i in (0, 1, 10, 11)]
+        batch = {
+            "origin": 100,
+            "elapsed": 40,
+            "concurrency": 1,
+            "ticks": [12],
+            "stages": [
+                {
+                    "start": 0,
+                    "client": 1,
+                    "writeToPipe": 1,
+                    "tcpInfo": 0,
+                    "dispatch": 0,
+                    "service": 9,
+                    "age": 0,
+                    "pending": 0,
+                    "serverGc": 0,
+                    "clientGc": 0,
+                    "write": 1,
+                }
+            ],
+            "clientBeats": beats,
+            "end": {"serverBeats": [row.copy() for row in beats]},
+        }
+        found = tails.heartbeat(batch, 1000)
+        self.assertEqual(1, found["both"])
+        self.assertEqual(9000, found["longestAllWaitingUs"])
+        self.assertEqual(0, found["shifted"])
+        for beat in beats[2:]:
+            beat["pause"] = 1
+        self.assertEqual(0, tails.heartbeat(batch, 1000)["both"])
+        beats[2]["at"] = 101
+        with self.assertRaisesRegex(ValueError, "heartbeat order"):
+            tails.heartbeat(batch, 1000)
 
     def test_nonmonotonic_allocations(self):
-        """Fail the entire batch even when timing and collection counters look valid."""
+        """Enforce a strict byte counter for allocation-specific analysis."""
         batch = {
             "label": "control",
             "ticks": [1, 2],

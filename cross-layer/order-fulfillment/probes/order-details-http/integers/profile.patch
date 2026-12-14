@@ -1,0 +1,10 @@
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -52,5 +52,6 @@
+                 }
+             }
+-            if (round >= 0) observations.Add(new { round, cycle, label, ticks, allocated });
++            var integers = Cohesive.Adapters.Postgres.IntegerCosts.Take();
++            if (round >= 0) observations.Add(new { round, cycle, label, integers, allocated });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations,

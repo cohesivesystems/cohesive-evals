@@ -1,0 +1,143 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -11,5 +11,6 @@
+     MaxPoolSize = 1, MaxAutoPrepare = 32, AutoPrepareMinUsages = 5
+ };
+-await using var db = NpgsqlDataSource.Create(connection.ConnectionString);
++var profile = new PageProfile();
++await using var db = profile.Build(connection.ConnectionString);
+ await using (var setup = db.CreateCommand("""
+     CREATE TABLE orders(id text, tenant text, number integer, PRIMARY KEY(tenant,id), UNIQUE(number));
+@@ -40,4 +41,10 @@
+     var version = "";
+     await using (var c = await db.OpenConnectionAsync()) version = c.PostgreSqlVersion.ToString();
++
++    if (args.Length == 5)
++    {
++        await profile.Run(reads, db, count, rounds, version);
++        return;
++    }
+
+     static void Check<T>(T value, T expected, string name)
+--- /dev/null
++++ b/PageProfile.cs
+@@ -0,0 +1,119 @@
++using System.Diagnostics;
++using System.Text.Json;
++using Npgsql;
++
++// Observe real commands once, then replay the native SQL with the same typed
++// getters on both sides of the null-placement intervention.
++sealed class PageProfile
++{
++    readonly List<(string Sql, object?[] Values)> captured = [];
++    static readonly int[] Cursors = [512, 1021, 1024, 0];
++
++    public NpgsqlDataSource Build(string connection)
++    {
++        var builder = new NpgsqlDataSourceBuilder(connection);
++        builder.ConfigureTracing(o => o.ConfigureCommandEnrichmentCallback((_, cmd) =>
++            captured.Add((cmd.CommandText, cmd.Parameters.Cast<NpgsqlParameter>().Select(p => p.Value).ToArray()))));
++        return builder.Build();
++    }
++
++    async Task<string> Capture(Reads reads, bool sdk)
++    {
++        using var listener = new ActivityListener
++        {
++            ShouldListenTo = s => s.Name == "Npgsql",
++            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
++        };
++        captured.Clear();
++        ActivitySource.AddActivityListener(listener);
++        await reads.Page(sdk, 512);
++        var (sql, values) = captured.Single();
++        if (sdk ? values is not ["local", 512] : values is not [512])
++            throw new InvalidOperationException("Unexpected page bindings");
++        return sql;
++    }
++
++    public async Task Run(Reads reads, NpgsqlDataSource db, int count, int rounds, string version)
++    {
++        var sdk = await Capture(reads, true);
++        var csharp = await Capture(reads, false);
++        var first = sdk.Replace("ASC NULLS LAST", "ASC NULLS FIRST", StringComparison.Ordinal);
++        var last = sdk.Replace("ASC NULLS FIRST", "ASC NULLS LAST", StringComparison.Ordinal);
++        if (first == last || (sdk != first && sdk != last))
++            throw new InvalidOperationException("Expected a single ascending page key");
++        var statements = new Dictionary<string,string> {
++            ["csharp"] = csharp, ["sdk"] = sdk, ["first"] = first, ["last"] = last
++        };
++        string[] labels = [.. statements.Keys];
++        var results = new Header[count][];
++        var observations = new List<object>();
++        for (int round = -4; round < rounds; round++)
++        {
++            for (int offset = 0; offset < labels.Length; offset++)
++            {
++                string label = labels[(round + labels.Length + offset) % labels.Length];
++                var ticks = new long[count];
++                long before = GC.GetTotalAllocatedBytes(true);
++                for (int i = 0; i < count; i++)
++                {
++                    int cursor = Cursors[i % Cursors.Length];
++                    long start = Stopwatch.GetTimestamp();
++                    results[i] = label switch
++                    {
++                        "csharp" => await reads.Page(false, cursor),
++                        "sdk" => await reads.Page(true, cursor),
++                        _ => await Replay(db, statements[label], cursor)
++                    };
++                    ticks[i] = Stopwatch.GetTimestamp() - start;
++                }
++                long allocated = GC.GetTotalAllocatedBytes(true) - before;
++                for (int i = 0; i < count; i++)
++                {
++                    int after = Cursors[i % Cursors.Length];
++                    var expected = Enumerable.Range(after+1, Math.Min(8,1024-after))
++                        .Select(j => new Header($"o{j}", "local", j));
++                    if (!results[i].SequenceEqual(expected))
++                        throw new InvalidDataException($"Incorrect {label} page after {after}");
++                }
++                if (round >= 0) observations.Add(new { round, label, ticks, allocated });
++            }
++        }
++
++        // Inspect the prepared plans on the same single pooled connector after timing.
++        var plans = new List<object>();
++        await using var connection = await db.OpenConnectionAsync();
++        foreach (var label in new[] { "csharp", "first", "last" })
++            foreach (var cursor in Cursors)
++            {
++                await using var query = new NpgsqlCommand("""
++                    SELECT format('EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) EXECUTE %I(%s)',
++                        name, (SELECT string_agg(quote_nullable(v), ',' ORDER BY n)
++                            FROM unnest($2::text[]) WITH ORDINALITY AS vals(v,n)))
++                    FROM pg_prepared_statements WHERE statement = $1 AND NOT from_sql
++                    """, connection);
++                query.Parameters.AddWithValue(statements[label]);
++                string[] values = label == "csharp" ? [cursor.ToString()] : ["local", cursor.ToString()];
++                query.Parameters.AddWithValue(values);
++                var explain = await query.ExecuteScalarAsync() as string
++                    ?? throw new InvalidOperationException("Missing prepared page statement");
++                await using var command = new NpgsqlCommand(explain, connection);
++                var plan = JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync())!)[0];
++                plans.Add(new { label, cursor, plan });
++            }
++        Console.WriteLine(JsonSerializer.Serialize(new {
++            version, cursors = Cursors, count, rounds, frequency = Stopwatch.Frequency, statements, plans, observations
++        }));
++    }
++
++    static async Task<Header[]> Replay(NpgsqlDataSource db, string sql, int cursor)
++    {
++        await using var cmd = db.CreateCommand(sql);
++        cmd.Parameters.AddWithValue("local");
++        cmd.Parameters.AddWithValue(cursor);
++        await using var reader = await cmd.ExecuteReaderAsync();
++        var values = new List<Header>();
++        while (await reader.ReadAsync())
++            values.Add(new(reader.GetString(0), reader.GetString(2), reader.GetInt32(1)));
++        return values.ToArray();
++    }
++}

@@ -4,6 +4,8 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details import delivery, matrix, pagination
+from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
     concurrent_summary,
@@ -11,24 +13,169 @@ from cohesive_evals.order_details.load import (
     trace_summary,
     traces,
 )
+from cohesive_evals.order_details.profiles import Profiles
 
 HERE = Path(__file__).resolve().parent
 
 
 def main():
-    """Collect either diagnostic separately or verify both against the serial evidence."""
+    """Collect one allocation study or verify the published evidence offline."""
+    profiles = {
+        "context": Profiles.context,
+        "rebind": Profiles.rebind,
+        "scope": Profiles.scope,
+        "principal": Profiles.principal,
+        "stalls": Profiles.stalls,
+        "placement": Profiles.placement,
+        "paced": Profiles.paced,
+        "pooling": Profiles.pooling,
+    }
+    diagnostics = {
+        "integers": (pagination.collect_integers, delivery.summarize_integers),
+        "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
+        "retained": (matrix.collect_retained, matrix.retained_summary),
+        "retained-untiered": (matrix.collect_untiered, matrix.untiered_summary),
+        "socket": (delivery.collect, delivery.summarize),
+        "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
+        "pagination": (pagination.collect, pagination.summarize),
+        "command": (pagination.collect_command, delivery.summarize_command),
+        "text-pair": (pagination.collect_text_pair, delivery.summarize_text_pair),
+        "text-read": (pagination.collect_text_read, delivery.summarize_text_read),
+        "text-cross": (pagination.collect_text_cross, pagination.summarize_text_cross),
+        "row-loop": (pagination.collect_row_loop, delivery.summarize_row_loop),
+        "row-cross": (pagination.collect_row_cross, pagination.summarize_row_cross),
+        "command-cross": (
+            pagination.collect_command_cross,
+            pagination.summarize_command_cross,
+        ),
+        "crossover": (pagination.collect_crossover, pagination.summarize_crossover),
+        "decoder": (pagination.collect_decoder, pagination.summarize_decoder),
+        "scalars": (pagination.collect_scalars, pagination.summarize_scalars),
+        "materialization": (
+            matrix.collect_materialization,
+            matrix.materialization_summary,
+        ),
+    }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "root",
         type=Path,
-        help="Serial archive or completed --allocation scratch directory",
+        help="Archive, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
-    parser.add_argument("--study", choices=("traces", "concurrent"))
+    parser.add_argument(
+        "--study",
+        choices=("traces", "concurrent", "matrix", "siblings", *diagnostics, *profiles),
+    )
+    parser.add_argument(
+        "--sdk",
+        type=Path,
+        help="SDK checkout for a fresh context, scope or principal run",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Verified archive for performance checks or matching matrix for a diagnostic profile",
+    )
+    parser.add_argument(
+        "--revision", help="SDK commit for a fresh matrix run (defaults to HEAD)"
+    )
     args = parser.parse_args()
+    if args.revision and (args.study != "matrix" or not args.work):
+        parser.error("--revision requires a fresh matrix collection")
     root = args.root.resolve()
+    if args.baseline and args.study not in (
+        "matrix",
+        "pooling",
+        "siblings",
+        *diagnostics,
+    ):
+        parser.error(
+            "--baseline requires --study matrix, siblings, a matrix diagnostic or pooling"
+        )
+    if args.study in ("matrix", "siblings", *diagnostics):
+        if args.sdk:
+            parser.error(
+                "Pass the SDK checkout as root when collecting a matrix or profile"
+            )
+        source = HERE / "matrix"
+        if args.study != "matrix" and not args.baseline:
+            parser.error("Use --baseline to select the matching matrix archive")
+        if args.work:
+            work = args.work.resolve()
+            if work.is_relative_to(HERE.parents[3]):
+                parser.error("Choose an external directory")
+            work.mkdir()
+            if args.study in diagnostics:
+                collect, _ = diagnostics[args.study]
+                root = collect(source, root, work, args.baseline)
+            elif args.study == "siblings":
+                matrix.profile(source, root, work, args.baseline)
+                root = work
+            else:
+                root = matrix.collect(
+                    source, root, work, revision=args.revision or "HEAD"
+                )
+        if args.study in diagnostics:
+            _, summarize = diagnostics[args.study]
+            result = summarize(root, source, args.baseline)
+            if args.work:
+                dump(root / "summary.json", result)
+            elif result != read_json(root / "summary.json"):
+                raise ValueError(f"Stale {args.study} profile")
+            print(f"Verified {args.study} profile")
+        elif args.study == "siblings":
+            print(
+                matrix.profile_summary(
+                    read_json(root / "profile.json"), source, args.baseline
+                )
+            )
+        else:
+            result = matrix.replay(root, source)
+            if args.baseline:
+                matrix.regression_checks(matrix.replay(args.baseline, source), result)
+            print("Verified matrix study")
+        return
+    if args.study in profiles:
+        uses_prepared = args.study in (
+            "stalls",
+            "rebind",
+            "placement",
+            "paced",
+            "pooling",
+        )
+        if uses_prepared and args.sdk:
+            parser.error("Use the prepared workspace without --sdk")
+        if not uses_prepared and bool(args.work) != bool(args.sdk):
+            parser.error(
+                f"Collect {args.study} with both --work and --sdk, or omit both to replay"
+            )
+        runner = Profiles(
+            Builder(HERE, HERE.parents[1] / "conditions"),
+            args.sdk.resolve() if args.sdk else None,
+        )
+        compare = profiles[args.study]
+        if args.work:
+            work = args.work.resolve()
+            if work.is_relative_to(HERE.parents[3]):
+                parser.error("Choose an external directory")
+            work.mkdir()
+            compare(runner, work, root)
+        else:
+            compare(runner, root)
+        if args.baseline:
+            runner.pooling(args.baseline)
+            matrix.regression_checks(
+                read_json(args.baseline / "native/summary.json"),
+                read_json((work if args.work else root) / "native/summary.json"),
+                http=True,
+            )
+        print(f"Verified {args.study} study")
+        return
+    if args.sdk:
+        parser.error("--sdk requires --study context, scope or principal")
     if bool(args.work) != bool(args.study):
         parser.error("Use --work with --study for fresh collections")
     if args.work:

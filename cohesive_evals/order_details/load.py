@@ -11,7 +11,7 @@ from math import ceil
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import BUILD, LEVELS, Load
+from cohesive_evals.order_details.experiments import BUILD, LEVELS, Comparison, Load
 from cohesive_evals.order_details.fixture import COUNTS, fixture
 from cohesive_evals.order_details.placement import HOST
 from cohesive_evals.order_details.prepared import report
@@ -33,14 +33,25 @@ METRICS = ("requestsPerSecond", "p50Us", "p95Us", "p99Us", "bytesPerRequest")
 DEFAULT_LOAD = Load()
 
 
-def build(source, work, *, patch=None):
+def build(source, work, *, patch=None, overlay=None, pacing=None):
     """Build the diagnostic executable outside the checkout, ignoring prior outputs."""
     target = work / source.name
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("obj", "bin"))
     if patch:
-        run("git", "apply", patch, cwd=target)
+        for diff in patch if isinstance(patch, tuple) else (patch,):
+            run("git", "apply", diff, cwd=target)
+    if overlay:
+        run("git", "apply", overlay / "client.patch", cwd=target)
+        shutil.copy2(overlay / "Heartbeat.cs.in", target / "Heartbeat.cs")
+    if pacing:
+        run("git", "apply", pacing, cwd=target)
     run("dotnet", "build", target, *BUILD, cwd=target)
-    return target / "bin/Release/net10.0" / (source.name + ".dll")
+    return build_output(target)
+
+
+def build_output(project):
+    """Locate a previously built diagnostic in its isolated project directory."""
+    return project / "bin/Release/net10.0" / (project.name + ".dll")
 
 
 def identity(host):
@@ -151,6 +162,19 @@ def traces(root, work, hosts, analyzer_source):
         print(label, "allocation trace complete", flush=True)
 
 
+def checked_traffic(sites, allocated):
+    """Require well-formed sampled stacks covering the process counter within 5%."""
+    if not sites or any(
+        min(s["samples"], s["weight"]) <= 0 or not s["site"] or not s["type"]
+        for s in sites
+    ):
+        raise ValueError("Invalid allocation tick")
+    traffic = sum(s["weight"] for s in sites)
+    if abs(traffic / allocated - 1) > 0.05:
+        raise ValueError("Allocation samples do not cover measured traffic")
+    return traffic
+
+
 def trace_summary(folder, hosts):
     """Validate preparation and sampled traffic against independent process totals."""
     summary = {}
@@ -167,14 +191,7 @@ def trace_summary(folder, hosts):
         ):
             raise ValueError("Wrong traced service or prepared count")
         sites = record["sites"]
-        if not sites or any(
-            min(s["samples"], s["weight"]) <= 0 or not s["site"] or not s["type"]
-            for s in sites
-        ):
-            raise ValueError("Invalid allocation tick")
-        traffic = sum(s["weight"] for s in sites)
-        if abs(traffic / record["allocated"] - 1) > 0.05:
-            raise ValueError("Allocation samples do not cover measured traffic")
+        traffic = checked_traffic(sites, record["allocated"])
         summary[label] = {
             "bytesPerRequest": record["allocated"] / TRACED,
             "samples": sum(s["samples"] for s in sites),
@@ -185,6 +202,198 @@ def trace_summary(folder, hosts):
             / TRACED,
         }
     return summary
+
+
+# EventPipe reports runtime type names, including the backing store of
+# each collection. Match whole names so execution state machines mentioning
+# NpgsqlCommand and the SDK's own parameter arrays are never charged here.
+PROVIDER_PARAMETERS = frozenset(
+    {
+        "Npgsql.NpgsqlParameter",
+        "Npgsql.NpgsqlParameterCollection",
+        "Npgsql.NpgsqlParameter[]",
+        "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+    }
+)
+PROVIDER_COMMANDS = frozenset(
+    {
+        "Npgsql.NpgsqlCommand",
+        "Npgsql.NpgsqlDataSourceCommand",
+        "Npgsql.NpgsqlBatchCommand",
+        "Npgsql.NpgsqlBatchCommand[]",
+        "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+    }
+)
+
+
+def sampled_types(rows, count):
+    """Attribute bytes per read by type across both hosts, independent of inlining."""
+    weights = {"commands": 0, "parameters": 0, "System.Byte[]": 0, "System.String": 0}
+    for row in rows:
+        kind = row["type"]
+        if kind in PROVIDER_PARAMETERS:
+            weights["parameters"] += row["weight"]
+        elif kind in PROVIDER_COMMANDS:
+            weights["commands"] += row["weight"]
+        elif kind in ("System.Byte[]", "System.String"):
+            weights[kind] += row["weight"]
+    weights["commandTotal"] = weights["commands"] + weights["parameters"]
+    return {key: weight / count for key, weight in weights.items()}
+
+
+HTTP_CONTEXT_TYPES = frozenset(
+    {
+        "Microsoft.AspNetCore.Http.DefaultHttpContext",
+        "Microsoft.AspNetCore.Http.DefaultHttpRequest",
+        "Microsoft.AspNetCore.Http.DefaultHttpResponse",
+    }
+)
+
+
+def operation_types(rows, count):
+    """Count principal and token types even when the allocating frame is inlined."""
+    weights = dict.fromkeys(
+        ("claims", "snapshot", "token", "middlewareFrame", "asyncState"), 0
+    )
+    for row in rows:
+        kind = row["type"]
+        if "System.Security.Claims." in kind:
+            key = "claims"
+        elif kind in ("AnonymousFeature", "AnonymousPrincipal"):
+            key = "snapshot"
+        elif kind == "OperationContextScope":
+            key = "token"
+        elif "RequestOperationContextMiddleware+<InvokeAsync>" in kind:
+            key = "middlewareFrame"
+        elif (
+            kind == "System.Threading.ExecutionContext"
+            or kind.endswith("AsyncLocalValueMap")
+        ) and row["site"].startswith(
+            (
+                "Cohesive.Prelude.AmbientOperationContextAccessor.",
+                "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+",
+            )
+        ):
+            # The struct entry point can inline into the middleware. Ignore
+            # unrelated execution contexts from hosting, tracing and disposal.
+            key = "asyncState"
+        else:
+            continue
+        weights[key] += row["weight"]
+    return {key: total / count for key, total in weights.items()}
+
+
+def request_allocations(rows, count):
+    """Split request setup ticks by exact type or nearest frame, counting each tick once."""
+    weights = dict.fromkeys(
+        (
+            "httpObjects",
+            "httpAccessor",
+            "operation",
+            "scopedBinding",
+            "principal",
+            "ambientPush",
+            "requestServices",
+            "middleware",
+        ),
+        0,
+    )
+    for row in rows:
+        site = row["site"]
+        if row["type"] in HTTP_CONTEXT_TYPES:
+            group = "httpObjects"
+        elif row["type"] == "Cohesive.Prelude.OperationContext":
+            group = "operation"
+        elif site.startswith(
+            "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions"
+        ) and row["type"] in (
+            "RequestBinding",
+            "Entry[Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceCacheKey,System.Object][]",
+        ):
+            group = "scopedBinding"
+        elif site.startswith(
+            "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext("
+        ):
+            group = "httpAccessor"
+        elif site.startswith("Microsoft.AspNetCore.Http.DefaultHttpContext.get_User("):
+            group = "principal"
+        elif site.startswith(
+            (
+                "Cohesive.Prelude.AmbientOperationContextAccessor.Push(",
+                "Cohesive.Prelude.AmbientOperationContextAccessor.Enter(",
+            )
+        ):
+            group = "ambientPush"
+        elif site.startswith(
+            (
+                "Microsoft.AspNetCore.Http.Features.RequestServicesFeature.",
+                "Microsoft.AspNetCore.Builder.UseMiddlewareExtensions+",
+            )
+        ):
+            group = "requestServices"
+        elif site.startswith(
+            "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions"
+        ):
+            group = "middleware"
+        else:
+            continue
+        weights[group] += row["weight"]
+    return {group: total / count for group, total in weights.items()}
+
+
+def allocation_groups(folder, trials, study):
+    """Compare process totals with sampled stacks from one marked batch per service."""
+    result = {}
+    for trial, data in trials.items():
+        sites = read_json(folder / f"{trial}-sites.json")
+        if (
+            tuple(sites) != study.labels
+            or data.get("eventPipe") != "allocations"
+            or study.load.rounds != 1
+        ):
+            raise ValueError("Expected one marked allocation batch per reader")
+        result[trial] = {}
+        for batch_data in data["observations"]:
+            label = batch_data["label"]
+            rows = sites[label]
+            allocated = (
+                batch_data["end"]["allocated"] - batch_data["start"]["allocated"]
+            )
+            total = checked_traffic(rows, allocated)
+            by_group = {}
+            for row in rows:
+                site = row["site"]
+                if site.startswith(
+                    (
+                        "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions",
+                        "Cohesive.Prelude.AmbientOperationContextAccessor",
+                    )
+                ):
+                    group = "requestContext"
+                elif site.startswith("Microsoft.AspNetCore."):
+                    group = "aspNetCore"
+                elif site.startswith(
+                    "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters"
+                ):
+                    group = "providerBinding"
+                elif site.startswith("Cohesive.Adapters.Postgres."):
+                    group = "otherPostgresAdapter"
+                else:
+                    group = "remaining"
+                by_group[group] = by_group.get(group, 0) + row["weight"]
+            count = study.load.count
+            result[trial][label] = {
+                "bytesPerRequest": allocated / count,
+                "sampledBytesPerRequest": total / count,
+                "samples": sum(row["samples"] for row in rows),
+                "sampledByType": sampled_types(rows, count),
+                "sampledBySite": {k: v / count for k, v in by_group.items()},
+            }
+            if study.comparison in (Comparison.SCOPE, Comparison.PRINCIPAL):
+                result[trial][label]["requestSetup"] = request_allocations(rows, count)
+            if study.comparison is Comparison.PRINCIPAL:
+                result[trial][label]["operationTypes"] = operation_types(rows, count)
+    return result
 
 
 def concurrent(
@@ -202,7 +411,17 @@ def concurrent(
 
 
 def concurrent_trial(
-    root, target, trial, hosts, client, load, reference, *, native=None, placement=HOST
+    root,
+    target,
+    trial,
+    hosts,
+    client,
+    load,
+    reference,
+    *,
+    native=None,
+    placement=HOST,
+    trace=False,
 ):
     """Collect one validated trial, allowing measurements to alternate between machines."""
     labels = tuple(hosts)
@@ -220,6 +439,7 @@ def concurrent_trial(
                 "native",
                 True,
                 reference,
+                trace=trace,
                 pool_size=POOL,
                 native=native,
                 placement=placement,
@@ -251,13 +471,16 @@ def concurrent_trial(
         metadata = placement.measure(client, config, raw)
         data = read_json(raw)
         data.update(metadata)
+        if trace:
+            data["eventPipe"] = trace
         data["clientSha256"] = sha(client)
         data["hosts"] = observed
         data["bodySha256"] = sha256(reference["small"][1]).hexdigest()
         validate(data, hosts, load)
-        # Flag broken process counters during collection, while the raw file is available.
+        # A trace needs a valid byte delta to verify sample coverage. Native
+        # timings survive a broken allocation counter and retain full provenance.
         for batch_data in data["observations"]:
-            metrics(batch_data, data["frequency"], load)
+            metrics(batch_data, data["frequency"], load, timing_only=not trace)
         (target / f"{trial}.json.gz").write_bytes(
             gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
         )
@@ -266,15 +489,20 @@ def concurrent_trial(
 
 def validate(data, hosts, load=DEFAULT_LOAD):
     """Account for every measured lookup across all pooled PostgreSQL sessions."""
+    if data["hosts"] != {k: identity(v) for k, v in hosts.items()}:
+        raise ValueError("Unexpected service or clock")
+    validate_observations(data, hosts, load)
+
+
+def validate_observations(data, hosts, load):
+    """Verify client output before the launcher adds build and route metadata."""
     labels = tuple(hosts)
     calls = load.count * load.rounds * len(load.levels)
     if not set(load.sessions).issubset(labels) or data.get("sessionCalls", {}) != {
         label: calls for label in load.sessions
     }:
         raise ValueError("Session read count mismatch")
-    if data["frequency"] <= 0 or data["hosts"] != {
-        k: identity(v) for k, v in hosts.items()
-    }:
+    if data["frequency"] <= 0:
         raise ValueError("Unexpected service or clock")
     for label in labels:
         digest = hosts[label]["before"]["statementSha256"]
@@ -318,15 +546,13 @@ def validate(data, hosts, load=DEFAULT_LOAD):
             raise ValueError("Service restarted")
 
 
-def metrics(batch, frequency, load=DEFAULT_LOAD):
+def metrics(batch, frequency, load=DEFAULT_LOAD, *, timing_only=False):
     """Compute nearest-rank latencies and application process deltas for one batch."""
     ticks = sorted(batch["ticks"])
     start, end = batch["start"], batch["end"]
     elapsed = batch["elapsed"]
     allocated = end["allocated"] - start["allocated"]
     gc = [b - a for a, b in zip(start["collections"], end["collections"], strict=True)]
-    if allocated <= 0:
-        raise ValueError(f"Non-increasing allocation counter for {batch['label']}")
     if (
         len(ticks) != load.count
         or min(ticks) <= 0
@@ -336,13 +562,15 @@ def metrics(batch, frequency, load=DEFAULT_LOAD):
         or min(gc) < 0
     ):
         raise ValueError("Incomplete client or GC observations")
+    if not timing_only and allocated <= 0:
+        raise ValueError(f"Non-increasing allocation counter for {batch['label']}")
     return {
         "requestsPerSecond": load.count * frequency / elapsed,
         **{
             f"p{n}Us": ticks[ceil(load.count * n / 100) - 1] * 1e6 / frequency
             for n in (50, 95, 99)
         },
-        "bytesPerRequest": allocated / load.count,
+        **({} if timing_only else {"bytesPerRequest": allocated / load.count}),
         "gc": gc,
     }
 
@@ -357,27 +585,40 @@ def concurrent_summary(
         fixture(COUNTS)[1]["small"][1], separators=(",", ":")
     ).encode()
     expected_hash = sha256(expected).hexdigest()
-    for data in read_trials(folder).values():
+    invalid = {str(level): [] for level in load.levels}
+    for trial, data in read_trials(folder).items():
         validate(data, hosts, load)
         if data["bodySha256"] != expected_hash:
             raise ValueError("Wrong client reference body")
-        for b in data["observations"]:
-            rows[str(b["concurrency"])][b["label"]].append(
-                metrics(b, data["frequency"], load)
+        for position, b in enumerate(data["observations"], 1):
+            level = str(b["concurrency"])
+            bad = b["end"]["allocated"] <= b["start"]["allocated"]
+            if bad:
+                invalid[level].append(
+                    {"trial": trial, "batch": position, "label": b["label"]}
+                )
+            rows[level][b["label"]].append(
+                metrics(b, data["frequency"], load, timing_only=bad)
             )
     result = {}
     if candidate is None:
         candidate = labels[-1]
     for level, group in rows.items():
         summary = {}
+        keys = METRICS
+        if invalid[level]:
+            # Do not change the population of paired rounds for any metric.
+            # Withhold allocation comparisons for the whole affected level.
+            keys = tuple(key for key in keys if key != "bytesPerRequest")
+            summary["invalidAllocationCounters"] = invalid[level]
         for label, batches in group.items():
-            summary[label] = {key: median(b[key] for b in batches) for key in METRICS}
+            summary[label] = {key: median(b[key] for b in batches) for key in keys}
             summary[label]["gc"] = [sum(b["gc"][i] for b in batches) for i in range(3)]
         pairs = [(candidate, label) for label in labels if label != candidate]
         for treatment, label in [*pairs, *extra_pairs]:
             batches = group[label]
             ratios = {}
-            for key in METRICS:
+            for key in keys:
                 new = [b[key] for b in group[treatment]]
                 old = [b[key] for b in batches]
                 paired = compare(new, old)

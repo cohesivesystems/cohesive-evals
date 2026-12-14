@@ -1,0 +1,670 @@
+"""Isolate SQL ordering and provider allocation costs for the checked page workload."""
+
+import gzip
+import json
+import re
+import shutil
+from statistics import median
+
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.build import export_sdk
+from cohesive_evals.order_details.load import build, percentile, read_trials
+from cohesive_evals.order_details.matrix import (
+    COUNT,
+    ROUNDS,
+    WrongResult,
+    execute,
+    replay,
+    sources,
+)
+from cohesive_evals.order_details.placement import IMAGE, runner
+from cohesive_evals.paired import TRIALS, compare
+from cohesive_evals.postgres import IMAGE as POSTGRES
+from cohesive_evals.postgres import verification_run
+from cohesive_evals.runtime import capture, run
+
+CURSORS = [512, 1021, 1024, 0]
+# Archive filenames and command modes must agree with the instrumented client.
+PROBE_MODES = {
+    "pagination": "page",
+    "scalars": "scalars",
+    "decoder": "decoder",
+    "page-session": "session",
+    "buffers": "buffers",
+    "integers": "integers",
+    "command": "command",
+    "row-loop": "row-loop",
+    "text-read": "text-read",
+    "text-pair": "text-pair",
+    "crossover": "crossover",
+    "command-cross": "command-cross",
+    "row-cross": "row-cross",
+    "text-cross": "text-cross",
+}
+
+
+def collect(source, sdk, work, baseline):
+    """Replay a captured page query with only null placement changed, outside normal trials."""
+    return collect_probe(source, sdk, work, baseline, "pagination")
+
+
+def collect_scalars(source, sdk, work, baseline):
+    """Measure allocation sites with identical page data and two acquisition methods."""
+    return collect_probe(source, sdk, work, baseline, "scalars")
+
+
+def collect_sessions(source, sdk, work, baseline):
+    """Compare independent typed statements with and without retained commands."""
+    return collect_probe(source, sdk, work, baseline, "page-session")
+
+
+def collect_buffers(source, sdk, work, baseline):
+    """Count synchronous storage allocations on the matched page readers."""
+    return collect_probe(source, sdk, work, baseline, "buffers")
+
+
+def collect_integers(source, sdk, work, baseline):
+    """Separate provider task allocation from integer boxing on the matched readers."""
+    return collect_probe(source, sdk, work, baseline, "integers")
+
+
+def collect_decoder(source, sdk, work, baseline):
+    """Time decoder variants on one connection using a disposable instrumented SDK."""
+    return collect_probe(source, sdk, work, baseline, "decoder")
+
+
+# Historical builds for the balanced comparison with the selected matrix revision.
+CONTROLS = {
+    "copy": "d5f1783e0b215b7223118178a38bef31f9efd793",
+    "reuse": "565be2522cd24995009c639c678e6a5bc50bd26f",
+}
+
+
+COMMAND_CONTROLS = {
+    "boxed": "535505c83af4662c71b5b14fd773a3a257929955",
+    "unboxed": "da9f30dcf7b521566187de306b9a5389c09d0a6f",
+}
+
+
+RETAINED_CONTROLS = {
+    "command-cross": COMMAND_CONTROLS,
+    "row-cross": {
+        "unboxed": COMMAND_CONTROLS["unboxed"],
+        "bound": "9c9cec0481e2dca884774e3bddcbb3ee6331b3dd",
+    },
+    "text-cross": {
+        "bound": "9c9cec0481e2dca884774e3bddcbb3ee6331b3dd",
+        "inline": "94685fae69e5cbacb9cf94d46ea70996927483bd",
+    },
+}
+
+
+def collect_text_pair(source, sdk, work, baseline):
+    """Compare the two acquisition paths on a single retained SDK session."""
+    return collect_probe(source, sdk, work, baseline, "text-pair")
+
+
+def collect_text_read(source, sdk, work, baseline):
+    """Measure per-field provider acquisition, extraction and release."""
+    return collect_probe(source, sdk, work, baseline, "text-read")
+
+
+def collect_text_cross(source, sdk, work, baseline):
+    """Interleave the unmodified text reader and two pinned controls."""
+    return collect_probe(source, sdk, work, baseline, "text-cross")
+
+
+def summarize_text_cross(folder, source, baseline):
+    """Compare text-reader revisions within the same process and round."""
+    return retained_crossover(folder, source, baseline, "text-cross")
+
+
+def collect_row_loop(source, sdk, work, baseline):
+    """Time retained row iteration and field admission on the selected SDK."""
+    return collect_probe(source, sdk, work, baseline, "row-loop")
+
+
+def collect_row_cross(source, sdk, work, baseline):
+    """Compare the uninstrumented decoder with two earlier SDKs and C#."""
+    return collect_probe(source, sdk, work, baseline, "row-cross")
+
+
+def copies_command(revision):
+    """The two pre-optimization builds have distinct slot-copy and descriptor sites."""
+    return revision in COMMAND_CONTROLS.values()
+
+
+def collect_command(source, sdk, work, baseline):
+    """Measure command allocations and the four phases of each retained read."""
+    return collect_probe(source, sdk, work, baseline, "command")
+
+
+def collect_command_cross(source, sdk, work, baseline):
+    """Rotate three unmodified SDK revisions against a retained C# reader."""
+    return collect_probe(source, sdk, work, baseline, "command-cross")
+
+
+def collect_crossover(source, sdk, work, baseline):
+    """Compare the published adapters on the same provider without internal probes."""
+    return collect_probe(source, sdk, work, baseline, "crossover")
+
+
+def stage_adapters(source, sdk, work, client, revision, controls):
+    """Stage isolated Cohesive dependencies while requiring one shared Npgsql build."""
+    builds = {}
+    for label, commit in {**controls, "direct": revision}.items():
+        binary = client
+        if label in controls:
+            export_sdk(sdk, commit, work / label / "sdk")
+            binary = build(source, work / label)
+        if sha(binary.parent / "Npgsql.dll") != sha(client.parent / "Npgsql.dll"):
+            raise ValueError("Provider builds differ")
+        folder = client.parent / label
+        folder.mkdir()
+        for path in binary.parent.glob("Cohesive*.dll"):
+            shutil.copy2(path, folder)
+        builds[label] = {
+            "sdk": commit,
+            "adapter": sha(folder / "Cohesive.Adapters.Postgres.dll"),
+        }
+    return builds
+
+
+def probe_patches(source, study, revision):
+    """List each diagnostic input once, in client application order after any SDK patch."""
+    folder = source.parent / study
+    patches = {}
+    if study == "text-pair":
+        patches["sdkPatch"] = source.parent / "text-read/optimized.patch"
+        patches["textPatch"] = folder / "sdk.patch"
+        patches["sessionPatch"] = source.parent / "page-session/profile.patch"
+        patches["rowPatch"] = source.parent / "row-loop/profile.patch"
+    if study == "text-read":
+        if revision == RETAINED_CONTROLS["text-cross"]["inline"]:
+            patches["sdkPatch"] = source.parent / "row-loop/sdk.patch"
+            patches["textPatch"] = folder / "sdk.patch"
+        else:
+            patches["sdkPatch"] = folder / "optimized.patch"
+        folder = source.parent / "row-loop"
+    if study in ("decoder", "buffers", "integers", "row-loop"):
+        patches["sdkPatch"] = folder / "sdk.patch"
+    if study == "command":
+        patches["sdkPatch"] = folder / (
+            "sdk.patch" if copies_command(revision) else "bound.patch"
+        )
+    if study in ("buffers", "integers", "command", "row-loop", "text-read"):
+        patches["sessionPatch"] = source.parent / "page-session/profile.patch"
+    if study in RETAINED_CONTROLS:
+        patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
+    if study in ("row-cross", "text-cross"):
+        patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
+    patches["patch"] = folder / "profile.patch"
+    return patches
+
+
+def collect_probe(source, sdk, work, baseline, study):
+    """Run a diagnostic against the exact revision and environment of a verified matrix."""
+    replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    export_sdk(sdk, revision, work / "sdk")
+    patches = probe_patches(source, study, revision)
+    instrumentation = {key: sha(path) for key, path in patches.items()}
+    for key in ("sdkPatch", "textPatch"):
+        if sdk_patch := patches.pop(key, None):
+            run("git", "apply", sdk_patch, cwd=work / "sdk")
+    client = build(source, work, patch=tuple(patches.values()))
+    if study == "crossover" or study in RETAINED_CONTROLS:
+        controls = RETAINED_CONTROLS.get(study, CONTROLS)
+        instrumentation["builds"] = stage_adapters(
+            source, sdk, work, client, revision, controls
+        )
+    result = work / "results"
+    if study in RETAINED_CONTROLS or study in ("row-loop", "text-read", "text-pair"):
+        result.mkdir()
+        for trial in TRIALS:
+            measure_probe(
+                source,
+                work / trial,
+                result / trial,
+                client,
+                revision,
+                instrumentation,
+                study,
+            )
+    else:
+        measure_probe(source, work, result, client, revision, instrumentation, study)
+    return result
+
+
+def measure_probe(source, work, result, client, revision, instrumentation, study):
+    """Start fresh client and database processes with the already staged binaries."""
+    work.mkdir(exist_ok=True)
+    mode = PROBE_MODES[study]
+    with (
+        runner("direct", []) as linux,
+        verification_run(work / "db", "page-profile", WrongResult) as database,
+    ):
+        record = execute(linux, database, client, "0", str(COUNT), str(ROUNDS), mode)
+        record["postgresImage"] = database.image_id
+        record["runtimes"] = capture(
+            "docker", "exec", linux.name, "dotnet", "--list-runtimes"
+        ).splitlines()
+    result.mkdir()
+    path = result / f"{mode}.json.gz"
+    path.write_bytes(
+        gzip.compress(json.dumps(record, separators=(",", ":")).encode(), mtime=0)
+    )
+    dump(
+        result / "inputs.json",
+        {
+            "sdk": revision,
+            **instrumentation,
+            "sources": sources(source),
+            "client": sha(client),
+            "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
+            "linux": IMAGE,
+            "postgres": POSTGRES,
+            "trial": sha(path),
+        },
+    )
+
+
+def plan_summary(plans):
+    """Extract actual scan cardinalities and sorts from every prepared EXPLAIN."""
+    summary = {label: {} for label in ("csharp", "first", "last")}
+
+    def nodes(node):
+        """Walk subqueries so projection wrappers do not change plan attribution."""
+        yield node
+        for child in node.get("Plans", ()):
+            yield from nodes(child)
+
+    for item in plans:
+        label, cursor = item["label"], item["cursor"]
+        if (
+            label not in summary
+            or cursor not in CURSORS
+            or str(cursor) in summary[label]
+        ):
+            raise ValueError("Invalid page plan identity")
+        root = item["plan"]["Plan"]
+        tree = list(nodes(root))
+        scans = [node for node in tree if node.get("Relation Name") == "orders"]
+        expected = min(8, 1024 - cursor)
+        if (
+            len(scans) != 1
+            or root["Actual Rows"] != expected
+            or scans[0]["Actual Loops"] != 1
+        ):
+            raise ValueError("Invalid page plan cardinality")
+        scan = scans[0]
+        summary[label][str(cursor)] = {
+            "scan": scan["Node Type"],
+            "index": scan.get("Index Name"),
+            "rows": scan["Actual Rows"],
+            "filtered": scan.get("Rows Removed by Filter", 0),
+            "sort": any("Sort" in node["Node Type"] for node in tree),
+        }
+    if any(len(group) != len(CURSORS) for group in summary.values()):
+        raise ValueError("Incomplete page plans")
+    return summary
+
+
+def summarize(folder, source, baseline):
+    """Verify pinned inputs, the one SQL difference, plan coverage and every timed batch."""
+    data = read_probe(folder, source, baseline, "pagination")
+    if data["frequency"] != 1_000_000_000:
+        raise ValueError("Unexpected page clock")
+    return report(data)
+
+
+def summarize_scalars(folder, source, baseline):
+    """Verify the allocation probe and compare the two acquisition methods."""
+    return scalar_report(read_probe(folder, source, baseline, "scalars"))
+
+
+def read_probe(folder, source, baseline, study):
+    """Reject a mismatched archive before interpreting any experimental counters."""
+    mode = PROBE_MODES[study]
+    manifest = read_json(folder / "inputs.json")
+    path = folder / f"{mode}.json.gz"
+    if (
+        any(
+            not re.fullmatch("[0-9a-f]{64}", manifest[key])
+            for key in ("adapter", "client")
+        )
+        or manifest["trial"] != sha(path)
+        or manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
+        or manifest["sources"] != sources(source)
+        or any(
+            manifest.get(key) != sha(diff)
+            for key, diff in probe_patches(source, study, manifest["sdk"]).items()
+        )
+        or manifest["linux"] != IMAGE
+        or manifest["postgres"] != POSTGRES
+    ):
+        raise ValueError("Unexpected pagination inputs")
+    data = json.loads(gzip.decompress(path.read_bytes()))
+    runtime = replay(baseline, source)["runtime"]
+    if (
+        data["count"] != COUNT
+        or data["rounds"] != ROUNDS
+        or data["cursors"] != CURSORS
+        or data["version"] != "17.10"
+        or data["postgresImage"] != runtime["postgres"]
+        or data["runtimes"] != runtime["dotnet"]
+    ):
+        raise ValueError("Unexpected page workload")
+    return data
+
+
+DECODERS = ("Copy", "Reuse", "NoLength", "OneCount", "Both", "Direct", "Csharp")
+
+
+def summarize_command_cross(folder, source, baseline):
+    """Compare the command change with its two control builds."""
+    return retained_crossover(folder, source, baseline, "command-cross")
+
+
+def summarize_row_cross(folder, source, baseline):
+    """Compare the decoder change with its two control builds."""
+    return retained_crossover(folder, source, baseline, "row-cross")
+
+
+def repeated_probe(folder):
+    """Require identical builds and three independent captures before combining rounds."""
+    binaries = []
+    captures = set()
+    for trial in TRIALS:
+        inputs = read_json(folder / trial / "inputs.json")
+        binaries.append((inputs["client"], inputs["adapter"], inputs.get("builds")))
+        captures.add(inputs["trial"])
+    if len(captures) != len(TRIALS) or any(pair != binaries[0] for pair in binaries):
+        raise ValueError("Expected independent trials with identical probe binaries")
+    return {trial: folder / trial for trial in TRIALS}
+
+
+def retained_crossover(folder, source, baseline, study):
+    """Check each loaded adapter before pooling the paired rounds."""
+    controls = RETAINED_CONTROLS[study]
+    trials = {
+        name: crossover_batches(path, source, baseline, study, controls)
+        for name, path in repeated_probe(folder).items()
+    }
+    combined = {
+        label: [batch for groups in trials.values() for batch in groups[label]]
+        for label in (*controls, "direct", "csharp")
+    }
+    return {
+        "trials": {
+            trial: compare_crossover(groups, controls)
+            for trial, groups in trials.items()
+        },
+        "combined": compare_crossover(combined, controls),
+    }
+
+
+def summarize_crossover(folder, source, baseline):
+    """Compare the original decoder crossover using its registered controls."""
+    batches = crossover_batches(folder, source, baseline, "crossover", CONTROLS)
+    return compare_crossover(batches, CONTROLS)
+
+
+def crossover_batches(folder, source, baseline, study, controls):
+    """Verify the loaded adapters against their staged binaries before comparing timings."""
+    data = read_probe(folder, source, baseline, study)
+    inputs = read_json(folder / "inputs.json")
+    if (
+        data["frequency"] != 1_000_000_000
+        or set(data["adapters"]) != {*controls, "direct"}
+        or len(set(data["adapters"].values())) != len(controls) + 1
+        or data["adapters"].get("direct") != inputs["adapter"]
+        or inputs["builds"]
+        != {
+            name: {"sdk": revision, "adapter": data["adapters"][name]}
+            for name, revision in {**controls, "direct": inputs["sdk"]}.items()
+        }
+        or any(
+            not re.fullmatch("[0-9a-f]{64}", digest)
+            for digest in data["adapters"].values()
+        )
+    ):
+        raise ValueError("Unexpected crossover builds")
+    return checked_crossover(data["observations"], controls)
+
+
+def checked_crossover(observations, controls):
+    """Reject partial or reordered batches before combining independent trials."""
+    labels = (*controls, "direct", "csharp")
+    expected = ((r, label) for r in range(3 * ROUNDS) for label in labels)
+    batches = {label: [] for label in labels}
+    for (r, label), row in zip(expected, observations, strict=True):
+        ticks = row["ticks"]
+        if (
+            type(row["round"]) is not int
+            or row["round"] != r
+            or row["arm"] != label
+            or len(ticks) != COUNT * len(CURSORS)
+            or any(type(v) is not int or v <= 0 for v in ticks)
+        ):
+            raise ValueError("Invalid crossover batch")
+        batches[label].append(ticks)
+    return batches
+
+
+def compare_crossover(batches, controls):
+    """Compute each latency percentile within a round, then pair readers in that round."""
+    results = {}
+    for key, statistic in (("p50Us", median), ("p99Us", percentile)):
+        samples = {
+            label: [statistic(batch) / 1000 for batch in rounds]
+            for label, rounds in batches.items()
+        }
+        results[key] = {
+            label: {
+                "median": median(values),
+                "vsCsharp": compare(values, samples["csharp"]),
+                **{
+                    "vs" + name.title(): compare(values, samples[name])
+                    for name in reversed(controls)
+                },
+            }
+            for label, values in samples.items()
+            if label != "csharp"
+        }
+        results[key]["csharp"] = {"median": median(samples["csharp"])}
+    return results
+
+
+def summarize_decoder(folder, source, baseline):
+    """Verify one serial, rotated page study and compare costs within each round."""
+    data = read_probe(folder, source, baseline, "decoder")
+    if data["frequency"] != 1_000_000_000:
+        raise ValueError("Unexpected decoder clock")
+    return decoder_report(data["observations"])
+
+
+def decoder_report(observations):
+    """Check every page and nonoverlapping timing window before computing ratios."""
+    groups = {arm: [[] for _ in range(ROUNDS)] for arm in DECODERS}
+    expected = (
+        (r, page, DECODERS[(offset + page + r) % len(DECODERS)])
+        for r in range(ROUNDS)
+        for page in range(COUNT * len(CURSORS))
+        for offset in range(len(DECODERS))
+    )
+    for (r, page, arm), row in zip(expected, observations, strict=True):
+        if (
+            row["round"] != r
+            or row["page"] != page
+            or row["arm"] != arm
+            or any(
+                type(row[k]) is not int
+                for k in ("round", "page", "execute", "decode", "total")
+            )
+            or row["execute"] <= 0
+            or row["decode"] < 0
+            or (row["decode"] == 0) != (CURSORS[page % len(CURSORS)] == 1024)
+            or row["execute"] + row["decode"] > row["total"]
+        ):
+            raise ValueError("Invalid decoder sample")
+        groups[arm][r].append(row)
+
+    def metrics(batch):
+        """Separate command waits and decoding on the same calls in the slowest percentile."""
+        total = [row["total"] for row in batch]
+        p99 = percentile(total)
+        tail = [row for row in batch if row["total"] >= p99]
+        full = [
+            row["decode"]
+            for row in batch
+            if CURSORS[row["page"] % len(CURSORS)] in (0, 512)
+        ]
+        return {
+            "p50Us": median(total) / 1000,
+            "p99Us": p99 / 1000,
+            "executeP50Us": median(row["execute"] for row in batch) / 1000,
+            "executeP99Us": percentile([row["execute"] for row in batch]) / 1000,
+            "outsideExecuteP50Us": median(
+                row["total"] - row["execute"] for row in batch
+            )
+            / 1000,
+            "outsideExecuteP99Us": percentile(
+                [row["total"] - row["execute"] for row in batch]
+            )
+            / 1000,
+            "fullDecodeP50Us": median(full) / 1000,
+            "fullDecodeP99Us": percentile(full) / 1000,
+            "tailExecuteShare": median(row["execute"] / row["total"] for row in tail),
+        }
+
+    batches = {
+        arm: [metrics(batch) for batch in rounds] for arm, rounds in groups.items()
+    }
+    result = {}
+    for arm, rounds in batches.items():
+        result[arm] = {}
+        for key in rounds[0]:
+            values = [row[key] for row in rounds]
+            result[arm][key] = {
+                "median": median(values),
+                "vsReuse": compare(values, [row[key] for row in batches["Reuse"]]),
+            }
+    return result
+
+
+def scalar_report(data):
+    """Compare synchronous allocation windows around Npgsql calls and row buffering."""
+    expected = ((r, bool((r + i) % 2)) for r in range(ROUNDS) for i in range(2))
+    rows_per_batch = sum(min(8, 1024 - CURSORS[i % len(CURSORS)]) for i in range(COUNT))
+    counters = (
+        "textOpen",
+        "textCopy",
+        "numberRead",
+        "boxes",
+        "arrays",
+        "collection",
+        "allocated",
+    )
+    groups = {"task": [], "positioned": []}
+    for (r, positioned), row in zip(expected, data["observations"], strict=True):
+        if (
+            type(row["round"]) is not int
+            or type(row["rows"]) is not int
+            or row["round"] != r
+            or row["positioned"] is not positioned
+            or row["rows"] != rows_per_batch
+            or type(row["pending"]) is not int
+            or not 0 <= row["pending"] <= 2 * rows_per_batch
+            or (positioned and row["pending"] != 0)
+            or any(type(row[field]) is not int or row[field] < 0 for field in counters)
+            or row["allocated"] <= 0
+            or sum(row[field] for field in counters if field != "allocated")
+            > row["allocated"]
+        ):
+            raise ValueError("Invalid provider allocation batch")
+        groups["positioned" if positioned else "task"].append(row)
+
+    def values(label, field):
+        """Return bytes per call in original paired round order."""
+        return [row[field] / COUNT for row in groups[label]]
+
+    differences = [
+        a - b
+        for a, b in zip(
+            values("task", "textOpen"), values("positioned", "textOpen"), strict=True
+        )
+    ]
+    return {
+        "bytesPerPage": {
+            key: {field: median(values(key, field)) for field in counters}
+            for key in groups
+        },
+        "savedAtOpen": median(differences),
+        "savedPerTextField": median(differences) * COUNT / (2 * rows_per_batch),
+        "pending": sum(row["pending"] for row in groups["task"]),
+        "processBytes": compare(
+            values("positioned", "allocated"), values("task", "allocated")
+        ),
+    }
+
+
+def report(data):
+    """Compare the two SQL replays by cursor and separate them from end-to-end timings."""
+    sql = data["statements"]
+    if (
+        sql["first"] == sql["last"]
+        or sql["first"].replace("ASC NULLS FIRST", "ASC NULLS LAST") != sql["last"]
+        or sql["sdk"] not in (sql["first"], sql["last"])
+    ):
+        raise ValueError("Expected only a change in physical null placement")
+    labels = ("csharp", "sdk", "first", "last")
+    expected = (
+        (r, labels[(r + i) % len(labels)])
+        for r in range(ROUNDS)
+        for i in range(len(labels))
+    )
+    batches = {label: [] for label in labels}
+    for (r, label), row in zip(expected, data["observations"], strict=True):
+        ticks = row["ticks"]
+        if (
+            row["round"] != r
+            or row["label"] != label
+            or row["allocated"] <= 0
+            or len(ticks) != COUNT
+            or any(type(t) is not int or t <= 0 for t in ticks)
+        ):
+            raise ValueError("Invalid page batch")
+        batches[label].append(ticks)
+    return {
+        "sdkOrder": "first" if sql["sdk"] == sql["first"] else "last",
+        "plans": plan_summary(data["plans"]),
+        "byCursor": by_cursor(batches, "last", "first"),
+    }
+
+
+def native_pages(folder):
+    """Split a verified matrix by the one-based cursor rotation in Program.cs."""
+    batches = {"sdk": [], "csharp": []}
+    for trial in read_trials(folder).values():
+        for row in trial["observations"]:
+            if row["name"] == "page":
+                batches[row["reader"]].append(row["ticks"])
+    return by_cursor(batches, "sdk", "csharp")
+
+
+def by_cursor(batches, candidate, control):
+    """Compare like-sized pages using within-round ratios for each cursor."""
+    metrics = {}
+    for index, cursor in enumerate(CURSORS):
+        values = {
+            name: [median(ticks[index :: len(CURSORS)]) / 1000 for ticks in rows]
+            for name, rows in batches.items()
+        }
+        metrics[str(cursor)] = {
+            "p50Us": {name: median(times) for name, times in values.items()},
+            f"{candidate}Vs{control.title()}": compare(
+                values[candidate], values[control]
+            ),
+        }
+    return metrics

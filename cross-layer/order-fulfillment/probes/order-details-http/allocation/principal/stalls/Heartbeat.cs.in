@@ -1,0 +1,31 @@
+using System.Diagnostics;
+
+// Off the pool in both processes. Capture all ticks so an uneventful
+// timeline can be distinguished from a monitor that never started.
+internal readonly record struct Heartbeat(long At, long Pause)
+{
+    static readonly Queue<Heartbeat> samples = new(4096);
+
+    public static void Start()
+    {
+        new Thread(() =>
+        {
+            while (true)
+            {
+                var sample = new Heartbeat(Stopwatch.GetTimestamp(), GC.GetTotalPauseDuration().Ticks);
+                lock (samples) samples.Enqueue(sample);
+                Thread.Sleep(1);
+            }
+        }) { IsBackground = true, Name = "OrderDetailsHeartbeat" }.Start();
+    }
+
+    public static Heartbeat[] Drain()
+    {
+        lock (samples)
+        {
+            var result = samples.ToArray();
+            samples.Clear();
+            return result;
+        }
+    }
+}

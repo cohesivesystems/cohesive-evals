@@ -1,0 +1,9 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -52,5 +52,5 @@
+     static async Task Measure(NpgsqlDataSource db, int count, int rounds, string version, Stack<IAsyncDisposable> leases)
+     {
+-        string[] names = ["boxed", "unboxed", "direct", "csharp"];
++        string[] names = ["bound", "inline", "direct", "csharp"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();

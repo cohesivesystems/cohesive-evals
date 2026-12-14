@@ -1,5 +1,35 @@
 # Native Order Details allocations and concurrency
 
+## Capped client follow-up
+
+**Linux at 24,000 requests/s reproduced the regression.** The final reader’s paired HTTP p99 was 4.6% worse than scoped at 23,972 versus 23,967 reads/s. The Mac often missed that cap. At 18,000/s both clients sustained the target within 2% in every batch. Final was 2.4% better on Linux and 0.8% worse on Mac. The fresh uncapped Linux result reversed the earlier regression, so throughput alone cannot explain it. See the [rate checks and stage timings](principal/stalls/paced/README.md).
+
+## Client placement and scheduling
+
+**At 32 clients, the final reader’s paired p99 was 3.8% worse than the scoped control on Linux loopback.** All 154 final-reader requests over 10 ms fell in two batches and overlapped gaps in an independent Linux sampler. Moving the client to macOS on the same machine reversed the paired result (5.5% better) but more than halved throughput. These instrumented runs show no reliable p99 improvement. See the [six trials and scheduling evidence](principal/stalls/scheduler/README.md).
+
+## Tail latency at 32 clients
+
+**The 51 ms stall did not recur in three fresh trials.** At 32 clients, pooled p99 was 1.216 ms for the scoped control and 1.130 ms for the final reader. Across all five earlier attempts, including two with invalid allocation counters, pooled p99 went the other way, from 2.918 to 3.502 ms. The tail is sensitive to bursts. The allocation result is more consistent. See the [counter exclusions, repeat and shared stalls](principal/stalls/README.md).
+
+## Anonymous claims and ambient flow at 32 clients
+
+**The allocation gap to C# narrowed from 7.2% to 3.4% in this rerun.** Deferring unused anonymous claims saved 2.5% against the scoped reader in 36 of 36 paired rounds. Keeping the built-in ambient token in the async frame saved another 0.9% against deferred claims alone in 29 of 36 rounds. Together they cut allocations 3.6% and won all 36 rounds. See the [four-host comparison](principal/README.md) for timing variability, two excluded counter reversals and the allocation profiles. The benefit applies to a fixed-identity request that leaves its anonymous user unread.
+
+## Request-scoped operation context at 32 clients
+
+**Direct request-scope binding cut allocations 3.2%** against the previous leased reader, winning 34 of 36 paired rounds. The allocation gap to C# narrowed from 9.9% to 6.5% in this run. Throughput rose 3.9%. Paired p99 was essentially flat (+0.4%, 18 of 36 wins). See the [registration control and allocation profiles](scope/README.md).
+
+## Reusing commands at 32 clients
+
+Reusing the command cut allocated bytes per request by **11.1%** in the paired comparison and used fewer bytes in 36 of 36 rounds. The allocation gap to C# fell from **24.9% to 11.2%** in this rerun. Paired throughput was 2.2% lower (16/36 wins) and p99 was 6.3% lower (23/36 wins) against fresh commands. See the [native comparison, allocation profiles and controls](rebind/README.md).
+
+## Fixed request identity at 32 clients
+
+The final fixed-identity change used **3.3% fewer allocated bytes per request** than the original lease, winning 36 of 36 paired rounds. The paired allocation gap to C# went from 29.1% to 25.2%. See the [native comparison and allocation stacks](context/README.md).
+
+## Earlier JSON writer study
+
 The [32-client follow-up](../tail/README.md) replays the original p99 calculation, traces request stages and measures async state reuse.
 
 **Small Order Details reads allocated about 568 fewer bytes each, but both serial comparisons were slower.** Eight-child HTTP latency rose 9.3% against the previous SDK in the first three trials and 2.4% in three more with reversed startup. Across 1, 8, 32 and 64 clients the new reader used 5.1–6.2% fewer bytes per request and delivered 0.4–2.1% lower paired throughput.

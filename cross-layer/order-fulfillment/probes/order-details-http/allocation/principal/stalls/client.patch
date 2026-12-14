@@ -1,0 +1,30 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -11,2 +11,3 @@
+     { BaseAddress = new Uri(entry.Value), Timeout = TimeSpan.FromSeconds(20) });
++Heartbeat.Start();
+ var observations = new List<object>();
+@@ -49,5 +50,6 @@
+     var start = await Counters(client);
+-    var (elapsed, ticks, stages) = await Read(client, concurrency, config.Count);
++    Heartbeat.Drain();
++    var (origin, elapsed, ticks, stages) = await Read(client, concurrency, config.Count);
+     var end = await Counters(client);
+-    observations.Add(new { label, concurrency, start, end, elapsed, ticks, stages });
++    observations.Add(new { label, concurrency, start, end, origin, elapsed, ticks, stages, clientBeats = Heartbeat.Drain() });
+ }
+@@ -68,3 +70,3 @@
+
+-async Task<(long, long[], Stage[])> Read(HttpClient client, int concurrency, int count)
++async Task<(long, long, long[], Stage[])> Read(HttpClient client, int concurrency, int count)
+ {
+@@ -79,3 +81,3 @@
+     await Task.WhenAll(workers);
+-    return (Stopwatch.GetTimestamp() - start, times, stages);
++    return (start, Stopwatch.GetTimestamp() - start, times, stages);
+
+@@ -127,3 +129,3 @@
+ record Backend(int Pid, Dictionary<string, long[]> Plans);
+-record Snapshot(int Pid, long Ticks, long Allocated, int[] Collections);
++record Snapshot(int Pid, long Ticks, long Allocated, int[] Collections, Heartbeat[] ServerBeats);
+ record Batch(string Label, int Concurrency);

@@ -12,9 +12,13 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import (
     ADAPTER,
     BUILD,
+    LEASED,
+    QUEUED,
     REGISTRY,
+    REQUEST_SCOPE,
 )
 from cohesive_evals.order_details.fixture import (
+    APP,
     BACKGROUND_ORDERS,
     BIN,
     CHUNK_COUNT,
@@ -87,6 +91,39 @@ def link_sdk(folder, sdk):
             item.attrib.pop("Version")
             item.set("Include", str(base / name / f"{name}.csproj"))
     tree.write(project)
+
+
+ASP_NET = "Cohesive.Adapters.AspNet.dll"
+CORE = "Cohesive.dll"
+OPERATION_FILES = (
+    "src/Cohesive/Properties/AssemblyInfo.cs",
+    "src/Cohesive/Prelude/OperationContext.cs",
+    "src/Cohesive/Prelude/OperationContextAccessors.cs",
+    "src/adapters/Cohesive.Adapters.AspNet/OperationContextApplicationBuilderExtensions.cs",
+)
+
+
+def context_services(work, prepared, sdk, revision):
+    """Keep the verified services and swap only the ASP.NET adapter on the cloned lease."""
+    source = work / "sdk"
+    # Hold the entire build graph constant across the integration of SDK main.
+    export_sdk(sdk, QUEUED, source)
+    middleware = "src/adapters/Cohesive.Adapters.AspNet/OperationContextApplicationBuilderExtensions.cs"
+    contents = run(
+        "git", "show", f"{revision}:{middleware}", cwd=sdk, capture_output=True
+    ).stdout
+    (source / middleware).write_bytes(contents)
+    project = source / "src/adapters/Cohesive.Adapters.AspNet"
+    run("dotnet", "build", project, *BUILD, cwd=source, timeout=300)
+    for name in ("native.mjs", "layout.mjs", "fixture.mjs"):
+        shutil.copy2(prepared / name, work / name)
+    conditions = work / "conditions"
+    for label in LEASED:
+        shutil.copytree(prepared / "conditions" / label / BIN, conditions / label / BIN)
+    shutil.copytree(conditions / "leased", conditions / "context")
+    target = conditions / "context" / BIN / ASP_NET
+    shutil.copy2(project / "bin/Release/net10.0" / ASP_NET, target)
+    return sha(target)
 
 
 def matched_hosts(work, hosts, *, reader, variants):
@@ -171,7 +208,7 @@ class Builder:
         )
         (work / "ReadGuard.cs").write_text(source)
 
-    def build_service(self, work, name, label, sdk):
+    def build_service(self, work, name, label, sdk, *, extra_patches=()):
         """Verify the frozen fixture before patching and compiling its selected reader."""
         kind = "conventional" if label == "conventional" else "cohesive"
         folder = work / "conditions" / label
@@ -185,7 +222,7 @@ class Builder:
                 if sha(folder / "packages" / item["file"]) != item["sha256"]:
                     raise ValueError(f"Package mismatch {item['file']}")
         build = REGISTRY[name].build
-        for patch in build.service_patches(label):
+        for patch in (*build.service_patches(label), *extra_patches):
             run("git", "apply", self.app / patch, cwd=folder)
         lookup = build.lookup
         if lookup:
@@ -210,6 +247,100 @@ class Builder:
         else:
             run("dotnet", "restore", "--locked-mode", "-p:NuGetAudit=false", cwd=folder)
             run("dotnet", "build", "--no-restore", *BUILD, cwd=folder)
+
+    def scope_services(self, work, prepared, sdk, patch, *, copies=("accessor",)):
+        """Install just the opted-in entry point and ASP.NET adapter over the verified lease."""
+        source = work / "sdk"
+        export_sdk(sdk, REQUEST_SCOPE, source)
+        self.build_service(work, "rebind", "scoped", source, extra_patches=(patch,))
+        for name in ("native.mjs", "layout.mjs", "fixture.mjs"):
+            shutil.copy2(prepared / name, work / name)
+        conditions = work / "conditions"
+        for label in ("conventional", "rebound"):
+            shutil.copytree(
+                prepared / "conditions" / label / BIN, conditions / label / BIN
+            )
+        # The same service runs both treatments. The registration patch changes
+        # startup only. Preserve the original provider and application dependencies.
+        selected = conditions / "scoped" / BIN
+        control = conditions / "rebound" / BIN
+        changes = {name: sha(selected / name) for name in (ASP_NET, APP)}
+        for file in control.glob("*.dll"):
+            if file.name not in changes:
+                shutil.copy2(file, selected / file.name)
+        for name in (
+            PROJECT.with_suffix(".runtimeconfig.json").name,
+            PROJECT.with_suffix(".deps.json").name,
+        ):
+            if sha(control / name) != sha(selected / name):
+                raise ValueError(f"Changed request host runtime inputs: {name}")
+        for label in copies:
+            shutil.copytree(selected, conditions / label / BIN)
+        return changes
+
+    def principal_services(self, work, prepared, sdk, patch, revisions):
+        """Rebuild only the two operation assemblies on a constant SDK graph."""
+        self.scope_services(work, prepared, sdk, patch, copies=())
+        source = work / "sdk"
+        project = source / "src/adapters/Cohesive.Adapters.AspNet"
+        conditions = work / "conditions"
+        baseline = conditions / "scoped" / BIN
+        files = {}
+        for label, revision in revisions.items():
+            target = conditions / label / BIN
+            if label != "scoped":
+                shutil.copytree(baseline, target)
+                for path in OPERATION_FILES:
+                    content = run(
+                        "git",
+                        "show",
+                        f"{revision}:{path}",
+                        cwd=sdk,
+                        capture_output=True,
+                    ).stdout
+                    (source / path).write_bytes(content)
+                run("dotnet", "build", project, *BUILD, cwd=source, timeout=300)
+            for name in (CORE, ASP_NET):
+                shutil.copy2(project / "bin/Release/net10.0" / name, target / name)
+            files[label] = {name: sha(target / name) for name in (APP, CORE, ASP_NET)}
+        return files
+
+    def heartbeat_services(self, work, prepared, overlay, study):
+        """Add the same timing hooks to both applications, retaining pinned dependencies."""
+        apps = {}
+        # Compile the entry point once per application and then swap the
+        # verified operation DLLs. Label order cannot affect the selected control.
+        (control,) = set(study.labels) - {"conventional", study.candidate}
+        for label in ("conventional", control, study.candidate):
+            service = work / "conditions" / label
+            if label == study.candidate:
+                shutil.copytree(prepared / "conditions" / label / BIN, service / BIN)
+                shutil.copy2(
+                    work / "conditions" / control / BIN / APP, service / BIN / APP
+                )
+            else:
+                self.build_service(
+                    work,
+                    "rebind",
+                    label,
+                    prepared / "sdk",
+                    extra_patches=("allocation/principal/registration.patch",)
+                    if label == control
+                    else (),
+                )
+                folder = service / PROJECT.parent
+                for patch in ("queue.patch", "ingress.patch"):
+                    run("git", "apply", self.app / "dispatch" / patch, cwd=folder)
+                run("git", "apply", overlay / "server.patch", cwd=folder)
+                shutil.copy2(self.app / "dispatch/Ingress.cs.in", folder / "Ingress.cs")
+                shutil.copy2(overlay / "Heartbeat.cs.in", folder / "Heartbeat.cs")
+                run("dotnet", "build", PROJECT, *BUILD, cwd=service, timeout=300)
+                # Keep every dependency at its uninstrumented hash.
+                for file in (prepared / "conditions" / label / BIN).glob("*.dll"):
+                    if file.name != APP:
+                        shutil.copy2(file, service / BIN / file.name)
+            apps[label] = sha(service / BIN / APP)
+        return apps
 
     def adapters(self, work, sdk, spec, *, instrument=None):
         """Swap only the PostgreSQL DLL. Diagnostic hosts can instrument the exported control too."""

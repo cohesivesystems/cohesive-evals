@@ -1,5 +1,95 @@
 # Order Details over HTTP
 
+## Short UTF-8 fields
+
+[Reading short text through the column stream](text-read/README.md) at SDK `9134a25a` kept allocation at 1,373 B/page. The interleaved comparison improved p50 by 0.7% and p99 by 1.3% versus `94685fae`. The separate pooled and retained trials showed wider gaps to C#.
+
+## Bounded row decoding
+
+[Completing positioned cells inline](row-loop/README.md) at SDK `94685fae` reduced median row-loop time from 391 to 334 ns/row. Against `9c9cec04` in the same process, p50 fell 1.4% and p99 fell 2.6%. Retained allocation stayed near 1,373 B/page with the same cumulative UTF-8 limit.
+
+## Scalar command binding
+
+[Sharing immutable command metadata](command/README.md) at SDK `9c9cec04` cut retained page allocation from 1,533 to 1,373 bytes, 0.7% above C#. Three interleaved trials put the SDK 4.1% behind C# at p50 and 5.1% at p99. The binding change alone showed no clear p99 effect.
+
+## Unboxed page results
+
+[Keeping integers typed through DTO construction](boxing/README.md) at SDK `da9f30dc` cut retained allocation by 11.6%, from 1.27× to 1.12× C#. With both readers retaining a connection and command, the paired p50 gap was 9.1% and the p99 gap widened from 7.7% to 10.4%.
+
+## Typed page integer decoding
+
+[Reading a positioned binary integer asynchronously](integers/README.md) at SDK `535505c8` cut retained allocation by 9.9%, from 1.41× to 1.27× C#. With both readers retaining a connection and command, the p50 gap widened from 6.0% to 6.3% and the p99 gap from 1.5% to 2.8%.
+
+## Compiled page storage
+
+[Reusing cleared scratch rows](buffers/README.md) at SDK `bfffabf0` reduced allocation by 18.2%, from 1.73× to 1.41× C# with both readers retaining a connection and command. The paired p50 gap narrowed from 6.8% to 6.1% and the p99 gap widened from 4.2% to 8.0%.
+
+## Retained page allocation
+
+[Reusing internal async state](retained/README.md) at SDK `d79bf897` reduced managed allocation by 20.7%, from 2.18× to 1.73× hand-written C# with both readers retaining a connection and command. The matched p50 and p99 gaps were 7.1% and 9.5%. Repeat runs of the control varied substantially at p99.
+
+## Typed read sessions
+
+[Retaining a connection and command for a bounded sequence of pages](socket/README.md) cut paired p50 by 13.9%, p99 by 12.6% and allocation by 34.9% versus pooled SDK reads at `7627ac5d`. Against C# with the same reuse policy, the session was 8.6% slower at p50 and 1.4% slower at p99 and allocated 2.18× as many bytes. Ordinary pooling remains the default.
+
+## Typed page latency
+
+[Interleaving three published SDKs on the same connection](decoder/README.md) did not reproduce a latency regression from string reuse. SDK `08e9fe0a` cut eight-row median decode time by 6–16% in the diagnostic and kept allocation at 1.78× C# in both native runs. Whole-page p99 remained variable.
+
+## Buffered text
+
+[Reusing Npgsql's buffered string](strings/README.md) reduced typed page allocation by 6.3%, from 1.90× to 1.78× hand-written C# at SDK `565be252`. The paired p99 gap widened from 5.6% in the fresh control to 7.8% and 10.6%.
+
+## Scalar decoding
+
+[Opening text readers on the positioned column](scalars/README.md) reduced typed page allocation from 5,534 to 4,847 bytes at SDK `d5f1783e`, about 1.90× hand-written C#. Both runs saved 12.4%. Page p99 remained variable, with paired gaps of 6.9% and 15.2% versus 9.1% in the control.
+
+## Typed row materialization
+
+[Direct DTO arrays](materialization/README.md) reduced the allocation gap on typed pages from 3.01× to 2.17× hand-written C# at SDK `751c4ebf`. SDK allocation fell 28% to 5.53 KB per page. The paired median latency gap was 8.4–9.7% across the two runs.
+
+## Pagination
+
+[Matching the index order on non-null keys](pagination/README.md) cut the paired page latency gap from 67.9% to 8.4% in two native runs at SDK `b99f030a`. For the first eight results PostgreSQL read eight qualifying rows instead of sorting 1,024. Allocation stayed near 3× hand-written Npgsql.
+
+## Broader reads, writes and ordinary pooling
+
+[Compiling sibling collections and reducing bounded text allocations](siblings/README.md) cut the standard typed reader from 87.9 KB to 19.9 KB for eight lines and three notes. At SDK `2227de51` it allocated 2.57× as much as hand-written Npgsql. The paired median latency gap was 43.1% and 41.9% in two runs. Absolute timings varied considerably. Pagination had the largest remaining median gap.
+
+The [native typed query and write trials](matrix/README.md) compare the standard SDK APIs at `060e7db1` with hand-written Npgsql. Across a warmed baseline and a fresh repeat, writes were within 3.3% on paired median latency. Typed reads took 31–80% longer. Two sibling collections showed the largest gap, with 11.4× the allocations in both runs. See the [regression checks](matrix/README.md#regression-checks) for repeatable comparisons.
+
+At 32 clients the [HTTP pooling study](pooling/README.md) kept the specialized JSON projection and varied connection lifetime. Ordinary pooling delivered 3.2% less paired throughput than C# and the bounded lease delivered 7.6% more. A reversed allocation counter prevents a byte comparison in this run.
+
+## Capped client follow-up
+
+**Linux at 24,000 requests/s reproduced the regression.** The final reader’s paired HTTP p99 was 4.6% worse than scoped at 23,972 versus 23,967 reads/s. The Mac often missed that cap. At 18,000/s both clients sustained the target within 2% in every batch. Final was 2.4% better on Linux and 0.8% worse on Mac. The fresh uncapped Linux result reversed the earlier regression, so throughput alone cannot explain it. See the [rate checks and stage timings](allocation/principal/stalls/paced/README.md).
+
+## Client placement and scheduling
+
+**At 32 clients, the final reader’s paired p99 was 3.8% worse than the scoped control on Linux loopback.** All 154 final-reader requests over 10 ms fell in two batches and overlapped gaps in an independent Linux sampler. Moving the client to macOS on the same machine reversed the paired result (5.5% better) but more than halved throughput. These instrumented runs show no reliable p99 improvement. See the [six trials and scheduling evidence](allocation/principal/stalls/scheduler/README.md).
+
+## Tail latency at 32 clients
+
+**The 51 ms stall did not recur in three fresh trials.** At 32 clients, pooled p99 was 1.216 ms for the scoped control and 1.130 ms for the final reader. Across all five earlier attempts, including two with invalid allocation counters, pooled p99 went the other way, from 2.918 to 3.502 ms. The tail is sensitive to bursts. The allocation result is more consistent. See the [counter exclusions, repeat and shared stalls](allocation/principal/stalls/README.md).
+
+## Anonymous claims and ambient flow at 32 clients
+
+**The allocation gap to C# narrowed from 7.2% to 3.4% in this rerun.** Deferring unused anonymous claims saved 2.5% against the scoped reader in 36 of 36 paired rounds. Keeping the built-in ambient token in the async frame saved another 0.9% against deferred claims alone in 29 of 36 rounds. Together they cut allocations 3.6% and won all 36 rounds. See the [four-host comparison](allocation/principal/README.md) for timing variability, two excluded counter reversals and the allocation profiles. The benefit applies to a fixed-identity request that leaves its anonymous user unread.
+
+## Request-scoped operation context at 32 clients
+
+**Direct request-scope binding cut allocations 3.2%** against the previous leased reader, winning 34 of 36 paired rounds. The allocation gap to C# narrowed from 9.9% to 6.5% in this run. Throughput rose 3.9%. Paired p99 was essentially flat (+0.4%, 18 of 36 wins). See the [registration control and allocation profiles](allocation/scope/README.md).
+
+## Reusing commands at 32 clients
+
+Reusing the command cut allocated bytes per request by **11.1%** in the paired comparison and used fewer bytes in 36 of 36 rounds. The allocation gap to C# fell from **24.9% to 11.2%** in this rerun. Paired throughput was 2.2% lower (16/36 wins) and p99 was 6.3% lower (23/36 wins) against fresh commands. See the [native comparison, allocation profiles and controls](allocation/rebind/README.md).
+
+## Fixed request identity at 32 clients
+
+The final fixed-identity change used **3.3% fewer allocated bytes per request** than the original lease, winning 36 of 36 paired rounds. The paired allocation gap to C# went from 29.1% to 25.2%. See the [native comparison and allocation stacks](allocation/context/README.md).
+
+## HTTP dispatch at 32 clients
+
 **Server GC contributed to slow HTTP dispatch at 32 clients.** Suppressing collections only during instrumented batches cut paired p99 by 16.1%. The intervention moves GC costs outside the timer. Keep Kestrel's default I/O queues, which had better throughput in the uninstrumented comparison. See the [dispatch study](dispatch/README.md), [native results](dispatch/README.md#kestrel-scheduling-without-timing-hooks) and [reproduction steps](dispatch/README.md#replay-and-collection).
 
 ## Direct Linux connections

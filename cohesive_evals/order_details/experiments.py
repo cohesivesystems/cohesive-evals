@@ -22,6 +22,16 @@ BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
+FIXED_IDENTITY = "19d674595ae3987117adf1ffece4ca2a798706a7"
+REQUEST_SCOPE = "d8af7db6378d1f466500226b82cc7f814557af73"
+PRINCIPAL_BUILDS = MappingProxyType(
+    {
+        "scoped": REQUEST_SCOPE,
+        "deferred": "5dd18acd9deec136ddb1db3208b1cf9999a8d4b6",
+        "flow": "02fa7e101f09b225831c0f3c2981f85d1b910620",
+    }
+)
+REBOUND = "d5321f3541d78002f1ee310830c09af0447666d9"
 QUEUED = "a4818ccf6653b967c600a9fcd5bf0a18ae036994"
 PARALLEL = "7319d23869a4feb7fe058b4ba6a6c6a76c3b6059"
 ASYNC_STATE = "51b28dc41cfe16730f31d602d41f10685c02992a"
@@ -209,6 +219,12 @@ class Load:
 SUSTAINED = Load((32,), 8192, 12)
 
 
+CONTEXT_BUILDS = {
+    "feature": "7a0d5f18ba567b7a7cbe66162cfe22f67160583c",
+    "fixed": FIXED_IDENTITY,
+}
+
+
 class Timing(Enum):
     """Choose the timing protocol used by the service and client."""
 
@@ -234,6 +250,12 @@ class Comparison(Enum):
 
     ROUTING = "routing"
     DISPATCH = "dispatch"
+    ALLOCATION = "allocation"
+    REBIND = "rebind"
+    SCOPE = "scope"
+    PRINCIPAL = "principal"
+    STALLS = "stalls"
+    POOLING = "pooling"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -247,7 +269,9 @@ class ConcurrentStudy:
     workload: Load = SUSTAINED
     timing: Timing = Timing.NONE
     intervention: Intervention | None = None
+    trace_allocations: bool = False
     extra_connections: int = 0
+    pooled: tuple[str, ...] = ()
     extra_pairs: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
@@ -255,6 +279,8 @@ class ConcurrentStudy:
         readers = set(self.labels)
         if len(readers) != len(self.labels) or self.candidate not in readers:
             raise ValueError("Invalid concurrent readers or candidate")
+        if not set(self.pooled).issubset(readers - {"conventional"}):
+            raise ValueError("Invalid pooled SDK reader")
         if self.workload.sessions or any(
             a == b or a not in readers or b not in readers for a, b in self.extra_pairs
         ):
@@ -262,10 +288,14 @@ class ConcurrentStudy:
 
     @property
     def load(self):
-        """Track session calls on every SDK reader, independent of control position."""
+        """Count only readers that open explicit sessions."""
         return replace(
             self.workload,
-            sessions=tuple(label for label in self.labels if label != "conventional"),
+            sessions=tuple(
+                label
+                for label in self.labels
+                if label != "conventional" and label not in self.pooled
+            ),
         )
 
     @property
@@ -392,8 +422,10 @@ ARCHIVE = replace(
 ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
 
-def lease_comparison(revision, control, candidate, sessions, patches=(), *, concurrent):
-    """Compare admission or pooling policies on identical prepared SDK binaries."""
+def lease_comparison(
+    revision, control, candidate, sessions, patches=(), *, concurrent, baseline=None
+):
+    """Compare leased reads on matched hosts, swapping only the adapter for an SDK pair."""
     return Experiment(
         MEASURED.extend(patches=("npgsql/direct.patch", "io/parallel.patch", *patches)),
         replace(
@@ -406,8 +438,8 @@ def lease_comparison(revision, control, candidate, sessions, patches=(), *, conc
             },
             plans=True,
             revision=revision,
-            baseline=revision,
-            same_adapter=True,
+            baseline=baseline or revision,
+            same_adapter=baseline is None,
             sessions=sessions,
             ratios=(
                 candidate + "Vs" + control.title(),
@@ -436,6 +468,31 @@ def same_lookup(
             plans=True,
             revision=revision,
             baseline=baseline,
+        ),
+    )
+
+
+def allocation_studies(comparison, candidate, *, control="leased", additional=()):
+    """Measure native counters separately from marked allocation stacks."""
+    labels = ("conventional", control, *additional, candidate)
+    return (
+        ConcurrentStudy(
+            name="native",
+            comparison=comparison,
+            labels=labels,
+            candidate=candidate,
+            extra_pairs=(
+                (control, "conventional"),
+                *((label, control) for label in additional),
+            ),
+        ),
+        ConcurrentStudy(
+            name="traces",
+            comparison=comparison,
+            labels=labels,
+            candidate=candidate,
+            workload=Load((32,), 65536, 1),
+            trace_allocations=True,
         ),
     )
 
@@ -554,6 +611,37 @@ REGISTRY = {
     ),
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
+    "rebind": lease_comparison(
+        REBOUND,
+        "leased",
+        "rebound",
+        ("leased", "rebound"),
+        baseline=FIXED_IDENTITY,
+        concurrent=(
+            *allocation_studies(Comparison.REBIND, "rebound"),
+            ConcurrentStudy(
+                name="pooling",
+                comparison=Comparison.POOLING,
+                labels=("conventional", "pooled", "leased"),
+                pooled=("pooled",),
+                candidate="leased",
+                extra_pairs=(("pooled", "conventional"),),
+            ),
+            ConcurrentStudy(
+                name="ingress",
+                comparison=Comparison.STALLS,
+                labels=("conventional", "scoped", "flow"),
+                candidate="flow",
+                timing=Timing.INGRESS,
+            ),
+            *allocation_studies(
+                Comparison.PRINCIPAL, "flow", control="scoped", additional=("deferred",)
+            ),
+            *allocation_studies(
+                Comparison.SCOPE, "scoped", control="rebound", additional=("accessor",)
+            ),
+        ),
+    ),
     "queued": lease_comparison(
         QUEUED,
         "leased",
@@ -561,6 +649,7 @@ REGISTRY = {
         ("leased", "queued"),
         ("burst/queued.patch",),
         concurrent=(
+            *allocation_studies(Comparison.ALLOCATION, "context"),
             ConcurrentStudy(
                 name="native",
                 comparison=Comparison.ROUTING,

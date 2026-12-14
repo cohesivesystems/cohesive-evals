@@ -73,12 +73,14 @@ def check_queues(values, study):
         raise ValueError("Unexpected Kestrel I/O queue counts")
 
 
-def samples(batch):
+def samples(batch, *, clock_offset=0):
     """Validate non-overlapping worker timelines and derive response delivery."""
     clients = batch["concurrency"]
     last = [0] * clients
     for i, (total, row) in enumerate(zip(batch["ticks"], batch["stages"], strict=True)):
         stage = decode(Stage, row)
+        if clock_offset:
+            stage = stage._replace(write_to_pipe=stage.write_to_pipe - clock_offset)
         sample = Sample(total, stage)
         end = stage.start + total
         if (

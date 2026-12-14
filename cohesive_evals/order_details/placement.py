@@ -96,11 +96,21 @@ class Linux:
         work = self.install(dll, label)
         port = self.ports[label]
         command = ["docker", "exec", "-w", work]
+        trace = env.get("DOTNET_EventPipeOutputPath")
+        if trace:
+            env = {**env, "DOTNET_EventPipeOutputPath": f"{work}/sample.nettrace"}
         for key, value in env.items():
-            command.extend(("-e", f"{key}={value}"))
-        command.extend(
-            (self.name, "dotnet", dll.name, "--urls", f"http://0.0.0.0:{port}")
-        )
+            if not trace or "." not in key:
+                command.extend(("-e", f"{key}={value}"))
+        command.append(self.name)
+        if trace:
+            # Capture only this service's PID so shutdown flushes its EventPipe rundown.
+            # POSIX shells drop dotted logging keys on entry. Restore them for Kestrel.
+            command.extend(
+                ("sh", "-c", 'echo $$ > service.pid && exec env "$@"', "service")
+            )
+            command.extend(f"{key}={value}" for key, value in env.items() if "." in key)
+        command.extend(("dotnet", dll.name, "--urls", f"http://0.0.0.0:{port}"))
         published = capture("docker", "port", self.name, f"{port}/tcp")
         with host(command, folder, output, None) as process:
             wait(
@@ -114,6 +124,20 @@ class Linux:
                 )
             ) as conn:
                 yield conn
+            if trace:
+                capture(
+                    "docker",
+                    "exec",
+                    "-w",
+                    work,
+                    self.name,
+                    "sh",
+                    "-c",
+                    'kill -TERM "$(cat service.pid)"',
+                )
+                if process.wait(timeout=60):
+                    raise ValueError("Traced Kestrel service did not exit cleanly")
+                capture("docker", "cp", f"{self.name}:{work}/sample.nettrace", trace)
 
     def measure(self, client, config, raw):
         """Run the same client DLL and bring only its samples back to the host."""

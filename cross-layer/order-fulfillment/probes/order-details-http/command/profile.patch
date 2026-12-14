@@ -1,0 +1,71 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -170,9 +170,14 @@
+     public static async Task<Header[]> ReadPage(NpgsqlCommand cmd, int after)
+     {
++        long start = GC.GetAllocatedBytesForCurrentThread();
+         cmd.Parameters[0].Value = after;
++        Cohesive.Adapters.Postgres.CommandProbe.Binding = GC.GetAllocatedBytesForCurrentThread() - start;
++        Cohesive.Adapters.Postgres.CommandProbe.Execute = System.Diagnostics.Stopwatch.GetTimestamp();
+         await using var reader = await cmd.ExecuteReaderAsync();
++        Cohesive.Adapters.Postgres.CommandProbe.Received = System.Diagnostics.Stopwatch.GetTimestamp();
+         var values = new List<Header>();
+         while (await reader.ReadAsync())
+             values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++        Cohesive.Adapters.Postgres.CommandProbe.Rows = System.Diagnostics.Stopwatch.GetTimestamp();
+         return values.ToArray();
+     }
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -1,3 +1,4 @@
+ using System.Diagnostics;
++using P = Cohesive.Adapters.Postgres.CommandProbe;
+ using System.Text.Json;
+ using Npgsql;
+@@ -5,4 +6,6 @@
+ static class PageSessions
+ {
++    readonly record struct Sample(long Setup, long Execute, long Read, long Finish, long Input,
++        long Conversion, long Slots, long Descriptor, long Binding);
+     public static async Task Run(Reads pooled, string connection, int count, int rounds, string version)
+     {
+@@ -15,18 +18,19 @@
+         var owned = new Reads(sdkDb);
+         await using var session = await owned.OpenPages();
+-        string[] labels = ["csharp", "sdk", "csharpSession", "sdkSession"];
++        string[] labels = ["csharpSession", "sdkSession"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var observations = new List<object>();
+         var results = new Header[count][];
+-        for (int round = -6; round < rounds; round++)
+-        for (int cycle = 0; cycle < labels.Length; cycle++)
++        for (int round = -6; round < rounds * 3; round++)
++        for (int cycle = 0; cycle < 4; cycle++)
+         for (int offset = 0; offset < labels.Length; offset++)
+         {
+             string label = labels[(offset + cycle + round + 8) % labels.Length];
+-            var ticks = new long[count];
++            var samples = new Sample[count];
+             long before = GC.GetTotalAllocatedBytes(true);
+             for (int i = 0; i < count; i++)
+             {
+                 int cursor = cursors[i % cursors.Length];
++                P.Reset();
+                 long start = Stopwatch.GetTimestamp();
+                 results[i] = label switch
+@@ -38,5 +42,7 @@
+                     _ => throw new InvalidOperationException()
+                 };
+-                ticks[i] = Stopwatch.GetTimestamp() - start;
++                long end = Stopwatch.GetTimestamp();
++                samples[i] = new(P.Execute - start, P.Received - P.Execute, P.Rows - P.Received, end - P.Rows,
++                    P.Input, P.Conversion, P.Slots, P.Descriptor, P.Binding);
+             }
+             long allocated = GC.GetTotalAllocatedBytes(true) - before;
+@@ -52,5 +58,5 @@
+                 }
+             }
+-            if (round >= 0) observations.Add(new { round, cycle, label, ticks, allocated });
++            if (round >= 0) observations.Add(new { round, cycle, label, samples, allocated });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations,
