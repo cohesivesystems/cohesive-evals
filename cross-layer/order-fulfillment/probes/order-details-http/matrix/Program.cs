@@ -53,14 +53,22 @@ try
         await writes.CheckRollback(sdk);
     }
 
-    foreach (string name in new[] { "siblings", "optional", "nested", "page", "insert", "update", "transaction", "optimistic" })
+    // Exercise every path before measuring any of them. Vary the starting case
+    // across both rounds and processes to spread JIT and checkpoint costs.
+    const int warmups = 6;
+    string[] cases = ["basket", "siblings", "optional", "nested", "page", "insert", "update", "transaction", "optimistic"];
+    for (int round = -warmups; round < rounds; round++)
     {
-        for (int round = -1; round < rounds; round++)
+        for (int position = 0; position < cases.Length; position++)
         {
+            string name = cases[(position + trial * 3 + round + cases.Length) % cases.Length];
             foreach (bool sdk in new[] { (round + trial) % 2 == 0, (round + trial) % 2 != 0 })
             {
                 switch (name)
                 {
+                    case "basket":
+                        await Measure(i => reads.BasketById(sdk, "o1"), i => new Basket("o1", items));
+                        break;
                     case "siblings":
                         await Measure(i => reads.Details(sdk, "o1"), i => details);
                         break;
@@ -108,7 +116,7 @@ try
     }
     Console.WriteLine(JsonSerializer.Serialize(new
     {
-        trial, count, rounds, version, frequency = Stopwatch.Frequency, strategies = reads.Strategies,
+        trial, count, rounds, warmups, version, frequency = Stopwatch.Frequency, strategies = reads.Strategies,
         checks = new[] { "missing", "empty", "stale-rollback" }, observations
     }));
 }

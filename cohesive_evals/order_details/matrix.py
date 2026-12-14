@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
@@ -14,6 +15,7 @@ from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture
 
 CASES = (
+    "basket",
     "siblings",
     "optional",
     "nested",
@@ -106,6 +108,7 @@ def batches(data, index):
     if (
         data["trial"] != index
         or data["count"] != COUNT
+        or data["warmups"] != 6
         or data["rounds"] != ROUNDS
         or data["frequency"] != 1_000_000_000
         or data["version"] != "17.10"
@@ -114,8 +117,11 @@ def batches(data, index):
         raise ValueError("Unexpected native operation settings")
     expected = (
         (name, r, reader)
-        for name in CASES
         for r in range(ROUNDS)
+        for name in (
+            CASES[(index * 3 + r) % len(CASES) :]
+            + CASES[: (index * 3 + r) % len(CASES)]
+        )
         for reader in (READERS if (index + r) % 2 else READERS[::-1])
     )
     for key, row in zip(expected, data["observations"], strict=True):
@@ -144,7 +150,7 @@ def summarize(folder, source):
         manifest["sources"] != sources(source)
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
-        or len(manifest["sdk"]) != 40
+        or not re.fullmatch("[0-9a-f]{40}", manifest["sdk"])
         or manifest["trials"]
         != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in TRIALS}
     ):
@@ -175,7 +181,11 @@ def summarize(folder, source):
                     for i in range(0, len(control), ROUNDS)
                 ],
             }
-    return {"strategies": first["strategies"], "cases": summary}
+    return {
+        "runtime": {"postgres": first["postgresImage"], "dotnet": first["runtimes"]},
+        "strategies": first["strategies"],
+        "cases": summary,
+    }
 
 
 def replay(folder, source):
@@ -195,6 +205,8 @@ def regression_checks(reference, current, *, http=False):
         }
         budgets = {"requestsPerSecond": 0.90, "p50Us": 1.15, "p99Us": 1.25}
     else:
+        if reference["runtime"] != current["runtime"]:
+            raise ValueError("Changed PostgreSQL image or .NET runtime")
         measurements = {
             name: (reference["cases"][name], current["cases"][name]) for name in CASES
         }

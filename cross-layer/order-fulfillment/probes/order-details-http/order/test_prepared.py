@@ -553,7 +553,9 @@ class ArchivedComparison(unittest.TestCase):
     def test_native_matrix(self):
         """Recompute every normalized cost and reject missing or swapped measurements."""
         root = HERE.parent / "matrix-results"
-        matrix.replay(root, HERE.parent / "matrix")
+        reference = matrix.replay(root, HERE.parent / "matrix")
+        repeat = matrix.replay(HERE.parent / "matrix-repeat", HERE.parent / "matrix")
+        matrix.regression_checks(reference, repeat)
         trial = load.read_trials(root)["first"]
         row = trial["observations"][0]
         for key, value in (("reader", "csharp"), ("ticks", [1]), ("allocated", 0)):
@@ -580,6 +582,9 @@ class ArchivedComparison(unittest.TestCase):
                 matrix.regression_checks(native, changed)
             item["trials"] = [item["pairedRatio"]] * 3
 
+        changed["runtime"]["postgres"] = "different"
+        with self.assertRaisesRegex(ValueError, "runtime"):
+            matrix.regression_checks(native, changed)
         http = read_json(HERE.parent / "pooling/native/summary.json")
         changed = deepcopy(http)
         changed["32"]["leasedVsConventional"]["requestsPerSecond"]["trials"] = [0.5] * 3

@@ -1,5 +1,11 @@
 # Order Details over HTTP
 
+## Broader reads, writes and ordinary pooling
+
+The [native typed query and write trials](matrix/README.md) compare the standard SDK APIs at `060e7db1` with hand-written Npgsql. Across a warmed baseline and a fresh repeat, writes were within 3.3% on paired median latency. Typed reads took 31–80% longer. Two sibling collections showed the largest gap, with 11.4× the allocations in both runs. See the [regression checks](matrix/README.md#regression-checks) for repeatable comparisons.
+
+At 32 clients the [HTTP pooling study](pooling/README.md) kept the specialized JSON projection and varied connection lifetime. Ordinary pooling delivered 3.2% less paired throughput than C# and the bounded lease delivered 7.6% more. A reversed allocation counter prevents a byte comparison in this run.
+
 ## Capped client follow-up
 
 **Linux at 24,000 requests/s reproduced the regression.** The final reader’s paired HTTP p99 was 4.6% worse than scoped at 23,972 versus 23,967 reads/s. The Mac often missed that cap. At 18,000/s both clients sustained the target within 2% in every batch. Final was 2.4% better on Linux and 0.8% worse on Mac. The fresh uncapped Linux result reversed the earlier regression, so throughput alone cannot explain it. See the [rate checks and stage timings](allocation/principal/stalls/paced/README.md).

@@ -9,6 +9,7 @@ record Note(string Id, string Tenant, string OrderId);
 record Bin(string Id, string Tenant, string OrderId, string LineId);
 record Item(string Id, int Units);
 record Comment(string Id);
+record Basket(string Id, IReadOnlyList<Item> Lines);
 record Detail(string Id, IReadOnlyList<Item> Lines, IReadOnlyList<Comment> Notes);
 record Pick(Item Line, string[] Bins);
 record Packed(string Id, Pick[] Lines, IReadOnlyList<Comment> Notes);
@@ -18,6 +19,7 @@ sealed class Reads
 {
     public readonly PostgresPersistenceRegistration Storage;
     public readonly DomainEntity<Stock> Inventory;
+    readonly PostgresQueryReader<string, Basket?> basket;
     readonly PostgresQueryReader<string, Detail?> detail;
     readonly PostgresQueryReader<string, Bin[]> bins;
     readonly PostgresQueryReader<int, Header[]> page;
@@ -50,6 +52,15 @@ sealed class Reads
                 .Identity(x => x.Id, "id").Partition(x => x.Tenant, "tenant").Column(x => x.Units, "units").Build());
         }).Bind(db, "bench");
 
+        var simple = new QueryModelBuilder().WithInput<string>("id").SingleOrDefault<Basket>("basket", (q, id, result) =>
+        {
+            var root = q.Source(orders).Where(x => x.Id == id.Value && x.Tenant == "local");
+            var children = root.TraverseInverse(owner);
+            return result.From(children).Key(root, x => x.Id, x => x.Id)
+                .Collection(x => x.Lines, children, x => x.Id, x => x.Id,
+                    c => c.Field(x => x.Units, children, x => x.Units));
+        });
+        basket = Storage.Query(simple, 64, 65536);
         var query = new QueryModelBuilder().WithInput<string>("id").SingleOrDefault<Detail>("details", (q, id, result) =>
         {
             var root = q.Source(orders).Where(x => x.Id == id.Value && x.Tenant == "local");
@@ -78,7 +89,27 @@ sealed class Reads
         page = pages.Bind(db, "bench").Query(ordered, 8, 65536);
     }
 
-    public object Strategies => new { detail = detail.HasCompiledProjection, bins = bins.HasCompiledProjection, page = page.HasCompiledProjection };
+    public object Strategies => new { basket = basket.HasCompiledProjection, detail = detail.HasCompiledProjection, bins = bins.HasCompiledProjection, page = page.HasCompiledProjection };
+
+    public async Task<Basket?> BasketById(bool sdk, string id)
+    {
+        if (sdk) return await basket.ReadAsync(id);
+        await using var cmd = db.CreateCommand("""
+            SELECT o.id,l.id,l.units FROM orders o LEFT JOIN lines l ON l.order_id=o.id
+            WHERE o.tenant='local' AND o.id=$1
+            """);
+        cmd.Parameters.AddWithValue(id);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var lines = new List<Item>();
+        string? key = null;
+        while (await reader.ReadAsync())
+        {
+            key = reader.GetString(0);
+            if (!reader.IsDBNull(1)) lines.Add(new(reader.GetString(1), reader.GetInt32(2)));
+        }
+        lines.Sort((x, y) => string.CompareOrdinal(x.Id, y.Id));
+        return key == null ? null : new(key, lines);
+    }
 
     public async Task<Detail?> Details(bool sdk, string id)
     {
