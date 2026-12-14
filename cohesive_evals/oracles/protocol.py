@@ -1,7 +1,11 @@
-"""Validate a JSON transition exchange before the evaluator compares it to application behavior."""
+"""Validate a JSON oracle exchange before the evaluator compares it to application behavior."""
 
+import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict
 import json
+import os
 import subprocess
 
 from . import release, remainder
@@ -77,12 +81,52 @@ def _validate(request):
 
 def python_reply(request):
     """Evaluate a wire request using the same independent Python rules as the original pilots."""
+    if isinstance(request, dict) and "operation" in request:
+        from .queries import evaluate
+
+        return evaluate(request)
     before = _validate(request)
     if request["task"] == "partial-release":
         status, after = release.step(before, request["command"], request["quantity"])
     else:
         status, after = remainder.apply(before, request["command"])
     return dict(version=VERSION, status=status, state=asdict(after))
+
+
+_selected = ContextVar("oracle_executable", default=None)
+
+
+def grader_args(parser, argv=None):
+    """Select a trusted process for this standalone grader and its nested queries."""
+    parser.add_argument("--oracle", nargs=argparse.REMAINDER,
+                        help="Trusted oracle executable and arguments (last option).")
+    return parser.parse_args(argv)
+
+
+@contextmanager
+def selected_backend(executable):
+    """Scope a grader override to this invocation without changing the child environment."""
+    token = _selected.set(backend(executable))
+    try:
+        yield
+    finally:
+        _selected.reset(token)
+
+
+def backend(executable):
+    """Resolve a grader override or the evaluator environment to a trusted argv."""
+    if executable is None:
+        executable = _selected.get()
+    if executable is None:
+        configured = os.environ.get("COHESIVE_EVAL_ORACLE")
+        if configured is None:
+            return None
+        executable = decode(configured.encode())
+    if not isinstance(executable, (list, tuple)) or not executable or not executable[0]:
+        raise OracleError("Expected a nonempty oracle argument list")
+    if any(type(arg) is not str or "\0" in arg for arg in executable):
+        raise OracleError("Expected string oracle arguments")
+    return executable
 
 
 def _external(argv, request, timeout):
@@ -98,12 +142,11 @@ def _external(argv, request, timeout):
 def transition(task, before, command, quantity=None, *, executable=None, timeout=10):
     """Get expected status and typed state, using in-process Python unless an argv is supplied."""
     request = dict(version=VERSION, task=task, state=asdict(before), command=command, quantity=quantity)
+    executable = backend(executable)
     if executable is None:
         reply = python_reply(request)
     else:
         _validate(request)
-        if not isinstance(executable, (list, tuple)) or not executable:
-            raise OracleError("Expected a nonempty oracle argument list")
         reply = _external(executable, request, timeout)
     _envelope(reply, {"version", "status", "state"})
     status = reply["status"]

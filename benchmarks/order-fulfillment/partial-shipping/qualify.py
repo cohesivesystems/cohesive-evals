@@ -6,6 +6,10 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from cohesive_evals.oracles.queries import query
 
 from fixture import APP, CONDITIONS, ROOT, call, compile_suite, fixtures, install_source
 
@@ -17,12 +21,7 @@ BUDGET = 8
 
 def expected(case):
     """Compute the independent public outcome for a single contract input."""
-    remaining = case['Remaining']
-    quantity = case['Quantity']
-    accepted = case['Status'] == 'Packed' and not case['Hold'] and 1 <= quantity <= remaining
-    after = remaining - quantity if accepted else remaining
-    return dict(Accepted=accepted, Status='Shipped' if accepted and after == 0 else case['Status'],
-                Id='order-A', Hold=case['Hold'], Remaining=after)
+    return query("partial-shipping", "ship", case)
 
 
 def replay(folder, cases):

@@ -92,15 +92,18 @@ if __name__ == "__main__":
     for name in ("work", "archive", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("arm")
-    args = parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     facts = json.loads((args.archive / "checkpoint.json").read_text())
     try:
-        with compiled_host(args.work.resolve(), environment={"Shippable__PositionKey": facts["fixturePositionKey"]}) as (host, build):
-            if build.returncode:
-                result = dict(kind="build", detail=(build.stdout + build.stderr)[-2000:])
-            else:
-                with carried_database(host, args.archive/"database.dump", facts["databaseSha256"], logical=True) as db:
-                    result = exercise(host, db, args.arm)
+        with selected_backend(args.oracle):
+            with compiled_host(args.work.resolve(), environment={"Shippable__PositionKey": facts["fixturePositionKey"]}) as (host, build):
+                if build.returncode:
+                    result = dict(kind="build", detail=(build.stdout + build.stderr)[-2000:])
+                else:
+                    with carried_database(host, args.archive/"database.dump", facts["databaseSha256"], logical=True) as db:
+                        result = exercise(host, db, args.arm)
     except WrongObservation as error:
         result = error.result
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:

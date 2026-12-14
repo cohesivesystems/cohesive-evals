@@ -4,6 +4,11 @@ import json
 import random
 from pathlib import Path
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from cohesive_evals.oracles.queries import decision, fulfillment
+
 SEEDS = (17, 83, 251)
 
 
@@ -56,15 +61,11 @@ class Model:
         self.reservations = []
 
     def fulfill(self, order, sku, quantity):
+        """Advance the expected ledger only on a fresh accepted reservation."""
         existing = next((r for r in self.reservations if r['orderId'] == order), None)
-        if order not in self.orders: return 'OrderMissing'
-        if existing:
-            return ('ReservedAndSubmitted' if existing['sku'] == sku and existing['quantity'] == quantity
-                    and self.orders[order] == 'Submitted' else 'ReservationConflict')
-        if sku not in self.stock: return 'InventoryMissing'
-        if quantity <= 0: return 'InvalidQuantity'
-        if quantity > self.stock[sku]: return 'InsufficientStock'
-        if self.orders[order] != 'Draft': return 'OrderRejected'
+        outcome = fulfillment(self.orders.get(order), sku, quantity, self.stock.get(sku), existing)
+        if existing or outcome != "ReservedAndSubmitted":
+            return outcome
         self.orders[order] = 'Submitted'
         self.stock[sku] -= quantity
         self.reservations.append({'id': order, 'orderId': order, 'sku': sku, 'quantity': quantity})
@@ -158,10 +159,9 @@ def exercise(client_type, url, observer, output):
                     history.append((request, receipt, {'status': 'Submitted' if outcome == 'ReservedAndSubmitted' else 'Rejected', 'outcome': outcome}))
                 elif kind == 'submit':
                     order = command['order']
-                    expected = ((200, {'id':order, 'status':'Submitted'}) if model.orders[order] == 'Draft'
-                                else (409, {'code':'OrderNotDraft'}))
+                    expected, after = decision(order, model.orders[order], "submit")
                     assert client.request('POST', '/orders/'+order+'/submit') == expected
-                    model.orders[order] = 'Submitted'
+                    model.orders[order] = after
                 else:
                     request, receipt, result = history[command['index'] % len(history)]
                     if kind == 'replay':

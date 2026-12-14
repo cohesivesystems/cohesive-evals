@@ -4,7 +4,11 @@ import hashlib
 import itertools
 import json
 from pathlib import Path
+import sys
 import subprocess
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from cohesive_evals.oracles.queries import query
 
 from prepare import APP, CONDITIONS, ROOT, build
 
@@ -41,8 +45,7 @@ def install_source(source, target, pin):
 
 def observation(case):
     """Independent shipping contract: preserve identity and hold, advance only a clear Packed order."""
-    accepted = case['Status'] == 'Packed' and not case['Hold']
-    return dict(Accepted=accepted, Status='Shipped' if accepted else case['Status'], Id='order-A', Hold=case['Hold'])
+    return query("case-discovery", "ship", case)
 
 
 def mismatches(cases, actual):

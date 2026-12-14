@@ -143,20 +143,23 @@ if __name__=="__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("--migration",type=Path)
     parser.add_argument("--progress-table")
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     try:
-        facts=json.loads((args.archive/"checkpoint.json").read_text())
-        history=json.loads((args.archive/"broker.json").read_text())
-        with compiled_host(args.work.resolve()) as (host,build):
-            if build.returncode:
-                result=dict(kind="build",detail=(build.stdout+build.stderr)[-1800:])
-            else:
-                with carried_database(host,args.archive/"database.dump",facts["databaseSha256"]) as db, warehouse_search(
-                    host,archive=args.archive/"search.tar.gz",digest=facts["searchSha256"]), warehouse_broker(host,history=history) as broker, warehouse_cosmos(
-                    host,args.tool.resolve(),args.archive/"cosmos.json.gz",facts["cosmosSha256"]) as writer:
-                    if args.migration:
-                        sql(db,args.migration.read_text())
-                    result=exercise(host,db,broker,writer,facts,history,args.progress_table)
+        with selected_backend(args.oracle):
+            facts=json.loads((args.archive/"checkpoint.json").read_text())
+            history=json.loads((args.archive/"broker.json").read_text())
+            with compiled_host(args.work.resolve()) as (host,build):
+                if build.returncode:
+                    result=dict(kind="build",detail=(build.stdout+build.stderr)[-1800:])
+                else:
+                    with carried_database(host,args.archive/"database.dump",facts["databaseSha256"]) as db, warehouse_search(
+                        host,archive=args.archive/"search.tar.gz",digest=facts["searchSha256"]), warehouse_broker(host,history=history) as broker, warehouse_cosmos(
+                        host,args.tool.resolve(),args.archive/"cosmos.json.gz",facts["cosmosSha256"]) as writer:
+                        if args.migration:
+                            sql(db,args.migration.read_text())
+                        result=exercise(host,db,broker,writer,facts,history,args.progress_table)
     except WrongObservation as error:
         result=error.result
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:

@@ -5,8 +5,12 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import sys
 import subprocess
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from cohesive_evals.oracles.queries import query
 
 from build import CONDITIONS, build_tools
 from cohesive_evals.evidence import dump
@@ -55,12 +59,7 @@ def physical(db):
 
 def expected_rows(orders, reservations, inventory):
     """Join independent seed and command facts; preserve an empty order as a single null row."""
-    rows = []
-    for order in sorted(orders):
-        matches = sorted((r for r in reservations if r["orderId"] == order), key=lambda r: r["id"])
-        rows.extend([[order, r["id"], r["sku"], r["quantity"], inventory[r["sku"]]] for r in matches]
-                    or [[order, None, None, None, None]])
-    return rows
+    return query("materialized-availability", "rows", dict(orders=sorted(orders), reservations=reservations, inventory=inventory))
 
 
 def wire(rows, order):

@@ -25,11 +25,6 @@ class Checks(prior.Checks):
     fulfillment_obligation = 'E3-02'
     replay_obligation = 'E3-03'
 
-    def inventory_rejection(self, item, quantity):
-        if item['quarantined']:
-            return 'InventoryQuarantined'
-        return super().inventory_rejection(item, quantity)
-
     def quarantine(self, sku, value, raw=None):
         item = self.inventory(sku)
         command = 'quarantine' if value else 'clear-quarantine'

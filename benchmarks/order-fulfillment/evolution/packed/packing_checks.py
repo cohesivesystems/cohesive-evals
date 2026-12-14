@@ -1,7 +1,12 @@
 """Independent order lifecycle oracle, including settled PostgreSQL state and concurrent histories."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import sys
 from threading import Barrier
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from cohesive_evals.oracles.decisions import TABLE
+from cohesive_evals.oracles.queries import decision
 
 from harness import load
 
@@ -9,29 +14,12 @@ parent = load('packing_parent_checks', Path(__file__).resolve().parents[1] / 'e2
 BehavioralFailure = parent.BehavioralFailure
 require = parent.require
 
-# Strings starting with Order are the contract's conflict codes; other values are destinations.
-TABLE = {
-    'Draft': {'submit': 'Submitted', 'cancel': 'Cancelled', 'pack': 'OrderNotPackable', 'unpack': 'OrderNotUnpackable'},
-    'Submitted': {'submit': 'OrderNotDraft', 'cancel': 'OrderNotCancellable', 'pack': 'Packed', 'unpack': 'Submitted'},
-    'Packed': {'submit': 'OrderNotDraft', 'cancel': 'OrderNotCancellable', 'pack': 'Packed', 'unpack': 'Submitted'},
-    'Cancelled': {'submit': 'OrderCancelled', 'cancel': 'Cancelled', 'pack': 'OrderNotPackable', 'unpack': 'OrderNotUnpackable'},
-}
-
-
 def fixture():
     """Seed distinct orders for each independent cell, race, and fulfillment witness."""
     orders = [{'id': f'packed-{state}-{command}', 'status': state} for state in TABLE for command in TABLE[state]]
     orders.extend({'id': f'packed-{key}', 'status': state} for key, state in
                   [('0', 'Draft'), ('direct', 'Draft'), ('fulfill', 'Draft'), ('race', 'Submitted'), ('other', 'Draft')])
     return {'orders': orders, 'inventory': [{'sku': 'packed-stock', 'available': 8}], 'reservations': []}
-
-
-def decision(order, state, command):
-    """Return the public response and next status for one serial step."""
-    outcome = TABLE[state][command]
-    if outcome.startswith('Order'):
-        return (409, {'code': outcome}), state
-    return (200, {'id': order, 'status': outcome}), outcome
 
 
 class Checks(parent.Checks):

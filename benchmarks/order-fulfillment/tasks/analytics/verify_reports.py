@@ -99,9 +99,12 @@ if __name__=="__main__":
     for name in ("work","archive","output"):
         parser.add_argument(name,type=Path)
     parser.add_argument("--sql",type=Path)
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     try:
-        result=check(args.work.resolve(),args.archive,args.sql)
+        with selected_backend(args.oracle):
+            result=check(args.work.resolve(),args.archive,args.sql)
     except WrongObservation as error:
         result=error.result
     except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as error:

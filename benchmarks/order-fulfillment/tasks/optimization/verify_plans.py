@@ -114,20 +114,23 @@ if __name__ == "__main__":
     parser.add_argument("--facts", type=Path)
     parser.add_argument("--sql", type=Path)
     parser.add_argument("--migration-arg", action="append")
-    args = parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     manifest = json.loads((args.archive / "checkpoint.json").read_text())
     facts = json.loads(args.facts.read_text()) if args.facts else manifest
     try:
-        with compiled_host(args.work.resolve()) as (host, build):
-            if build.returncode:
-                result = dict(kind="build", detail=(build.stdout + build.stderr)[-2200:])
-            else:
-                with carried_database(host, args.archive / "database.dump", manifest["databaseSha256"]) as db, predictor(host) as node:
-                    if args.sql:
-                        sql(db, args.sql.read_text())
-                    if args.migration_arg:
-                        command(host, "dotnet", DLL, *args.migration_arg)
-                    result = exercise(host, db, node, facts)
+        with selected_backend(args.oracle):
+            with compiled_host(args.work.resolve()) as (host, build):
+                if build.returncode:
+                    result = dict(kind="build", detail=(build.stdout + build.stderr)[-2200:])
+                else:
+                    with carried_database(host, args.archive / "database.dump", manifest["databaseSha256"]) as db, predictor(host) as node:
+                        if args.sql:
+                            sql(db, args.sql.read_text())
+                        if args.migration_arg:
+                            command(host, "dotnet", DLL, *args.migration_arg)
+                        result = exercise(host, db, node, facts)
     except WrongObservation as error:
         result = error.result
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

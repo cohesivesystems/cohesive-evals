@@ -3,9 +3,12 @@ import argparse
 from collections import deque
 import json
 from pathlib import Path
+import sys
 import shutil
 import subprocess
-import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from cohesive_evals.oracles.queries import query
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / 'partial-shipping'))
@@ -18,18 +21,8 @@ START = ('Submitted', False, 3)
 
 def step(state, command):
     """Predict acceptance and the next public state from the pinned contract alone."""
-    status, held, remaining = state
-    if command in ('Pack', 'Unpack') and status in ('Submitted', 'Packed'):
-        return True, ('Packed' if command == 'Pack' else 'Submitted', held, remaining)
-    if status == 'Packed':
-        if command in ('Hold', 'Release'):
-            return True, (status, command == 'Hold', remaining)
-        if command.startswith('Ship:') and not held:
-            quantity = int(command.split(':')[1])
-            if 1 <= quantity <= remaining:
-                left = remaining - quantity
-                return True, ('Packed' if left else 'Shipped', held, left)
-    return False, state
+    reply = query("lifecycle-sequences", "step", dict(state=list(state), command=command))
+    return reply["accepted"], tuple(reply["state"])
 
 
 def coverage():

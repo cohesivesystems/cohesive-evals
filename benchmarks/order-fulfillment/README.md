@@ -8,7 +8,7 @@ How well can a coding agent extend an existing fulfillment system while preservi
 | [Task graph](sequences/TASK-GRAPH.md) | Which request comes next, and where does the application branch? |
 | [Obligation graph](sequences/OBLIGATION-GRAPH.md) | Which behaviors can the evaluator verify independently? |
 | [SDK discovery](../sdk-discovery/README.md) | Can an author find and use a native SDK capability for one fulfillment requirement? |
-| [Oracle protocol](domain/oracle-v1.md) | How do release and cancellation graders compute expected outcomes? |
+| [Oracle protocol](domain/oracle-v1.md) | How do graders request expected transitions, pages, decisions and reports from Python or another executable? |
 | [Scoring guide](scoring/README.md) | How do observed results become scores for new and preserved behavior? |
 
 The [development pilot](tasks/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.

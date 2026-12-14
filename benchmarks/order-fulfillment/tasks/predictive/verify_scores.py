@@ -1,6 +1,5 @@
 """Grade prediction provenance, stale responses, outage age, recovery and closure against the service ledger."""
 import argparse
-from datetime import datetime
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +10,7 @@ from urllib.parse import urlencode
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"ranked"))
 from qualify import DLL, command, WrongObservation, carried_database, compiled_host, get, serve, sql
+from cohesive_evals.oracles.queries import query
 from forecast_service import calls,control,predictor
 
 ORDER="P016"
@@ -51,19 +51,15 @@ def snapshot(db,rev,rollback=False,order=ORDER):
         +("ROLLBACK" if rollback else "COMMIT")+";")
 
 
-def features(order,row):
-    """Produce independent expected point-in-time features, including negative and fractional minute boundaries."""
-    rev,seen,cut,units,held,released,priority=row
-    minutes=(datetime.fromisoformat(cut)-datetime.fromisoformat(seen)).total_seconds()//60
-    return dict(orderId=order,revision=rev,modelVersion="carrier-v3",remainingUnits=units,
-                blockedUnits=max(0,units-released) if held else 0,priority=priority,minutesToCutoff=max(0,int(minutes)))
+def features(order, row):
+    """Predict the carrier request from the committed writer row."""
+    return query("predictive", "features", dict(order=order, row=list(row)))
 
 
-def view(current,scored,risk,asof=ASOF):
-    """Construct public provenance independently of the app using the scored snapshot's age."""
-    age=None if scored is None else max(0,int((datetime.fromisoformat(asof)-datetime.fromisoformat(SNAPS[scored][1])).total_seconds()))
-    return dict(currentRevision=current,scoreRevision=scored,modelVersion="carrier-v3" if scored else None,
-                riskBasisPoints=risk,ageSeconds=age)
+def view(current, scored, risk, asof=ASOF):
+    """Project the operator view using the provider's observed score."""
+    observed = SNAPS[scored][1] if scored is not None else None
+    return query("predictive", "view", dict(current=current, scored=scored, risk=risk, asof=asof, observed=observed))
 
 
 def read(host,order=ORDER,asof=ASOF):
@@ -73,19 +69,24 @@ def read(host,order=ORDER,asof=ASOF):
 
 def exercise(host,db,node):
     """Force late replies and an outage around restarts while checking immutable model input and score evidence."""
+    # Compute fixed predictions before the application clock starts.
+    inputs = {revision: features(ORDER, row) for revision, row in SNAPS.items() if row[3] > 0}
+
     def matched(revision,completed=True):
         """Use only a matching external observation; the model's actual return value is the score oracle."""
         def observe():
             return [r for r in calls(node) if r[0]["orderId"]==ORDER and r[0]["revision"]==revision and (not completed or r[1]==200)]
         records=await_value("provider-revision-"+str(revision),observe,bool)
         for payload,_,_ in records:
-            equal("features-"+str(revision),features(ORDER,SNAPS[revision]),payload)
+            equal("features-"+str(revision),inputs[revision],payload)
         return records[-1][2]
 
     def visible(current,scored,risk,deadline=None):
         """Await the exact operator-facing outcome including source revision, version and age."""
-        await_value("visible-"+str(current),lambda:read(host),lambda result:result==(200,view(current,scored,risk)),
-                    seconds=3 if deadline is None else max(0,deadline-time.monotonic()))
+        started = time.monotonic()
+        wanted = (200, view(current, scored, risk))
+        await_value("visible-"+str(current),lambda:read(host),lambda result:result==wanted,
+                    seconds=3 if deadline is None else max(0,deadline-started))
 
     with serve(host):
         pages={site:get(host,"/locations/"+site+"/pick-list") for site in ("A","B")}
@@ -104,8 +105,9 @@ def exercise(host,db,node):
         control(node,"delay-1",False)
         matched(1)
         snapshot(db,2)
+        retained = (200, view(3, 3, second))
         for _ in range(8):
-            equal("stale-reply",(200,view(3,3,second)),read(host))
+            equal("stale-reply", retained, read(host))
             time.sleep(.06)
         snapshot(db,4)
         deadline=time.monotonic()+3
@@ -129,7 +131,7 @@ def exercise(host,db,node):
         for payload,_,_ in actual:
             index=payload["revision"]
             equal("only-open",True,index in SNAPS and SNAPS[index][3]>0)
-            equal("single-cut",features(ORDER,SNAPS[index]),payload)
+            equal("single-cut",inputs[index],payload)
         equal("retained-stock",stock,get(host,"/inventory/widget"))
         for site,before in pages.items():
             equal("retained-"+site,before,get(host,"/locations/"+site+"/pick-list"))
@@ -143,19 +145,22 @@ if __name__=="__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("--sql",type=Path)
     parser.add_argument("--migration-arg",action="append")
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     snap=json.loads((args.archive/"checkpoint.json").read_text())
     try:
-        with compiled_host(args.work.resolve()) as (host,build):
-            if build.returncode:
-                result=dict(kind="build",detail=(build.stdout+build.stderr)[-2200:])
-            else:
-                with carried_database(host,args.archive/"database.dump",snap["databaseSha256"]) as db,predictor(host) as node:
-                    if args.sql:
-                        sql(db,args.sql.read_text())
-                    if args.migration_arg:
-                        command(host,"dotnet",DLL,*args.migration_arg)
-                    result=exercise(host,db,node)
+        with selected_backend(args.oracle):
+            with compiled_host(args.work.resolve()) as (host,build):
+                if build.returncode:
+                    result=dict(kind="build",detail=(build.stdout+build.stderr)[-2200:])
+                else:
+                    with carried_database(host,args.archive/"database.dump",snap["databaseSha256"]) as db,predictor(host) as node:
+                        if args.sql:
+                            sql(db,args.sql.read_text())
+                        if args.migration_arg:
+                            command(host,"dotnet",DLL,*args.migration_arg)
+                        result=exercise(host,db,node)
     except WrongObservation as err:
         result=err.result
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as err:

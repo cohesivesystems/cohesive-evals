@@ -25,6 +25,7 @@ def run(work,archive,migrate):
                 batch_rows.append((order,row))
         rng.shuffle(batch_rows)
         groups.append(batch_rows)
+    expected = {key: features(key[0], row) for key, row in facts.items()}
     digest=json.loads((archive/"checkpoint.json").read_text())["databaseSha256"]
     with compiled_host(work) as (host,build):
         build.check_returncode()
@@ -44,11 +45,11 @@ def run(work,archive,migrate):
                             """Read the current score and check that both revision coordinates match the latest snapshot."""
                             return read(host,order)
                         result=await_value("latest-cohort",visible,lambda x:x[0]==200 and x[1]["scoreRevision"]==revision)
-                        matches=[r for r in calls(node) if r[0]==features(order,facts[order,revision]) and r[1]==200]
+                        matches=[r for r in calls(node) if r[0]==expected[order, revision] and r[1]==200]
                         equal("actual-external-score",True,any(r[2]==result[1]["riskBasisPoints"] for r in matches))
                         equal("current",revision,result[1]["currentRevision"])
             for data,status,risk in calls(node):
-                equal("input-provenance",features(data["orderId"],facts[data["orderId"],data["revision"]]),data)
+                equal("input-provenance",expected[data["orderId"], data["revision"]],data)
     return dict(seed=118,snapshots=48,orders=6,restartGroups=4,qualifiedLatestScores=24)
 
 

@@ -1,9 +1,12 @@
 """Frozen logical fixture, mutation trace and independent pick-list oracle for issue 76."""
-from collections import Counter
 from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from cohesive_evals.oracles.queries import query
 
 
 @dataclass(frozen=True)
@@ -40,17 +43,10 @@ def fixture():
 
 def page(orders, stock, location):
     """Compute wire rows from source facts without using candidate query or storage code."""
-    eligible = []
-    for order in orders.values():
-        if order.location != location or not order.packed or order.held or not order.lines:
-            continue
-        need = Counter()
-        for sku, quantity in order.lines:
-            need[sku] += quantity
-        if all(stock.get((location, sku), 0) >= total for sku, total in need.items()):
-            eligible.append(order)
-    eligible.sort(key=lambda order: (-order.priority, order.id))
-    return [dict(orderId=o.id, priority=o.priority) for o in eligible[:50]]
+    local = [dict(id=o.id, priority=o.priority, packed=o.packed, held=o.held, lines=list(map(list, o.lines)))
+             for o in orders.values() if o.location == location]
+    units = {sku: count for (site, sku), count in stock.items() if site == location}
+    return query("pick-list", "page", dict(location=location, orders=local, stock=units))
 
 
 def digest(value):

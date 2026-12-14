@@ -3,6 +3,12 @@ import copy
 import json
 import random
 import time
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from cohesive_evals.oracles.queries import fulfillment
+
 
 class BehavioralFailure(AssertionError):
     def __init__(self, obligation, detail):
@@ -60,16 +66,13 @@ class Checks:
         request={'requestId':f'e1-request-{self.counter}','orderId':order,'sku':sku,'quantity':quantity}
         item=self.inventory(sku);entity=self.order(order)
         existing=next((r for r in self.state['reservations'] if r['orderId']==order),None)
-        if not entity: outcome='OrderMissing'
-        elif existing:
-            outcome='ReservedAndSubmitted' if existing['sku']==sku and existing['quantity']==quantity and entity['status']=='Submitted' else 'ReservationConflict'
-        elif not item: outcome='InventoryMissing'
-        elif quantity<=0: outcome='InvalidQuantity'
-        elif quantity>item['maxPerOrder']: outcome='QuantityLimitExceeded'
-        elif quantity>item['available']: outcome='InsufficientStock'
-        elif entity['status']!='Draft': outcome='OrderRejected'
-        else:
-            outcome='ReservedAndSubmitted';entity['status']='Submitted';item['available']-=quantity
+        outcome = fulfillment(entity["status"] if entity else None, sku, quantity,
+                              item["available"] if item else None, existing,
+                              limit=item["maxPerOrder"] if item else None,
+                              quarantined=item.get("quarantined", False) if item else False)
+        if outcome == "ReservedAndSubmitted" and not existing:
+            entity["status"] = "Submitted"
+            item["available"] -= quantity
             self.state['reservations'].append({'id':order,'orderId':order,'sku':sku,'quantity':quantity})
         response=self.http('POST','/fulfillment',request)
         require(response[0]==202,'E1-02',('admission',response))

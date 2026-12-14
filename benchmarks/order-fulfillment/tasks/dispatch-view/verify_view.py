@@ -2,10 +2,13 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 import random
 import subprocess
-import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from cohesive_evals.oracles.queries import query
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"remainder"))
@@ -22,7 +25,7 @@ def equal(label,wanted,actual):
 
 def quantity(status,held,remaining,released):
     """Compute the published amount directly from the independent product rule."""
-    return (released if held else remaining) if status=="Packed" else 0
+    return query("dispatch-view", "quantity", dict(status=status, held=held, remaining=remaining, released=released))
 
 
 def exercise(host,db,arm, *, runtime=DOTNET):
@@ -103,17 +106,20 @@ if __name__=="__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("arm")
     parser.add_argument("--sql",type=Path)
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     manifest=json.loads((args.archive/"checkpoint.json").read_text())
     try:
-        with compiled_host(args.work.resolve(),environment={"Shippable__PositionKey":manifest["fixturePositionKey"]}) as (host,build):
-            if build.returncode:
-                result=dict(kind="build",detail=(build.stdout+build.stderr)[-2200:])
-            else:
-                with carried_database(host,args.archive/"database.dump",manifest["databaseSha256"],logical=True) as db:
-                    if args.sql:
-                        sql(db,args.sql.read_text())
-                    result=exercise(host,db,args.arm)
+        with selected_backend(args.oracle):
+            with compiled_host(args.work.resolve(),environment={"Shippable__PositionKey":manifest["fixturePositionKey"]}) as (host,build):
+                if build.returncode:
+                    result=dict(kind="build",detail=(build.stdout+build.stderr)[-2200:])
+                else:
+                    with carried_database(host,args.archive/"database.dump",manifest["databaseSha256"],logical=True) as db:
+                        if args.sql:
+                            sql(db,args.sql.read_text())
+                        result=exercise(host,db,args.arm)
     except WrongObservation as error:
         result=error.result
     except (RuntimeError,ValueError,subprocess.SubprocessError,OSError) as error:

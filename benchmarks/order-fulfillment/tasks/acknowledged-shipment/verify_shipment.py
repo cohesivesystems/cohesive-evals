@@ -202,7 +202,9 @@ if __name__=="__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("arm")
     parser.add_argument("--retained-planner", action="store_true")
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     facts=json.loads((args.checkpoint/"checkpoint.json").read_text())
     env={"Shippable__PositionKey":facts["fixturePositionKey"],
          "ConnectionStrings__Scheduler":"Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"}
@@ -212,12 +214,13 @@ if __name__=="__main__":
         env.update(Planner__Endpoint="http://127.0.0.1:8484", Planner__Model="dispatch-planner",
                    Planner__ToolCommand="/tmp/planner-tool")
     try:
-        with compiled_host(args.work.resolve(),environment=env) as (host,build):
-            if build.returncode:
-                result=dict(kind="build",detail=(build.stdout+build.stderr)[-1600:])
-            else:
-                with carried_database(host,args.checkpoint/"database.dump",facts["databaseSha256"],logical=True) as db, durable_task_scheduler(facts["schedulerImage"],participant=host):
-                    result = (exercise_planner if args.retained_planner else exercise)(host, db, args.arm)
+        with selected_backend(args.oracle):
+            with compiled_host(args.work.resolve(),environment=env) as (host,build):
+                if build.returncode:
+                    result=dict(kind="build",detail=(build.stdout+build.stderr)[-1600:])
+                else:
+                    with carried_database(host,args.checkpoint/"database.dump",facts["databaseSha256"],logical=True) as db, durable_task_scheduler(facts["schedulerImage"],participant=host):
+                        result = (exercise_planner if args.retained_planner else exercise)(host, db, args.arm)
     except WrongObservation as error:
         result=error.result
         if isinstance(result.get("expected"),set):

@@ -183,10 +183,13 @@ if __name__ == "__main__":
     parser.add_argument("--sql", type=Path)
     parser.add_argument("--migration-arg", action="append")
     parser.add_argument("--exclusions", action="store_true", help="Run only the supplemental stale-ticket checks")
-    args = parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     try:
-        result = qualify(args.work.resolve(), args.archive, args.sql, args.migration_arg,
-                         scenario=exclusions if args.exclusions else exercise)
+        with selected_backend(args.oracle):
+            result = qualify(args.work.resolve(), args.archive, args.sql, args.migration_arg,
+                             scenario=exclusions if args.exclusions else exercise)
     except WrongObservation as error:
         result = error.result
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:

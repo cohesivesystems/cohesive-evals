@@ -136,21 +136,24 @@ if __name__=="__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("--sql",type=Path)
     parser.add_argument("--migration-arg",action="append")
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     from qualify import WrongObservation
     try:
-        checkpoint=json.loads((args.archive/"checkpoint.json").read_text())
-        with compiled_host(args.work.resolve()) as (host,build):
-            if build.returncode:
-                result=dict(kind="build",detail=(build.stdout+build.stderr)[-2400:])
-            else:
-                with carried_database(host,args.archive/"database.dump",checkpoint["databaseSha256"]) as db, warehouse_search(
-                        host,archive=args.archive/"search.tar.gz",digest=checkpoint["searchSha256"]):
-                    if args.sql:
-                        sql(db,args.sql.read_text())
-                    if args.migration_arg:
-                        command(host,"dotnet",DLL,*args.migration_arg)
-                    result=exercise(host,db)
+        with selected_backend(args.oracle):
+            checkpoint=json.loads((args.archive/"checkpoint.json").read_text())
+            with compiled_host(args.work.resolve()) as (host,build):
+                if build.returncode:
+                    result=dict(kind="build",detail=(build.stdout+build.stderr)[-2400:])
+                else:
+                    with carried_database(host,args.archive/"database.dump",checkpoint["databaseSha256"]) as db, warehouse_search(
+                            host,archive=args.archive/"search.tar.gz",digest=checkpoint["searchSha256"]):
+                        if args.sql:
+                            sql(db,args.sql.read_text())
+                        if args.migration_arg:
+                            command(host,"dotnet",DLL,*args.migration_arg)
+                        result=exercise(host,db)
     except WrongObservation as error:
         result=error.result
     except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as error:

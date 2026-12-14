@@ -93,9 +93,12 @@ if __name__=="__main__":
     parser.add_argument("arm")
     parser.add_argument("suite",type=Path)
     parser.add_argument("output",type=Path)
-    args=parser.parse_args()
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser)
     try:
-        result=grade(args.work.resolve(),args.arm,args.suite.resolve())
+        with selected_backend(args.oracle):
+            result=grade(args.work.resolve(),args.arm,args.suite.resolve())
     except (subprocess.SubprocessError,RuntimeError,OSError,ValueError) as error:
         result=dict(kind="setup",eligible=False,detail=str(error))
     args.output.write_text(json.dumps(result,indent=2)+"\n")

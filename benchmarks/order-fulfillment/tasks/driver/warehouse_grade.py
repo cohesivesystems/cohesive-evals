@@ -231,7 +231,9 @@ def main(argv=None, *, settlement_observer=None):
     parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
     parser.add_argument("--settlement-mode", type=SettlementMode, choices=list(SettlementMode),
                         help="Upgrade modes switch to replacement/ and include pending retries and a third crash")
-    args = parser.parse_args(argv)
+    from cohesive_evals.oracles.protocol import grader_args, selected_backend
+
+    args = grader_args(parser, argv)
     if args.settlement_mode and (args.stage != "settlement" or args.fuzz):
         parser.error("A settlement crash schedule requires a separate settlement restore")
     args.settlement_mode = args.settlement_mode or SettlementMode.STANDARD
@@ -249,7 +251,8 @@ def main(argv=None, *, settlement_observer=None):
     from qualify import WrongObservation
 
     try:
-        result = grade(args, settlement_observer=settlement_observer)
+        with selected_backend(args.oracle):
+            result = grade(args, settlement_observer=settlement_observer)
     except WrongObservation as error:
         result = error.result
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
