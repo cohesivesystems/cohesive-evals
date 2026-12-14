@@ -13,8 +13,8 @@ from freeze_session import freeze
 from grade_release import command, compiled_host, exercise
 from author_session import CALIBRATION, author, record, temporal_service
 from participant import files
-from budget import Meter, token_updates
-from shell_activity import activity, category, measure
+from cohesive_evals.harness.budget import Meter, token_updates
+from cohesive_evals.harness.activity import activity, category, measure
 from cohesive_evals.evidence import read_json, sha
 
 ARMS = read_json(CAMPAIGN)["conditions"]

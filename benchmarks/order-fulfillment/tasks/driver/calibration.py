@@ -7,10 +7,10 @@ from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from cohesive_evals.fulfillment_history import ARMS, inventory
-from budget import CALIBRATION, ORIGINAL, Meter, token_update, uncached
+from cohesive_evals.harness.budget import CALIBRATION, ORIGINAL, Meter, token_update, uncached
 
 HERE = Path(__file__).resolve().parent
-GRAPH = HERE.parents[1] / "graph-v1.json"
+GRAPH = HERE.parents[1] / "sequences/graph-v1.json"
 
 
 def replay(trace, session, policy):

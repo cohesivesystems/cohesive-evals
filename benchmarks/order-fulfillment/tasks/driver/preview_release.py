@@ -58,7 +58,7 @@ def replay(stack, seed, result):
         if result["baseline"]["kind"] != "passed":
             result["kind"] = "baseline"
             return
-        reference = ROOT / "full-stack/partial-release/references" / stack
+        reference = ROOT / "tasks/partial-release/references" / stack
         result["reference"] = files(reference)
         subprocess.run(["git", "apply", str(reference / "solution.patch")], cwd=work, check=True)
         result.update(rehearse(work, image, seed, reference=True))

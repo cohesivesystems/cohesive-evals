@@ -28,7 +28,7 @@ The joint measure requires passing the [two inventory bursts](../concurrency-01)
 
 ## Native effects
 
-The [evaluator](../../full-stack/driver/native_history.py) starts with an empty scheduler and a fresh database per path. After seeding, an evaluator-owned PostgreSQL trigger records every change to the stock quantity within the writer's transaction. Rollbacks disappear with their writes. The ordered triples are units before, units after and an anonymized transaction identifier. Only equality of identifiers matters.
+The [evaluator](../../tasks/driver/native_history.py) starts with an empty scheduler and a fresh database per path. After seeding, an evaluator-owned PostgreSQL trigger records every change to the stock quantity within the writer's transaction. Rollbacks disappear with their writes. The ordered triples are units before, units after and an anonymized transaction identifier. Only equality of identifiers matters.
 
 - Fulfillment of a draft order must debit three units once, from five to two, and produce the expected submitted order and reservation.
 - When the order is already submitted, the compensation exercise requires a five-to-two debit and then a two-to-five refund in another transaction. The terminal result must be OrderRejected with no reservation.
@@ -39,7 +39,7 @@ The [Temporal Claude control](conventional-typescript/claude1.json) had reserve 
 
 ## Reproduction
 
-Follow the [preview commands](../concurrency-02#reproduction) with distinct output directories for each new turn. Use the same SDK and controller versions. To rerun only the native checks, apply the archived patch through the verified restore helper and call the native probe. The first-turn conventional .NET replays here used the original staged dumps. The [report generator](../../full-stack/driver/matched_report.py) checks source and packet parity, usage streams, patch and dispatch hashes, final database archives, native history and effect verdicts offline.
+Follow the [preview commands](../concurrency-02#reproduction) with distinct output directories for each new turn. Use the same SDK and controller versions. To rerun only the native checks, apply the archived patch through the verified restore helper and call the native probe. The first-turn conventional .NET replays here used the original staged dumps. The [report generator](../../tasks/driver/matched_report.py) checks source and packet parity, usage streams, patch and dispatch hashes, final database archives, native history and effect verdicts offline.
 
 From the repository root run
 

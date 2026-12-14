@@ -22,7 +22,7 @@ The [unchanged author suite](submitted.json) passed once, including replay, reje
 
 The [Storage prerelease](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-889c0c58) backports the change to the original Storage base. The [manifest](dependency-manifest.json) identifies the source and package digest. The [overlay](storage.patch) pins Storage in the application project and updates only the application and observer locks. The [submission](../example-02/guides-claude1/submission.patch), [matrix test](../shared-stock-01/test.patch), and [observer](../shared-stock-01/Program.cs) are unchanged.
 
-Use the [pinned prerequisites](../example-02#reproduction) and set PYTHONPATH to the repository root. From the [driver](../../full-stack/driver), use fresh output directories.
+Use the [pinned prerequisites](../example-02#reproduction) and set PYTHONPATH to the repository root. From the [driver](../../tasks/driver), use fresh output directories.
 
 ```sh
 python3.13 shared_stock.py /tmp/stock-new --refresh

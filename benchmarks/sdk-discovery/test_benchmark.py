@@ -10,7 +10,8 @@ from benchmark import ARMS, MARKERS, ROOT, TASKS, inspect_source, stage
 from cohesive_evals.evidence import dump, sha
 from prepare import verify_packages
 from report import summarize
-from trial import activity, schedule
+from trial import DEFAULT, activity, schedule
+from cohesive_evals.evidence import read_json
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -34,6 +35,17 @@ class DiscoveryTests(unittest.TestCase):
             block = rows[start:start+3]
             self.assertEqual({r["arm"] for r in block}, set(ARMS))
             self.assertEqual(len({(r["task"], r["model"], r["repeat"]) for r in block}), 1)
+
+    def test_configuration(self):
+        """Keep the original trial order while recording effort and rejecting changed model pins."""
+        design = read_json(DEFAULT)
+        design["models"]["codex"]["effort"] = "high"
+        row = next(schedule(["codex"], 246, config=design))
+        self.assertEqual(row["effort"], "high")
+        self.assertEqual(row["budget"]["tokens"], 60000)
+        design["models"]["codex"]["model"] = "unqualified"
+        with self.assertRaises(ValueError):
+            list(schedule(["codex"], 246, config=design))
 
     def test_isolation(self):
         """Check every task and arm for leaked answers and accidental hints."""

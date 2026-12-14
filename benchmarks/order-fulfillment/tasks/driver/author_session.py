@@ -12,9 +12,10 @@ import subprocess
 import sys
 import time
 
-from agent_calibration import controller, rpc
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from cohesive_evals.harness.codex import MODEL, SECONDS, controller, run as run_codex
 from author_database import CONNECTION, POSTGRES_ENV, carried_database, seed_for
-from budget import CALIBRATION, GROWTH, ORIGINAL, USAGE_EVENT, Meter, token_update
+from cohesive_evals.harness.budget import CALIBRATION, GROWTH, ORIGINAL
 from participant import SDK, files
 from refresh import refresh, server_manifest
 from warehouse_search import warehouse_search
@@ -24,8 +25,7 @@ from warehouse_broker import warehouse_broker, records
 from warehouse_cosmos import warehouse_cosmos, write
 
 HERE = Path(__file__).resolve().parent
-MODEL = "gpt-6.2-sol"
-SECONDS = 45 * 60
+
 
 
 def output_policy():
@@ -72,39 +72,6 @@ async def refresh_requests(work, template, published, requests):
             stream.write(message + "\n")
         # Acknowledge only after the complete result replaces any previous response.
         marker.unlink(missing_ok=True)
-
-
-async def observe(app, thread, turn, output, start, policy=ORIGINAL):
-    """Enforce the selected usage policy and wall deadline. Keep completed tool events and the exact stop reason."""
-    meter = Meter(policy)
-    reason = None
-    with (output / "events.jsonl").open("x") as log:
-        try:
-            async with asyncio.timeout_at(start + SECONDS):
-                while raw := await app.stdout.readline():
-                    event = json.loads(raw)
-                    method = event.get("method")
-                    if method in ("item/completed", USAGE_EVENT, "turn/completed", "error"):
-                        log.write(json.dumps(event) + "\n")
-                        log.flush()
-                    update = token_update(event)
-                    if update is not None and meter.update(*update):
-                        reason = "token-budget"
-                        break
-                    if method == "turn/completed":
-                        reason = event["params"]["turn"]["status"]
-                        break
-                else:
-                    raise RuntimeError("Controller exited during authoring")
-        except TimeoutError:
-            reason = "wall-budget"
-        if reason in ("token-budget", "wall-budget"):
-            # Stop the model and its remote execution before freezing the writable files.
-            await rpc(app, 99, "turn/interrupt", dict(threadId=thread, turnId=turn))
-    if reason == "completed" and meter.usage is None:
-        raise ValueError("Completed author turn without usage")
-    return dict(stop=reason, usage=meter.usage, budget=meter.summary() if meter.usage else None,
-                elapsedSeconds=round(asyncio.get_running_loop().time()-start, 3))
 
 
 @contextmanager
@@ -300,7 +267,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
         extra.extend(output_mounts(output, image, claude))
     launch, model = controller, MODEL
     if claude:
-        import claude_author
+        from cohesive_evals.harness import claude as claude_author
 
         launch, model = claude_author.controller, claude_author.MODEL
         version = subprocess.check_output(["claude", "--version"], text=True).strip()
@@ -323,11 +290,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                     if claude:
                         report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded)
                     else:
-                        start = asyncio.get_running_loop().time()
-                        result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
-                            sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
-                            input=[dict(type="text", text=packet, text_elements=[])]))
-                        report = await observe(app, thread, result["turn"]["id"], output, start, policy)
+                        report = await run_codex(app, thread, env, packet, output, policy)
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.
                     subprocess.run(["docker", "pause", container], check=True, stdout=subprocess.DEVNULL)
                     paused = True

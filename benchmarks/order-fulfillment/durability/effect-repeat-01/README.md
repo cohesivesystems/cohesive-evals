@@ -29,7 +29,7 @@ Each model received two new isolated turns without previous solutions or grader 
 
 Claude Code stayed at 2.1.346 with claude-sonnet-5-5. The gpt-6.2-sol controller changed from codex-cli 0.177.1 to 0.177.3. The Linux exec server SHA-256 changed from 9d81b598… to f8fa7556…. The full hashes are in the dispatch records. This is a small development sample with different controllers and tokenizers.
 
-The [matched grader](../../full-stack/driver/README.md#matched-durability-outputs) now produces independent recovery, submitted test and native execution results. It uses the same patch for all three. The native audit starts two fresh database and scheduler pairs. It verifies the HTTP result and ledger on each path before classifying scheduler history. Each workflow needs at least two distinct completed activity requests. Invocation counts do not measure performance or establish the exact contents of an activity.
+The [matched grader](../../tasks/driver/README.md#matched-durability-outputs) now produces independent recovery, submitted test and native execution results. It uses the same patch for all three. The native audit starts two fresh database and scheduler pairs. It verifies the HTTP result and ledger on each path before classifying scheduler history. Each workflow needs at least two distinct completed activity requests. Invocation counts do not measure performance or establish the exact contents of an activity.
 
 ## Controls
 

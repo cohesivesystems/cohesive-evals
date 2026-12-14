@@ -625,7 +625,7 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
     stage = output / "stage"
     dispatch = read_json(output / "session/dispatch.json")
     if binary == Path("claude"):
-        import claude_author
+        from cohesive_evals.harness import claude as claude_author
 
         if (dispatch["controller"], dispatch["model"]) != (claude_author.VERSION, claude_author.MODEL):
             raise ValueError("Claude controller or model differs from the pilot")

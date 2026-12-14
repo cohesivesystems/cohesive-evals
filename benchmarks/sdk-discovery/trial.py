@@ -5,32 +5,52 @@ import asyncio
 from collections import Counter
 import json
 from pathlib import Path
-import random
+from dataclasses import replace
 import shutil
 import subprocess
 
 from benchmark import ARMS, MARKERS, ROOT, TASKS, grade, inspect_source, stage, verify
 from cohesive_evals.evidence import dump, read_json, sha
-import agent_calibration
-import author_session
-import claude_author
-from budget import CALIBRATION
-from participant import SDK, files
-from shell_activity import category
+from cohesive_evals.harness import codex
+from cohesive_evals.harness import claude as claude_author
+from cohesive_evals.harness.budget import CALIBRATION
+from cohesive_evals.harness.sandbox import SDK, files
+from cohesive_evals.harness.activity import category
+from cohesive_evals.harness.schedule import blocks
 
-MODELS = {"codex": author_session.MODEL, "claude": claude_author.MODEL}
+MODELS = {"codex": codex.MODEL, "claude": claude_author.MODEL}
 TOOLS = "check compare compatibility impact inspect learn lookup references resolve workspace".split()
 
 
-def schedule(models, seed, repeats=3):
-    """Block by model, task and repetition, shuffling both blocks and exposure order."""
-    rng = random.Random(seed)
-    blocks = [(model, task, i) for model in models for task in MARKERS for i in range(1, repeats + 1)]
-    rng.shuffle(blocks)
-    for model, task, repeat in blocks:
-        for arm in rng.sample(ARMS, len(ARMS)):
-            yield dict(model=model, task=task, repeat=repeat, arm=arm, seed=seed,
-                       controller=MODELS.get(model), id=f"{model}-{task}-{repeat}-{arm}")
+DEFAULT = ROOT.parents[1] / "experiments/sdk-discovery-v1.json"
+
+
+def schedule(models, seed, repeats=3, config=None):
+    """Validate the discovery design before expanding controller-specific session settings."""
+    if config is None:
+        config = read_json(DEFAULT)
+    if (config["benchmark"], config["domain"]) != ("sdk-discovery", "order-fulfillment"):
+        raise ValueError("Unsupported benchmark or domain")
+    if set(config["tasks"]) - MARKERS.keys() or set(config["conditions"]) - set(ARMS):
+        raise ValueError("Unknown discovery task or condition")
+    budget = config["budget"]
+    if (budget["accounting"] != CALIBRATION.name or type(budget["tokens"]) is not int
+            or budget["tokens"] <= 0 or budget["seconds"] != codex.SECONDS):
+        raise ValueError("Expected positive uncached-plus-output budget and 45-minute session")
+    for row in blocks(models, config["tasks"], config["conditions"], repeats, seed):
+        provider = row["model"]
+        spec = config["models"][provider]
+        if provider not in MODELS:
+            if spec is not None or provider not in ("gemini", "neon"):
+                raise ValueError("Unsupported controller")
+            yield dict(row, controller=None, effort=None, budget=budget)
+            continue
+        if spec["model"] != MODELS[provider]:
+            raise ValueError("Model does not match the qualified controller")
+        effort = spec["effort"]
+        if effort is not None and (not isinstance(effort, str) or not effort.strip()):
+            raise ValueError("Expected a nonempty effort level or null")
+        yield dict(row, controller=spec["model"], effort=effort, budget=budget)
 
 
 def sidecar(inputs, work):
@@ -62,7 +82,8 @@ def activity(path):
 async def author(row, inputs, output, binary):
     """Run one fresh, bounded agent in a writable offline container and return metered usage."""
     work = output / "work"
-    packet = CALIBRATION.prompt(stage(inputs, work, row["task"], row["arm"]))
+    policy = replace(CALIBRATION, limit=row["budget"]["tokens"])
+    packet = policy.prompt(stage(inputs, work, row["task"], row["arm"]))
     work.chmod(0o777)
     options = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
                "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1"]
@@ -75,23 +96,20 @@ async def author(row, inputs, output, binary):
         manifest = output / "mcp.json"
         dump(manifest, dict(mcpServers=dict(cohesive=discovery["server"])))
     is_claude = row["model"] == "claude"
-    controller = claude_author if is_claude else agent_calibration
+    controller = claude_author if is_claude else codex
     kwargs = {} if is_claude else dict(mcp_tools=TOOLS)
     version = subprocess.check_output([row["model"], "--version"], text=True).strip()
     dump(output / "dispatch.json", dict(**row, sdkImage=SDK, version=version, packet=packet,
         inputs=sha(inputs / "inputs.json"), source=files(work), evaluator=files(TASKS / row["task"]),
-        execServer=None if is_claude else sha(binary), tokenPolicy=CALIBRATION.name, limit=CALIBRATION.limit))
+        execServer=None if is_claude else sha(binary), tokenPolicy=policy.name, limit=policy.limit))
     async with controller.controller(work, binary, row["controller"], None if is_claude else manifest,
                                      image=SDK, writable=True, extra_args=options, **kwargs) as session:
         app, container, thread, env, exposed = session
         if is_claude:
-            return await claude_author.run(container, packet, output, CALIBRATION, author_session.SECONDS,
-                                           discovery=discovery)
-        start = asyncio.get_running_loop().time()
-        result = await agent_calibration.rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
-            sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
-            input=[dict(type="text", text=packet, text_elements=[])]))
-        return await author_session.observe(app, thread, result["turn"]["id"], output, start, CALIBRATION)
+            return await claude_author.run(container, packet, output, policy, row["budget"]["seconds"],
+                                           discovery=discovery, effort=row["effort"])
+        return await codex.run(app, thread, env, packet, output, policy, effort=row["effort"],
+                               seconds=row["budget"]["seconds"])
 
 
 def run(row, inputs, output, binary):
@@ -130,15 +148,18 @@ def run(row, inputs, output, binary):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--seed", type=int, default=246)
-    parser.add_argument("--models", nargs="+", choices=[*MODELS, "gemini", "neon"],
-                        default=[*MODELS, "gemini", "neon"])
+    parser.add_argument("--experiment", type=Path, default=DEFAULT)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--models", nargs="+", choices=[*MODELS, "gemini", "neon"])
     parser.add_argument("--run", help="Run this exact scheduled ID in a fresh output directory")
     parser.add_argument("--inputs", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--exec-server", type=Path)
     args = parser.parse_args()
-    rows = {row["id"]: row for row in schedule(args.models, args.seed)}
+    config = read_json(args.experiment)
+    models = args.models or list(config["models"])
+    seed = config["seed"] if args.seed is None else args.seed
+    rows = {r["id"]: r for r in schedule(models, seed, config["trials"], config)}
     if not args.run:
         print(json.dumps(list(rows.values()), indent=2))
     else:

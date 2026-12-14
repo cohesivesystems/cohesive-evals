@@ -27,7 +27,7 @@ This isolates a conflict in the pinned evaluation version. The existing task pro
 
 ## Replay
 
-Use the [pinned prerequisites](../example-02#reproduction) and set PYTHONPATH to the repository root. From the [driver](../../full-stack/driver), run the commands below with fresh directories. Each writes a summary and local logs. No author calls are made.
+Use the [pinned prerequisites](../example-02#reproduction) and set PYTHONPATH to the repository root. From the [driver](../../tasks/driver), run the commands below with fresh directories. Each writes a summary and local logs. No author calls are made.
 
 ```sh
 python3.13 shared_stock.py /tmp/stock-matrix

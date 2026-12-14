@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from budget import CALIBRATION, GROWTH, ORIGINAL, OUTPUT, Meter, token_updates
+from cohesive_evals.harness.budget import CALIBRATION, GROWTH, ORIGINAL, OUTPUT, Meter, token_updates
 from cohesive_evals.evidence import read_json, sha
 from transcripts import ROOT, write_csv
 

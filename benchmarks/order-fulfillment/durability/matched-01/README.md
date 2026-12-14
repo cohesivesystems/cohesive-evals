@@ -20,7 +20,7 @@ The closest within-language comparison is between the two .NET submissions. Cohe
 
 ## What is matched
 
-The [driver](../../full-stack/driver/matched_durability.py) generates packets with the same durable fulfillment requirements and crash boundaries. Engine and launch instructions differ. Each dispatch records the exact packet and starting file digests. The TypeScript overlays retain their pinned npm packages. Conventional .NET uses the Durable Task 1.25.0 dependencies from the reference. Cohesive uses only the project file and lock changes from the prior pilot, with published SDK 3fa9fad4. Both .NET inputs passed a locked offline build before dispatch. Neither received the reference implementation.
+The [driver](../../tasks/driver/matched_durability.py) generates packets with the same durable fulfillment requirements and crash boundaries. Engine and launch instructions differ. Each dispatch records the exact packet and starting file digests. The TypeScript overlays retain their pinned npm packages. Conventional .NET uses the Durable Task 1.25.0 dependencies from the reference. Cohesive uses only the project file and lock changes from the prior pilot, with published SDK 3fa9fad4. Both .NET inputs passed a locked offline build before dispatch. Neither received the reference implementation.
 
 The starting applications have different setup contracts. The TypeScript hosts inherit a database with a held legacy order and run their migration twice. The .NET hosts start from an empty PostgreSQL database and initialize through their existing seed command. Both receive the same independent test orders and inventory. The .NET order endpoints omit the TypeScript quantity-limit field. The physical observer uses each fixture's original table mapping.
 

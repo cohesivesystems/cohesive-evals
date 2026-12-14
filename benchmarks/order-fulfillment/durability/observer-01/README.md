@@ -34,7 +34,7 @@ This comparison changes both the work the author must do and the integration gui
 
 ## How the evaluator observes the application
 
-The [driver](../../full-stack/driver/matched_durability.py) first builds the submitted application with locked dependencies. It then installs the [pilot test host](../pilot/cohesive/overlay/tests/Fulfillment.TestHost) in the isolated grading container with the [updated test project lock](../retention-01/guided.patch). The host builds without rebuilding its dependency. The grader compares the application DLL hashes and records the shared digest and observer inputs. Each case uses a new database and scheduler. The [shared oracle](../typescript/recovery.py) checks the business ledger at each barrier, kills the host and checks recovery, retained identity and results. The scheduler and PostgreSQL remain available.
+The [driver](../../tasks/driver/matched_durability.py) first builds the submitted application with locked dependencies. It then installs the [pilot test host](../pilot/cohesive/overlay/tests/Fulfillment.TestHost) in the isolated grading container with the [updated test project lock](../retention-01/guided.patch). The host builds without rebuilding its dependency. The grader compares the application DLL hashes and records the shared digest and observer inputs. Each case uses a new database and scheduler. The [shared oracle](../typescript/recovery.py) checks the business ledger at each barrier, kills the host and checks recovery, retained identity and results. The scheduler and PostgreSQL remain available.
 
 | Boundary | External observation |
 |---|---|

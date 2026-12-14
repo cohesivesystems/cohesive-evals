@@ -14,7 +14,7 @@ Each pair below counts completed activity requests for fulfillment and compensat
 | Effect | [0 / 0](claude/effect.json) | [4 / 4](gpt/effect.json) |
 | Alchemy Domain | [5 / 5](claude/alchemy.json) | [4 / 4](gpt/alchemy.json) |
 
-The [standard grader](../../full-stack/driver/README.md#matched-durability-outputs) now includes this audit. See the [paired Effect repeats](../effect-repeat-01) for new trials.
+The [standard grader](../../tasks/driver/README.md#matched-durability-outputs) now includes this audit. See the [paired Effect repeats](../effect-repeat-01) for new trials.
 
 ## Controls and interpretation
 
@@ -22,7 +22,7 @@ Each case starts a new database and scheduler and checks for empty workflow hist
 
 The [Claude Effect patch](../claude-02/effect/submission.patch) invokes the underlying execute field on Activity objects. This is the negative control for separate activity scheduling. The [GPT Effect patch](../matched-01/effect/submission.patch) uses the same pinned engine with four recorded activities. Both Alchemy applications use Effect Cluster too. The missing activity history is independent of the Claude Effect failure-injection bug.
 
-The [driver](../../full-stack/driver/native_history.py) records the submission and dispatch hashes, business observations and scheduler evidence separately for each case.
+The [driver](../../tasks/driver/native_history.py) records the submission and dispatch hashes, business observations and scheduler evidence separately for each case.
 
 * **Durable Task** uses an [independent .NET client](reader/Program.cs) on the private scheduler network. It queries non-entity instances and joins TaskCompleted events to TaskScheduled IDs. Cohesive's separate admission orchestration has no activities. The process invokes the same HostOperation handler six times with distinct IDs.
 * **Temporal** uses the scheduler CLI to retrieve history by workflow and run IDs, joining completed activities to their scheduled event IDs.

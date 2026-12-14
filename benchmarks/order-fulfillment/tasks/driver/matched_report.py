@@ -3,14 +3,14 @@ from hashlib import sha256
 from statistics import mean, median
 from zipfile import ZipFile
 
-from budget import Meter, token_update, token_updates
+from cohesive_evals.harness.budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
     CONFIGURATIONS, RECOVERY_HOST, EFFICIENCY, EFFICIENCY_ARMS, FACTORIAL, TRUSTED, files, output_policy,
     ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, TEMPORAL_IMAGE, TEMPORAL_NET,
     concurrency_packet, observer_packet, packet, test_instructions,
 )
-from shell_activity import activity
+from cohesive_evals.harness.activity import activity
 from native_history import REPORT, archive, classify, compliance, recovery
 
 OUTPUT = DURABLE / "matched-02"

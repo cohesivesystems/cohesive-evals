@@ -53,7 +53,7 @@ dotnet pack src/adapters/Cohesive.Adapters.AspNet -c Release -o /tmp/policy-feed
   -p:Version=0.1.0-eval.b62428bd -p:DirectoryBuildTargetsPath="$trial/pinned.targets" -p:NuGetAudit=false
 ```
 
-From the [driver directory](../../full-stack/driver), set provider to claude or the Linux exec server path and use a fresh out path. The first command after argument setup consumes a model turn. Append `--example` to the argument list for the example condition. In that workspace, run `dotnet run --project DURABLE-EXAMPLE` with the supplied scheduler.
+From the [driver directory](../../tasks/driver), set provider to claude or the Linux exec server path and use a fresh out path. The first command after argument setup consumes a model turn. Append `--example` to the argument list for the example condition. In that workspace, run `dotnet run --project DURABLE-EXAMPLE` with the supplied scheduler.
 
 ```sh
 set -- cohesive "$provider" "$out" --package-guides --service-retention --observer --fixed-core --policies

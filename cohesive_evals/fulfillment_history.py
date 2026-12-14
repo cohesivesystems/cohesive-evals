@@ -76,7 +76,12 @@ def inventory(graph_path):
     graph = read(graph_path)
     index_graph(graph)
     # The v1 request and grader paths are relative to the archived pilot.
-    root = graph_path.parent / "full-stack"
+    case = graph_path.parent
+    if case.name == "sequences":
+        case = case.parent
+    root = case / "tasks"
+    if not root.is_dir():
+        root = case / "full-stack"
     rows = []
     assets = {}
     for task in graph["tasks"]:

@@ -6,33 +6,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 
-SDK = "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+from cohesive_evals.harness.sandbox import SDK, files, stage_packages
+
 PROJECT = Path("src/Fulfillment.Application")
 PUBLIC = ("Directory.Build.props", "global.json", "CONTRACT.md", "schemas.json", "seed.schema.json")
-
-
-def files(root):
-    """Identify every ordinary file relative to the participant root."""
-    return {f.relative_to(root).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in sorted(root.rglob("*")) if f.is_file()}
-
-
-def stage_packages(lock, pinned, cache, feed):
-    """Copy only packages named in a trusted lockfile to the container's offline restore feed."""
-    dependencies = json.loads(lock.read_text())["dependencies"]
-    for framework in dependencies.values():
-        for name, package in framework.items():
-            if package["type"] == "Project":
-                continue
-            version = package["resolved"]
-            filename = f"{name}.{version}.nupkg"
-            if Path(filename).name != filename:
-                raise ValueError(f"Invalid package identity: {name}")
-            source = pinned / filename
-            if not source.is_file():
-                source = cache / name.lower() / version.lower() / filename.lower()
-            shutil.copyfile(source, feed / filename)
 
 
 def stage(host, output, *, cache, cohesive):

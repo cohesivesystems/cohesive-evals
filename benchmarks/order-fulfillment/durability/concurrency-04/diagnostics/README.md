@@ -23,7 +23,7 @@ The conventional Durable Task comparison helps separate the engine from the star
 
 ## What made the suites executable
 
-The grader builds each submitted executable and runs it against fresh services. The [same test instructions](../../../full-stack/driver/matched_durability.py) require the author to start the application, arrange failures and run assertions. All six Temporal authors used standalone projects without package or project references. They reused the application's crash markers and one-shot failure switches, killed and restarted the process, and issued concurrent requests. All five passing conventional Durable Task suites used those switches too. Its [GPT 3 submission](../../concurrency-03/conventional/gpt3/tests.json) lacked the project.
+The grader builds each submitted executable and runs it against fresh services. The [same test instructions](../../../tasks/driver/matched_durability.py) require the author to start the application, arrange failures and run assertions. All six Temporal authors used standalone projects without package or project references. They reused the application's crash markers and one-shot failure switches, killed and restarted the process, and issued concurrent requests. All five passing conventional Durable Task suites used those switches too. Its [GPT 3 submission](../../concurrency-03/conventional/gpt3/tests.json) lacked the project.
 
 Cohesive's packet explicitly delegates crash injection to a separate evaluator host. That host is absent from the participant suite. A participant can still test recovery over HTTP. [Claude 3](../../concurrency-03/cohesive/claude3/submission.patch) killed the app after acknowledgement and verified completion after restart without a database dependency. [GPT 2](../../concurrency-03/cohesive/gpt2/submission.patch) used PostgreSQL locks to control work in flight.
 
@@ -31,7 +31,7 @@ The other four [Cohesive outcomes](../../concurrency-03/diagnostics) have differ
 
 ## Isolated crash selector check
 
-In disposable copies, the [replay tool](../../../full-stack/driver/suite_diagnostics.py) verifies the original starter, applies the frozen submission and redirects only production reads of EVAL_CRASH_POINT to an unset variable. Each original test executable is rebuilt from unchanged source against fresh services. The original six passed. All six detected the missing crash marker.
+In disposable copies, the [replay tool](../../../tasks/driver/suite_diagnostics.py) verifies the original starter, applies the frozen submission and redirects only production reads of EVAL_CRASH_POINT to an unset variable. Each original test executable is rebuilt from unchanged source against fresh services. The original six passed. All six detected the missing crash marker.
 
 - [Claude 1](claude1.json), [GPT 1](gpt1.json), [GPT 2](gpt2.json) and [GPT 3](gpt3.json) stopped at the first missing marker.
 - [Claude 3](claude3.json) reported all eight missing markers while failure injection, scarce stock and capacity still passed.

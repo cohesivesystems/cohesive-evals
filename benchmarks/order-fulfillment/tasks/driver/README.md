@@ -71,14 +71,14 @@ The first participant packet asks a supervisor to release part of a held order. 
 Run from the repository root after preparing the [MCP checkpoint](../mcp/README.md). Each output directory must be new.
 
 ```sh
-driver=cross-layer/order-fulfillment/full-stack/driver
+driver=benchmarks/order-fulfillment/tasks/driver
 python3.13 "$driver/participant.py" "$out/checkpoint/pair" "$out/arms" "$out/authoring"
 python3.13 "$driver/isolation.py" "$out/authoring" "$out/authoring/isolation.json"
 ```
 
 The first command restores and builds each application from its lockfile using a fresh NuGet cache in a disconnected .NET 10.0.402 container. The second checks the exact starting file manifest, verifies that the server and Semantics assembly are absent from the ordinary shell, and checks for unintended network routes and host mounts. The two Cohesive manifests are compared in full before either arm qualifies.
 
-[Input hashes and cold-build results](evidence/) · [First task packet](partial-release.md) · [Driver acceptance criteria](https://github.com/cohesivesystems/cohesive-evals/issues/30)
+[Input hashes and cold-build results](evidence/) · [First task packet](../partial-release/task.md) · [Driver acceptance criteria](https://github.com/cohesivesystems/cohesive-evals/issues/30)
 
 These checks cover workspace preparation. A scored run also requires a verified agent-session tool inventory, an enforced session budget, a carried database and an independent grade.
 
@@ -86,7 +86,7 @@ These checks cover workspace preparation. A scored run also requires a verified 
 
 Before authors receive the task, the old hosts pack and hold order `legacy` with three units remaining. The evaluator archives each physical schema with `pg_dump -Fc`. Both Cohesive arms restore the very same archive. Conventional restores the equivalent data in its own schema. Each independently restored host returns the held order, rejects shipping one unit and preserves the row. See [the restore observations](evidence/inherited/report.json). The archives contain synthetic fixture data only.
 
-From the repository root, regenerate with `PYTHONPATH=. python3 cross-layer/order-fulfillment/full-stack/driver/inherited_database.py CONVENTIONAL_HOST COHESIVE_HOST NEW_OUTPUT` using the compiled checkpoint hosts. PostgreSQL writes archive metadata at dump time, so compare the recorded hashes when reusing the frozen archives and compare public observations when regenerating them.
+From the repository root, regenerate with `PYTHONPATH=. python3 benchmarks/order-fulfillment/tasks/driver/inherited_database.py CONVENTIONAL_HOST COHESIVE_HOST NEW_OUTPUT` using the compiled checkpoint hosts. PostgreSQL writes archive metadata at dump time, so compare the recorded hashes when reusing the frozen archives and compare public observations when regenerating them.
 
 ### Model calibration
 
@@ -96,7 +96,7 @@ The two shell arms must return the exact working directory, Linux kernel name an
 
 ### Independent step-one oracle
 
-`python3 -m unittest discover -s cross-layer/order-fulfillment/full-stack/driver` checks the worked release example and all 468 outgoing command edges of the 26 reachable states for this three-unit fixture. Quantities include −1 through 4 and the maximum signed 32-bit integer. This finite check covers the specified sequential model. Test candidate binaries separately against the same expected outcomes, including concurrent writes, migration and restart.
+`python3 -m unittest discover -s benchmarks/order-fulfillment/tasks/driver` checks the worked release example and all 468 outgoing command edges of the 26 reachable states for this three-unit fixture. Quantities include −1 through 4 and the maximum signed 32-bit integer. This finite check covers the specified sequential model. Test candidate binaries separately against the same expected outcomes, including concurrent writes, migration and restart.
 
 For the participant-side database check, run `check_author_database.py WORKSPACES REPORT`. Each application cold-builds inside its isolated shell and reads the carried order through its own HTTP endpoint. PostgreSQL shares that shell's loopback interface. No database port is published on the host. [Observed state in all three shells](evidence/carried-database.json)
 

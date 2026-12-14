@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from budget import CALIBRATION
+from cohesive_evals.harness.budget import CALIBRATION
 from calibration import (HERE, followup, grade_summary, history, replay, report,
                          submitted_result, verify_dependencies)
 

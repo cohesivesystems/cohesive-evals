@@ -8,16 +8,16 @@ import shutil
 import subprocess
 import tempfile
 
-from agent_calibration import participant_command
-from budget import Meter, USAGE_EVENT
-from shell_activity import category, measure
+from .sandbox import participant_command
+from .budget import Meter, USAGE_EVENT
+from .activity import category, measure
 
 MODEL = "claude-sonnet-5-5"
 VERSION = "2.1.346 (Claude Code)"
 TOOL = "mcp__participant__shell"
 
 
-def invocation(container, *, bounded=False, discovery=None):
+def invocation(container, *, bounded=False, discovery=None, effort=None):
     """Disable inherited tools, commands and settings and explicitly admit the participant shell."""
     server = dict(command=shutil.which("uv"), args=[
         "run", "--offline", "--no-project", "--python", "python3.13", "--with", "mcp==1.30.0",
@@ -30,9 +30,12 @@ def invocation(container, *, bounded=False, discovery=None):
         servers["cohesive"] = discovery["server"]
         allowed.extend("mcp__cohesive__" + tool for tool in discovery["tools"])
     config = json.dumps(dict(mcpServers=servers))
+    if effort is not None and effort not in ("low", "medium", "high", "xhigh", "max"):
+        raise ValueError("Invalid Claude effort")
+    effort_args = [] if effort is None else ["--effort", effort]
     return ["claude", "-p", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", config,
             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-            "--model", MODEL, "--allowedTools", *allowed, "--output-format", "stream-json", "--verbose",
+            "--model", MODEL, *effort_args, "--allowedTools", *allowed, "--output-format", "stream-json", "--verbose",
             "--include-partial-messages"]
 
 
@@ -156,14 +159,14 @@ async def stream(process, meter, log, discovery=None):
     raise RuntimeError("Claude exited without a result")
 
 
-async def run(container, packet, output, policy, seconds, *, bounded=False, discovery=None):
+async def run(container, packet, output, policy, seconds, *, bounded=False, discovery=None, effort=None):
     """Bound one nonpersistent turn and persist only usage and command outcomes."""
     meter = Meter(policy)
     clock = asyncio.get_running_loop().time
     start = clock()
     with tempfile.TemporaryDirectory() as tmp, (output / "events.jsonl").open("x", buffering=1) as log:
         process = await asyncio.create_subprocess_exec(
-            *invocation(container, bounded=bounded, discovery=discovery), "--", packet, cwd=tmp, stdin=subprocess.DEVNULL,
+            *invocation(container, bounded=bounded, discovery=discovery, effort=effort), "--", packet, cwd=tmp, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, limit=16777216)
         try:
             async with asyncio.timeout_at(start + seconds):

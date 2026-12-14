@@ -35,7 +35,7 @@ class CampaignTests(unittest.TestCase):
         from preview_release import CAMPAIGN, ROOT
 
         plan = json.loads((ROOT / "campaigns/multi-model-preview-01/campaign.json").read_text())
-        graph = json.loads((ROOT / "graph-v1.json").read_text())
+        graph = json.loads((ROOT / "sequences/graph-v1.json").read_text())
         parents = {task["id"]: task["parent"] for task in graph["tasks"]}
         for path in plan["paths"]:
             parent = "baseline"
@@ -49,7 +49,7 @@ class CampaignTests(unittest.TestCase):
             self.assertTrue((source / "package-lock.json").is_file())
             for module in (source / "src").rglob("*.ts"):
                 self.assertNotIn("release-quantity", module.read_text())
-            patch_file = ROOT / "full-stack/partial-release/references" / stack / "solution.patch"
+            patch_file = ROOT / "tasks/partial-release/references" / stack / "solution.patch"
             self.assertTrue(patch_file.is_file())
 
     def test_common_typescript_inputs(self):

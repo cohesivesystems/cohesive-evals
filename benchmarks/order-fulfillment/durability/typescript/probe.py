@@ -8,8 +8,8 @@ import tempfile
 import time
 
 CASE = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(CASE / "full-stack/driver"))
-sys.path.insert(0, str(CASE / "full-stack/remainder"))
+sys.path.insert(0, str(CASE / "tasks/driver"))
+sys.path.insert(0, str(CASE / "tasks/remainder"))
 from author_typescript import ARMS, NODE, POSTGRES_ENV, prepare, record, sha
 from author_session import temporal_service
 from author_database import carried_database, seed_for

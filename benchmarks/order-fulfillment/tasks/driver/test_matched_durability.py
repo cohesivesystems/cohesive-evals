@@ -13,7 +13,7 @@ import zipfile
 from xml.etree import ElementTree
 from unittest.mock import patch
 
-import claude_author
+from cohesive_evals.harness import claude as claude_author
 import native_history
 import matched_report
 import suite_diagnostics
@@ -1124,7 +1124,7 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_discovery_metering(self):
         """Reconcile each reported pre-edit usage snapshot with projected command events."""
-        from budget import token_update
+        from cohesive_evals.harness.budget import token_update
         from cohesive_evals.evidence import trace_events
 
         folder = DURABLE / "discovery-01"

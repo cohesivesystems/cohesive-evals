@@ -1,6 +1,6 @@
 # Native durable execution comparison
 
-[Issue #180](https://github.com/cohesivesystems/cohesive-evals/issues/180) compares fulfillment recovery under the [public protocol](../../protocol.md). The TypeScript starting point is the original application with the two package files in each condition directory substituted before authoring. The [PostgreSQL-only submissions](../gpt-01) were withheld. Each new session had the same original database, locked offline dependencies, no maintainer feedback and a 45-minute or 60,000 uncached-input-plus-output token budget. The [driver](../../../full-stack/driver/native_typescript.py) derives each packet from the [same requirements](../task.md), prescribing a different engine and placing post-commit barriers before activity acknowledgement.
+[Issue #180](https://github.com/cohesivesystems/cohesive-evals/issues/180) compares fulfillment recovery under the [public protocol](../../protocol.md). The TypeScript starting point is the original application with the two package files in each condition directory substituted before authoring. The [PostgreSQL-only submissions](../gpt-01) were withheld. Each new session had the same original database, locked offline dependencies, no maintainer feedback and a 45-minute or 60,000 uncached-input-plus-output token budget. The [driver](../../../tasks/driver/native_typescript.py) derives each packet from the [same requirements](../task.md), prescribing a different engine and placing post-commit barriers before activity acknowledgement.
 
 ## Results
 

@@ -4,8 +4,10 @@ import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
+import sys
 from statistics import median
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from cohesive_evals.evidence import read_json, sha
 
 EXCLUDED = {"unsupported", "setup", "controller-error"}
@@ -32,6 +34,7 @@ def summarize(outputs):
     groups = defaultdict(list)
     seen = set()
     pins = set()
+    settings = {}
     for folder in outputs:
         result = read_json(folder / "result.json")
         if result["id"] in seen:
@@ -39,6 +42,10 @@ def summarize(outputs):
         seen.add(result["id"])
         if result["status"] not in EXCLUDED:
             pins.add(result["inputs"])
+            model = result["model"]
+            design = (result.get("controller"), result.get("effort"), result.get("budget"), result.get("seed"))
+            if settings.setdefault(model, design) != design:
+                raise ValueError(f"Mixed trial settings for {model}")
         groups[result["model"], result["arm"]].append((folder, result))
     if len(pins) > 1:
         raise ValueError("Mixed SDK fixtures")

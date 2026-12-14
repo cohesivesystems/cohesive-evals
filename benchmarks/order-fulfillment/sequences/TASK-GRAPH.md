@@ -4,7 +4,7 @@
 
 For example, a warehouse can ask for **cancellation** after a partial shipment. It can also ask for a **shippable quantity view** of that same order. The view starts with a partly shipped order. It does not inherit a cancellation endpoint or a cancelled order.
 
-[Domain guide](DOMAIN.md) · [Obligation graph](OBLIGATION-GRAPH.md) · [Scoring](scoring/README.md)
+[Domain guide](../domain/DOMAIN.md) · [Obligation graph](OBLIGATION-GRAPH.md) · [Scoring](../scoring/README.md)
 
 ## Development paths
 
@@ -42,4 +42,4 @@ This is product ancestry. The daily reporting request follows reassignment even 
 
 ## Version and source
 
-The [v1 manifest](graph-v1.json) records one baseline and 22 requests at the [development checkpoint](https://github.com/cohesivesystems/cohesive-evals/commit/89d8361d06b482518cceee4a5680aaa3cbe7c4b2). Each task's `parent` points to its immediate predecessor. The baseline has no parent. The `request` and `grader` paths resolve under [full-stack](full-stack/). The [original sequence](full-stack/sequence-v1.md) records the planned reveal order and SDK rewind rules. The [run contract](full-stack/run-contract-v1.md) specifies the starting fixtures.
+The [v1 manifest](graph-v1.json) records one baseline and 22 requests at the [development checkpoint](https://github.com/cohesivesystems/cohesive-evals/commit/89d8361d06b482518cceee4a5680aaa3cbe7c4b2). Each task's `parent` points to its immediate predecessor. The baseline has no parent. The `request` and `grader` paths resolve under [full-stack](../tasks). The [original sequence](../tasks/sequence-v1.md) records the planned reveal order and SDK rewind rules. The [run contract](../tasks/run-contract-v1.md) specifies the starting fixtures.

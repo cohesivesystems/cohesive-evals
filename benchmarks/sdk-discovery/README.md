@@ -1,7 +1,7 @@
 # SDK discovery in order fulfillment
 
 Can an author use a native capability when given one fulfillment requirement? This family
-isolates decisions from the [integrated application](../full-stack/README.md). Each trial
+isolates decisions from the [integrated application](../order-fulfillment/tasks/README.md). Each trial
 starts with an independent .NET project. Use the integrated benchmark to check whether
 an improvement transfers to a running application.
 
@@ -11,6 +11,7 @@ an improvement transfers to a running application.
 
 ## Frozen first panel
 
+See the [fulfillment tasks](domains/order-fulfillment/tasks) and [screen configuration](../../experiments/sdk-discovery-v1.json).
 Only task.md, optional Domain.cs, project metadata and locked dependencies go into the
 participant workspace. The task names the required interface. It never names the target
 method. Access and placement take SDK types, and verification supplies an existing model.
@@ -27,7 +28,7 @@ These are assisted entry points. Compare each task with itself across conditions
 
 The reference solutions are examples. Equivalent native APIs count. For dispatch the
 second read recomputes manifests. For placement the check is offline. Neither proves live
-maintenance or worker recovery. Use the [durability suite](../durability/README.md) for
+maintenance or worker recovery. Use the [durability suite](../order-fulfillment/durability/README.md) for
 integrated recovery. Receipt-backed shipment cancellation and live worker replacement
 remain follow-up work. Keep literal catalog regression queries separate from these tasks.
 
@@ -69,12 +70,16 @@ credit. These are fixture results. No model trials are included.
 
 ## Model sessions
 
+The runner defaults to the checked-in experiment. Pass `--experiment FILE` to select another configuration.
+A null effort leaves the controller default in effect. The schedule and dispatch record the requested
+value. A null model entry reserves a slot for an unavailable adapter.
+
 The seeded schedule shuffles model/task/repetition blocks and then the three arms
 within each block. Three repeats give 54 slots per model. Codex and Claude reuse the
 fulfillment controllers. Gemini and Neon are reserved as unsupported until equivalent
 controllers exist. No dispatch occurs when listing the schedule. The following command
 runs one paid model session using the Linux exec-server binary described in the
-[driver documentation](../full-stack/driver/README.md).
+[driver documentation](../order-fulfillment/tasks/driver/README.md).
 
 ```sh
 id=codex-recovery-1-combined

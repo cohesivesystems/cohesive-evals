@@ -2,7 +2,6 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 import json
 from pathlib import Path
 import shutil
@@ -11,9 +10,10 @@ from tempfile import TemporaryDirectory
 
 from prepare import BASE, CATALOG, DOCS, WIRE, ROOT, files, verify_packages
 from cohesive_evals.evidence import read_json, sha
-from grade_release import compiled_host, command, DOTNET
+from cohesive_evals.harness.sandbox import compiled_host, command
+from cohesive_evals.runtimes import Runtime
 
-TASKS = ROOT / "tasks"
+TASKS = ROOT / "domains/order-fulfillment/tasks"
 # Markers locate possible evidence for human review. They never award adoption.
 MARKERS = {
     "reservation": "Requires",
@@ -24,7 +24,7 @@ MARKERS = {
     "verification": "TransitionAssurance",
 }
 ARMS = ("baseline", "guides", "combined")
-RUNTIME = replace(DOTNET, prepare=("dotnet", "restore", "--locked-mode"),
+RUNTIME = Runtime(listen=(), prepare=("dotnet", "restore", "--locked-mode"),
                   build=("dotnet", "build", "--no-restore", "-p:OutputType=Exe", "-v:q"),
                   program=("dotnet", "bin/Debug/net10.0/Fulfillment.dll"))
 

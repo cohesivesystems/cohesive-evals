@@ -12,7 +12,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "driver"))
 from author_database import carried_database
 from grade_release import DOTNET, DLL, command, compiled_host, http, serve
-from oracle import Ledger, apply, serial_outcomes
+from cohesive_evals.oracles.remainder import Ledger, serial_outcomes
+from cohesive_evals.oracles.protocol import transition
 
 
 def get(name, route):
@@ -38,9 +39,13 @@ class WrongObservation(AssertionError):
         self.result = dict(kind="behavioral", assertion=label, expected=expected, observed=observed)
 
 
-def scenario(name, variant, seed, *, runtime=DOTNET):
+def scenario(name, variant, seed, *, runtime=DOTNET, oracle=None):
     """Check sequential orders or a simultaneous pair, inject deterministic duplicates and restart the host."""
     checks = []
+
+    def apply(before, operation):
+        """Use the selected reference for both serial scenarios and both race linearizations."""
+        return transition("remainder", before, operation, executable=oracle)
 
     def equal(label, observed, expected):
         """Require exact external evidence and record a named assertion on success."""
@@ -75,7 +80,7 @@ def scenario(name, variant, seed, *, runtime=DOTNET):
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 ship, cancel = list(executor.map(compete, ("ship", "cancel")))
-            legal = {(s, c): outcome for s, c, outcome in serial_outcomes()}
+            legal = {(s, c): outcome for s, c, outcome in serial_outcomes(apply)}
             if (ship[0], cancel[0]) not in legal:
                 raise WrongObservation("linearizable-replies", sorted(legal), (ship[0], cancel[0]))
             state = legal[ship[0], cancel[0]]
@@ -92,6 +97,7 @@ def scenario(name, variant, seed, *, runtime=DOTNET):
         settled("commit", state)
     rng = random.Random(seed)
     schedule = ["cancel", "ship"] + rng.choices(["cancel", "ship"], k=6)
+    _, state = apply(state, "restart")
     with serve(name, runtime=runtime):
         settled("restart", state)
         for i, op in enumerate(schedule):
@@ -104,7 +110,7 @@ def scenario(name, variant, seed, *, runtime=DOTNET):
     return dict(scenario=variant, seed=seed, checks=checks, retries=schedule)
 
 
-def grade(work, seed_dir, migration, sql):
+def grade(work, seed_dir, migration, sql, *, oracle=None):
     """Distinguish build, deployment and named HTTP failures for each freshly restored test schedule."""
     records = []
     digest = json.loads((seed_dir / "checkpoint.json").read_text())["databaseSha256"]
@@ -121,7 +127,7 @@ def grade(work, seed_dir, migration, sql):
                     if migration:
                         command(host, "dotnet", DLL, *migration)
                 try:
-                    records.append(scenario(host, variant, seed))
+                    records.append(scenario(host, variant, seed, oracle=oracle))
                 except WrongObservation as error:
                     return dict(**error.result, scenario=variant, prior=records)
     return dict(kind="passed", scenarios=records)
@@ -133,9 +139,11 @@ if __name__ == "__main__":
         parser.add_argument(arg, type=Path)
     parser.add_argument("--sql", type=Path)
     parser.add_argument("--migration-arg", action="append")
+    parser.add_argument("--oracle", nargs=argparse.REMAINDER,
+                        help="Trusted oracle executable and arguments (last option). Defaults to in-process Python.")
     args = parser.parse_args()
     try:
-        result = grade(args.work.resolve(), args.seed, args.migration_arg, args.sql)
+        result = grade(args.work.resolve(), args.seed, args.migration_arg, args.sql, oracle=args.oracle)
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         result = dict(kind="setup", detail=str(error))
     args.output.write_text(json.dumps(result, indent=2) + "\n")

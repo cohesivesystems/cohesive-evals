@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from budget import CALIBRATION, ORIGINAL, Meter, token_update, uncached
+from cohesive_evals.harness.budget import CALIBRATION, ORIGINAL, Meter, token_update, uncached
 from calibration import GRAPH, HERE, followup, report, replay
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from cohesive_evals.fulfillment_history import inventory

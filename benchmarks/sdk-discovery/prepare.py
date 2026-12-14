@@ -2,17 +2,17 @@
 
 import argparse
 from pathlib import Path
+import sys
 import shutil
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT.parent / "full-stack/driver"))
-from participant import files, stage_packages
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from cohesive_evals.harness.sandbox import files, stage_packages
 from cohesive_evals.evidence import dump, sha
 
+ROOT = Path(__file__).resolve().parent
 BASE = "06d781866cc52400cc22f946cb5eb1e91853abfe"
 CATALOG = "bb2f8e534d77407a2228d20f229f5f0193aaf1d6"
 WIRE = "b18fe1952bd87a4d915c9c7f446826cf72fc02e0"

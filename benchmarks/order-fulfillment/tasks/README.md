@@ -1,8 +1,8 @@
 # Full-stack order fulfillment development pilot
 
-New to order fulfillment? [Follow one held order from reservation through cancellation](../DOMAIN.md).
+New to order fulfillment? [Follow one held order from reservation through cancellation](../domain/DOMAIN.md).
 
-Follow the [task graph](../TASK-GRAPH.md) for the merged paths and the [obligation graph](../OBLIGATION-GRAPH.md) for credit prerequisites.
+Follow the [task graph](../sequences/TASK-GRAPH.md) for the merged paths and the [obligation graph](../sequences/OBLIGATION-GRAPH.md) for credit prerequisites.
 The [sequence](sequence-v1.md) describes the product requests and SDK rewind rules.
 
 ## Original Cohesive development path
@@ -31,7 +31,7 @@ Step 0 is checkpoint commit `6232419`. Its host delta binds shipping commands an
 From the repository root, run the live migration check in a fresh directory with Python 3.13, .NET 10, and the pinned PostgreSQL Docker image available locally.
 
 ```sh
-PYTHONPATH=. python3.13 -B cross-layer/order-fulfillment/full-stack/verify.py /tmp/full-stack-release-run
+PYTHONPATH=. python3.13 -B benchmarks/order-fulfillment/tasks/verify.py /tmp/full-stack-release-run
 ```
 
 The verifier seeds a Submitted three-unit order through the old application, packs and holds it over HTTP, and restarts the old host. The new host must exit during schema preparation with `postgres.schema.columnMismatch` naming `cohesive_orders.released`. The verifier then runs the migration twice on the same database, and starts the new application without reseeding. It also starts the evolved application against a separate empty database and creates an order through the public API. The clean lifecycle oracle runs 130 paths against each version. Step 0 uses the frozen executor. Step 1 uses the SDK sequence runner with the evolved typed outcomes.
@@ -39,7 +39,7 @@ The verifier seeds a Submitted three-unit order through the old application, pac
 To materialize the carry-forward Step 1 application separately:
 
 ```sh
-PYTHONPATH=. python3.13 -B cross-layer/order-fulfillment/full-stack/build.py /tmp/full-stack-step1 --partial-release
+PYTHONPATH=. python3.13 -B benchmarks/order-fulfillment/tasks/build.py /tmp/full-stack-step1 --partial-release
 ```
 
 The runnable host project is under `cohesive/src/Fulfillment.Application` in the output. For an existing Step 0 database, stop that host and apply [migrate.sql](partial-release/migrate.sql) before launching Step 1. A new empty database initializes directly. `POST /orders/{id}/release-quantity` and `POST /orders/{id}/ship` accept a JSON body such as `{"quantity":1}`. `GET /orders/{id}/shipping` returns the committed state. The hold flag remains set after a quantity grant, even when the allowance covers all remaining units; only the whole-order release command clears it.
@@ -53,5 +53,5 @@ Step 1 uses [SDK 777e9e3a](https://github.com/cohesivesystems/cohesive/releases/
 The host registers the target with `AddPostgresRowsWorker`. The SDK initializes it and completes the first pass before HTTP starts. The verifier reads the preexisting control order immediately. Subsequent updates are asynchronous. The verifier waits up to 20 seconds for the applied revision to catch up before comparing the public row. It checks a control order’s physical tuple version across incremental writes, then deletes its target row and requires an explicit resync to restore it from the source. The worker uses a deployment-provided `Shippable__PositionKey` and PostgreSQL logical replication. [Step 2 SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-sdk-b1ab60fd)
 
 ```sh
-PYTHONPATH=. python3.13 -B cross-layer/order-fulfillment/full-stack/verify.py --shippable /tmp/full-stack-shippable-run
+PYTHONPATH=. python3.13 -B benchmarks/order-fulfillment/tasks/verify.py --shippable /tmp/full-stack-shippable-run
 ```

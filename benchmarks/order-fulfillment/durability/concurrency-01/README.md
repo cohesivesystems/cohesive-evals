@@ -1,6 +1,6 @@
 # Concurrent independent admissions
 
-[Issue #210](https://github.com/cohesivesystems/cohesive-evals/issues/210) adds a separate grade to new matched Cohesive turns, including the guides-only condition. The [task](../../full-stack/driver/matched_durability.py) now allows simultaneous independent intents. The current fixture includes the [bounded Storage retry package](../shared-stock-02) in the offline feed and both observer locks. [Input hashes](source.json) cover the changed project, lock and package. Historical packets and scores stay intact.
+[Issue #210](https://github.com/cohesivesystems/cohesive-evals/issues/210) adds a separate grade to new matched Cohesive turns, including the guides-only condition. The [task](../../tasks/driver/matched_durability.py) now allows simultaneous independent intents. The current fixture includes the [bounded Storage retry package](../shared-stock-02) in the offline feed and both observer locks. [Input hashes](source.json) cover the changed project, lock and package. Historical packets and scores stay intact.
 
 ## Paired results
 
@@ -19,7 +19,7 @@ A [separate cold build](smoke.json) of the new author fixture with the example-c
 
 ## What counts as a pass
 
-The [grader](../../full-stack/driver/concurrency_audit.py) uses the ordinary application and the same fixed local identity as the recovery task. Each case has a fresh PostgreSQL database and scheduler. Six client threads wait at a barrier, then each sends one HTTP POST for two units of the same SKU. The six request IDs and draft orders are distinct. This creates concurrent client demand. Host scheduling and commit order are uncontrolled.
+The [grader](../../tasks/driver/concurrency_audit.py) uses the ordinary application and the same fixed local identity as the recovery task. Each case has a fresh PostgreSQL database and scheduler. Six client threads wait at a barrier, then each sends one HTTP POST for two units of the same SKU. The six request IDs and draft orders are distinct. This creates concurrent client demand. Host scheduling and commit order are uncontrolled.
 
 1. Require six HTTP 202 responses with distinct operation identities and valid local result URLs. Kill the host after acknowledgment.
 2. Restart and poll all saved URLs under one 120-second deadline before resubmission. Require the outcomes below. Any winning orders are legal.
@@ -35,7 +35,7 @@ Both domain outcomes require HTTP 200. A terminal engine error fails the case. T
 
 ## Reproduction
 
-Use the [pinned prerequisites](../example-02#reproduction), set PYTHONPATH to the repository root, and run from the [driver](../../full-stack/driver). Repeat with each [archived session](../example-02) name.
+Use the [pinned prerequisites](../example-02#reproduction), set PYTHONPATH to the repository root, and run from the [driver](../../tasks/driver). Repeat with each [archived session](../example-02) name.
 
 ```sh
 python3.13 concurrency_audit.py guides-claude1 /tmp/original.json

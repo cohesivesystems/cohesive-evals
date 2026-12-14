@@ -27,7 +27,7 @@ A future failed admission recovery now captures the committed ledger and an inde
 
 ## Reproduction
 
-From the [driver](../../full-stack/driver) with the repository root on PYTHONPATH and the pinned Docker images available, use fresh output paths. Substitute any of the six submission names for the full replay. The delay sweep uses the historical observer.
+From the [driver](../../tasks/driver) with the repository root on PYTHONPATH and the pinned Docker images available, use fresh output paths. Substitute any of the six submission names for the full replay. The delay sweep uses the historical observer.
 
 ```sh
 python3.13 efficiency_replay.py compact/gpt2 /tmp/observer-check.json --current-host

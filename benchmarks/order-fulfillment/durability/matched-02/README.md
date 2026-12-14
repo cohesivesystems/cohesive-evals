@@ -23,13 +23,13 @@ All six submissions used `MapServiceAcceptedProcess`, `AcceptedProcessIntent.Fro
 
 The gap appears after the first usage update. Claude generated substantially less output on Cohesive but still reached the limit three times. Both providers recorded more shell commands with Cohesive. The median number of nonzero exits was zero for Claude on Cohesive and ten for GPT. Failed commands alone cannot explain the common pattern. The first update includes controller overhead and cache effects, so it is only a proxy for opening cost.
 
-The [archive filter](../../full-stack/driver/author_typescript.py) retains counters and command outcomes while omitting command text and output. The data cannot distinguish package exploration, source reads, build logs or other context. Cutoffs also hide how much more work an author would have done. For the next comparison, record output sizes by coarse command category in both controllers without saving command text or tool output. Compare a compact runnable SDK example with the existing guides while holding the task, SDK and budget fixed.
+The [archive filter](../../tasks/driver/author_typescript.py) retains counters and command outcomes while omitting command text and output. The data cannot distinguish package exploration, source reads, build logs or other context. Cutoffs also hide how much more work an author would have done. For the next comparison, record output sizes by coarse command category in both controllers without saving command text or tool output. Compare a compact runnable SDK example with the existing guides while holding the task, SDK and budget fixed.
 
 ### Failure injection
 
 Both conventional .NET GPT repeats ([turn 2](conventional/gpt2/submission.patch), [turn 3](conventional/gpt3/submission.patch)) check the environment on every reserve. Creating the marker once does not prevent the fault from firing again. Both [second](conventional/gpt2/grade.json) and [third](conventional/gpt3/grade.json) grades recorded HTTP 500 with `ExecutionFailed` on follow-up order B. Both submitted suites passed. Each restarted without the hook before attempting another order.
 
-The [first Claude Effect turn](../claude-02/effect) also failed on the follow-up order. It was the only turn in the original ten without separate native activities. Both [Effect repeats by Claude](../effect-repeat-01) passed the two independent checks. The [shared hook instructions](../typescript/task.md) say to create the marker once. [Issue #202](https://github.com/cohesivesystems/cohesive-evals/issues/202) tracks the [revised matched packet](../../full-stack/driver/README.md#matched-durability-task-versions), which now explicitly requires that only the first reserve fails and that a different order succeeds in the same process. These grades retain the original wording.
+The [first Claude Effect turn](../claude-02/effect) also failed on the follow-up order. It was the only turn in the original ten without separate native activities. Both [Effect repeats by Claude](../effect-repeat-01) passed the two independent checks. The [shared hook instructions](../typescript/task.md) say to create the marker once. [Issue #202](https://github.com/cohesivesystems/cohesive-evals/issues/202) tracks the [revised matched packet](../../tasks/driver/README.md#matched-durability-task-versions), which now explicitly requires that only the first reserve fails and that a different order succeeds in the same process. These grades retain the original wording.
 
 ### Submitted tests
 
@@ -41,7 +41,7 @@ Each of two models has three independent author turns on each of five stacks. Th
 
 Every trial has a 45-minute deadline and a 100,000-token budget for uncached input and output. The controller interrupts on the first usage report at or above the limit. The frozen work at cutoff is graded even when documentation or tests are incomplete. All turns use their own writable workspace and disposable services. Authoring and grading jobs overlap. Time includes tools and service waits.
 
-The [report generator](../../full-stack/driver/matched_report.py) checks the fresh dispatches against the corresponding Claude-era input, verifies the controller counters and binds native evidence to each patch and dispatch. The offline tests also reconstruct the starting source, apply each delta and check the archived database digest.
+The [report generator](../../tasks/driver/matched_report.py) checks the fresh dispatches against the corresponding Claude-era input, verifies the controller counters and binds native evidence to each patch and dispatch. The offline tests also reconstruct the starting source, apply each delta and check the archived database digest.
 
 ## What the scores mean
 

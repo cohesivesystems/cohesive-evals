@@ -1,6 +1,6 @@
 # Scoring an order fulfillment trajectory
 
-The [task graph](../TASK-GRAPH.md) determines which obligations are active. The [obligation graph](../OBLIGATION-GRAPH.md) determines which passes earn credit. Both come from the [v1 manifest](../graph-v1.json).
+The [task graph](../sequences/TASK-GRAPH.md) determines which obligations are active. The [obligation graph](../sequences/OBLIGATION-GRAPH.md) determines which passes earn credit. Both come from the [v1 manifest](../sequences/graph-v1.json).
 
 ## What earns credit
 
@@ -26,7 +26,7 @@ A participant **build** or **startup** failure is a strict noncompletion with no
 From the repository root with Python 3.11 or later, run the [synthetic example](example.json) and the separate development inventory.
 
 ```sh
-g=cross-layer/order-fulfillment
+g=benchmarks/order-fulfillment
 python3 -m cohesive_evals evolution-score --graph "$g/graph-v1.json" \
   --input "$g/scoring/example.json" --output /tmp/fulfillment-score.json
 python3 -m cohesive_evals fulfillment-history --graph "$g/graph-v1.json" \
@@ -58,8 +58,8 @@ All 66 sessions hit the 100,000 total-token limit within 84 seconds. The wall li
 ## Before a scored campaign
 
 1. Qualify adapters against a clean baseline, passing reference and named defects. Map private grader assertions to the IDs in the obligation graph and require all assigned assertions for each pass. Retain the individual raw checks, constraints, deadlines and evidence. The current CLI consumes normalized observations. It does not translate the legacy graders automatically.
-2. Start with [partial-release budget calibration](../full-stack/driver/CALIBRATION.md). Rehearse release → cancellation → ranking under a fixed SDK. Compare the old budget with a candidate cap on uncached input plus output, retaining a wall limit. Record gross and cached input, output, elapsed time, tool calls and budget overruns. Do not double-count reasoning tokens. Choose the common budget on calibration tasks, then freeze it.
+2. Start with [partial-release budget calibration](../tasks/driver/CALIBRATION.md). Rehearse release → cancellation → ranking under a fixed SDK. Compare the old budget with a candidate cap on uncached input plus output, retaining a wall limit. Record gross and cached input, output, elapsed time, tool calls and budget overruns. Do not double-count reasoning tokens. Choose the common budget on calibration tasks, then freeze it.
 3. Pin the task path, progressive disclosure or preview, inherited infrastructure, fixture and rubric revisions separately from model, driver, language, framework, libraries, context and authoring tools. Product MCP remains available to every applicable arm. Use independent repetitions. New SDK runs restart at baseline under new IDs.
 4. Report correctness, preservation, hidden-defect detection on valid suites, authoring effort, preparation cost and operational latency separately. Report per-step and cumulative effort along a path, counting a shared prefix once. Keep failed attempts visible. Compare stacks on matched tasks. A .NET versus Elixir comparison also changes runtime, libraries and idioms. Isolate individual factors in separate comparisons.
 
-[Scoring issue](https://github.com/cohesivesystems/cohesive-evals/issues/11) · [Sequence issue](https://github.com/cohesivesystems/cohesive-evals/issues/92) · [Run contract](../full-stack/run-contract-v1.md)
+[Scoring issue](https://github.com/cohesivesystems/cohesive-evals/issues/11) · [Sequence issue](https://github.com/cohesivesystems/cohesive-evals/issues/92) · [Run contract](../tasks/run-contract-v1.md)

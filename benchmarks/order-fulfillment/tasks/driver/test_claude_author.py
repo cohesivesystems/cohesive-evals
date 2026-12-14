@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import unittest
 
 from author_typescript import audit_events
-from shell_activity import category
-from budget import CALIBRATION, Meter, token_update
-from claude_author import MODEL, TOOL, admit, counts, invocation, stream
+from cohesive_evals.harness.activity import category
+from cohesive_evals.harness.budget import CALIBRATION, Meter, token_update
+from cohesive_evals.harness.claude import MODEL, TOOL, admit, counts, invocation, stream
 
 
 class ClaudeTests(unittest.IsolatedAsyncioTestCase):

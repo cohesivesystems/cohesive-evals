@@ -36,7 +36,7 @@ The first attempt to export [control GPT 2](control/gpt2/submission.patch) omitt
 
 ## Reproduction
 
-Use the [matched setup](../matched-02#reproduction) and [controller instructions](../../full-stack/driver). From the repository root set provider to claude or the absolute Linux Codex exec server path. Choose control, discovery, scaffold or both for config. Use a fresh output directory for each turn. The first command after changing directories spends a model turn. The second grades the frozen output.
+Use the [matched setup](../matched-02#reproduction) and [controller instructions](../../tasks/driver). From the repository root set provider to claude or the absolute Linux Codex exec server path. Choose control, discovery, scaffold or both for config. Use a fresh output directory for each turn. The first command after changing directories spends a model turn. The second grades the frozen output.
 
 ```sh
 export PYTHONPATH="$PWD"

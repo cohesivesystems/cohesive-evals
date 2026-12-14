@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from author_session import observe
-from budget import CALIBRATION, GROWTH, ORIGINAL, OUTPUT, Meter, token_update
+from cohesive_evals.harness.codex import observe
+from cohesive_evals.harness.budget import CALIBRATION, GROWTH, ORIGINAL, OUTPUT, Meter, token_update
 
 
 def usage(inputs, cached, output):
@@ -87,7 +87,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
                              params=dict(tokenUsage=dict(total=total, last=last)))
                 app.stdout.feed_data(json.dumps(event).encode() + b"\n")
             app.stdout.feed_eof()
-            with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+            with TemporaryDirectory() as tmp, patch("cohesive_evals.harness.codex.rpc") as interrupt:
                 result = await observe(app, "t", "a", Path(tmp), asyncio.get_running_loop().time(), GROWTH)
                 interrupt.assert_awaited_once()
             self.assertEqual("token-budget", result["stop"])
@@ -124,7 +124,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             event = dict(method="thread/tokenUsage/updated",
                          params=dict(tokenUsage=dict(total=usage(inputs, 90000, 1000))))
             app.stdout.feed_data(json.dumps(event).encode() + b"\n")
-        with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+        with TemporaryDirectory() as tmp, patch("cohesive_evals.harness.codex.rpc") as interrupt:
             result = await observe(app, "t", "a", Path(tmp), asyncio.get_running_loop().time(), CALIBRATION)
             interrupt.assert_awaited_once_with(app, 99, "turn/interrupt", dict(threadId="t", turnId="a"))
         self.assertEqual(result["stop"], "token-budget")
@@ -133,7 +133,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
     async def test_wall_deadline(self):
         """No telemetry before the wall deadline must still interrupt without inventing usage."""
         app = SimpleNamespace(stdout=asyncio.StreamReader())
-        with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+        with TemporaryDirectory() as tmp, patch("cohesive_evals.harness.codex.rpc") as interrupt:
             start = asyncio.get_running_loop().time() - 2701
             result = await observe(app, "t", "a", Path(tmp), start, CALIBRATION)
             interrupt.assert_awaited_once()
@@ -149,7 +149,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
                              params=dict(tokenUsage=dict(total=usage(90000, 88000, 1000))))
                 app.stdout.feed_data(json.dumps(event).encode() + b"\n")
             app.stdout.feed_data(b'{"method":"turn/completed","params":{"turn":{"status":"completed"}}}\n')
-            with TemporaryDirectory() as tmp, patch("author_session.rpc") as interrupt:
+            with TemporaryDirectory() as tmp, patch("cohesive_evals.harness.codex.rpc") as interrupt:
                 start = asyncio.get_running_loop().time()
                 if measured:
                     result = await observe(app, "t", "a", Path(tmp), start, CALIBRATION)

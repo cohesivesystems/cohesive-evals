@@ -4,7 +4,7 @@
 
 ## Entry point
 
-New matched .NET tasks specify the executable test project and commands. The [driver](../../full-stack/driver/matched_durability.py) generates the task instructions and invocation from the same constants. After building the application, it runs these commands from the workspace root.
+New matched .NET tasks specify the executable test project and commands. The [driver](../../tasks/driver/matched_durability.py) generates the task instructions and invocation from the same constants. After building the application, it runs these commands from the workspace root.
 
 ```sh
 dotnet build tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj -m:1

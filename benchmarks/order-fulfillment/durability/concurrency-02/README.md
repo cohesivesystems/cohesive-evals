@@ -31,7 +31,7 @@ Recovery, native activity separation and participant tests are independent grade
 
 ## Reproduction
 
-Use the [matched prerequisites](../matched-02#reproduction) and set PYTHONPATH to the repository root. Run from the [driver](../../full-stack/driver). Choose `cohesive`, `conventional`, `conventional-typescript`, `effect` or `alchemy`. Use `claude` or the matching Linux Codex exec server path for the provider. Use a fresh output directory. Only the first driver call dispatches a model turn.
+Use the [matched prerequisites](../matched-02#reproduction) and set PYTHONPATH to the repository root. Run from the [driver](../../tasks/driver). Choose `cohesive`, `conventional`, `conventional-typescript`, `effect` or `alchemy`. Use `claude` or the matching Linux Codex exec server path for the provider. Use a fresh output directory. Only the first driver call dispatches a model turn.
 
 ```sh
 set -- "$arm" "$provider" "$out"
