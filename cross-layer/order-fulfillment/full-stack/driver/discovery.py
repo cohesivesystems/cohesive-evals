@@ -62,6 +62,19 @@ An optional package needs a reference and restore.
     return intro + text.removeprefix(intro)
 
 
+def with_capabilities(guide, catalog):
+    """Insert every CLI card once in alphabetical order, without tailoring it to the task."""
+    heading = "# Offline checks with Cohesive"
+    cards = catalog.splitlines()
+    topics = [line.partition(" ")[0] for line in cards]
+    if not topics or not all(topics) or len(set(topics)) != len(cards):
+        raise ValueError("Expected distinct SDK topics")
+    if guide.count(heading) != 1 or "## SDK capabilities" in guide:
+        raise ValueError("Expected one offline example without a capability list")
+    block = "## SDK capabilities\n\n" + "".join(f"- {card}\n" for card in sorted(cards))
+    return guide.replace(heading, block + "\n" + heading)
+
+
 def check(work, image, guide=GUIDE):
     """Compile and run both snippets in a disposable offline copy. Never warm an author's cache."""
     text = guide.read_text()

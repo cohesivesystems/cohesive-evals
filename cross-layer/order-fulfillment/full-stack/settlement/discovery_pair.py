@@ -3,17 +3,19 @@ import argparse
 from collections import Counter
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 from audit import DELIVERY, REPEAT, ROOT, RUN, checkpoint, grades, rebuild, validate_dispatch
 from author_session import record, tool_digest
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
-from discovery import GUIDE, check, render_guide
+from discovery import GUIDE, check, render_guide, with_capabilities
 from discovery_report import guide_reads
+from grade_release import command, compiled_host
 from participant import files
 from transcripts import intervals
 from warehouse_replay import apply
-from sdk_release import checked
+from sdk_release import checked, upgrade
 
 sys.path.insert(0, str(ROOT / "mcp"))
 from mounts import configure, extract_tool
@@ -21,6 +23,8 @@ from mounts import configure, extract_tool
 PARENT = "cohesive-mcp"
 ARMS = ("cohesive", PARENT)
 PAIR = REPEAT.parent / "settlement-03"
+INDEXED = PAIR.parent / "settlement-04"
+WORKER = INDEXED / "sdk-delivery"
 RELEASE = PAIR / "tools.json"
 
 
@@ -63,7 +67,7 @@ def dispatch_for(arm, source, digest):
     return result
 
 
-def prepare(source, destination, feed):
+def prepare(source, destination, feed, *, pair=PAIR):
     """Fork the reconstructed starter, cold-test its guide and pin the dispatch before inference."""
     previous = read_json(REPEAT / PARENT / "dispatch.json")
     if files(source) != previous["source"]:
@@ -75,6 +79,13 @@ def prepare(source, destination, feed):
     guide = render_guide(source, read_json(REPEAT / "sdk.json"))
     if guide != (PAIR / GUIDE.name).read_text():
         raise ValueError("Generated guide no longer matches the paired trial")
+    if pair == INDEXED:
+        # Use the verified tool's complete output. Never select topics using participant requirements.
+        catalog = subprocess.run(["dotnet", cli / "Cohesive.Sdk.Cli.dll", "capabilities"],
+                                 text=True, stdout=subprocess.PIPE, check=True).stdout
+        guide = with_capabilities(guide, catalog)
+        if guide != (pair / GUIDE.name).read_text():
+            raise ValueError("The published index differs from the archived starter")
     stage = destination / "stage"
     stage.mkdir()
     shutil.copyfile(ROOT / "settlement/task.md", stage / "task.md")
@@ -96,7 +107,7 @@ def prepare(source, destination, feed):
         record(archive / "pins.json", pins)
         # After the author sessions are frozen, reconstruction must reproduce
         # every pin, including the complete pre-inference dispatch digest.
-        frozen = PAIR / arm / "pins.json"
+        frozen = pair / arm / "pins.json"
         if frozen.exists() and read_json(frozen) != pins:
             raise ValueError(f"Cannot reproduce original pins for {arm}")
     if files(destination / "inputs/cohesive/work") != files(work):
@@ -104,14 +115,14 @@ def prepare(source, destination, feed):
     print(check(work, previous["authorImage"], work / GUIDE.name))
 
 
-def reconstruct(parents, packages, delivery, tools, destination):
+def reconstruct(parents, packages, delivery, tools, destination, *, pair=PAIR):
     """Rebuild both submissions from their common payment parent without starting a new author."""
     starter = destination / "starter"
     rebuild(PARENT, parents, packages, starter, submitted=False, delivery_feed=delivery)
-    prepare(starter / PARENT, destination, tools)
+    prepare(starter / PARENT, destination, tools, pair=pair)
     for arm in ARMS:
         work = destination / "inputs" / arm / "work"
-        frozen = PAIR / arm
+        frozen = pair / arm
         if files(work) != read_json(frozen / "dispatch.json")["source"]:
             raise ValueError(f"Starter does not match dispatch for {arm}")
         application = destination / "submitted" / arm
@@ -120,6 +131,117 @@ def reconstruct(parents, packages, delivery, tools, destination):
         control = destination / "without-refund" / arm
         shutil.copytree(application, control)
         apply(control, frozen / "control/without-refund-delivery.patch")
+    if pair == INDEXED:
+        check_registration(destination / "submitted" / PARENT)
+
+
+def check_registration(work, probe=INDEXED / "compatibility", expected=INDEXED / "compatibility/output.txt"):
+    """Check the frozen receipt transitions in a disposable container without changing the submission."""
+    image = read_json(INDEXED / PARENT / "dispatch.json")["authorImage"]
+    project = "tests/Fulfillment.Tests"
+    with compiled_host(work, image=image) as (host, build):
+        build.check_returncode()
+        # The application stays unchanged. Only the isolated test entry point is replaced.
+        command(host, "sh", "-ec", 'printf "%s" "$1" > tests/Fulfillment.Tests/Program.cs',
+                "sh", (probe / "Program.cs").read_text())
+        command(host, "dotnet", "restore", project, "--locked-mode")
+        result = command(host, "dotnet", "run", "--project", project, "--no-restore")
+        if result.stdout != expected.read_text():
+            raise ValueError(f"Receipt registration evidence changed: {result.stdout}")
+
+
+def build_delivery(submission, feed, destination):
+    """Reproduce the registration, worker and wrong-source variants from the frozen MCP tree."""
+    pin = read_json(WORKER / "release.json")
+    trees = pin["trees"]
+    if tool_digest(submission) != trees["submitted"]:
+        raise ValueError("Expected the indexed MCP submission before any SDK changes")
+    manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
+    if read_json(manifest)["sourceRevision"] != pin["sourceRevision"]:
+        raise ValueError("Unexpected receipt guard SDK revision")
+    destination.mkdir(parents=True)
+    upgraded = shutil.copytree(submission, destination / "pin-only")
+    upgrade(upgraded, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
+    if tool_digest(upgraded) != trees["pin-only"]:
+        raise ValueError("Unexpected package or lock changes before registration")
+
+    # Keep the historical negative probe intact for the SDK used during authoring.
+    probe = shutil.copytree(INDEXED / "compatibility", destination / "probe")
+    apply(probe, WORKER / "probe.patch")
+    check_registration(upgraded, probe, WORKER / "registration.txt")
+    current = upgraded
+    for name in ("delivery", "wrong-source"):
+        current = shutil.copytree(current, destination / name)
+        apply(current, WORKER / f"{name}.patch")
+        if tool_digest(current) != trees[name]:
+            raise ValueError(f"Unexpected source after {name}")
+
+
+def require_wrong_source(result, calls):
+    """Distinguish a rejected receipt from an idle worker, a wrong key or an infrastructure failure."""
+    if result.get("kind") != "behavioral" or result.get("assertion") != "refund-restored":
+        raise ValueError("Expected the refund-restored control failure")
+    status, row = result["observed"]
+    if (status != 200 or row["state"] != "RefundPending" or not row["captureReference"]
+            or row["refundReference"] is not None):
+        raise ValueError("A receipt for another capture must leave the refund pending")
+    state = calls.get("delivery", {})
+    if (not all(state.get(field) is True for field in ("Parked", "Eligible", "HasPinnedKey", "KeyMatches"))
+            or state.get("Attempts", 0) < 1):
+        raise ValueError("Expected a parked row with the original pinned key")
+    check_movements(calls, 1, 1, "refund")
+
+
+def check_movements(calls, captures, refunds, upgrade=None):
+    """Require exact provider commits and POST attempts, plus a fresh lookup for a lost reply."""
+    total = calls["total"]
+    if (calls["committed"] != captures + refunds or total["POST captures"] != captures
+            or total["POST refunds"] != refunds):
+        raise ValueError("Unexpected POST or ledger count")
+    if upgrade:
+        before = calls["beforeUpgrade"]
+        lookup = f"GET {upgrade}s"
+        if (before["POST captures"] != 1 or before["POST refunds"] != int(upgrade == "refund")
+                or total[lookup] <= before[lookup]):
+            raise ValueError(f"Missing recovery by lookup after {upgrade}")
+
+
+def check_delivery(results):
+    """Compare the replay with qualified grades and independently check both replacement boundaries."""
+    for name in ("grade", "pending", "wire", "upgrade-capture", "upgrade-refund"):
+        after = name.removeprefix("upgrade-") if name.startswith("upgrade-") else None
+        previous = "pending" if after else name
+        expected = read_json(INDEXED / PARENT / f"{previous}.json")
+        if after:
+            expected["upgradeAfter"] = after
+        if expected["kind"] != "passed" or read_json(results / f"{name}.json") != expected:
+            raise ValueError(f"Unexpected SDK delivery result for {name}")
+        check_movements(read_json(results / f"{name}.attempts.json"),
+                        expected["captures"], expected["refunds"], after)
+    require_wrong_source(read_json(results / "wrong-source.json"),
+                         read_json(results / "wrong-source.attempts.json"))
+
+
+def qualify_delivery(submission, destination):
+    """Run the independent crash and wire checks on separate restores, including a bad receipt."""
+    from refund_replay import grade, inspect_delivery
+    from warehouse_grade import SettlementMode, main as run_grade
+
+    worker = destination / "delivery"
+    results = destination / "results"
+    results.mkdir()
+    grade(worker, results / "grade.json", SettlementMode.STANDARD)
+    grade(worker, results / "pending.json", SettlementMode.PENDING)
+    case = RUN / PARENT
+    run_grade(["settlement", str(worker), str(case / "input"), str(results / "wire.json"),
+               *read_json(case / "session/migration-args.json"), "--fuzz"])
+    for mode, name in ((SettlementMode.CAPTURE, "upgrade-capture"),
+                       (SettlementMode.REFUND, "upgrade-refund"), (SettlementMode.REFUND, "wrong-source")):
+        work = shutil.copytree(submission, destination / "upgrades" / name)
+        control = name == "wrong-source"
+        shutil.copytree(destination / name if control else worker, work / "replacement")
+        grade(work, results / f"{name}.json", mode, observer=inspect_delivery if control else None)
+    check_delivery(results)
 
 
 def input_growth(rows):
@@ -144,17 +266,33 @@ def check_control(result, attempts):
     return result["assertion"]
 
 
-def audit_pair():
+def index_excerpt(guide, original):
+    """Reject additional edits and require the full published list in one completed read."""
+    heading = "## SDK capabilities"
+    _, marker, after = guide.partition(heading + "\n\n")
+    if not marker:
+        raise ValueError("Missing SDK index")
+    block = after.partition("\n\n")[0]
+    cards = "\n".join(line.removeprefix("- ") for line in block.splitlines())
+    if with_capabilities(original, cards) != guide:
+        raise ValueError("Only the alphabetized capability list may change")
+    return block
+
+
+def audit_pair(*, pair=PAIR):
     """Validate both arms against a single parent before replaying transcripts and checking grades."""
     parent = read_json(REPEAT / PARENT / "dispatch.json")
     seed = checkpoint(PARENT)
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
     hashes = read_json(RELEASE)
     source = dict(parent["source"])
-    source[GUIDE.name] = sha(PAIR / GUIDE.name)
+    source[GUIDE.name] = sha(pair / GUIDE.name)
+    excerpt = None
+    if pair == INDEXED:
+        excerpt = index_excerpt((pair / GUIDE.name).read_text(), (PAIR / GUIDE.name).read_text())
     results = []
     for arm in ARMS:
-        run = PAIR / arm
+        run = pair / arm
         pins = read_json(run / "pins.json")
         actual = read_json(checked(run / "dispatch.json", pins["dispatchSha256"][arm]))
         if actual != dispatch_for(arm, source, hashes["cliTree"]):
@@ -169,9 +307,21 @@ def audit_pair():
         result = grades(arm, run, PARENT, pending_required=True)
         trace = run / "events.jsonl.gz"
         result["guideReadLines"] = list(guide_reads(trace))
-        result["inputGrowth"] = input_growth(intervals(list(trace_events(trace)), {}))
-        if sum(result["inputGrowth"].values()) + result["output"] != result["charged"]:
-            raise ValueError(f"Growth attribution does not reconcile for {arm}")
+        if excerpt is not None:
+            # Verify the sole intervention against the frozen counterpart, including its original packet.
+            baseline = read_json(PAIR / arm / "dispatch.json")
+            baseline["source"][GUIDE.name] = source[GUIDE.name]
+            if actual != baseline:
+                raise ValueError(f"Indexed run differs from the paired starter for {arm}")
+            # Keep the budget audit above and the raw meters, without another cost report.
+            for key in ("charged", "output", "seconds"):
+                del result[key]
+            result["indexReadLines"] = list(guide_reads(trace, required=excerpt))
+            result["traceSha256"] = sha(trace)
+        else:
+            result["inputGrowth"] = input_growth(intervals(list(trace_events(trace)), {}))
+            if sum(result["inputGrowth"].values()) + result["output"] != result["charged"]:
+                raise ValueError(f"Growth attribution does not reconcile for {arm}")
         control = run / "control"
         result["withoutRefundDelivery"] = check_control(
             read_json(control / "pending.json"), read_json(control / "pending.attempts.json"))
@@ -181,6 +331,7 @@ def audit_pair():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--indexed", action="store_true", help="Use the complete printed capability index")
     commands = parser.add_subparsers(dest="action", required=True)
     stage = commands.add_parser("prepare")
     stage.add_argument("starter", type=Path)
@@ -192,12 +343,29 @@ if __name__ == "__main__":
     replay.add_argument("delivery", type=Path)
     replay.add_argument("tools", type=Path)
     replay.add_argument("destination", type=Path)
+    worker = commands.add_parser("delivery", help="Rebuild the indexed MCP submission with SDK delivery")
+    worker.add_argument("--qualify", action="store_true", help="Run fresh processor and recovery checks")
+    worker.add_argument("submission", type=Path)
+    worker.add_argument("feed", type=Path)
+    worker.add_argument("destination", type=Path)
     audit = commands.add_parser("audit")
     audit.add_argument("report", type=Path)
     args = parser.parse_args()
+    selected = INDEXED if args.indexed else PAIR
     if args.action == "prepare":
-        prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve())
+        prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
+    elif args.action == "delivery":
+        build_delivery(args.submission.resolve(), args.feed.resolve(), args.destination.resolve())
+        if args.qualify:
+            qualify_delivery(args.submission.resolve(), args.destination.resolve())
     elif args.action == "rebuild":
-        reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve())
+        reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve(), pair=selected)
     else:
-        dump(args.report, audit_pair())
+        report = audit_pair(pair=selected)
+        if args.indexed:
+            results = WORKER / "results"
+            check_delivery(results)
+            for name in ("retained-offline.json", "retained-payment.json", "submitted-tests.json"):
+                if read_json(results / name) != read_json(INDEXED / PARENT / name):
+                    raise ValueError(f"Retained evidence changed for {name}")
+        dump(args.report, report)

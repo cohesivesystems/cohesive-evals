@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementStore.cs
++++ b/src/Fulfillment.Application/PaymentSettlementStore.cs
+@@ -134,7 +134,7 @@
+                 CASE WHEN capture_reference = '' THEN capture_key ELSE refund_key END,
+                 CASE WHEN capture_reference = '' THEN authorization_reference ELSE capture_reference END
+             FROM public.cohesive_payment_settlements
+-            WHERE (capture_reference = '' OR (refund_requested AND refund_reference = ''))
++            WHERE capture_reference = ''
+                 AND next_attempt <= clock_timestamp()
+             ORDER BY next_attempt, order_id LIMIT 32
+             """);

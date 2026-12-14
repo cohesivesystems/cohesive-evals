@@ -34,14 +34,16 @@ def observations(intervals, review, reads):
     return result
 
 
-def guide_reads(path):
+def guide_reads(path, *, required=None):
     """Require guide text in completed command output. A filename in a listing is insufficient."""
-    title = GUIDE.read_text().splitlines()[0]
+    marker = required if required is not None else GUIDE.read_text().splitlines()[0]
+    if not marker.strip():
+        raise ValueError("Missing guide excerpt")
     for line, event in enumerate(trace_events(path), 1):
         if event["method"] != "item/completed":
             continue
         item = event["params"]["item"]
-        if item["type"] == "commandExecution" and title in (item.get("aggregatedOutput") or ""):
+        if item["type"] == "commandExecution" and marker in (item.get("aggregatedOutput") or ""):
             yield line
 
 
