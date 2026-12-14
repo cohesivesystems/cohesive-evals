@@ -28,6 +28,26 @@ MODEL = "gpt-6.2-sol"
 SECONDS = 45 * 60
 
 
+def output_policy():
+    """Identify the pinned shell filter independently of participant source files."""
+    path = HERE / "bounded_output.sh"
+    return dict(limitBytes=6000, filterSha256=hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def output_mounts(output, image, claude):
+    """Install an author-only output filter, retaining the image's original shell for execution."""
+    script = HERE / "bounded_output.sh"
+    if claude:
+        return ["-v", f"{script}:/tools/bounded-output:ro"]
+    # On the pinned Ubuntu SDK /bin/sh links to dash. Avoid replacing its shell semantics.
+    original = output / "original-sh"
+    with original.open("xb") as stream:
+        subprocess.run(["docker", "run", "--rm", "--network", "none", image, "cat", "/bin/dash"],
+                       stdout=stream, check=True)
+    original.chmod(0o755)
+    return ["-v", f"{original}:/tools/original-sh:ro", "-v", f"{script}:/usr/bin/dash:ro"]
+
+
 def record(path, value):
     """Write structured evaluator evidence outside the participant's writable filesystem."""
     path.write_text(json.dumps(value, indent=2) + "\n")
@@ -270,6 +290,12 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
 /semantic-refresh/result and check for Ready before inspecting the new snapshot.
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
+    bounded = "shellOutput" in checkpoint
+    if bounded:
+        if arm != "cohesive" or image != SDK or checkpoint["shellOutput"] != output_policy():
+            raise ValueError("Unexpected shell output configuration")
+        environment["shellOutput"] = output_policy()
+        extra.extend(output_mounts(output, image, claude))
     launch, model = controller, MODEL
     if claude:
         import claude_author
@@ -293,7 +319,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                     expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,
                 ):
                     if claude:
-                        report = await claude_author.run(container, packet, output, policy, SECONDS)
+                        report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded)
                     else:
                         start = asyncio.get_running_loop().time()
                         result = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,

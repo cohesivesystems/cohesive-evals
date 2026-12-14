@@ -15,9 +15,12 @@ def shell(command: str) -> str:
     container = sys.argv[1]
     if not re.fullmatch(r"order-author-[0-9a-f]{12}", container):
         raise ValueError("Expected an evaluator container")
+    shell_args = ["bash", "-s"]
+    if sys.argv[2:] == ["--bounded"]:
+        shell_args = ["/tools/bounded-output", "--participant-bash", "-s"]
     with tempfile.TemporaryFile() as log:
         result = subprocess.run(
-            ["docker", "exec", "-i", container, "timeout", "-k", "3", "120", "bash", "-s"],
+            ["docker", "exec", "-i", container, "timeout", "-k", "3", "120", *shell_args],
             input=command.encode(), stdout=log, stderr=subprocess.STDOUT, timeout=135,
         )
         length = log.tell()

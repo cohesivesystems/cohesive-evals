@@ -3,6 +3,8 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [token efficiency comparison](concurrency-07) tests compact documentation and shell output limits across 24 fresh turns.
+
 The [trusted caller preview](concurrency-06) compares a tested restart example and the updated ASP.NET adapter with discovery alone.
 
 The [Cohesive experiment](concurrency-05) crosses SDK discovery and recovery

@@ -16,6 +16,12 @@ python3.13 matched_durability.py cohesive "$provider" "$out" --grade-to "$out/ev
 
 [Caller contract v1](../../durability/callers-01) varies trusted read and write grants in a separate host. The [shared-stock investigation](../../durability/shared-stock-01) and its [Storage rerun](../../durability/shared-stock-02) exercise overlapping admissions under the earlier sequential contract. [Concurrency contract v1](../../durability/concurrency-01) now adds simultaneous independent admissions with ample and scarce inventory to the [original five matched conditions](../../durability/concurrency-02) and [Temporal .NET](../../durability/concurrency-04). Earlier task packets retain their original grades.
 
+### Token efficiency
+
+The [efficiency comparison](../../durability/concurrency-07) uses the trusted input as its control.
+Choose `--experiment compact`, `--experiment bounded` or `--experiment combined` on the author command
+for the compact documentation, automatic shell limit or both. Grading uses the unchanged evaluator.
+
 ### Trusted callers and restart example
 
 Use `--experiment trusted` on the Cohesive author command to stage the [trusted caller preview](../../durability/concurrency-06).

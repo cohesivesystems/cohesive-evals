@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
-    CONFIGURATIONS, FACTORIAL, TRUSTED, files,
+    CONFIGURATIONS, EFFICIENCY, EFFICIENCY_ARMS, FACTORIAL, TRUSTED, files, output_policy,
     ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, TEMPORAL_IMAGE, TEMPORAL_NET,
     concurrency_packet, observer_packet, packet, test_instructions,
 )
@@ -350,11 +350,17 @@ def concurrency_dispatch(arm, provider, folder):
 def contention_trial(arm, provider, folder, *, configuration="control"):
     """Verify one concurrent author submission against its exact dispatch and audit hashes."""
     expected = concurrency_dispatch(arm, provider, folder)
-    factors = () if configuration == "trusted" else CONFIGURATIONS[configuration]
-    if configuration == "trusted":
+    factors = () if configuration in EFFICIENCY_ARMS else CONFIGURATIONS[configuration]
+    if configuration in EFFICIENCY_ARMS:
         expected["source"] = updated_source(expected["source"], TRUSTED, TRUSTED, "Cohesive.Adapters.AspNet")
         if expected["source"] != read_json(TRUSTED / "smoke.json")["source"]:
             raise ValueError("Trusted dispatch differs from the tested fixture")
+        if "compact" in EFFICIENCY_ARMS[configuration]:
+            expected["source"] = {name: digest for name, digest in expected["source"].items()
+                                  if not name.startswith("docs/")}
+            expected["source"].update(files(EFFICIENCY / "inputs/compact"))
+        if "bounded" in EFFICIENCY_ARMS[configuration]:
+            expected["shellOutput"] = output_policy()
     for factor in factors:
         extra = files(FACTORIAL / "inputs" / factor)
         if arm != "cohesive" or not extra or extra.keys() & expected["source"].keys():
@@ -567,7 +573,23 @@ def trusted_trials():
     return rows
 
 
-def factor_differences(rows):
+def efficiency_trials():
+    """Verify all four new cells independently of the previous discovery and trusted runs."""
+    prior = {r["traceSha256"] for root in (FACTORIAL, TRUSTED) for r in read_json(root / "sessions.json")}
+    rows = []
+    for configuration in EFFICIENCY_ARMS:
+        for provider in PROVIDERS:
+            for turn in (1, 2, 3):
+                folder = EFFICIENCY / configuration / f"{provider}{turn}"
+                row = factorial_trial(folder, configuration, provider, turn)
+                if row["traceSha256"] in prior:
+                    raise ValueError(f"Reused transcript at {folder}")
+                prior.add(row["traceSha256"])
+                rows.append(row)
+    return rows
+
+
+def factor_differences(rows, configurations):
     """Pool the two settings of the other factor in the balanced discovery experiment."""
     lines = []
     lines.extend(["", "## Average differences", "",
@@ -575,8 +597,8 @@ def factor_differences(rows):
                   "Token columns compare means. Pass columns compare counts.", "",
                   "| Addition | Later input | Charged | Suite | Independent | Complete |",
                   "| --- | ---: | ---: | ---: | ---: | ---: |"])
-    for factor in ("discovery", "scaffold"):
-        off, on = [[r for r in rows if (factor in CONFIGURATIONS[r["configuration"]]) == enabled]
+    for factor in dict.fromkeys(key for keys in configurations.values() for key in keys):
+        off, on = [[r for r in rows if (factor in configurations[r["configuration"]]) == enabled]
                    for enabled in (False, True)]
         later = mean(r["budget"]["laterInput"] for r in on) - mean(r["budget"]["laterInput"] for r in off)
         charged = mean(r["charged"] for r in on) - mean(r["charged"] for r in off)
@@ -587,9 +609,11 @@ def factor_differences(rows):
     return lines
 
 
-def factorial_table(rows, *, trusted=False):
+def factorial_table(rows, *, trusted=False, efficiency=False):
     """Show equal-sized cell means, marginal differences and links to every distinct grade."""
     title = "Trusted callers and recovery example" if trusted else "Cohesive discovery and recovery tests"
+    if efficiency:
+        title = "Compact SDK documentation and automatic output limits"
     lines = [f"# {title}", "",
              "See the [design and interpretation](README.md). Each configuration has three fresh turns per model. "
              "Durability requires recovery, concurrent inventory and native effects. Independent also requires callers. "
@@ -597,6 +621,8 @@ def factorial_table(rows, *, trusted=False):
              "| Configuration | Model | Turns | Later input | Output | Charged | Cutoffs | Suite | Durability | Callers | Independent | Complete |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     configurations = ("discovery", "trusted") if trusted else CONFIGURATIONS
+    if efficiency:
+        configurations = EFFICIENCY_ARMS
     for configuration in configurations:
         for provider in (*PROVIDERS, "all"):
             group = [r for r in rows if r["configuration"] == configuration
@@ -610,7 +636,7 @@ def factorial_table(rows, *, trusted=False):
                          f'| {sum(r["joint"] for r in group)} | {sum(r["callers"] == "passed" for r in group)} '
                          f'| {sum(r["independent"] for r in group)} | {sum(r["complete"] for r in group)} |')
     if not trusted:
-        lines.extend(factor_differences(rows))
+        lines.extend(factor_differences(rows, configurations))
     lines.extend(["", "## Individual trials", "",
                   "| Submission | Recovery | Concurrent | Native | Callers | Suite | Stop | Charged |",
                   "| --- | --- | --- | --- | --- | --- | --- | ---: |"])
@@ -647,3 +673,6 @@ if __name__ == "__main__":
     trusted = trusted_trials()
     dump(TRUSTED / "sessions.json", trusted)
     (TRUSTED / "results.md").write_text(factorial_table(trusted, trusted=True))
+    efficiency = efficiency_trials()
+    dump(EFFICIENCY / "sessions.json", efficiency)
+    (EFFICIENCY / "results.md").write_text(factorial_table(efficiency, efficiency=True))

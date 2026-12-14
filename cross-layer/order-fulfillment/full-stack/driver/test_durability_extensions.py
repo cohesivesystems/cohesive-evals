@@ -420,11 +420,13 @@ class RepeatTests(unittest.TestCase):
         trusted = read_json(driver.TRUSTED / "sessions.json")[6:]
         self.assertEqual([(r["provider"], r["turn"]) for r in trusted],
                          list(product(matched_report.PROVIDERS, (1, 2, 3))))
-        for row in expanded + experiment + trusted:
-            with self.subTest(session=row["session"]):
-                base = driver.FACTORIAL if "configuration" in row else driver.DURABLE
-                if row.get("configuration") == "trusted":
-                    base = driver.TRUSTED
+        efficiency = read_json(driver.EFFICIENCY / "sessions.json")
+        self.assertEqual([(r["configuration"], r["provider"], r["turn"]) for r in efficiency],
+                         list(product(driver.EFFICIENCY_ARMS, matched_report.PROVIDERS, (1, 2, 3))))
+        archives = ((driver.DURABLE, expanded), (driver.FACTORIAL, experiment),
+                    (driver.TRUSTED, trusted), (driver.EFFICIENCY, efficiency))
+        for base, row in ((root, item) for root, items in archives for item in items):
+            with self.subTest(archive=base, session=row["session"]):
                 folder = base / row["session"]
                 if row["native"] == "passed":
                     path = driver.DURABLE / row["nativePath"] if "nativePath" in row else folder / "native.json"

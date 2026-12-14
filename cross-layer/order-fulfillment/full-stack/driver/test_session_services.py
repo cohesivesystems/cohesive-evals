@@ -66,6 +66,26 @@ class SessionServicesTests(unittest.TestCase):
             self.database.return_value.__exit__.assert_called_once()
             self.assertFalse((self.root / "broker-records.json").exists())
 
+    def test_automatic_output_limit(self):
+        """Preserve exit status and the full log while bounding large merged output."""
+        script = Path(__file__).with_name("bounded_output.sh")
+        for size in (6000, 14000):
+            result = subprocess.run(["bash", str(script), "--participant-bash", "-s"],
+                                    input=f"head -c {size} /dev/zero | tr '\\000' x >&2; exit 13",
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 13)
+            self.assertLessEqual(len(result.stdout), driver.output_policy()["limitBytes"])
+            self.assertFalse(result.stderr)
+            if size == 6000:
+                self.assertEqual(result.stdout, "x" * size)
+            else:
+                log = Path(result.stdout.split("Full output in ")[1].split("]")[0])
+                self.assertTrue(log.match("/tmp/shell.*"))
+                try:
+                    self.assertEqual(log.read_text(), "x" * size)
+                finally:
+                    log.unlink()
+
     def test_freeze_retains_all_service_outputs(self):
         """Every optional service artifact survives a freeze without changing participant files."""
         source = self.root / "source"

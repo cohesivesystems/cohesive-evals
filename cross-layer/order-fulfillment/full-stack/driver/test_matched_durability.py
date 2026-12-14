@@ -17,9 +17,10 @@ import claude_author
 import native_history
 import matched_report
 import suite_diagnostics
+import efficiency_traces
 from author_typescript import Meter, token_updates
 from matched_durability import (
-    TRUSTED, trusted_inputs, observer_lock,
+    EFFICIENCY, EFFICIENCY_ARMS, compact_inputs, output_policy, TRUSTED, trusted_inputs, observer_lock,
     CONFIGURATIONS, CONCURRENCY, FACTORIAL, configuration_for, install_storage, supplement,
     ARMS, DOTNET, DOTNET_ARMS, DURABLE_TASK_ARMS, DURABLE, EXAMPLE, OBSERVER_RUNTIME, PILOT, POLICIES, POLICY, ROOT, dotnet_inputs,
     TEMPORAL_IMAGE, TEMPORAL_NET, TEST_BUILD, TEST_PROJECT, TEST_RUN, TEST_TIMEOUT, apply_fixed_core, apply_policies,
@@ -615,7 +616,7 @@ class MatchedTests(unittest.TestCase):
             dotnet_inputs("cohesive", work, retention=True)
         subprocess.run(["git", "apply", str(prior / "entry.patch")], cwd=work, check=True)
         apply_fixed_core(work)
-        trusted = run.parent.parent == TRUSTED
+        trusted = run.parent.parent in (TRUSTED, EFFICIENCY)
         experimental = run.parent.parent == FACTORIAL or trusted
         if run.parent == POLICIES or experimental:
             apply_policies(work)
@@ -626,6 +627,9 @@ class MatchedTests(unittest.TestCase):
             if trusted:
                 trusted_inputs(work)
                 delta.update(read_json(TRUSTED / "source.json"))
+                if "compact" in EFFICIENCY_ARMS[run.parent.name]:
+                    compact_inputs(work)
+                    delta.update(files(EFFICIENCY / "inputs/compact"))
             for factor in CONFIGURATIONS.get(run.parent.name, ()):
                 shutil.copytree(FACTORIAL / "inputs" / factor, work, dirs_exist_ok=True)
         if not trusted and f"{EXAMPLE.name}/Program.cs" in source:
@@ -726,6 +730,92 @@ class MatchedTests(unittest.TestCase):
         limit = read_json(TRUSTED / "interrupted.json")
         self.assertFalse(limit["graded"])
         self.assertEqual(limit["dispatchSha256"], sha(TRUSTED / "trusted/claude1/dispatch.json"))
+
+    def test_compact_input_boundary(self):
+        """Refuse extra files before staging the compact guide, even if a result was misplaced."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(EFFICIENCY / "inputs", root / "inputs")
+            (root / "inputs/compact/submission.patch").touch()
+            with patch("matched_durability.EFFICIENCY", root):
+                with self.assertRaisesRegex(ValueError, "Unexpected compact"):
+                    compact_inputs(root / "work")
+            self.assertFalse((root / "work").exists())
+
+    def test_efficiency_diagnostics(self):
+        """Bind unscored replays to their frozen applications and isolate the observer change."""
+        diagnostics = EFFICIENCY / "diagnostics"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepare_observer(root, core_replay=True, policies=True)
+            subprocess.run(["git", "apply", str(TRUSTED / "observer.patch")], cwd=root, check=True)
+            original = files(root)
+            subprocess.run(["git", "apply", str(diagnostics / "registration.patch")], cwd=root, check=True)
+            changed = files(root)
+        self.assertEqual([k for k in original if original[k] != changed[k]], ["tests/Fulfillment.TestHost/Program.cs"])
+        for path in diagnostics.glob("*.json"):
+            run = read_json(path)
+            folder = EFFICIENCY / run["session"]
+            with self.subTest(session=run["session"]):
+                self.assertEqual(sha(folder / "submission.patch"), run["patchSha256"])
+                self.assertEqual(sha(folder / "dispatch.json"), run["dispatchSha256"])
+                first = read_json(folder / "grade.json")
+                digest = read_json(folder / "callers.json")["applicationSha256"]
+                self.assertEqual(len(run["replays"]), 1 if first["kind"] == "startup" else 2)
+                for result in run["replays"]:
+                    self.assertEqual(result["applicationSha256"], digest)
+                    if first["kind"] == "startup":
+                        self.assertIn("observer requires a process host factory", first["detail"])
+                        self.assertEqual(result["observer"], changed)
+                        self.assertEqual(matched_report.recovery_score(result)["kind"], result["kind"])
+                    else:
+                        self.assertEqual(result["observer"], original)
+                        self.assertEqual([c["point"] for c in result["cases"]], [run["point"]])
+                        self.assertIn(run["point"], matched_report.recovery_score(first)["failures"])
+
+    def test_efficiency_inputs(self):
+        """Verify the two changes are independent and preserve all other author inputs."""
+        manifests = {}
+        for arm in EFFICIENCY_ARMS:
+            folder = EFFICIENCY / arm / "gpt1"
+            dispatch = read_json(folder / "dispatch.json")
+            manifests[arm] = dispatch
+            self.assertEqual(observer_lock(dispatch["source"]), TRUSTED / "observer.patch")
+        original = read_json(TRUSTED / "trusted/gpt1/dispatch.json")
+        self.assertEqual(manifests["trusted"], original)
+        for plain, limited in (("trusted", "bounded"), ("compact", "combined")):
+            self.assertEqual(manifests[limited], dict(manifests[plain], shellOutput=output_policy()))
+        retained = {k: v for k, v in original["source"].items() if not k.startswith("docs/")}
+        self.assertEqual(manifests["compact"], dict(original, source=retained | files(EFFICIENCY / "inputs/compact")))
+        self.assertEqual([k for k in manifests["compact"]["source"] if k.startswith("docs/")],
+                         ["docs/AcceptedProcesses.md"])
+
+    def test_efficiency_reports(self):
+        """Reconstruct all 24 submissions, checking output summaries and the original baseline."""
+        rows = matched_report.efficiency_trials()
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(rows, read_json(EFFICIENCY / "sessions.json"))
+        self.assertEqual(matched_report.factorial_table(rows, efficiency=True), (EFFICIENCY / "results.md").read_text())
+        self.assertEqual(efficiency_traces.volume_table(rows), (EFFICIENCY / "volume.md").read_text())
+        self.check_guide_archives(EFFICIENCY, rows)
+        for attempt in read_json(EFFICIENCY / "excluded.json"):
+            self.assertFalse(attempt["graded"])
+            self.assertNotEqual(attempt["dispatchSha256"], sha(EFFICIENCY / attempt["session"] / "dispatch.json"))
+        for row in rows:
+            if "bounded" in EFFICIENCY_ARMS[row["configuration"]]:
+                summary = efficiency_traces.archived(EFFICIENCY / row["session"])
+                # Controller text formatting and UTF-8 replacement can add a few bytes.
+                self.assertLessEqual(summary["largest"], 6100)
+        baseline = efficiency_traces.baseline()
+        self.assertEqual(read_json(EFFICIENCY / "baseline.json"), baseline)
+        signals = read_json(EFFICIENCY / "gpt-signals.json")
+        self.assertEqual(len(signals), 6)
+        for row in baseline:
+            if "/gpt" in row["session"]:
+                stats = signals[row["session"]]
+                self.assertEqual(stats["traceSha256"], row["traceSha256"])
+                self.assertEqual(sum(stats["outputBytes"].values()), row["visible"])
+                self.assertTrue(set(stats["mentions"]) <= set(efficiency_traces.TERMS))
 
     def test_factorial_trials(self):
         """Check every new submission and ensure the verified table retains separate suite outcomes."""

@@ -49,6 +49,10 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(argv[argv.index("--tools") + 1], "")
         self.assertIn("--restricted", argv)
         self.assertIn("--strict-mcp-config", argv)
+        bounded = invocation("order-author-0123456789ab", bounded=True)
+        self.assertNotIn("--bounded", " ".join(argv))
+        settings = json.loads(bounded[bounded.index("--mcp-config") + 1])
+        self.assertEqual(settings["mcpServers"]["participant"]["args"][-1], "--bounded")
         for change in [dict(tools=[TOOL, "Bash"]), dict(mcp_servers=[]), dict(model="other")]:
             with self.assertRaises(RuntimeError):
                 admit(dict(self.init, **change))

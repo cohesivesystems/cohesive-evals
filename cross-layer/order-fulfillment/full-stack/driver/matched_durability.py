@@ -11,7 +11,7 @@ import sys
 import tempfile
 import zipfile
 
-from author_session import temporal_service
+from author_session import output_policy, temporal_service
 from author_database import carried_database, seed_for
 from author_typescript import ARMS, CALIBRATION, ROOT, assess, author, files, read_json, record, sha
 from grade_release import DLL, DOTNET, command, compiled_host
@@ -30,6 +30,9 @@ EXAMPLE = DURABLE / "example-01/DURABLE-EXAMPLE"
 POLICIES = DURABLE / "example-02"
 STORAGE = DURABLE / "shared-stock-02"
 CONCURRENCY = DURABLE / "concurrency-01"
+EFFICIENCY = DURABLE / "concurrency-07"
+EFFICIENCY_ARMS = {"trusted": (), "compact": ("compact",), "bounded": ("bounded",),
+                   "combined": ("compact", "bounded")}
 TRUSTED = DURABLE / "concurrency-06"
 FACTORIAL = DURABLE / "concurrency-05"
 CONFIGURATIONS = {"control": (), "discovery": ("discovery",), "scaffold": ("scaffold",),
@@ -194,9 +197,19 @@ def trusted_inputs(work):
         shutil.copyfile(TRUSTED / name, work / name)
 
 
+def compact_inputs(work):
+    """Replace the expanded guide copies and index while retaining all original package bytes."""
+    if set(files(EFFICIENCY / "inputs/compact")) != {"SDK-INDEX.md", "docs/AcceptedProcesses.md"}:
+        raise ValueError("Unexpected compact guide inputs")
+    docs = work / "docs"
+    for guide in docs.glob("Cohesive.*.md"):
+        guide.unlink()
+    shutil.copytree(EFFICIENCY / "inputs/compact", work, dirs_exist_ok=True)
+
+
 def observer_lock(source):
     """Use the observer lock corresponding to the immutable authoring inputs."""
-    if configuration_for(source) == "trusted":
+    if configuration_for(source) in EFFICIENCY_ARMS:
         return TRUSTED / "observer.patch"
     return STORAGE / "storage.patch" if fixture_flags(source)["concurrency"] else None
 
@@ -208,11 +221,15 @@ def supplement(output, configuration):
     metadata = read_json(checkpoint)
     if files(work) != metadata["source"]:
         raise ValueError("Changed starter before applying experiment")
-    factors = () if configuration == "trusted" else CONFIGURATIONS[configuration]
-    if configuration == "trusted":
+    factors = () if configuration in EFFICIENCY_ARMS else CONFIGURATIONS[configuration]
+    if configuration in EFFICIENCY_ARMS:
         trusted_inputs(work)
         if files(work) != read_json(TRUSTED / "smoke.json")["source"]:
             raise ValueError("Trusted fixture differs from the tested inputs")
+        if "compact" in EFFICIENCY_ARMS[configuration]:
+            compact_inputs(work)
+        if "bounded" in EFFICIENCY_ARMS[configuration]:
+            metadata["shellOutput"] = output_policy()
     for factor in factors:
         root = FACTORIAL / "inputs" / factor
         for name in files(root):
@@ -231,7 +248,7 @@ def configuration_for(source):
         package, = read_json(TRUSTED / "dependency-manifest.json")["packages"]
         if source.get("packages/" + package["file"]) != package["sha256"]:
             raise ValueError("Trusted caller package mismatch")
-        return "trusted"
+        return "compact" if "docs/AcceptedProcesses.md" in source else "trusted"
     discovery = "SDK-INDEX.md" in source
     scaffold = str(TEST_PROJECT) in source
     if discovery and scaffold:
@@ -435,7 +452,7 @@ def prepare_observer(root, *, core_replay=False, historical=False, policies=Fals
     return files(root)
 
 
-def install_observer(host, *, core_replay=False, policies=False, entry=None, lock_patch=None):
+def install_observer(host, *, core_replay=False, policies=False, entry=None, lock_patch=None, type_replay=False):
     """Build the hidden host after a successful production build. Distinguish incompatible bindings."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -448,7 +465,10 @@ def install_observer(host, *, core_replay=False, policies=False, entry=None, loc
         if lock_patch:
             subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
                             str(lock_patch)], cwd=root, check=True)
-        if entry or lock_patch:
+        if type_replay:
+            subprocess.run(["git", "apply", str(EFFICIENCY / "diagnostics/registration.patch")],
+                           cwd=root, check=True)
+        if entry or lock_patch or type_replay:
             hashes = files(root)
         command(host, "mkdir", "-p", "tests")
         command(host, "mkdir", str(OBSERVER_PROJECT))
@@ -481,7 +501,7 @@ def replay_observer(work, stage, *, core_replay=False, capacity_only=False):
 
 
 def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False,
-                 legacy_tests=False, policies=False, concurrency=False):
+                 legacy_tests=False, policies=False, concurrency=False, replay_point=None, type_replay=False):
     """Use the shared crash oracle on clean PostgreSQL and scheduler instances for every case."""
     import recovery
 
@@ -497,10 +517,16 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
         evidence = {}
         if observer:
             lock = observer_lock(read_json(folder / "checkpoint.json")["source"]) if concurrency else None
-            evidence = install_observer(host, core_replay=core_replay, policies=policies, lock_patch=lock)
+            evidence = install_observer(host, core_replay=core_replay, policies=policies, lock_patch=lock,
+                                        type_replay=type_replay)
         if "kind" in evidence:
             return evidence
         points = ["capacity"] if capacity_only else [*recovery.protocol.POINTS, "capacity"]
+        if replay_point is not None:
+            if replay_point not in points:
+                raise ValueError("Unknown recovery checkpoint")
+            # Only diagnostic replays supply a point. Reports reject partial graded schedules.
+            points = [replay_point]
         for point in points:
             observation = dict(dotnet=arm, point=point)
             with (carried_database(host, folder / "database.dump", digest) as db,
@@ -620,7 +646,7 @@ def fixture_flags(source):
                 service_retention="packages/" + retention["file"] in source,
                 observer=all(source.get(key) == digest for key, digest in entry.items()),
                 fixed_core=f"packages/{core.name}" in source,
-                policies="packages/" + adapter["file"] in source or configuration_for(source) == "trusted",
+                policies="packages/" + adapter["file"] in source or configuration_for(source) in EFFICIENCY_ARMS,
                 example=f"{EXAMPLE.name}/Program.cs" in source)
 
 
@@ -650,7 +676,7 @@ def main():
     parser.add_argument("arm", choices=[*ARMS, *DOTNET_ARMS])
     parser.add_argument("binary", type=Path, help="Codex exec server, or the literal claude for Claude Code")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--experiment", choices=[*CONFIGURATIONS, "trusted"], default="control")
+    parser.add_argument("--experiment", choices=[*CONFIGURATIONS, *EFFICIENCY_ARMS], default="control")
     parser.add_argument("--temporal-image")
     parser.add_argument("--matched-image", action="store_true",
                         help="Reuse the original matched TypeScript image for a Codex repeat")
