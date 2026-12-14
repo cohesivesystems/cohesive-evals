@@ -39,7 +39,7 @@ def group_dependencies(template):
     return sha(source)
 
 
-def storage_counts(session, database, arm):
+def storage_counts(session, database, arm, loads=512, stops=2):
     """Verify the physical layout and total memberships after the measured process exits."""
     grouped = arm == "candidate"
     keys = "sum(cardinality(keys))" if grouped else "count(*)"
@@ -48,12 +48,25 @@ def storage_counts(session, database, arm):
     result = capture("docker", "exec", session.container, "psql", "-XAt", "-U", "postgres",
                      "-d", database, "-c", query)
     version, rows, memberships = map(int, result.split("|"))
-    if (version, rows, memberships) != ((4, 512, 5696) if grouped else (3, 5696, 5696)):
+    # Ten non-facility inputs plus one facility per load, a second on the
+    # first 64, and one distinct lookup for every additional stop.
+    expected = loads * (11 + stops - 2) + 64
+    if (version, rows, memberships) != ((4, loads, expected) if grouped else (3, expected, expected)):
         raise pilot.VerdictError("dependency layout", result)
     return dict(version=version, rows=rows, memberships=memberships)
 
 
-def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False):
+def schedule(arms, scale):
+    """Rotate the four shapes across rounds, giving each shape all six arm orders."""
+    shapes = [(512, 2), (2048, 2), (512, 5), (2048, 5)] if scale else [(512, 2)]
+    for index, order in enumerate(permutations(arms)):
+        offset = index % len(shapes)
+        for loads, stops in shapes[offset:] + shapes[:offset]:
+            for arm in order:
+                yield index, arm, loads, stops
+
+
+def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False, scale=False):
     """Gate all timings on matching the qualified reference and both negative controls."""
     previous = read_json(HERE / "qualified.json")["conditions"]
     for path, digest in previous["inputs"].items():
@@ -115,20 +128,24 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
         # Instrument only the SDK pair, once in each order. Do not mix traced
         # processes with the six uninstrumented timing rounds.
         arms = tuple(revisions) if diagnose else ("conventional", *revisions)
-        for index, order in enumerate(permutations(arms)):
-            for arm in order:
-                database = arm + str(index)
-                create(database)
-                if diagnose:
-                    log = output / f"{database}.log"
-                    pilot.run_scorer(session, port, output / arm, database, log, "--diagnose")
-                    data = dict(samples=read_json(log))
-                else:
-                    data = sample(output / arm, session.port, port, database)
-                if grouped and arm != "conventional":
-                    data["storage"] = storage_counts(session, database, arm)
-                observations.append(dict(arm=arm, round=index, **data))
-                print(database, flush=True)
+        for index, arm, loads, stops in schedule(arms, scale):
+            database = arm + str(index)
+            if scale:
+                database += f"_{loads}_{stops}"
+            create(database)
+            if diagnose:
+                log = output / f"{database}.log"
+                pilot.run_scorer(session, port, output / arm, database, log, "--diagnose")
+                data = dict(samples=read_json(log))
+            else:
+                options = ("--scale", str(loads), str(stops)) if scale else ()
+                data = sample(output / arm, session.port, port, database, *options)
+                if scale:
+                    data.update(loads=loads, stops=stops)
+            if grouped and arm != "conventional":
+                data["storage"] = storage_counts(session, database, arm, loads, stops)
+            observations.append(dict(arm=arm, round=index, **data))
+            print(database, flush=True)
         session.report(dict(mongoImageId=image, dotnet=capture("dotnet", "--version"), revisions=revisions,
                             host=[platform.system(), platform.release(), platform.machine()], cases=cases,
                             inputs={path: sha(HERE / path) for path in
@@ -144,5 +161,9 @@ if __name__ == "__main__":
     parser.add_argument("--baseline", help="Explicit comparison revision (defaults to the candidate parent)")
     parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
     parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage")
+    parser.add_argument("--scale", action="store_true", help="measure four load and stop counts with --grouped")
     args = parser.parse_args()
-    compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose, grouped=args.grouped)
+    if args.scale and (not args.grouped or args.diagnose):
+        parser.error("--scale requires --grouped without --diagnose")
+    compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose,
+            grouped=args.grouped, scale=args.scale)

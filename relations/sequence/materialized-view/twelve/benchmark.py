@@ -12,13 +12,13 @@ from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
 
-def sample(folder, port, mongo, database):
+def sample(folder, port, mongo, database, *options):
     """Time one process and normalize macOS or GNU time's maximum resident size to bytes."""
     mac = platform.system() == "Darwin"
     log = folder.parent / f"{database}.log"
     with log.open("w") as stream:
         result = run("/usr/bin/time", "-l" if mac else "-v", "dotnet", "bin/Release/net10.0/LoadSearch.dll",
-                     port, mongo, database, cwd=folder, stdout=stream, stderr=subprocess.PIPE, text=True)
+                     port, mongo, database, *options, cwd=folder, stdout=stream, stderr=subprocess.PIPE, text=True)
     log.with_suffix(".time").write_text(result.stderr)
     pattern = r"(\d+)\s+maximum resident set size" if mac else r"Maximum resident set size \(kbytes\): (\d+)"
     match = re.search(pattern, result.stderr)
