@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Pooled page reads
+
+[Reusing one idle command](pool-read/README.md) at SDK `6691cf69` reduced pooled allocation 38.4% to 1,763 B/page. Interleaving SDKs on the same pool improved p99 by 2.7%, leaving a 4.3% gap to C#. Reset traffic added latency for both readers. Separate-process p99 comparisons varied.
+
 ## Short UTF-8 fields
 
 [Reading short text through the column stream](text-read/README.md) at SDK `9134a25a` kept allocation at 1,373 B/page. The interleaved comparison improved p50 by 0.7% and p99 by 1.3% versus `94685fae`. The separate pooled and retained trials showed wider gaps to C#.

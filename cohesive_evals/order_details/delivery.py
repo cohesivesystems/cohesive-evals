@@ -376,9 +376,54 @@ def command_report(observations, *, copied):
             raise ValueError("Command counters exceed process allocation")
         groups[label][r].extend(batch["samples"])
 
+    return command_phases(groups, COMMAND_TIMES, COMMAND_BYTES)
+
+
+POOL_TIMES = ("Setup", "Create", "Bind", "Execute", "Read", "Close", "Finish")
+
+
+def pool_batches(observations):
+    """Check complete rotations and bound command bytes by each process delta."""
+    groups = {label: [[] for _ in range(matrix.ROUNDS)] for label in SESSION_ARMS}
+    fields = {*POOL_TIMES, "CommandBytes"}
+    for label, r, batch in session_batches(observations):
+        samples = batch["samples"]
+        if len(samples) != matrix.COUNT:
+            raise ValueError("Invalid pool sample count")
+        for sample in samples:
+            if (
+                sample.keys() != fields
+                or any(type(v) is not int or v < 0 for v in sample.values())
+                or not sample["Execute"]
+            ):
+                raise ValueError("Invalid pool sample")
+        if sum(s["CommandBytes"] for s in samples) > batch["allocated"]:
+            raise ValueError("Command counters exceed process allocation")
+        groups[label][r].extend(samples)
+    return groups
+
+
+def summarize_pool_read(folder, source, baseline):
+    """Attribute the slowest pages to disjoint stages across three serial trials."""
+    groups = {label: [] for label in SESSION_ARMS}
+    for path in pagination.repeated_probe(folder).values():
+        data = pagination.read_probe(path, source, baseline, "pool-read")
+        if (
+            data["frequency"] != 1_000_000_000
+            or data["strategies"] != read_json(baseline / "summary.json")["strategies"]
+        ):
+            raise ValueError("Unexpected pool clock or strategy")
+        for label, batches in pool_batches(data["observations"]).items():
+            groups[label].extend(batches)
+    return command_phases(groups, POOL_TIMES, ("CommandBytes",))
+
+
+def command_phases(groups, times, counters):
+    """Compare matched readers and attribute complete slow calls to their own phases."""
+
     def duration(sample):
         """Sum disjoint wall-clock intervals for a single page."""
-        return sum(sample[k] for k in COMMAND_TIMES)
+        return sum(sample[k] for k in times)
 
     report = {}
     for label, batches in groups.items():
@@ -389,24 +434,21 @@ def command_report(observations, *, copied):
             "pages": len(pages),
             "tailPages": len(tail),
             "longestInTail": {
-                k: sum(max(COMMAND_TIMES, key=s.__getitem__) == k for s in tail)
-                for k in COMMAND_TIMES
+                k: sum(max(times, key=s.__getitem__) == k for s in tail) for k in times
             },
             "roundP99Us": {
                 k: median(percentile([s[k] for s in batch]) for batch in batches) / 1000
-                for k in COMMAND_TIMES
+                for k in times
             },
             "outsideExecuteP99Us": median(
                 percentile([duration(s) - s["Execute"] for s in batch])
                 for batch in batches
             )
             / 1000,
-            "bytes": {k: mean(s[k] for s in pages) for k in COMMAND_BYTES},
-            "meanUs": {k: mean(s[k] for s in pages) / 1000 for k in COMMAND_TIMES},
-            "tailMeanUs": {k: mean(s[k] for s in tail) / 1000 for k in COMMAND_TIMES},
-            "tailMedianUs": {
-                k: median(s[k] for s in tail) / 1000 for k in COMMAND_TIMES
-            },
+            "bytes": {k: mean(s[k] for s in pages) for k in counters},
+            "meanUs": {k: mean(s[k] for s in pages) / 1000 for k in times},
+            "tailMeanUs": {k: mean(s[k] for s in tail) / 1000 for k in times},
+            "tailMedianUs": {k: median(s[k] for s in tail) / 1000 for k in times},
         }
     for key, stat in (("p50Us", median), ("p99Us", percentile)):
         samples = {
@@ -414,6 +456,8 @@ def command_report(observations, *, copied):
             for label, batches in groups.items()
         }
         report[key] = {label: median(values) for label, values in samples.items()}
+        if "sdk" in groups:
+            report[key]["pooled"] = compare(samples["sdk"], samples["csharp"])
         report[key]["matched"] = compare(
             samples["sdkSession"], samples["csharpSession"]
         )
@@ -442,7 +486,7 @@ def summarize_text_read(folder, source, baseline):
     sdk = read_json(baseline / "inputs.json")["sdk"]
     counter = (
         "Prepared"
-        if sdk == pagination.RETAINED_CONTROLS["text-cross"]["inline"]
+        if sdk == pagination.CROSSOVER_CONTROLS["text-cross"]["inline"]
         else "Inline"
     )
     return summarize_row_loop(folder, source, baseline, "text-read", counter)

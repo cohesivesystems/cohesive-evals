@@ -30,6 +30,8 @@ PROBE_MODES = {
     "scalars": "scalars",
     "decoder": "decoder",
     "page-session": "session",
+    "pool-read": "pool-read",
+    "pool-cross": "pool-cross",
     "buffers": "buffers",
     "integers": "integers",
     "command": "command",
@@ -86,7 +88,11 @@ COMMAND_CONTROLS = {
 }
 
 
-RETAINED_CONTROLS = {
+CROSSOVER_CONTROLS = {
+    "pool-cross": {
+        "inline": "94685fae69e5cbacb9cf94d46ea70996927483bd",
+        "merged": "e2febcd5ad0fa59f95d051dded024c2232255d0f",
+    },
     "command-cross": COMMAND_CONTROLS,
     "row-cross": {
         "unboxed": COMMAND_CONTROLS["unboxed"],
@@ -97,6 +103,21 @@ RETAINED_CONTROLS = {
         "inline": "94685fae69e5cbacb9cf94d46ea70996927483bd",
     },
 }
+
+
+def collect_pool_read(source, sdk, work, baseline):
+    """Measure the command lifecycle on pooled and retained connections."""
+    return collect_probe(source, sdk, work, baseline, "pool-read")
+
+
+def collect_pool_cross(source, sdk, work, baseline):
+    """Rotate pooled readers on one data source with normal resets."""
+    return collect_probe(source, sdk, work, baseline, "pool-cross")
+
+
+def summarize_pool_cross(folder, source, baseline):
+    """Verify and compare ordinary readers against two published revisions."""
+    return repeated_crossover(folder, source, baseline, "pool-cross")
 
 
 def collect_text_pair(source, sdk, work, baseline):
@@ -116,7 +137,7 @@ def collect_text_cross(source, sdk, work, baseline):
 
 def summarize_text_cross(folder, source, baseline):
     """Compare text-reader revisions within the same process and round."""
-    return retained_crossover(folder, source, baseline, "text-cross")
+    return repeated_crossover(folder, source, baseline, "text-cross")
 
 
 def collect_row_loop(source, sdk, work, baseline):
@@ -180,21 +201,28 @@ def probe_patches(source, study, revision):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
         patches["rowPatch"] = source.parent / "row-loop/profile.patch"
     if study == "text-read":
-        if revision == RETAINED_CONTROLS["text-cross"]["inline"]:
+        if revision == CROSSOVER_CONTROLS["text-cross"]["inline"]:
             patches["sdkPatch"] = source.parent / "row-loop/sdk.patch"
             patches["textPatch"] = folder / "sdk.patch"
         else:
             patches["sdkPatch"] = folder / "optimized.patch"
         folder = source.parent / "row-loop"
-    if study in ("decoder", "buffers", "integers", "row-loop"):
+    if study in ("decoder", "buffers", "integers", "row-loop", "pool-read"):
         patches["sdkPatch"] = folder / "sdk.patch"
     if study == "command":
         patches["sdkPatch"] = folder / (
             "sdk.patch" if copies_command(revision) else "bound.patch"
         )
-    if study in ("buffers", "integers", "command", "row-loop", "text-read"):
+    if study in (
+        "buffers",
+        "integers",
+        "command",
+        "row-loop",
+        "text-read",
+        "pool-read",
+    ):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
-    if study in RETAINED_CONTROLS:
+    if study in CROSSOVER_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
     if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
@@ -213,13 +241,18 @@ def collect_probe(source, sdk, work, baseline, study):
         if sdk_patch := patches.pop(key, None):
             run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=tuple(patches.values()))
-    if study == "crossover" or study in RETAINED_CONTROLS:
-        controls = RETAINED_CONTROLS.get(study, CONTROLS)
+    if study == "crossover" or study in CROSSOVER_CONTROLS:
+        controls = CROSSOVER_CONTROLS.get(study, CONTROLS)
         instrumentation["builds"] = stage_adapters(
             source, sdk, work, client, revision, controls
         )
     result = work / "results"
-    if study in RETAINED_CONTROLS or study in ("row-loop", "text-read", "text-pair"):
+    if study in CROSSOVER_CONTROLS or study in (
+        "row-loop",
+        "text-read",
+        "text-pair",
+        "pool-read",
+    ):
         result.mkdir()
         for trial in TRIALS:
             measure_probe(
@@ -363,12 +396,12 @@ DECODERS = ("Copy", "Reuse", "NoLength", "OneCount", "Both", "Direct", "Csharp")
 
 def summarize_command_cross(folder, source, baseline):
     """Compare the command change with its two control builds."""
-    return retained_crossover(folder, source, baseline, "command-cross")
+    return repeated_crossover(folder, source, baseline, "command-cross")
 
 
 def summarize_row_cross(folder, source, baseline):
     """Compare the decoder change with its two control builds."""
-    return retained_crossover(folder, source, baseline, "row-cross")
+    return repeated_crossover(folder, source, baseline, "row-cross")
 
 
 def repeated_probe(folder):
@@ -384,9 +417,9 @@ def repeated_probe(folder):
     return {trial: folder / trial for trial in TRIALS}
 
 
-def retained_crossover(folder, source, baseline, study):
+def repeated_crossover(folder, source, baseline, study):
     """Check each loaded adapter before pooling the paired rounds."""
-    controls = RETAINED_CONTROLS[study]
+    controls = CROSSOVER_CONTROLS[study]
     trials = {
         name: crossover_batches(path, source, baseline, study, controls)
         for name, path in repeated_probe(folder).items()

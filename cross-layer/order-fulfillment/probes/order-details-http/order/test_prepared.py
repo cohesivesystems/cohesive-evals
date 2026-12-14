@@ -982,18 +982,64 @@ class ArchivedComparison(unittest.TestCase):
             folder = root / arm
             summary = matrix.retained_summary(folder, source, root / baseline)
             self.assertEqual(summary, read_json(folder / "summary.json"))
-            trials = []
-            for name in ("first", "second", "third"):
-                trial = delivery.summarize_sessions(
-                    folder / name, source, root / baseline
-                )
-                self.assertEqual(trial, read_json(folder / name / "summary.json"))
-                trials.append(trial)
-            self.assertEqual(
-                delivery.session_summary(trials), read_json(folder / "sessions.json")
-            )
+            self.check_page_trials(folder, source, root / baseline)
         with self.assertRaisesRegex(ValueError, "profile inputs"):
             matrix.retained_summary(root / "before", source, root / "native")
+
+    def check_page_trials(self, folder, source, baseline):
+        """Recompute all matched comparisons before checking the pooled summary."""
+        trials = []
+        for name in ("first", "second", "third"):
+            trial = delivery.summarize_sessions(folder / name, source, baseline)
+            self.assertEqual(trial, read_json(folder / name / "summary.json"))
+            trials.append(trial)
+        self.assertEqual(
+            delivery.session_summary(trials), read_json(folder / "sessions.json")
+        )
+
+    def test_pool_read_evidence(self):
+        """Replay phase, reset, native and crossover evidence against the exact SDK."""
+        root = HERE.parent / "pool-read"
+        source = HERE.parent / "matrix"
+        for revision, runs in (("control", "before"), ("native", "after")):
+            self.check_page_trials(root / runs, source, root / revision)
+            socket = root / runs / "socket"
+            self.assertEqual(
+                delivery.summarize(socket, source, root / revision),
+                read_json(socket / "summary.json"),
+            )
+        for folder, revision, summarize in (
+            ("sites", "control", delivery.summarize_pool_read),
+            ("crossover", "native", pagination.summarize_pool_cross),
+        ):
+            self.assertEqual(
+                summarize(root / folder, source, root / revision),
+                read_json(root / folder / "summary.json"),
+            )
+        with self.assertRaisesRegex(ValueError, "pagination inputs"):
+            delivery.summarize_pool_read(root / "sites", source, root / "native")
+
+    def test_pool_read_counters(self):
+        """Reject a missing disposal, negative time, absent execution or excess allocation."""
+        root = HERE.parent / "pool-read"
+        observations = pagination.read_probe(
+            root / "sites/first", HERE.parent / "matrix", root / "control", "pool-read"
+        )["observations"]
+        first = observations[0]
+        sample, *rest = first["samples"]
+        for invalid in (
+            {k: v for k, v in sample.items() if k != "Close"},
+            sample | {"Create": -1},
+            sample | {"Execute": 0},
+            sample | {"CommandBytes": first["allocated"] + 1},
+        ):
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaisesRegex(ValueError, "pool sample|exceed process"),
+            ):
+                delivery.pool_batches([first | {"samples": [invalid, *rest]}])
+        with self.assertRaisesRegex(ValueError, "pool sample count"):
+            delivery.pool_batches([first | {"samples": rest}])
 
     def test_retained_driver_identity(self):
         """Reject a pooled or modified session driver even when the marker patch matches."""
