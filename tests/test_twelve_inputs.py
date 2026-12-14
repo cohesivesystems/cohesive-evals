@@ -390,6 +390,87 @@ class TwelveInputTests(unittest.TestCase):
             for sample in row["samples"]:
                 self.assertGreater(sample["ms"], 0)
 
+    def test_typescript_references(self):
+        """Pin both controls, the four-arm runner and the two additional SDK snapshots."""
+        previous = read_json(CASE / "grouped-sustained.json")["conditions"]
+        baseline = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        files = ["typescript_compare.py", "benchmark.py", "benchmark/Program.cs",
+                 "benchmark/Sustained.cs", "qualified.json"]
+        files.extend("typescript/" + name for name in (
+            "package.json", "package-lock.json", "tsconfig.json", "Bridge.cs", "Metric.cs",
+            "store.ts", "conventional.ts", "effect.ts", "alchemy.ts", "worker.ts"))
+        for name in ("typescript-comparison", "typescript-sdk"):
+            report = read_json(CASE / f"{name}.json")
+            self.assertTrue(report["passed"])
+            data = report["conditions"]
+            inputs = {path: sha(CASE / path) for path in files}
+            arms = ("csharp", "conventional", "effect", "alchemy")
+            cases = {arm + "_" + mode: baseline["conventional_" + mode]
+                     for arm in arms for mode in ("reference", "drop_type", "drop_move")}
+            if name == "typescript-sdk":
+                arms += ("parent", "candidate")
+                cases.update(previous["cases"])
+                for key in ("revisions", "groupedSource"):
+                    self.assertEqual(data[key], previous[key])
+                inputs.update({path: sha(CASE / path) for path in ("compare.py", "grouped-sustained.json")})
+            else:
+                inputs["typescript_compare.py"] = HISTORY["typescript"]["runner"]
+            self.assertEqual(data["inputs"], inputs)
+            self.assertEqual(data["cases"], cases)
+            self.check_orders(data["runs"], arms, 8 if len(arms) == 4 else 6)
+
+    def check_orders(self, runs, arms, rounds):
+        """Check every arm, position and adjacent pair independently in each balanced block."""
+        self.assertEqual([r["round"] for r in runs], [i for i in range(rounds) for _ in arms])
+        n = len(arms)
+        for start in range(0, len(runs), n * n):
+            orders = [[r["arm"] for r in runs[i:i + n]] for i in range(start, start + n * n, n)]
+            for order in [*orders, *zip(*orders)]:
+                self.assertCountEqual(order, arms)
+            neighbors = [pair for order in orders for pair in zip(order, order[1:])]
+            self.assertCountEqual(neighbors, permutations(arms, 2))
+
+    def test_typescript_traffic(self):
+        """Require exact writes and driver calls independently of latency and memory rankings."""
+        # Each conventional page reads roots and four collections, writes twice
+        # and issues three Mongo finds. Reverse scans include a terminal query.
+        batches = [("move", 20, 20, 160, 60), ("vacated", 20, 0, 40, 0),
+                   ("current", 20, 20, 200, 60), ("single", 1, 1, 10, 3),
+                   ("group", 1, 64, 34, 12), ("other", 1, 2047, 826, 309)]
+        expected = [(cycle, *batch) for cycle in range(1, 9) for batch in batches]
+        # SDK reverse fanout adds a call per page. The paged write path
+        # batches commands, so count Npgsql calls separately from statements.
+        sdk_queries = {"move": 160, "vacated": 60, "current": 160, "single": 8, "group": 23, "other": 518}
+        sdk_expected = [(cycle, mode, operations, writes, sdk_queries[mode], finds)
+                        for cycle, mode, operations, writes, _, finds in expected]
+        for name in ("typescript-comparison", "typescript-sdk"):
+            data = read_json(CASE / f"{name}.json")["conditions"]
+            for row in data["runs"]:
+                self.assertEqual(row["verified"], 2048)
+                self.assertGreater(row["peakBytes"], 0)
+                tables = row["initial"]["tables"]
+                self.assertEqual((tables["loads"]["estimate"], tables["stops"]["estimate"]), (2048, 10240))
+                actual = [(s["cycle"], s["mode"], s["operations"], s["writes"],
+                           s["cost"]["queries"], s["cost"]["finds"]) for s in row["samples"]]
+                rebuild = row["rebuild"]
+                if row["arm"] in ("parent", "candidate"):
+                    version, count = (3, 28736) if row["arm"] == "parent" else (4, 2048)
+                    self.assertEqual(row["storage"], dict(version=version, rows=count, memberships=28736))
+                    for phase in ("initial", "final"):
+                        self.assertEqual((row[phase]["rows"], row[phase]["memberships"]), (count, 28736))
+                    self.assertEqual(actual, sdk_expected)
+                    self.assertEqual((rebuild["queries"], rebuild["finds"]), (423, 309))
+                else:
+                    for phase in ("initial", "final"):
+                        self.assertGreater(row[phase]["tables"]["documents"]["bytes"], 0)
+                        self.assertNotIn("cohesive_root_dependencies", row[phase]["tables"])
+                    self.assertEqual(actual, expected)
+                    self.assertEqual((rebuild["queries"], rebuild["finds"]), (931, 309))
+                for cost in [rebuild] + [s["cost"] for s in row["samples"]]:
+                    self.assertGreater(cost["ms"], 0)
+                    self.assertGreater(cost["queries"], 0)
+                    self.assertGreater(cost["allocated"], 0)
+
     def test_dependency_layouts(self):
         """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
         report = read_json(CASE / "dependencies.json")
