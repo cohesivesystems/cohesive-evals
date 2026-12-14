@@ -38,7 +38,8 @@ def build(source, work, *, patch=None, overlay=None, pacing=None):
     target = work / source.name
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("obj", "bin"))
     if patch:
-        run("git", "apply", patch, cwd=target)
+        for diff in patch if isinstance(patch, tuple) else (patch,):
+            run("git", "apply", diff, cwd=target)
     if overlay:
         run("git", "apply", overlay / "client.patch", cwd=target)
         shutil.copy2(overlay / "Heartbeat.cs.in", target / "Heartbeat.cs")

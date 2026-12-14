@@ -228,7 +228,12 @@ def allocation_profiles(source, sdk, work, baseline, study, labels):
     manifest = read_json(baseline / "inputs.json")
     export_sdk(sdk, manifest["sdk"], trace / "sdk")
     patch = source.parent / study / "profile.patch"
-    client = build(source, trace, patch=patch)
+    layers = (
+        (source.parent / "page-session/profile.patch", patch)
+        if study == "retained"
+        else (patch,)
+    )
+    client = build(source, trace, patch=layers)
     analyzer = build(source.parent / "cpu/Stacks", trace)
     for label in labels:
         record = capture_allocations(trace, client, analyzer, label)
@@ -238,6 +243,7 @@ def allocation_profiles(source, sdk, work, baseline, study, labels):
                 **record,
                 "sdk": manifest["sdk"],
                 "patch": sha(patch),
+                **({"sessionPatch": sha(layers[0])} if study == "retained" else {}),
                 "client": sha(client),
                 "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
             },
@@ -310,16 +316,28 @@ def materialization_summary(folder, source, baseline):
     return page_traffic(captures, source, reference, revision)
 
 
-def page_traffic(captures, source, reference, revision):
-    """Estimate marked traffic by nearest frame and reconcile to the process counters."""
+def checked_pages(captures, source, reference, revision, study):
+    """Yield a matched pair after checking reader identity, cursor mix and build pins."""
     if len({(v["client"], v["adapter"]) for v in captures.values()}) != 1:
         raise ValueError("Different page profiling builds")
-    result = {}
     for label in READERS:
         record = captures[label]
         if record["reader"] != label or record["cursors"] != [512, 1021, 1024, 0]:
             raise ValueError("Unexpected page profile workload")
-        total = validate_capture(record, source, reference, revision, "materialization")
+        if study == "retained" and record.get("sessionPatch") != sha(
+            source.parent / "page-session/profile.patch"
+        ):
+            raise ValueError("Changed session driver")
+        total = validate_capture(record, source, reference, revision, study)
+        yield label, record, total
+
+
+def page_traffic(captures, source, reference, revision):
+    """Estimate marked traffic by nearest frame and reconcile to the process counters."""
+    result = {}
+    for label, record, total in checked_pages(
+        captures, source, reference, revision, "materialization"
+    ):
         costs = {}
         for site in record["sites"]:
             method = site["site"]
@@ -351,6 +369,66 @@ def page_traffic(captures, source, reference, revision):
             "sampledBytesPerPage": {
                 group: costs.get(group, 0) / PROFILE_CALLS
                 for group in ("observations", "scalarReads", "other")
+            },
+        }
+    result["extraBytesPerPage"] = (
+        result["sdk"]["bytesPerPage"] - result["csharp"]["bytesPerPage"]
+    )
+    return result
+
+
+def collect_retained(source, sdk, work, baseline):
+    """Profile each reader with its command and connection retained across pages."""
+    allocation_profiles(source, sdk, work, baseline, "retained", READERS)
+    return work
+
+
+def retained_group(type_name):
+    """Identify suspended operations by allocated type, even with inlined frames."""
+    if type_name.startswith("AsyncStateMachineBox"):
+        for method in (
+            "ReadTypedAsync",
+            "ReadRawAsync",
+            "ExecuteCommandAsync",
+            "ExecuteCommandRowsAsync",
+        ):
+            if (
+                "Cohesive.Adapters.Postgres." in type_name
+                and f"+<{method}>" in type_name
+            ):
+                return method
+        if ",Npgsql." in type_name:
+            return "providerAsync"
+        return "outerAsync"
+    return {
+        "System.Object[]": "objectArrays",
+        "System.Collections.Immutable.ImmutableArray`1[System.Object][]": "rowBuffers",
+        "Builder[System.Collections.Immutable.ImmutableArray`1[System.Object]]": "rowBuffers",
+        "System.String": "strings",
+        "System.Threading.Tasks.Task`1[System.Int32]": "integerTasks",
+        "System.Int32": "boxedIntegers",
+        "System.Char": "boxedCharacters",
+    }.get(type_name, "other")
+
+
+def retained_summary(folder, source, baseline):
+    """Report sampled byte weights separately from exact marked allocation counters."""
+    reference = replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    captures = {label: read_json(folder / f"{label}.json") for label in READERS}
+    result = {}
+    for label, record, total in checked_pages(
+        captures, source, reference, revision, "retained"
+    ):
+        costs = {}
+        for site in record["sites"]:
+            group = retained_group(site["type"])
+            costs[group] = costs.get(group, 0) + site["weight"]
+        result[label] = {
+            "bytesPerPage": record["allocated"] / PROFILE_CALLS,
+            "coverage": total / record["allocated"],
+            "sampledBytesPerPage": {
+                key: value / PROFILE_CALLS for key, value in sorted(costs.items())
             },
         }
     result["extraBytesPerPage"] = (

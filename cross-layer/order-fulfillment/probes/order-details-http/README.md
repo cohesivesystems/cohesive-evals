@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Retained page allocation
+
+[Reusing internal async state](retained/README.md) at SDK `d79bf897` reduced managed allocation by 20.7%, from 2.18× to 1.73× hand-written C# with both readers retaining a connection and command. The matched p50 and p99 gaps were 7.1% and 9.5%. Repeat runs of the control varied substantially at p99.
+
 ## Typed read sessions
 
 [Retaining a connection and command for a bounded sequence of pages](socket/README.md) cut paired p50 by 13.9%, p99 by 12.6% and allocation by 34.9% versus pooled SDK reads at `7627ac5d`. Against C# with the same reuse policy, the session was 8.6% slower at p50 and 1.4% slower at p99 and allocated 2.18× as many bytes. Ordinary pooling remains the default.

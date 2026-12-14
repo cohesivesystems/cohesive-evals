@@ -703,6 +703,62 @@ class ArchivedComparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "socket timing"):
             list(delivery.observations(data, "logged", runtime))
 
+    def test_retained_evidence(self):
+        """Rebuild each allocation profile and all six paired session trials offline."""
+        root = HERE.parent / "retained"
+        source = HERE.parent / "matrix"
+        for arm, baseline in (("before", "control"), ("after", "native")):
+            folder = root / arm
+            summary = matrix.retained_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            trials = []
+            for name in ("first", "second", "third"):
+                trial = delivery.summarize_sessions(
+                    folder / name, source, root / baseline
+                )
+                self.assertEqual(trial, read_json(folder / name / "summary.json"))
+                trials.append(trial)
+            self.assertEqual(
+                delivery.session_summary(trials), read_json(folder / "sessions.json")
+            )
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.retained_summary(root / "before", source, root / "native")
+
+    def test_retained_driver_identity(self):
+        """Reject a pooled or modified session driver even when the marker patch matches."""
+        root = HERE.parent / "retained"
+        source = HERE.parent / "matrix"
+        captures = {
+            label: read_json(root / "before" / f"{label}.json")
+            for label in matrix.READERS
+        }
+        captures["sdk"].pop("sessionPatch")
+        with self.assertRaisesRegex(ValueError, "session driver"):
+            list(
+                matrix.checked_pages(
+                    captures,
+                    source,
+                    matrix.replay(root / "control", source),
+                    captures["sdk"]["sdk"],
+                    "retained",
+                )
+            )
+
+    def test_retained_state_attribution(self):
+        """Use the allocated state machine, independent of the frame that happens to sample it."""
+        self.assertEqual(
+            matrix.retained_group(
+                "AsyncStateMachineBox`1[Header[],Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__42]"
+            ),
+            "ReadTypedAsync",
+        )
+        self.assertEqual(
+            matrix.retained_group(
+                "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__8]"
+            ),
+            "providerAsync",
+        )
+
     def test_typed_sessions(self):
         """Verify all matched session builds and recompute the cross-trial ratios."""
         root = HERE.parent / "socket"

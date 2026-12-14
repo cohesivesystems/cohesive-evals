@@ -2,6 +2,8 @@
 
 **The opt-in typed session reduced p50 by 13.9%, p99 by 12.6% and managed allocation by 34.9% versus pooled SDK reads.** The new path won 34, 32 and 36 of 36 paired rounds respectively. When both readers retained a connection and command, Cohesive took 8.6% longer at p50 and 1.4% longer at p99, with 2.18× the allocation of hand-written C#.
 
+The [retained allocation follow-up](../retained/README.md) profiles both readers under the same reuse policy and reruns this comparison with SDK `d79bf897`.
+
 ## What delayed ExecuteReaderAsync
 
 The [decoder study](../decoder/README.md) located most of the slow-call time inside `ExecuteReaderAsync`. On SDK [08e9fe0a](https://github.com/cohesivesystems/cohesive/commit/08e9fe0aba9de0e8b63672555a35e4ed7834e620) we ran the same single-client typed page with one dedicated pool per reader and per reset policy. We rotated order at each cursor and checked all 55,296 diagnostic calls in nine Linux processes against PostgreSQL 17.10 in the Docker VM. Each process warmed up for five rounds and measured 12 rounds of 128 calls per arm. The [client](profile.patch) and [provider markers](../tail/sdk.patch) reuse the [socket timer](../io/TailTiming.cs.in) from the HTTP study.
