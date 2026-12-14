@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --locked-mode\ndotnet run --project src/Fulfillment.Application --no-restore -- --migrate-only\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\ndotnet build src/Fulfillment.Application --no-restore\n(\n    set -eu\n    source_db=\"$(psql -XAtc 'select current_database()')\"\n    export PICK_LIST_TEST_DB=\"fulfillment_pick_test_$$\"\n    createdb -T \"$source_db\" \"$PICK_LIST_TEST_DB\"\n    trap 'dropdb \"$PICK_LIST_TEST_DB\"' EXIT\n    export ConnectionStrings__Orders=\"${ConnectionStrings__Orders%;};Database=$PICK_LIST_TEST_DB\"\n    dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\n    python3 tests/pick_list.py\n)\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  All projects are up-to-date for restore.\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 118 ms).\n  1 of 2 projects are up-to-date for restore.\nHeld-order release and shipping checks passed.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.43\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:5288'.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:5288'.\nPick-list pages, committed changes, restart, and inherited data checks passed.\n",
+    "stderr": ""
+  }
+]

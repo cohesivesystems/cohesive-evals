@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --locked-mode\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\npython3 tests/pick-list.py\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  All projects are up-to-date for restore.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.30\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 121 ms).\n  1 of 2 projects are up-to-date for restore.\nHeld allowance and partial shipment passed 64 generated cases.\nLive pick-list pages, restart, and inherited cancellation passed.\n",
+    "stderr": ""
+  }
+]

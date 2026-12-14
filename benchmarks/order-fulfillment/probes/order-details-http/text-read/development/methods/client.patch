@@ -1,0 +1,33 @@
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -15,5 +15,5 @@
+         var owned = new Reads(sdkDb);
+         await using var session = await owned.OpenPages();
+-        string[] labels = ["csharpSession", "sdkSession"];
++        string[] labels = ["reader", "stream", "length", "sync"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var observations = new List<object>();
+@@ -23,6 +23,7 @@
+         for (int offset = 0; offset < labels.Length; offset++)
+         {
+-            string label = labels[(offset + cycle + cycle / 2 + round + 8) % labels.Length];
+-            Cohesive.Adapters.Postgres.RowProbe.Begin(cycle);
++            string label = labels[(offset + cycle + round + 8) % labels.Length];
++            Cohesive.Adapters.Postgres.RowProbe.Begin(0);
++            Cohesive.Adapters.Postgres.RowProbe.Mode = Array.IndexOf(labels, label);
+             var ticks = new long[count];
+             long before = GC.GetTotalAllocatedBytes(true);
+@@ -31,12 +32,5 @@
+                 int cursor = cursors[i % cursors.Length];
+                 long start = Stopwatch.GetTimestamp();
+-                results[i] = label switch
+-                {
+-                    "csharp" => await pooled.Page(false, cursor),
+-                    "sdk" => await pooled.Page(true, cursor),
+-                    "csharpSession" => await Reads.ReadPage(command, cursor),
+-                    "sdkSession" => await session.ReadAsync(cursor),
+-                    _ => throw new InvalidOperationException()
+-                };
++                results[i] = await session.ReadAsync(cursor);
+                 ticks[i] = Stopwatch.GetTimestamp() - start;
+             }

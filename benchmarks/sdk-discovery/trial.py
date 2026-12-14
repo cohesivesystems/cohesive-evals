@@ -97,7 +97,7 @@ async def author(row, inputs, output, binary):
         dump(manifest, dict(mcpServers=dict(cohesive=discovery["server"])))
     is_claude = row["model"] == "claude"
     controller = claude_author if is_claude else codex
-    kwargs = {} if is_claude else dict(mcp_tools=TOOLS)
+    kwargs = {} if is_claude else dict(pinned_tools=TOOLS)
     version = subprocess.check_output([row["model"], "--version"], text=True).strip()
     dump(output / "dispatch.json", dict(**row, sdkImage=SDK, version=version, packet=packet,
         inputs=sha(inputs / "inputs.json"), source=files(work), evaluator=files(TASKS / row["task"]),

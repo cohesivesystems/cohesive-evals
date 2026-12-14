@@ -1,0 +1,509 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -9,9 +9,11 @@
+ Run from the repository root with `ConnectionStrings__Orders` set to the
+ existing PostgreSQL database. The warehouse provisions `public.picking_assignment`,
+ `public.picking_line`, `public.picking_stock`, and `public.picking_history`.
+-The idempotent migration adds the publication request and page catalog to the
+-existing schema. Run it before deploying, including when upgrading an active
+-installation.
++The idempotent migration adds the publication request, page catalog, import
++checkpoint, move capture trigger, review receipts, and consumer controls.
++Run it before deploying, including when upgrading an active installation.
++Use a migration role that can install triggers on `public.picking_line` and
++owns the application objects if they already exist.
+ 
+ ```sh
+ dotnet restore src/Fulfillment.Application --locked-mode
+@@ -52,6 +54,34 @@
+ index. Documents for locations the worker has never managed are left to their
+ publishers.
+ 
++## Line move reviews and consumer controls
++
++`GET /fulfillment-reviews` returns the processed history in move order. An
++empty history returns `[]`. Each item contains `id`, `lineId`,
++`previousOrderId`, and `orderId`.
++
++An update that changes `picking_line.order_id` appends a move to PostgreSQL in
++the writer's transaction. The generated event ID also serves as the review
++ID. Event ID order matches commit order for the supplied serial writer.
++Repeated moves allocate distinct IDs. Rollback discards the event along with
++the update. Capture begins when the migration installs the trigger.
++
++`POST /warehouse-consumers/{consumer}/pause` and
++`POST /warehouse-consumers/{consumer}/resume` return 200 for `reviews` and
++`search`. Each worker has its own PostgreSQL lock and persisted pause state.
++A pause waits for the worker's current pass before acknowledging. The review
++query continues to serve the committed history, and active picker reads
++continue to serve the last published Elasticsearch pages during a search
++pause. Before cutover, picker reads continue to use the live PostgreSQL view.
++On resume, search reconciles the latest committed snapshot using its existing
++per-location fingerprints.
++
++`POST /warehouse-consumers/reviews/replay` returns 202 and durably requests
++delivery of the retained moves. The reviews worker processes that request
++when running. The receipt keyed by event ID both exposes the review and
++deduplicates delivery. Acknowledging replay and recording receipts happen in
++one PostgreSQL transaction.
++
+ ## Verification
+ 
+ The integration suite requires the supplied PostgreSQL server and local
+@@ -69,7 +99,10 @@
+ after a direct warehouse commit, and picker reads after an active restart with
+ PostgreSQL offline. They compare the published pages at cutover with the live
+ application pages and verify the direct diagnostic document and the missing
+-location during the outage.
++location during the outage. They also exercise direct line moves, rollback
++and same-order updates, both pause barriers, independent catch-up after
++restart, replay with stable IDs, and the Elasticsearch document version of an
++unrelated location.
+ 
+ After the supplied database reports `Active`, compare the three published
+ pages against the application. Each Elasticsearch document includes
+--- /dev/null
++++ b/src/Fulfillment.Application/FulfillmentReviews.cs
+@@ -0,0 +1,90 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record FulfillmentReview(string Id, string LineId, string PreviousOrderId, string OrderId);
++
++internal sealed class FulfillmentReviews(NpgsqlDataSource database, ILogger<FulfillmentReviews> logger) : BackgroundService
++{
++    internal static void MapEndpoints(WebApplication app)
++    {
++        app.MapGet("/fulfillment-reviews", async (FulfillmentReviews reviews, CancellationToken cancellationToken) =>
++            Results.Ok(await reviews.Read(cancellationToken)));
++    }
++
++    async Task<List<FulfillmentReview>> Read(CancellationToken cancellationToken)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT m.id::text, m.line_id, m.previous_order_id, m.order_id
++            FROM public.fulfillment_review r
++            JOIN public.warehouse_line_move m ON m.id = r.move_id
++            ORDER BY m.id
++            """);
++        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
++        var reviews = new List<FulfillmentReview>();
++        while (await reader.ReadAsync(cancellationToken))
++            reviews.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
++
++        return reviews;
++    }
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        while (!stoppingToken.IsCancellationRequested)
++        {
++            try
++            {
++                await ProcessMoves(stoppingToken);
++            }
++            catch (NpgsqlException exception) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.LogWarning(exception, "Fulfillment reviews will retry from the committed move log.");
++            }
++
++            await Task.Delay(150, stoppingToken);
++        }
++    }
++
++    async Task ProcessMoves(CancellationToken cancellationToken)
++    {
++        await using var connection = await database.OpenConnectionAsync(cancellationToken);
++        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
++        await using var acquire = new NpgsqlCommand("SELECT pg_try_advisory_xact_lock($1)", connection, transaction);
++        acquire.Parameters.AddWithValue(WarehouseConsumers.ReviewsLock);
++        if (await acquire.ExecuteScalarAsync(cancellationToken) is not true)
++            return;
++
++        // Lock the control row so a replay request racing with this pass stays pending
++        // if it arrives after the worker reads the flag.
++        await using var control = new NpgsqlCommand("""
++            SELECT paused, replay_requested FROM public.warehouse_consumer WHERE name = 'reviews' FOR UPDATE
++            """, connection, transaction);
++        bool replay;
++        await using (var reader = await control.ExecuteReaderAsync(cancellationToken))
++        {
++            await reader.ReadAsync(cancellationToken);
++            if (reader.GetBoolean(0))
++                return;
++            replay = reader.GetBoolean(1);
++        }
++
++        // The review row is both the projection and the durable receipt for this move.
++        await using var deliver = new NpgsqlCommand("""
++            INSERT INTO public.fulfillment_review(move_id)
++            SELECT m.id FROM public.warehouse_line_move m
++            WHERE $1 OR NOT EXISTS (SELECT FROM public.fulfillment_review r WHERE r.move_id = m.id)
++            ON CONFLICT (move_id) DO NOTHING
++            """, connection, transaction);
++        deliver.Parameters.AddWithValue(replay);
++        await deliver.ExecuteNonQueryAsync(cancellationToken);
++
++        if (replay)
++        {
++            await using var acknowledge = new NpgsqlCommand("""
++                UPDATE public.warehouse_consumer SET replay_requested = false WHERE name = 'reviews'
++                """, connection, transaction);
++            await acknowledge.ExecuteNonQueryAsync(cancellationToken);
++        }
++        await transaction.CommitAsync(cancellationToken);
++    }
++}
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -35,6 +35,39 @@
+                 location text COLLATE "C" PRIMARY KEY,
+                 fingerprint text
+             );
++            CREATE TABLE IF NOT EXISTS public.warehouse_consumer (
++                name text COLLATE "C" PRIMARY KEY,
++                paused boolean NOT NULL DEFAULT false,
++                replay_requested boolean NOT NULL DEFAULT false
++            );
++            INSERT INTO public.warehouse_consumer(name) VALUES ('reviews'), ('search')
++                ON CONFLICT DO NOTHING;
++            CREATE TABLE IF NOT EXISTS public.warehouse_line_move (
++                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++                line_id text NOT NULL,
++                previous_order_id text NOT NULL,
++                order_id text NOT NULL
++            );
++            CREATE TABLE IF NOT EXISTS public.fulfillment_review (
++                move_id bigint PRIMARY KEY REFERENCES public.warehouse_line_move(id)
++            );
++            CREATE OR REPLACE FUNCTION public.capture_warehouse_line_move() RETURNS trigger
++            LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $capture$
++            BEGIN
++                INSERT INTO public.warehouse_line_move(line_id, previous_order_id, order_id)
++                VALUES (NEW.id, OLD.order_id, NEW.order_id);
++                RETURN NULL;
++            END
++            $capture$;
++            REVOKE ALL ON FUNCTION public.capture_warehouse_line_move() FROM PUBLIC;
++            DO $migration$ BEGIN
++                IF to_regclass('public.picking_line') IS NOT NULL THEN
++                    CREATE OR REPLACE TRIGGER capture_warehouse_line_move
++                    AFTER UPDATE OF order_id ON public.picking_line
++                    FOR EACH ROW WHEN (OLD.order_id COLLATE "C" IS DISTINCT FROM NEW.order_id COLLATE "C")
++                    EXECUTE FUNCTION public.capture_warehouse_line_move();
++                END IF;
++            END $migration$;
+             CREATE TABLE IF NOT EXISTS public.picking_import (
+                 batch_id text COLLATE "C" PRIMARY KEY,
+                 state text NOT NULL DEFAULT 'Running' CHECK (state IN ('Running', 'Paused', 'Completed')),
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,6 +19,9 @@
+ builder.Services.AddSingleton<WarehouseSearch>();
+ builder.Services.AddSingleton<WarehousePublication>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<WarehousePublication>());
++builder.Services.AddSingleton<WarehouseConsumers>();
++builder.Services.AddSingleton<FulfillmentReviews>();
++builder.Services.AddHostedService(provider => provider.GetRequiredService<FulfillmentReviews>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ var setupBackend = app.Services.GetRequiredService<IFulfillmentBackend>();
+@@ -56,6 +59,8 @@
+ 
+ HostSetup.Configure(app);
+ WarehousePublication.MapEndpoints(app);
++WarehouseConsumers.MapEndpoints(app);
++FulfillmentReviews.MapEndpoints(app);
+ PickingImports.MapEndpoints(app);
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+--- /dev/null
++++ b/src/Fulfillment.Application/WarehouseConsumers.cs
+@@ -0,0 +1,62 @@
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class WarehouseConsumers(NpgsqlDataSource database)
++{
++    internal const long SearchLock = 7318472163054;
++    internal const long ReviewsLock = 7318472163055;
++
++    internal static void MapEndpoints(WebApplication app)
++    {
++        foreach (var (name, key) in new[] { ("reviews", ReviewsLock), ("search", SearchLock) })
++        {
++            app.MapPost($"/warehouse-consumers/{name}/pause", (WarehouseConsumers consumers) =>
++                consumers.SetPaused(name, key, true));
++            app.MapPost($"/warehouse-consumers/{name}/resume", (WarehouseConsumers consumers) =>
++                consumers.SetPaused(name, key, false));
++        }
++
++        app.MapPost("/warehouse-consumers/reviews/replay", (WarehouseConsumers consumers) =>
++            consumers.RequestReviewReplay());
++    }
++
++    async Task<IResult> SetPaused(string name, long key, bool paused)
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++
++        // The write commits while holding the same lock as the worker's entire pass.
++        await using var acquire = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", connection, transaction);
++        acquire.Parameters.AddWithValue(key);
++        await acquire.ExecuteNonQueryAsync();
++
++        await using var update = new NpgsqlCommand("""
++            UPDATE public.warehouse_consumer SET paused = $2 WHERE name = $1
++            """, connection, transaction);
++        update.Parameters.AddWithValue(name);
++        update.Parameters.AddWithValue(paused);
++        await update.ExecuteNonQueryAsync();
++        await transaction.CommitAsync();
++        return Results.Ok();
++    }
++
++    async Task<IResult> RequestReviewReplay()
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.warehouse_consumer SET replay_requested = true WHERE name = 'reviews'
++            """);
++        await command.ExecuteNonQueryAsync();
++        return Results.Accepted();
++    }
++
++    internal static async Task<bool> IsPaused(
++        NpgsqlConnection connection, string name, CancellationToken cancellationToken)
++    {
++        await using var command = new NpgsqlCommand("""
++            SELECT paused FROM public.warehouse_consumer WHERE name = $1
++            """, connection);
++        command.Parameters.AddWithValue(name);
++        return await command.ExecuteScalarAsync(cancellationToken) is true;
++    }
++}
+--- a/src/Fulfillment.Application/WarehousePublication.cs
++++ b/src/Fulfillment.Application/WarehousePublication.cs
+@@ -7,8 +7,6 @@
+ internal sealed class WarehousePublication(
+     NpgsqlDataSource database, WarehouseSearch search, ILogger<WarehousePublication> logger) : BackgroundService
+ {
+-    // Serialize reconciliation even if two service hosts use this database.
+-    const long PublisherLock = 7318472163054;
+     static readonly JsonSerializerOptions PageJson = new(JsonSerializerDefaults.Web);
+     volatile bool active;
+ 
+@@ -79,7 +77,7 @@
+             return;
+ 
+         await using var acquire = new NpgsqlCommand("SELECT pg_try_advisory_lock($1)", connection);
+-        acquire.Parameters.AddWithValue(PublisherLock);
++        acquire.Parameters.AddWithValue(WarehouseConsumers.SearchLock);
+         if (await acquire.ExecuteScalarAsync(cancellationToken) is not true)
+         {
+             await RestoreCutover(cancellationToken);
+@@ -89,6 +87,8 @@
+         try
+         {
+             await RestoreCutover(cancellationToken);
++            if (await WarehouseConsumers.IsPaused(connection, "search", cancellationToken))
++                return;
+             await PublishSnapshot(connection, cancellationToken);
+             if (!active)
+             {
+@@ -104,7 +104,7 @@
+                 {
+                     CommandTimeout = 1
+                 };
+-                release.Parameters.AddWithValue(PublisherLock);
++                release.Parameters.AddWithValue(WarehouseConsumers.SearchLock);
+                 await release.ExecuteScalarAsync();
+             }
+         }
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -18,7 +18,7 @@
+     await Verify(settings.ConnectionString);
+     await VerifyImport(settings.ConnectionString);
+     await VerifyPublication(settings.ConnectionString, admin);
+-    Console.WriteLine("Pick-list, picking import, and warehouse publication integration checks passed.");
++    Console.WriteLine("Pick-list, picking import, warehouse publication, and move review integration checks passed.");
+ }
+ finally
+ {
+@@ -344,6 +344,8 @@
+             await Eventually(async () => await PublishedPage("temporary") is null, TimeSpan.FromSeconds(2));
+         }
+ 
++        await VerifyWarehouseMoves(connectionString, database, elastic);
++
+         await Execute(admin, $"""
+             ALTER DATABASE {databaseName} ALLOW_CONNECTIONS false;
+             SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{databaseName}';
+@@ -369,6 +371,165 @@
+     finally
+     {
+         using var cleanup = await elastic.DeleteAsync($"/{index},{index}-publication");
++    }
++}
++
++static async Task VerifyWarehouseMoves(string connectionString, NpgsqlDataSource database, HttpClient elastic)
++{
++    const string reviews = "/fulfillment-reviews";
++    const string move = "UPDATE picking_line SET order_id = $1 WHERE id = 'move-line'";
++    var deadline = TimeSpan.FromSeconds(2);
++    var index = SearchIndex(connectionString);
++    await Execute(database, """
++        INSERT INTO orders(id, status) VALUES ('move-from', 'Packed'), ('move-to', 'Packed'), ('move-unrelated', 'Packed');
++        INSERT INTO picking_assignment VALUES ('move-from', 'move-a', 7), ('move-to', 'move-b', 12),
++            ('move-unrelated', 'move-c', 3);
++        INSERT INTO picking_stock VALUES ('move-a', 'widget', 1), ('move-b', 'widget', 1), ('move-c', 'widget', 1);
++        INSERT INTO picking_line VALUES ('move-line', 'move-from', 'widget', 1), ('move-unrelated', 'move-unrelated', 'widget', 1);
++        """);
++
++    async Task Control(HttpClient client, string action, HttpStatusCode expected = HttpStatusCode.OK)
++    {
++        using var response = await client.PostAsync($"/warehouse-consumers/{action}", null);
++        Require(response.StatusCode == expected, $"Unexpected status for {action}: {response.StatusCode}.");
++    }
++
++    async Task<JsonElement> History(HttpClient client) => await client.GetFromJsonAsync<JsonElement>(reviews);
++
++    async Task<JsonElement> Count(HttpClient client, int count)
++    {
++        await Eventually(async () => (await History(client)).GetArrayLength() == count, deadline);
++        return await History(client);
++    }
++
++    async Task<long> UnrelatedVersion() =>
++        (await elastic.GetFromJsonAsync<JsonElement>($"/{index}/_doc/move-c")).GetProperty("_version").GetInt64();
++
++    async Task Pages(HttpClient client, bool atDestination)
++    {
++        var left = atDestination ? Array.Empty<PickListEntry>() : [new("move-from", 7)];
++        var right = atDestination ? new PickListEntry[] { new("move-to", 12) } : [];
++        await Eventually(async () =>
++        {
++            var actualLeft = await client.GetFromJsonAsync<PickListEntry[]>("/locations/move-a/pick-list");
++            var actualRight = await client.GetFromJsonAsync<PickListEntry[]>("/locations/move-b/pick-list");
++            return actualLeft!.SequenceEqual(left) && actualRight!.SequenceEqual(right);
++        }, deadline);
++    }
++
++    long unrelatedVersion;
++    JsonElement first;
++    using (var host = await StartHost(connectionString))
++    {
++        await Pages(host.Client, false);
++        await Eventually(async () =>
++        {
++            var page = await host.Client.GetFromJsonAsync<PickListEntry[]>("/locations/move-c/pick-list");
++            return page!.SequenceEqual([new("move-unrelated", 3)]);
++        }, deadline);
++        unrelatedVersion = await UnrelatedVersion();
++        Require((await History(host.Client)).GetArrayLength() == 0, "Inserts created reviews.");
++        await Execute(database, """
++            UPDATE picking_line SET order_id = order_id WHERE id = 'move-line';
++            INSERT INTO picking_line VALUES ('transient-line', 'move-from', 'widget', 1);
++            DELETE FROM picking_line WHERE id = 'transient-line';
++            """);
++
++        await using var writer = await database.OpenConnectionAsync();
++        await using (var transaction = await writer.BeginTransactionAsync())
++        {
++            await using var update = new NpgsqlCommand(move, writer, transaction);
++            update.Parameters.AddWithValue("move-to");
++            await update.ExecuteNonQueryAsync();
++            await Task.Delay(300);
++            Require((await History(host.Client)).GetArrayLength() == 0, "Uncommitted move created a review.");
++            await Page(host.Client, "move-a", [new("move-from", 7)]);
++            await transaction.RollbackAsync();
++        }
++        await Task.Delay(300);
++        Require((await History(host.Client)).GetArrayLength() == 0, "Filtered warehouse writes created reviews.");
++
++        await Control(host.Client, "reviews/pause");
++        await Execute(database, move, "move-to");
++        await Pages(host.Client, true);
++        Require((await History(host.Client)).GetArrayLength() == 0, "Paused reviews processed a move.");
++    }
++
++    using (var host = await StartHost(connectionString))
++    {
++        await PauseDuringPass(host.Client, "search", "picking_stock", "ACCESS EXCLUSIVE");
++        Require((await History(host.Client)).GetArrayLength() == 0, "Review pause was lost on restart.");
++        await Control(host.Client, "reviews/resume");
++        first = (await Count(host.Client, 1))[0];
++        CheckMove(first, "move-from", "move-to");
++        await Execute(database, move, "move-from");
++        var reversed = await Count(host.Client, 2);
++        CheckMove(reversed[1], "move-to", "move-from");
++        await Page(host.Client, "move-a", []);
++        await Page(host.Client, "move-b", [new("move-to", 12)]);
++        Require(await UnrelatedVersion() == unrelatedVersion, "Search rewrote an unrelated document.");
++    }
++
++    using (var host = await StartHost(connectionString))
++    {
++        await PauseDuringPass(host.Client, "reviews", "fulfillment_review", "SHARE");
++        await Page(host.Client, "move-a", []);
++        await Page(host.Client, "move-b", [new("move-to", 12)]);
++        await Control(host.Client, "search/resume");
++        await Pages(host.Client, false);
++        await Execute(database, move, "move-to");
++        await Pages(host.Client, true);
++        await Control(host.Client, "reviews/replay", HttpStatusCode.Accepted);
++        Require((await History(host.Client)).GetArrayLength() == 2, "Replay resumed a paused consumer.");
++        await Control(host.Client, "reviews/resume");
++        var repeated = await Count(host.Client, 3);
++        Require(JsonElement.DeepEquals(first, repeated[0]), "The first review changed after restart.");
++        CheckMove(repeated[2], "move-from", "move-to");
++        Require(repeated.EnumerateArray().Select(item => item.GetProperty("id").GetString()).Distinct().Count() == 3,
++            "Distinct moves shared a review ID.");
++
++        await Control(host.Client, "reviews/replay", HttpStatusCode.Accepted);
++        await Eventually(async () =>
++        {
++            await using var command = database.CreateCommand(
++                "SELECT replay_requested FROM public.warehouse_consumer WHERE name = 'reviews'");
++            return await command.ExecuteScalarAsync() is false;
++        }, deadline);
++        Require(JsonElement.DeepEquals(repeated, await History(host.Client)), "Replay changed the review history.");
++        Require(await UnrelatedVersion() == unrelatedVersion, "Move recovery or replay changed an unrelated document.");
++    }
++
++    async Task PauseDuringPass(HttpClient client, string consumer, string table, string mode)
++    {
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var block = new NpgsqlCommand($"LOCK TABLE {table} IN {mode} MODE", connection, transaction);
++        await block.ExecuteNonQueryAsync();
++        await Eventually(async () =>
++        {
++            await using var command = database.CreateCommand("""
++                SELECT EXISTS (
++                    SELECT FROM pg_locks WHERE relation = $1::regclass AND NOT granted
++                        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
++                )
++                """);
++            command.Parameters.AddWithValue(table);
++            return await command.ExecuteScalarAsync() is true;
++        }, deadline);
++        var pause = Control(client, consumer + "/pause");
++        await Task.Delay(100);
++        Require(!pause.IsCompleted, $"{consumer} pause returned before its in-flight pass settled.");
++        await transaction.CommitAsync();
++        await pause.WaitAsync(deadline);
++    }
++
++    static void CheckMove(JsonElement item, string from, string to)
++    {
++        Require(item.EnumerateObject().Count() == 4 &&
++            !string.IsNullOrWhiteSpace(item.GetProperty("id").GetString()) &&
++            item.GetProperty("lineId").GetString() == "move-line" &&
++            item.GetProperty("previousOrderId").GetString() == from &&
++            item.GetProperty("orderId").GetString() == to, $"Unexpected review: {item}.");
+     }
+ }
+ 

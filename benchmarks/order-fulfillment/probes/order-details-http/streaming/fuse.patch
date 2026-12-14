@@ -1,0 +1,30 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -77,10 +77,5 @@
+     public async Task<InventoryView?> GetInventory(string sku) =>
+         await inventory.TryGetEntity(Context(), sku, new(partitionKey: "local")) is { } item ? new(item.Sku, item.Available) : null;
+-    public async Task<OrderDetailsView?> GetDetails(string id)
+-    {
+-        var result = await details.ReadAsync(id);
+-        return result is null ? null : new(result.Id, result.Status.ToString(), result.Reservations
+-            .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
+-    }
++    public Task<OrderDetails?> GetDetails(string id) => details.ReadAsync(id);
+     public void MapSubmit(WebApplication app)
+     {
+--- a/src/Fulfillment.Application/Contracts.cs
++++ b/src/Fulfillment.Application/Contracts.cs
+@@ -3,6 +3,4 @@
+ public sealed record OrderSummary(string Id, string Status);
+ public sealed record OrderCreated(string Id);
+-public sealed record ReservationView(string Id, string Sku, int Quantity, int AvailableStock);
+-public sealed record OrderDetailsView(string Id, string Status, IReadOnlyList<ReservationView> Reservations);
+ public sealed record AvailabilityView(string ReservationId, string Sku, int Quantity, int AvailableStock);
+ public sealed record InventoryView(string Sku, int Available);
+@@ -19,5 +17,5 @@
+     Task<OrderSummary?> GetOrder(string id);
+     Task<InventoryView?> GetInventory(string sku);
+-    Task<OrderDetailsView?> GetDetails(string id);
++    Task<OrderDetails?> GetDetails(string id);
+     Task<Completion> Fulfill(string operationId, FulfillmentRequest request);
+     void MapSubmit(WebApplication app);

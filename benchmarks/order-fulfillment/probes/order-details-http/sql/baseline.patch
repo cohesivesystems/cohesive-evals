@@ -1,0 +1,9 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresRelationQueryCompiler.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresRelationQueryCompiler.cs
+@@ -966,5 +966,5 @@
+             var scope = CompileNode(branch.Node);
+             var terminal = CompileTerminal(scope);
+-            var statement = terminal.Query.FoldResultProjections().ToCommandTemplate(PostgresSqlDialect.Instance);
++            var statement = terminal.Query.ToCommandTemplate(PostgresSqlDialect.Instance);
+             var supplied = CreateSuppliedBindings(statement);
+             var parameterBindings = CreateParameterBindings(statement);

@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore && python3 tests/reservation_balance_http.py"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 70 ms).\n  1 of 2 projects are up-to-date for restore.\nCohesive Assurance and Simulation checks passed.\nALTER TABLE\nUPDATE 2\nALTER TABLE\nALTER TABLE\nALTER TABLE\nPostgreSQL migration, HTTP, concurrency and restart checks passed.\n",
+    "stderr": "psql:/tmp/work/migrations/001-cancel-remainder.sql:3: NOTICE:  column \"cancelled_remainder\" of relation \"cohesive_orders\" already exists, skipping\npsql:/tmp/work/migrations/001-cancel-remainder.sql:3: NOTICE:  column \"cancelled_remainder\" of relation \"cohesive_orders\" already exists, skipping\n"
+  }
+]

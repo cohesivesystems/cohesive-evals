@@ -1,0 +1,15 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -25,2 +25,5 @@
+     PostgresQueryReader<string, OrderDetails?> details = null!;
++    internal string[] LookupTables => details.Artifact.StorageBinding.Tables
++        .Select(table => table.SchemaName + "." + table.TableName)
++        .Order(StringComparer.Ordinal).ToArray();
+     HostedServiceProcess<FulfillOrder, FulfillmentResult> hosted = null!;
+@@ -63,5 +66,5 @@
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+         if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "cohesive")
+-            json = details.PrepareWebJson();
++            json = details.PrepareKeyedWebJson(omitRepeatedFields: false, inferPresence: true);
+     }
+     public async Task Seed(SeedData data)

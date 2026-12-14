@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlement.cs
++++ b/src/Fulfillment.Application/PaymentSettlement.cs
+@@ -37,7 +37,7 @@
+                 .Return(true));
+         RecordRefund = settlements.Transition<SettlementReceipt, bool>(
+             new("payment-settlement/record-refund"), new("1"), transition => transition
+-                .Requires((row, _) => row.RefundRequested && row.CaptureReference != "" &&
++                .Requires((row, _) => row.RefundRequested &&
+                     row.RefundReference == "", (_, _) => false)
+                 .Requires((_, receipt) => receipt.Reference != null && receipt.Reference != "", (_, _) => false)
+                 .Set(new("payment-settlement/refund-reference"), row => row.RefundReference,

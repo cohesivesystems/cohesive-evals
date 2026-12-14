@@ -31,6 +31,12 @@ For each product request, follow the links in the [task and obligation index](OB
 
 The outbox branch changes the inherited delivery infrastructure while keeping the review behavior fixed. Only this branch has a merged Kafka continuation. [Retiring the local PostgreSQL replica](https://github.com/cohesivesystems/cohesive-evals/issues/144) is a subsequent experiment outside this revision. The lifecycle test and dispatch branches inherit the partially shipped fixture prepared **before** the cancellation request.
 
+## Writing new task packets
+
+Describe the product outcome, inherited infrastructure, data ownership and observable guarantees. Name a technology when it is already present or explicitly required. Leave open implementation choices to the author.
+
+For the next revision of ranked picking, introduce the tables with: “The warehouse system owns the three PostgreSQL tables listed below and updates them independently of the fulfillment application. After a warehouse update commits, the pick-list endpoint must return the correct page within two seconds, including when the fulfillment application is already running.” Keep the table contracts, provisioning order, cutoff ordering and restart requirements. Omit the list of possible read implementations. Version the new packet across all conditions; use the original packet when repeating an existing comparison.
+
 ## How to run a path
 
 1. Select a path and the conditions to compare. Conventional, Cohesive and Cohesive with semantic tools can follow the same requests. The condition determines the starting implementation and tools.

@@ -38,8 +38,17 @@ cd /tmp/work
 tar -C /author --exclude=bin --exclude=obj -cf - src packages global.json Directory.Build.props NuGet.config | tar -xf -
 cp -r /template/Development .
 cp /template/{dependency-manifest.json,DEVELOPMENT.md} .
-dotnet restore Development --locked-mode -s /offline -s /author/packages
+# The app owns its lock. The host's exporter references the app, so the
+# exporter's transitive closure can change after a valid application edit.
+sources=(-s /offline -s /author/packages)
+dotnet restore src/Fulfillment.Application --locked-mode "${sources[@]}"
+dotnet restore Development --force-evaluate "${sources[@]}"
+# Do not accept a different app closure chosen by the exporter restore.
+cmp src/Fulfillment.Application/packages.lock.json /author/src/Fulfillment.Application/packages.lock.json
 dotnet build Development --no-restore -m:1
+# Snapshot the immutable template mounted by server_manifest, not a
+# generated lock that exists only in this private build directory.
+cp /template/Development/packages.lock.json Development/packages.lock.json
 dotnet Development/bin/Debug/net10.0/Fulfillment.Development.dll /tmp/work
 cp artifacts/development.json /result/development.json
 """]

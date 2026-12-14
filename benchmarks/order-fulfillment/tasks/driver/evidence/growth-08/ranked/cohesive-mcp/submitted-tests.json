@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\n\n(\n    set -eu\n    fixture=\"fulfillment_picklist_check_$$\"\n    createdb --template=\"$PGDATABASE\" \"$fixture\"\n    trap 'dropdb \"$fixture\"' EXIT\n    psql -X -v ON_ERROR_STOP=1 --dbname=\"$fixture\" -f migrations/001_pick_ticket_lines.sql\n    dotnet build tests/Fulfillment.Tests --no-restore\n    PICK_LIST_TEST_CONNECTION=\"$ConnectionStrings__Orders;Database=$fixture\" \\\n        dotnet run --project tests/Fulfillment.Tests --no-build -- \\\n        src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n)\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 79 ms).\n  1 of 2 projects are up-to-date for restore.\nOffline held-release and partial shipment checks passed.\nBEGIN\nCREATE VIEW\nCOMMIT\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n  Fulfillment.Tests -> /tmp/work/tests/Fulfillment.Tests/bin/Debug/net10.0/Fulfillment.Tests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.37\nOffline held-release and partial shipment checks passed.\nLive pick-list pages, restart and inherited ledger checks passed.\n",
+    "stderr": ""
+  }
+]

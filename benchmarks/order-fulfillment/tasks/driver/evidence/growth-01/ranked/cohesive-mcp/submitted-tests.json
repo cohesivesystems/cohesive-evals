@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore && python3 tests/verify_pick_list.py"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 97 ms).\n  1 of 2 projects are up-to-date for restore.\nHeld shipping and released allowance checks passed.\nDROP VIEW\nBEGIN\nCREATE VIEW\nCOMMIT\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:52039'.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:52039'.\nPick-list upgrade, committed changes, cutoff and restart checks passed.\n",
+    "stderr": "NOTICE:  view \"fulfillment_picking_ready\" does not exist, skipping\n"
+  }
+]

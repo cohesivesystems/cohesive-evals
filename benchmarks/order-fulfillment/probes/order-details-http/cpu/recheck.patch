@@ -1,0 +1,14 @@
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -52,5 +52,10 @@
+         if (!await reader.ReadAsync()) return null;
+         var status = reader.GetString(1); var rows = new List<ReservationView>();
+-        do { if (!reader.IsDBNull(2)) rows.Add(new(reader.GetString(2), reader.GetString(3), reader.GetInt32(4), reader.GetInt32(5))); }
++        do
++        {
++            if (reader.GetString(0) != id || reader.GetString(1) != status)
++                throw new InvalidOperationException("Parent mismatch");
++            if (!reader.IsDBNull(2)) rows.Add(new(reader.GetString(2), reader.GetString(3), reader.GetInt32(4), reader.GetInt32(5)));
++        }
+         while (await reader.ReadAsync());
+         return new(id, status, rows.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray());

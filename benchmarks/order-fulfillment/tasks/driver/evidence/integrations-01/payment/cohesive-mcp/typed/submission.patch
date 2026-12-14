@@ -1,0 +1,129 @@
+--- a/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
++++ b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+@@ -1,6 +1,8 @@
+ using System.Net;
+ using System.Text.Json;
++using Cohesive.Integrations.Authoring;
+ using Npgsql;
++using Authorization = Cohesive.Integrations.Authoring.ProviderDecision<Fulfillment.Application.ProcessorReceipt, Fulfillment.Application.ProcessorFailure>;
+ 
+ namespace Fulfillment.Application;
+ 
+@@ -10,6 +12,8 @@
+     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+     {
+         using var client = clients.CreateClient("payment-processor");
++        var authorize = new PaymentProcessor().Authorize.BindIdempotentJson<ProcessorFailure>(
++            client, "authorizations", "authorizations/by-key", "declined", HttpStatusCode.UnprocessableEntity);
+         while (!stoppingToken.IsCancellationRequested)
+         {
+             try
+@@ -19,7 +23,7 @@
+                 {
+                     MaxDegreeOfParallelism = 16,
+                     CancellationToken = stoppingToken
+-                }, (payment, ct) => Deliver(client, payment, ct));
++                }, (payment, ct) => Deliver(authorize, payment, ct));
+             }
+             catch (NpgsqlException ex)
+             {
+@@ -30,7 +34,8 @@
+         }
+     }
+ 
+-    async ValueTask Deliver(HttpClient client, PendingPayment payment, CancellationToken ct)
++    async ValueTask Deliver(IdempotentJsonRequest<PaymentPayload, Authorization> authorize,
++        PendingPayment payment, CancellationToken ct)
+     {
+         PaymentDisposition disposition;
+         using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct))
+@@ -38,7 +43,15 @@
+             attempt.CancelAfter(TimeSpan.FromSeconds(1));
+             try
+             {
+-                disposition = await Resolve(client, payment, attempt.Token);
++                var decision = await authorize.ExecuteAsync(payment.ProviderKey, payment.Payload, attempt.Token);
++                disposition = decision switch
++                {
++                    Authorization.Accepted { Receipt.Reference: { Length: > 0 } reference } =>
++                        new(PaymentAuthorizationState.Authorized, reference),
++                    Authorization.Rejected { Reason.Code: "declined" } =>
++                        new(PaymentAuthorizationState.Declined, ""),
++                    _ => throw new JsonException("The processor response is not a recognized disposition.")
++                };
+             }
+             catch (Exception ex) when (!ct.IsCancellationRequested &&
+                 ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
+@@ -51,47 +64,20 @@
+ 
+         await store.Complete(payment, disposition, ct);
+     }
++}
+ 
+-    static async Task<PaymentDisposition> Resolve(HttpClient client, PendingPayment payment, CancellationToken ct)
++internal sealed record ProcessorReceipt(string? Reference);
++internal sealed record ProcessorFailure(string? Code);
++
++internal sealed class PaymentProcessor : IntegrationModel<PaymentPayload>
++{
++    public RequestHandle<PaymentPayload, ProcessorReceipt> Authorize { get; }
++
++    public PaymentProcessor() : base("payment-processor", "1")
+     {
+-        // The same durable key is used to recover either terminal disposition after an ambiguous POST.
+-        using var lookup = await client.GetAsync(
+-            $"authorizations/by-key/{Uri.EscapeDataString(payment.ProviderKey)}", ct);
+-        if (lookup.StatusCode != HttpStatusCode.NotFound)
+-            return await ReadDisposition(lookup, ct);
+-
+-        using var content = JsonContent.Create(payment.Payload);
+-        await content.LoadIntoBufferAsync(ct);
+-        using var request = new HttpRequestMessage(HttpMethod.Post, "authorizations")
+-        {
+-            Content = content
+-        };
+-        request.Headers.Add("Idempotency-Key", payment.ProviderKey);
+-        using var response = await client.SendAsync(request, ct);
+-        return await ReadDisposition(response, ct);
++        Authorize = Request<PaymentPayload>("authorize").Result<ProcessorReceipt>("authorized")
++            .Failure<ProcessorFailure>("declined")
++            .Recovery(Recovery("keyed-authorization").StableRequestIdentity()
++                .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
+     }
+-
+-    static async Task<PaymentDisposition> ReadDisposition(HttpResponseMessage response, CancellationToken ct)
+-    {
+-        if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created)
+-        {
+-            var receipt = await response.Content.ReadFromJsonAsync<ProcessorReceipt>(ct);
+-            if (string.IsNullOrEmpty(receipt?.Reference))
+-                throw new JsonException("The processor response has no authorization reference.");
+-            return new(PaymentAuthorizationState.Authorized, receipt.Reference);
+-        }
+-
+-        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+-        {
+-            var failure = await response.Content.ReadFromJsonAsync<ProcessorFailure>(ct);
+-            if (failure?.Code == "declined")
+-                return new(PaymentAuthorizationState.Declined, "");
+-        }
+-
+-        throw new HttpRequestException("The processor did not return an authorization disposition.",
+-            inner: null, response.StatusCode);
+-    }
+-
+-    sealed record ProcessorReceipt(string? Reference);
+-    sealed record ProcessorFailure(string? Code);
+ }
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -24,7 +24,8 @@
+ builder.Services.AddSingleton<PaymentAuthorizationStore>();
+ builder.Services.AddHttpClient("payment-processor", client => client.BaseAddress =
+         new Uri(builder.Configuration["PaymentProcessor:BaseAddress"] ?? "http://127.0.0.1:8282/"))
+-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
++    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
++    .AddHttpMessageHandler(() => new PartnerJsonContentHandler());
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());

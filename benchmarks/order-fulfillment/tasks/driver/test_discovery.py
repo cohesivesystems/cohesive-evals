@@ -32,6 +32,24 @@ class DiscoveryTests(unittest.TestCase):
                     print(json.dumps(dict(method="item/completed", params=dict(item=item))), file=stream)
             self.assertEqual([2], list(guide_reads(path)))
 
+    def test_workspace_index_receipt(self):
+        """Allow changed export counts, but exclude absent, partial or altered guidance."""
+        from growth import received_index
+
+        relation = dict(kind="relation-query", guidance="GroupBy", exportedCount=2, learnTopic="example")
+        expected = [relation, dict(kind="transition", guidance="Assurance", exportedCount=12)]
+
+        def response(first):
+            """Build a workspace response after an independent model refresh."""
+            return dict(result=dict(authoringCapabilities=[first, expected[1]]))
+
+        self.assertTrue(received_index(response(relation | dict(exportedCount=3)), expected))
+        self.assertFalse(received_index({}, expected))
+        self.assertFalse(received_index(dict(result=dict(authoringCapabilities=[relation])), expected))
+        for change in (dict(learnTopic="other"), dict(guidance="other"), dict(exportedCount=-1),
+                       dict(exportedCount=True)):
+            self.assertFalse(received_index(response(relation | change), expected))
+
     def test_boundaries(self):
         """Charge milestones at the next update and reject duplicate or impossible labels."""
         actions = [dict(type="commandExecution", line=n, characters=100, exitCode=int(n == 2),
@@ -53,3 +71,49 @@ class DiscoveryTests(unittest.TestCase):
         actual = report()
         self.assertEqual(8, len(actual["sessions"]))
         self.assertEqual(json.loads((PILOT / "report.json").read_bytes()), actual)
+
+
+class CancellationDiscoveryTests(unittest.TestCase):
+    """Check that a repeat preserves the author task and counts only observed discovery evidence."""
+
+    def test_matched_inputs(self):
+        """An SDK upgrade cannot silently change the application, fixture or control arm."""
+        from growth import INTEGRATED, REPEAT, match_checkpoints
+
+        for trial in (REPEAT, INTEGRATED):
+            pins = json.loads((trial.root / "inputs.json").read_bytes())
+            match_checkpoints(pins, trial)
+            for stage in trial.stages:
+                plan = pins["stages"][stage]
+                for arm in plan["arms"].values():
+                    source = arm["source"]
+                    old = source["CONTRACT.md"]
+                    source["CONTRACT.md"] = "changed"
+                    with self.assertRaises(ValueError):
+                        match_checkpoints(pins, trial)
+                    source["CONTRACT.md"] = old
+                digest = plan["packetSha256"]
+                plan["packetSha256"] = "changed"
+                with self.assertRaises(ValueError):
+                    match_checkpoints(pins, trial)
+                plan["packetSha256"] = digest
+
+    def test_guide_evidence(self):
+        """Listing a file or failing a topic lookup does not establish that guidance was returned."""
+        from growth import discovery_evidence
+
+        def event(kind, **details):
+            """Represent a completed command or MCP request in the controller log."""
+            return dict(method="item/completed", params=dict(item=dict(type=kind, **details)))
+
+        events = [
+            event("commandExecution", aggregatedOutput="postgres-transactions.md"),
+            event("commandExecution", aggregatedOutput="# Atomic changes across mapped PostgreSQL rows"),
+            event("mcpToolCall", status="failed", tool="learn", arguments={"topic": "wrong"}),
+            event("mcpToolCall", status="completed", tool="learn", arguments={"topic": "machine-replay"}),
+            event("mcpToolCall", status="completed", tool="check", arguments={"id": "example"}),
+        ]
+        evidence = discovery_evidence(events)
+        self.assertEqual(evidence["packageGuides"], [2])
+        self.assertEqual(evidence["mcpTopics"], [dict(line=4, topic="machine-replay")])
+        self.assertEqual(evidence["scopedChecks"], [dict(line=5, id="example")])

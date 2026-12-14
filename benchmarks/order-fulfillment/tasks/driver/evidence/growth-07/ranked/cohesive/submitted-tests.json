@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode --configfile NuGet.config && dotnet run --project tests/Fulfillment.Tests --no-restore && python3 tests/pick_list_integration.py"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj (in 68 ms).\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 68 ms).\nOffline lifecycle checks passed.\nPick-list integration checks passed.\n",
+    "stderr": "NOTICE:  view \"fulfillment_ready_picks\" does not exist, skipping\n"
+  }
+]

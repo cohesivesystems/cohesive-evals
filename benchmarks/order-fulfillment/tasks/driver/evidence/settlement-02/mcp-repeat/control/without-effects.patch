@@ -1,0 +1,16 @@
+--- a/src/Fulfillment.Application/PaymentSettlement.cs
++++ b/src/Fulfillment.Application/PaymentSettlement.cs
+@@ -56,13 +56,6 @@
+                 .Set(new("refund/record-reference"), row => row.RefundReference, (_, receipt) => receipt.Reference)
+                 .Return(true));
+ 
+-        settlements.RequestEffect(processor.Capture,
+-            key: row => row.CaptureKey, input: row => new(row.AuthorizationReference),
+-            record: RecordCapture, receipt: row => row.CaptureReference, reference: receipt => receipt.Reference);
+-        settlements.RequestEffect(processor.Refund,
+-            key: row => row.RefundKey, input: row => new(row.CaptureReference),
+-            record: RecordRefund, receipt: row => row.RefundReference, reference: receipt => receipt.Reference,
+-            outstanding: row => row.RefundRequested);
+     }
+ }
+ 

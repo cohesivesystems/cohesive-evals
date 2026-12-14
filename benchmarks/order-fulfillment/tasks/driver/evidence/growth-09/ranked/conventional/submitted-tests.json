@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore src/Fulfillment.Application --locked-mode\ndotnet run --project src/Fulfillment.Application --no-restore -- --migrate-only true\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore\nexport base_url=http://127.0.0.1:5093\ndotnet run --project src/Fulfillment.Application --no-restore -- --urls \"$base_url\" >/tmp/web.log 2>&1 &\nhost=$!\ntrap 'kill \"$host\"' EXIT\ncurl -fsS --retry 10 --retry-connrefused --retry-delay 1 \"$base_url/orders/legacy/reservation-balance\" >/dev/null\ncurl -fsS \"$base_url/orders/legacy/reservation-balance\" |\n  jq -e '. == {id:\"legacy\",status:\"Cancelled\",shipped:1,cancelled:2,outstanding:0}'\ncurl -fsS \"$base_url/inventory/widget\" |\n  jq -e '.available == 9'\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  All projects are up-to-date for restore.\n  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 82 ms).\n  1 of 2 projects are up-to-date for restore.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:37563'.\nwarn: Microsoft.AspNetCore.Hosting.Diagnostics[15]\n      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://127.0.0.1:44531'.\nPick-list integration checks passed.\ntrue\ntrue\n",
+    "stderr": "curl: (7) Failed to connect to 127.0.0.1 port 5093 after 0 ms: Couldn't connect to server\n"
+  }
+]

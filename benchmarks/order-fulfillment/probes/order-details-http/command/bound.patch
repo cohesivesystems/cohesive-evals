@@ -1,0 +1,64 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -54,4 +54,16 @@
+     PostgresNpgsqlCommand command,
+     CancellationToken cancellationToken);
++
++// One request at a time. Record timestamps across awaits, allocation deltas only within a thread.
++public static class CommandProbe
++{
++    public static long Execute, Received, Rows;
++    public static long Input, Conversion, Slots, Descriptor, Binding;
++    public static void Reset()
++    {
++        Execute = Received = Rows = 0;
++        Input = Conversion = Slots = Descriptor = Binding = 0;
++    }
++}
+
+ internal static class PostgresNpgsqlExecution
+@@ -308,10 +320,14 @@
+         // Only session commands survive a projection. Always validate the
+         // complete parameter shape before refreshing their positional values.
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         BindParameters(command.Parameters, sourceCommand.Parameters, sourceCommand.ResultTypes,
+             sourceCommand.PermitTemporalValues, command.Parameters.Count != 0, invocation.Argument);
++        CommandProbe.Binding = GC.GetAllocatedBytesForCurrentThread() - start;
++        CommandProbe.Execute = System.Diagnostics.Stopwatch.GetTimestamp();
+
+         await using var reader = await command
+             .ExecuteReaderAsync(behavior, cancellationToken)
+             .ConfigureAwait(false);
++        CommandProbe.Received = System.Diagnostics.Stopwatch.GetTimestamp();
+         var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+         if (reader.FieldCount != expected)
+@@ -330,4 +346,5 @@
+             count++;
+         }
++        CommandProbe.Rows = System.Diagnostics.Stopwatch.GetTimestamp();
+     }
+
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+@@ -342,5 +342,7 @@
+             return new(CreateCommand(query.BindParameters(input), cancellationToken, parameterCount));
+
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         var supplied = input is int number ? ObservationValue.FromInt64(number) : ObservationValue.FromObject(input);
++        CommandProbe.Input = GC.GetAllocatedBytesForCurrentThread() - start;
+         CheckExecution(cancellationToken);
+         return BindScalar(scalarTemplate, supplied);
+@@ -356,7 +358,12 @@
+     {
+         var binding = artifact.Parameters[0];
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         var value = PostgresRelationQueryCompiledArtifact.BindParameter(binding, supplied);
+         if (value is string text) SqlUtf8.RequireText(text, "parameters");
+         PostgresSqlDialect.Instance.ValidateParameter(value);
+-        return new(template, new(binding.Position, value ?? DBNull.Value));
++        CommandProbe.Conversion = GC.GetAllocatedBytesForCurrentThread() - start;
++        start = GC.GetAllocatedBytesForCurrentThread();
++        var invocation = new PostgresNpgsqlInvocation(template, new(binding.Position, value ?? DBNull.Value));
++        CommandProbe.Descriptor = GC.GetAllocatedBytesForCurrentThread() - start;
++        return invocation;
+     }

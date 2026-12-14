@@ -1,0 +1,61 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -1,2 +1,3 @@
++using P = Cohesive.Adapters.Postgres.RowProbe;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Relations.Authoring;
+@@ -173,6 +174,24 @@
+         await using var reader = await cmd.ExecuteReaderAsync();
+         var values = new List<Header>();
+-        while (await reader.ReadAsync())
+-            values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++        var loop = P.Now;
++        while (true)
++        {
++            var start = P.Stamp;
++            var more = await reader.ReadAsync();
++            var positioned = P.Stamp;
++            P.Advance += positioned - start;
++            if (!more) break;
++            var id = reader.GetString(0);
++            var tenant = reader.GetString(1);
++            var decoded = P.Stamp;
++            P.Text += decoded - positioned;
++            var number = reader.GetInt32(2);
++            P.Integer += P.Stamp - decoded;
++            P.Rows++;
++            P.Strings += 2;
++            P.Integers++;
++            values.Add(new(id, tenant, number));
++        }
++        P.Loop += P.Now - loop;
+         return values.ToArray();
+     }
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -15,13 +15,14 @@
+         var owned = new Reads(sdkDb);
+         await using var session = await owned.OpenPages();
+-        string[] labels = ["csharp", "sdk", "csharpSession", "sdkSession"];
++        string[] labels = ["csharpSession", "sdkSession"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var observations = new List<object>();
+         var results = new Header[count][];
+-        for (int round = -6; round < rounds; round++)
+-        for (int cycle = 0; cycle < labels.Length; cycle++)
++        for (int round = -6; round < rounds * 3; round++)
++        for (int cycle = 0; cycle < 4; cycle++)
+         for (int offset = 0; offset < labels.Length; offset++)
+         {
+-            string label = labels[(offset + cycle + round + 8) % labels.Length];
++            string label = labels[(offset + cycle + cycle / 2 + round + 8) % labels.Length];
++            Cohesive.Adapters.Postgres.RowProbe.Begin(cycle);
+             var ticks = new long[count];
+             long before = GC.GetTotalAllocatedBytes(true);
+@@ -52,5 +53,5 @@
+                 }
+             }
+-            if (round >= 0) observations.Add(new { round, cycle, label, ticks, allocated });
++            if (round >= 0) observations.Add(new { round, cycle, label, costs = Cohesive.Adapters.Postgres.RowProbe.Snapshot(), elapsed = ticks.Sum(), allocated });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations,

@@ -1,0 +1,101 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,4 +40,10 @@
+     var version = "";
+     await using (var c = await db.OpenConnectionAsync()) version = c.PostgreSqlVersion.ToString();
++
++    if (args.Length == 5)
++    {
++        await PageSocket.Run(connection, count, rounds, version);
++        return;
++    }
+
+     static void Check<T>(T value, T expected, string name)
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -170,5 +170,7 @@
+         await using var cmd = db.CreateCommand("SELECT id,tenant,number FROM orders WHERE tenant='local' AND number>$1 ORDER BY number LIMIT 8");
+         cmd.Parameters.AddWithValue(after);
+-        await using var reader = await cmd.ExecuteReaderAsync();
++        TailTiming.Execute();
++        await using var reader = await cmd.ExecuteReaderAsync().ConfigureAwait(false);
++        TailTiming.Resumed();
+         var values = new List<Header>();
+         while (await reader.ReadAsync())
+--- /dev/null
++++ b/PageSocket.cs
+@@ -0,0 +1,74 @@
++using System.Diagnostics;
++using System.Text.Json;
++using Npgsql;
++
++static class PageSocket
++{
++    static async Task<object> Snapshot(NpgsqlDataSource source)
++    {
++        await using var connection = await source.OpenConnectionAsync();
++        const string sql = "SELECT statement, generic_plans, custom_plans FROM pg_prepared_statements";
++        await using var cmd = new NpgsqlCommand(sql, connection);
++        await using var r = await cmd.ExecuteReaderAsync();
++        var plans = new Dictionary<string, long>();
++        while (await r.ReadAsync())
++            if (r.GetString(0) != sql) plans.Add(r.GetString(0), r.GetInt64(1) + r.GetInt64(2));
++        await r.DisposeAsync();
++        TailTiming.Attach(connection);
++        return new { pid = connection.ProcessID, plans };
++    }
++
++    public static async Task Run(NpgsqlConnectionStringBuilder options, int count, int rounds, string version)
++    {
++        string[] arms = ["csharp", "sdk", "csharpNoReset", "sdkNoReset"];
++        int[] cursors = [512, 1021, 1024, 0];
++        var sources = new List<NpgsqlDataSource>();
++        var readers = new List<Reads>();
++        var observations = new List<object>();
++        var before = new Dictionary<string, object>();
++        var after = new Dictionary<string, object>();
++        try
++        {
++            foreach (var arm in arms)
++            {
++                // An isolated control only. Never change reset policy in the SDK.
++                options.NoResetOnClose = arm.EndsWith("NoReset", StringComparison.Ordinal);
++                var source = NpgsqlDataSource.Create(options.ConnectionString);
++                sources.Add(source);
++                readers.Add(new Reads(source));
++                await using var conn = await source.OpenConnectionAsync();
++                TailTiming.Attach(conn);
++            }
++            for (int round = -5; round < rounds; round++)
++            {
++                if (round == 0)
++                    for (int j = 0; j < arms.Length; j++) before[arms[j]] = await Snapshot(sources[j]);
++                for (int i = 0; i < count; i++)
++                for (int position = 0; position < arms.Length; position++)
++                {
++                    int j = (position + i + i / cursors.Length + round + 8) % arms.Length;
++                    string arm = arms[j];
++                    int cursor = cursors[i % cursors.Length];
++                    var t = TailTiming.Begin();
++                    var page = await readers[j].Page(arm.StartsWith("sdk", StringComparison.Ordinal), cursor);
++                    long end = Stopwatch.GetTimestamp();
++                    if (page.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
++                    for (int k = 0; k < page.Length; k++)
++                    {
++                        int number = cursor + k + 1;
++                        if (page[k] != new Header($"o{number}", "local", number)) throw new InvalidDataException("Page content");
++                    }
++                    if (round >= 0)
++                        observations.Add(new { round, i, arm, end, timing = t.Header() });
++                }
++            }
++            for (int j = 0; j < arms.Length; j++) after[arms[j]] = await Snapshot(sources[j]);
++            Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, frequency = Stopwatch.Frequency,
++                cursors, before, after, observations }));
++        }
++        finally
++        {
++            foreach (var source in sources) await source.DisposeAsync();
++        }
++    }
++}

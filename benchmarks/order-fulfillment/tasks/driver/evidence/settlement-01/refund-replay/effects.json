@@ -1,0 +1,114 @@
+{
+  "parent": "entity-delivery.json",
+  "sourceRevision": "1edab8677e75ecdefb85dee1edb8aa675e031cd0",
+  "manifestSha256": "c694806b8280c586b107633da90fc7816f850a4af8f0004a95244eb6b11de937",
+  "patchSha256": "d1aafcee110c5dcbd3e832dc870d163829c1dccddc0b7113f32b50b692165a0c",
+  "applicationLockSha256": "f7601c2adcb2b1338bfc027b7137421be8d5b885068150cea0639cf6690938ad",
+  "testLockSha256": "d60f3ea57653152b548e16450a3e1ec28c76c1df4e31d732cc372149acdf3d77",
+  "matched": [
+    "grade",
+    "wire",
+    "retained-offline",
+    "retained-payment",
+    "authorization",
+    "simulation",
+    "pending"
+  ],
+  "upgradesFrom": {
+    "entity-delivery": [
+      {
+        "kind": "passed",
+        "crashes": 3,
+        "captures": 1,
+        "refunds": 1,
+        "racingPosts": 20,
+        "pendingRetries": 4,
+        "reviews": 3,
+        "upgradeAfter": "capture"
+      },
+      {
+        "kind": "passed",
+        "crashes": 3,
+        "captures": 1,
+        "refunds": 1,
+        "racingPosts": 20,
+        "pendingRetries": 4,
+        "reviews": 3,
+        "upgradeAfter": "refund"
+      }
+    ],
+    "dispatch": [
+      {
+        "kind": "passed",
+        "crashes": 3,
+        "captures": 1,
+        "refunds": 1,
+        "racingPosts": 20,
+        "pendingRetries": 4,
+        "reviews": 3,
+        "upgradeAfter": "capture"
+      },
+      {
+        "kind": "passed",
+        "crashes": 3,
+        "captures": 1,
+        "refunds": 1,
+        "racingPosts": 20,
+        "pendingRetries": 4,
+        "reviews": 3,
+        "upgradeAfter": "refund"
+      }
+    ],
+    "atomic": [
+      {
+        "kind": "passed",
+        "crashes": 3,
+        "captures": 1,
+        "refunds": 1,
+        "racingPosts": 20,
+        "pendingRetries": 4,
+        "reviews": 3,
+        "upgradeAfter": "capture"
+      },
+      {
+        "kind": "passed",
+        "crashes": 3,
+        "captures": 1,
+        "refunds": 1,
+        "racingPosts": 20,
+        "pendingRetries": 4,
+        "reviews": 3,
+        "upgradeAfter": "refund"
+      }
+    ]
+  },
+  "submittedTests": [
+    {
+      "exitCodes": [
+        0,
+        1
+      ],
+      "failure": "verify-payment-settlement.py:172 refund commit deadline after restart (5 seconds)"
+    },
+    {
+      "exitCodes": [
+        0,
+        0
+      ]
+    },
+    {
+      "exitCodes": [
+        0,
+        0
+      ]
+    }
+  ],
+  "inspection": {
+    "sha256": "1925efa9419bb59d61128c630be8673bbd471e755515eebdbf95d7a1b58c9f32",
+    "states": 5,
+    "eligibilityChecks": 10,
+    "receiptChecks": 20,
+    "missingPrerequisite": "Eligibility mismatch for PaymentSettlement { OrderId = order, Partition = local, AuthorizationReference = auth, CaptureKey = ck, RefundKey = rk, RefundRequested = True, CaptureReference = , RefundReference =  }."
+  },
+  "control": "effects-control.json"
+}

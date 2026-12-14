@@ -1,0 +1,314 @@
+{
+  "engine": "native",
+  "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+  "trials": {
+    "first": {
+      "small": {
+        "conventional": {
+          "cpuUs": 470.70916666666665,
+          "allocatedBytes": 6406.811111111111,
+          "meanMedianUs": 447.4182916666667,
+          "medianBatchUs": 473.95825,
+          "minBatchUs": 331.7295,
+          "maxBatchUs": 556.812
+        },
+        "forced_c": {
+          "cpuUs": 540.0833333333334,
+          "allocatedBytes": 9853.064444444444,
+          "meanMedianUs": 567.2292083333334,
+          "medianBatchUs": 573.6042500000001,
+          "minBatchUs": 412.0005,
+          "maxBatchUs": 833.708
+        },
+        "column_equality": {
+          "cpuUs": 513.6319444444445,
+          "allocatedBytes": 9853.626666666667,
+          "meanMedianUs": 467.6597916666667,
+          "medianBatchUs": 490.47925,
+          "minBatchUs": 324.9375,
+          "maxBatchUs": 648.4795
+        }
+      },
+      "wide": {
+        "conventional": {
+          "cpuUs": 972.8025,
+          "allocatedBytes": 129205.76222222221,
+          "meanMedianUs": 901.302,
+          "medianBatchUs": 938.93775,
+          "minBatchUs": 623.312,
+          "maxBatchUs": 1051.375
+        },
+        "forced_c": {
+          "cpuUs": 1045.4944444444445,
+          "allocatedBytes": 103264.86666666667,
+          "meanMedianUs": 960.2395833333334,
+          "medianBatchUs": 1030.4585,
+          "minBatchUs": 645.8335,
+          "maxBatchUs": 1069.0625
+        },
+        "column_equality": {
+          "cpuUs": 966.3694444444445,
+          "allocatedBytes": 103146.32666666666,
+          "meanMedianUs": 867.5712083333334,
+          "medianBatchUs": 897.9895,
+          "minBatchUs": 589.125,
+          "maxBatchUs": 1203.2085
+        }
+      },
+      "random": {
+        "conventional": {
+          "cpuUs": 1049.3394444444446,
+          "allocatedBytes": 160665.33333333334,
+          "meanMedianUs": 1042.4947916666665,
+          "medianBatchUs": 955.24975,
+          "minBatchUs": 739.5625,
+          "maxBatchUs": 1855.063
+        },
+        "forced_c": {
+          "cpuUs": 1129.687777777778,
+          "allocatedBytes": 123841.97777777779,
+          "meanMedianUs": 1090.4739583333333,
+          "medianBatchUs": 1046.4270000000001,
+          "minBatchUs": 916.4585,
+          "maxBatchUs": 1359.2705
+        },
+        "column_equality": {
+          "cpuUs": 1067.3475,
+          "allocatedBytes": 123758.70444444445,
+          "meanMedianUs": 973.6719166666667,
+          "medianBatchUs": 990.07325,
+          "minBatchUs": 699.208,
+          "maxBatchUs": 1247.5
+        }
+      }
+    },
+    "second": {
+      "small": {
+        "conventional": {
+          "cpuUs": 434.14666666666665,
+          "allocatedBytes": 6408.328888888889,
+          "meanMedianUs": 359.51729166666667,
+          "medianBatchUs": 358.73924999999997,
+          "minBatchUs": 335.021,
+          "maxBatchUs": 383.4165
+        },
+        "forced_c": {
+          "cpuUs": 461.5416666666667,
+          "allocatedBytes": 9856.906666666666,
+          "meanMedianUs": 469.5505833333333,
+          "medianBatchUs": 460.948,
+          "minBatchUs": 418.3335,
+          "maxBatchUs": 586.6875
+        },
+        "column_equality": {
+          "cpuUs": 451.79583333333335,
+          "allocatedBytes": 9855.486666666666,
+          "meanMedianUs": 375.1598333333333,
+          "medianBatchUs": 357.698,
+          "minBatchUs": 335.729,
+          "maxBatchUs": 454.2085
+        }
+      },
+      "wide": {
+        "conventional": {
+          "cpuUs": 962.7611111111112,
+          "allocatedBytes": 129253.89333333333,
+          "meanMedianUs": 786.1440416666667,
+          "medianBatchUs": 772.677,
+          "minBatchUs": 685.2705,
+          "maxBatchUs": 972.4165
+        },
+        "forced_c": {
+          "cpuUs": 979.5616666666666,
+          "allocatedBytes": 103271.40222222223,
+          "meanMedianUs": 805.2638333333334,
+          "medianBatchUs": 790.66625,
+          "minBatchUs": 731.0625,
+          "maxBatchUs": 1017.354
+        },
+        "column_equality": {
+          "cpuUs": 961.3377777777778,
+          "allocatedBytes": 103141.39111111111,
+          "meanMedianUs": 799.3940416666667,
+          "medianBatchUs": 735.0935,
+          "minBatchUs": 688.9585,
+          "maxBatchUs": 1139.3335
+        }
+      },
+      "random": {
+        "conventional": {
+          "cpuUs": 880.6458333333334,
+          "allocatedBytes": 160607.15555555554,
+          "meanMedianUs": 763.3472083333334,
+          "medianBatchUs": 767.1665,
+          "minBatchUs": 711.6665,
+          "maxBatchUs": 823.083
+        },
+        "forced_c": {
+          "cpuUs": 1043.9480555555556,
+          "allocatedBytes": 123877.35111111111,
+          "meanMedianUs": 835.038125,
+          "medianBatchUs": 832.479,
+          "minBatchUs": 746.5835,
+          "maxBatchUs": 925.3125
+        },
+        "column_equality": {
+          "cpuUs": 994.7575,
+          "allocatedBytes": 123765.48444444445,
+          "meanMedianUs": 805.4236666666666,
+          "medianBatchUs": 785.6665,
+          "minBatchUs": 703.1665,
+          "maxBatchUs": 982.125
+        }
+      }
+    },
+    "third": {
+      "small": {
+        "conventional": {
+          "cpuUs": 429.7191666666667,
+          "allocatedBytes": 6407.577777777778,
+          "meanMedianUs": 362.94445833333333,
+          "medianBatchUs": 371.3645,
+          "minBatchUs": 325.8125,
+          "maxBatchUs": 412.0415
+        },
+        "forced_c": {
+          "cpuUs": 469.4994444444444,
+          "allocatedBytes": 9860.106666666667,
+          "meanMedianUs": 472.4879166666667,
+          "medianBatchUs": 469.72925,
+          "minBatchUs": 405.146,
+          "maxBatchUs": 572.8335
+        },
+        "column_equality": {
+          "cpuUs": 474.7430555555556,
+          "allocatedBytes": 9856.048888888889,
+          "meanMedianUs": 390.927125,
+          "medianBatchUs": 398.99975,
+          "minBatchUs": 334.4375,
+          "maxBatchUs": 464.5835
+        }
+      },
+      "wide": {
+        "conventional": {
+          "cpuUs": 956.4108333333334,
+          "allocatedBytes": 129337.75111111112,
+          "meanMedianUs": 849.7882916666666,
+          "medianBatchUs": 807.0835,
+          "minBatchUs": 672.3125,
+          "maxBatchUs": 1188.0835
+        },
+        "forced_c": {
+          "cpuUs": 1029.5022222222221,
+          "allocatedBytes": 103261.84222222223,
+          "meanMedianUs": 912.32125,
+          "medianBatchUs": 882.3855,
+          "minBatchUs": 678.125,
+          "maxBatchUs": 1318.063
+        },
+        "column_equality": {
+          "cpuUs": 955.1033333333334,
+          "allocatedBytes": 103134.22,
+          "meanMedianUs": 911.3627916666667,
+          "medianBatchUs": 849.03125,
+          "minBatchUs": 671.125,
+          "maxBatchUs": 1276.8125
+        }
+      },
+      "random": {
+        "conventional": {
+          "cpuUs": 949.3994444444445,
+          "allocatedBytes": 160617.50222222222,
+          "meanMedianUs": 881.4947916666666,
+          "medianBatchUs": 861.0415,
+          "minBatchUs": 662.5835,
+          "maxBatchUs": 1181.6045
+        },
+        "forced_c": {
+          "cpuUs": 1117.4447222222223,
+          "allocatedBytes": 123847.62222222221,
+          "meanMedianUs": 988.2395416666666,
+          "medianBatchUs": 951.6875,
+          "minBatchUs": 748.6455,
+          "maxBatchUs": 1281.021
+        },
+        "column_equality": {
+          "cpuUs": 1077.082222222222,
+          "allocatedBytes": 123759.96222222221,
+          "meanMedianUs": 889.9409583333334,
+          "medianBatchUs": 876.802,
+          "minBatchUs": 666.333,
+          "maxBatchUs": 1187.667
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "small": {
+      "medianBatchUs": {
+        "conventional": 372.52075,
+        "forced_c": 465.49,
+        "column_equality": 385.8755
+      },
+      "columnVsForced": {
+        "pairedRatio": 0.8133495640428632,
+        "faster": 36,
+        "pairs": 36
+      },
+      "columnVsConventional": {
+        "pairedRatio": 1.04216692465831,
+        "faster": 7,
+        "pairs": 36
+      },
+      "forcedVsConventional": {
+        "pairedRatio": 1.2761204955153143,
+        "faster": 0,
+        "pairs": 36
+      }
+    },
+    "wide": {
+      "medianBatchUs": {
+        "conventional": 819.00025,
+        "forced_c": 855.83325,
+        "column_equality": 821.625
+      },
+      "columnVsForced": {
+        "pairedRatio": 0.933144601346339,
+        "faster": 28,
+        "pairs": 36
+      },
+      "columnVsConventional": {
+        "pairedRatio": 1.010016745216386,
+        "faster": 16,
+        "pairs": 36
+      },
+      "forcedVsConventional": {
+        "pairedRatio": 1.063650762733083,
+        "faster": 11,
+        "pairs": 36
+      }
+    },
+    "random": {
+      "medianBatchUs": {
+        "conventional": 831.3125,
+        "forced_c": 937.104,
+        "column_equality": 868.9792500000001
+      },
+      "columnVsForced": {
+        "pairedRatio": 0.918158563923348,
+        "faster": 29,
+        "pairs": 36
+      },
+      "columnVsConventional": {
+        "pairedRatio": 1.0193692005088124,
+        "faster": 13,
+        "pairs": 36
+      },
+      "forcedVsConventional": {
+        "pairedRatio": 1.0941340454938673,
+        "faster": 3,
+        "pairs": 36
+      }
+    }
+  }
+}

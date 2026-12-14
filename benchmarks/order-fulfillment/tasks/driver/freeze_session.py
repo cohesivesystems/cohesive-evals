@@ -16,7 +16,7 @@ def freeze(source, session, destination, *, context_lines=3):
     destination.mkdir(parents=True, exist_ok=False)
     for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json", "database.dump"):
         shutil.copyfile(session / name, destination / name)
-    for name in ("forecast-ledger.json", "planner-transcript.jsonl", "payment-ledger.json",
+    for name in ("forecast-ledger.json", "planner-transcript.jsonl", "payment-ledger.json", "movements.json",
                  "provider-ledger.json", "search.tar.gz", "cosmos.json.gz", "broker-records.json"):
         if (session / name).exists():
             shutil.copyfile(session / name, destination / name)
@@ -25,7 +25,7 @@ def freeze(source, session, destination, *, context_lines=3):
     paths = set(files(source))
     for item in work.rglob("*"):
         relative = item.relative_to(work)
-        if {"obj", "bin"}.intersection(relative.parts):
+        if {"obj", "bin", "__pycache__"}.intersection(relative.parts):
             continue
         if item.is_symlink():
             raise ValueError(f"Participant published a linked file: {relative}")

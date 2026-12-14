@@ -1,0 +1,808 @@
+{
+  "sdk": {
+    "experiment": "equality",
+    "revision": "8fd5bc5c0fce46bb4331e0e008d0c3ae11f74246",
+    "baseline": "631a137a29934a606004a97283fd5f83ba140026",
+    "labels": [
+      "conventional",
+      "forced_c",
+      "column_equality"
+    ],
+    "changes": {}
+  },
+  "probes": {
+    "control.patch": "fa388b10be2020a5ee02aa2d0a3d643a0562165348be99b862e6cf2920ef5a01",
+    "reader.patch": "6a4add0b7a79b20f9af8db07c205d93f702245da07ebb83c268d6a398129447c",
+    "snapshot.patch": "6caa582a6c46fc529803e2b0c01fff0da10ed946ec60b37eb34beff901cb2358",
+    "StageProbe.cs.in": "8aefc335719c2b4dfcd1f46b0b1f75182932ccff0b513fdd4e295ca0bc6aaaa2"
+  },
+  "hosts": {
+    "conventional": {
+      "binaries": {
+        "Fulfillment.Application.dll": "601f482073eedb94806f35de7a05e6cdb0b78bdd673c80e7eb1cb92deedeafa7",
+        "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2"
+      },
+      "seed": "26016657af4538cbddfb83feec49d4dac21fd3eefb718a17ad823a0dd9fb4c49",
+      "layout": {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "reservations": 35805,
+        "parents": 4102
+      },
+      "version": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+      "before": {
+        "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+        "sql": "SELECT o.id,o.status,r.id,r.sku,r.quantity,i.available FROM orders o\nLEFT JOIN reservations r ON r.order_id=o.id LEFT JOIN inventory i ON i.sku=r.sku\nWHERE o.id=$1",
+        "types": "text",
+        "generic": 2994,
+        "custom": 5,
+        "sources": [
+          "public.inventory",
+          "public.orders",
+          "public.reservations"
+        ],
+        "mapped": null,
+        "statementSha256": "28d37357bcd5d6aff8f1680c880ca4887e7aef3f350ed36b9e36af8132cd7040"
+      },
+      "after": {
+        "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+        "sql": "SELECT o.id,o.status,r.id,r.sku,r.quantity,i.available FROM orders o\nLEFT JOIN reservations r ON r.order_id=o.id LEFT JOIN inventory i ON i.sku=r.sku\nWHERE o.id=$1",
+        "types": "text",
+        "generic": 6594,
+        "custom": 5,
+        "sources": [
+          "public.inventory",
+          "public.orders",
+          "public.reservations"
+        ],
+        "mapped": null,
+        "statementSha256": "28d37357bcd5d6aff8f1680c880ca4887e7aef3f350ed36b9e36af8132cd7040"
+      }
+    },
+    "column_equality": {
+      "binaries": {
+        "Cohesive.Adapters.AspNet.dll": "1487ccac9d26c8c4c6078a5c5a285416cfd4b8742da10236bb5fac2cfe7924b0",
+        "Cohesive.Adapters.Postgres.Infra.dll": "92fc3b92126402b3d9f8eafe74b0822809222641f037ec59de3caee2ed614cc8",
+        "Cohesive.Adapters.Postgres.Services.dll": "8a47cd0c3757786476cae3d4e0f3897d75e9eaf5b47da2f951cb9969e478e402",
+        "Cohesive.Adapters.Postgres.dll": "b306a068d18531724e7d927d4b8675c865fb415bff4b1951dbcef2f3076a2878",
+        "Cohesive.Adapters.Sql.dll": "9ea5734dd0285e3a4b57cd8536acb43bb7072341e8f4b6c0379b5bc54d2e457e",
+        "Cohesive.Api.Execution.dll": "4b51f6d7379e196cafb7a74780747a74c50bb8cec2c493dc58fafa5d5640cdec",
+        "Cohesive.Api.dll": "5cef16904c2af0d99aa925db63231e8d55f65665d74bdcf2d62c1a4ffaa8c9aa",
+        "Cohesive.Application.dll": "7f6fc99cbc57aa9e8ac402a9d0e6fe9d75bc3389f93f2b855e83d4deeccedbac",
+        "Cohesive.Cli.dll": "bf21ee96613aea6258ec449dc4282bb6d5e9b47ad87ac08cf0170e59cbf3c341",
+        "Cohesive.Configuration.dll": "6afad7c436a463dcdd2ca81ad171cbdd060144123cf93c419864649088790643",
+        "Cohesive.Host.dll": "67fa839a1a5edb31fd0999c66e39677db1448c2044ee4a07be98f68b7a50aa6f",
+        "Cohesive.Identity.dll": "9d8bd24470bc86a9b443b1d7f2eb114e65078bdce4bf90eb7d426cd0a3ca1969",
+        "Cohesive.Infra.dll": "5821e8a51f79dee679aa3cc3e42a0b48e5c06a2916b9ebaa6659811bfa546b0d",
+        "Cohesive.Processes.Distribution.dll": "277016099fb52d53521f97d9b2c311d43356784662554cb0118470330fce95ca",
+        "Cohesive.Processes.dll": "b16ba37988f34452d2911a19e97be0bd8dde38e713b73e07b5cd29a164962023",
+        "Cohesive.Relations.Infra.dll": "f5b2c7eb985c8b16080a4b2f5686113adc7d5ecab67288fc656b3c167cbeb499",
+        "Cohesive.Relations.dll": "1b3e1819347d7fd5f85d55f63b69c42d3e731d1b87284aa0ae0fae2a898f8c6c",
+        "Cohesive.Storage.dll": "d96902d92b7ff7040ce657f27450520b00ab0a4d2e26dfddc2e948ac63b07e9e",
+        "Cohesive.Transitions.dll": "d765bf052ab96a3fac0f9524d641cef68583c7c5a94241b9101f14072bc17981",
+        "Cohesive.dll": "945e0dd08f32cce133320f481a6694339a5d9d7b7ddf1451c32349cd7885743a",
+        "Fulfillment.Application.dll": "f7ffc02c3cb441fe5e191166ad1f2d78c38d7dfab78a4c6cbc449c9f0c0555d0",
+        "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+        "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+        "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2",
+        "System.CommandLine.dll": "0b7790b44a438c6c2f4714ec9d408e02c5ed98145d7c89ecd9a9d11acf0932cb"
+      },
+      "seed": "26016657af4538cbddfb83feec49d4dac21fd3eefb718a17ad823a0dd9fb4c49",
+      "layout": {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "reservations": 35805,
+        "parents": 4102
+      },
+      "version": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+      "before": {
+        "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+        "sql": "SELECT bounded_result.\"slot_0\", bounded_result.\"slot_1\", bounded_result.\"slot_2\", bounded_result.\"slot_3\", bounded_result.\"slot_4\", bounded_result.\"slot_5\" FROM (SELECT \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"slot_0\", \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"slot_1\", \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\" AS \"slot_2\", \"shape_entity_example_inventory_rows\".\"shape_entity_example_inventory__shape_entity_example__ca959b48\" AS \"slot_3\", \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" AS \"slot_4\", \"shape_entity_example_inventory_rows\".\"shape_entity_example_inventory__shape_entity_example__6fef1c47\" AS \"slot_5\", \"shape_entity_example_reservation_rows__2\".\"__presence__shape_entity_example_reservation\" AS \"__presence__shape_entity_example_reservation\", \"shape_entity_example_inventory_rows\".\"__presence__shape_entity_example_inventory\" AS \"__presence__shape_entity_example_inventory\" FROM (SELECT \"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"shape_entity_example_order__shape_entity_example_order__status\", \"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\" AS \"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\" AS \"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__48e38803\" AS \"shape_entity_example_reservation__shape_entity_exampl__48e38803\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" AS \"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\", \"shape_entity_example_reservation_rows\".\"__presence__shape_entity_example_reservation\" AS \"__presence__shape_entity_example_reservation\" FROM (SELECT \"filtered_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"filtered_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"filtered_rows\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"shape_entity_example_order__shape_entity_example_order__status\" FROM (SELECT \"cohesive_orders\".\"order_id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"cohesive_orders\".\"status\" AS \"shape_entity_example_order__shape_entity_example_order__status\", \"cohesive_orders\".\"partition_key\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" FROM \"public\".\"cohesive_orders\" AS \"cohesive_orders\") AS \"filtered_rows\" WHERE ((\"filtered_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" = $1) AND (\"filtered_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" = $2))) AS \"shape_entity_example_order_rows\" LEFT JOIN (SELECT \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\" AS \"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\", \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__48e38803\" AS \"shape_entity_example_reservation__shape_entity_exampl__48e38803\", \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" AS \"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\", \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\" AS \"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\", $3 AS \"__presence__shape_entity_example_reservation\" FROM (SELECT \"cohesive_reservations\".\"reservation_id\" AS \"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\", \"cohesive_reservations\".\"sku\" AS \"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\", \"cohesive_reservations\".\"order_id\" AS \"shape_entity_example_reservation__shape_entity_exampl__48e38803\", \"cohesive_reservations\".\"quantity\" AS \"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" FROM \"public\".\"cohesive_reservations\" AS \"cohesive_reservations\") AS \"outer_rows\") AS \"shape_entity_example_reservation_rows\" ON ((\"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" COLLATE \"C\") = (\"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__48e38803\" COLLATE \"C\"))) AS \"shape_entity_example_reservation_rows__2\" LEFT JOIN (SELECT \"outer_rows__2\".\"shape_entity_example_inventory__shape_entity_example__6fef1c47\" AS \"shape_entity_example_inventory__shape_entity_example__6fef1c47\", \"outer_rows__2\".\"shape_entity_example_inventory__shape_entity_example__ca959b48\" AS \"shape_entity_example_inventory__shape_entity_example__ca959b48\", $4 AS \"__presence__shape_entity_example_inventory\" FROM (SELECT \"cohesive_inventory\".\"sku\" AS \"shape_entity_example_inventory__shape_entity_example__ca959b48\", \"cohesive_inventory\".\"available\" AS \"shape_entity_example_inventory__shape_entity_example__6fef1c47\" FROM \"public\".\"cohesive_inventory\" AS \"cohesive_inventory\") AS \"outer_rows__2\") AS \"shape_entity_example_inventory_rows\" ON ((\"shape_entity_example_reservation_rows__2\".\"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\" COLLATE \"C\") = (\"shape_entity_example_inventory_rows\".\"shape_entity_example_inventory__shape_entity_example__ca959b48\" COLLATE \"C\"))) AS bounded_result LIMIT 2147483647",
+        "types": "text,text,boolean,boolean",
+        "generic": 2994,
+        "custom": 5,
+        "sources": [
+          "public.cohesive_inventory",
+          "public.cohesive_orders",
+          "public.cohesive_reservations"
+        ],
+        "mapped": [
+          "public.cohesive_inventory",
+          "public.cohesive_orders",
+          "public.cohesive_reservations"
+        ],
+        "statementSha256": "a84b71cf02536de9238d411ea979cf56beb0147d262f53e1d2fa8d41b976ae56"
+      },
+      "after": {
+        "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+        "sql": "SELECT bounded_result.\"slot_0\", bounded_result.\"slot_1\", bounded_result.\"slot_2\", bounded_result.\"slot_3\", bounded_result.\"slot_4\", bounded_result.\"slot_5\" FROM (SELECT \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"slot_0\", \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"slot_1\", \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\" AS \"slot_2\", \"shape_entity_example_inventory_rows\".\"shape_entity_example_inventory__shape_entity_example__ca959b48\" AS \"slot_3\", \"shape_entity_example_reservation_rows__2\".\"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" AS \"slot_4\", \"shape_entity_example_inventory_rows\".\"shape_entity_example_inventory__shape_entity_example__6fef1c47\" AS \"slot_5\", \"shape_entity_example_reservation_rows__2\".\"__presence__shape_entity_example_reservation\" AS \"__presence__shape_entity_example_reservation\", \"shape_entity_example_inventory_rows\".\"__presence__shape_entity_example_inventory\" AS \"__presence__shape_entity_example_inventory\" FROM (SELECT \"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"shape_entity_example_order__shape_entity_example_order__status\", \"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\" AS \"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\" AS \"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__48e38803\" AS \"shape_entity_example_reservation__shape_entity_exampl__48e38803\", \"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" AS \"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\", \"shape_entity_example_reservation_rows\".\"__presence__shape_entity_example_reservation\" AS \"__presence__shape_entity_example_reservation\" FROM (SELECT \"filtered_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"filtered_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\", \"filtered_rows\".\"shape_entity_example_order__shape_entity_example_order__status\" AS \"shape_entity_example_order__shape_entity_example_order__status\" FROM (SELECT \"cohesive_orders\".\"order_id\" AS \"shape_entity_example_order__shape_entity_example_order__id\", \"cohesive_orders\".\"status\" AS \"shape_entity_example_order__shape_entity_example_order__status\", \"cohesive_orders\".\"partition_key\" AS \"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" FROM \"public\".\"cohesive_orders\" AS \"cohesive_orders\") AS \"filtered_rows\" WHERE ((\"filtered_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" = $1) AND (\"filtered_rows\".\"shape_entity_example_order__shape_entity_example_orde__d4b963f3\" = $2))) AS \"shape_entity_example_order_rows\" LEFT JOIN (SELECT \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\" AS \"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\", \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__48e38803\" AS \"shape_entity_example_reservation__shape_entity_exampl__48e38803\", \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" AS \"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\", \"outer_rows\".\"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\" AS \"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\", $3 AS \"__presence__shape_entity_example_reservation\" FROM (SELECT \"cohesive_reservations\".\"reservation_id\" AS \"shape_entity_example_reservation__shape_entity_exampl__60f99bdd\", \"cohesive_reservations\".\"sku\" AS \"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\", \"cohesive_reservations\".\"order_id\" AS \"shape_entity_example_reservation__shape_entity_exampl__48e38803\", \"cohesive_reservations\".\"quantity\" AS \"shape_entity_example_reservation__shape_entity_exampl__bb6bb399\" FROM \"public\".\"cohesive_reservations\" AS \"cohesive_reservations\") AS \"outer_rows\") AS \"shape_entity_example_reservation_rows\" ON ((\"shape_entity_example_order_rows\".\"shape_entity_example_order__shape_entity_example_order__id\" COLLATE \"C\") = (\"shape_entity_example_reservation_rows\".\"shape_entity_example_reservation__shape_entity_exampl__48e38803\" COLLATE \"C\"))) AS \"shape_entity_example_reservation_rows__2\" LEFT JOIN (SELECT \"outer_rows__2\".\"shape_entity_example_inventory__shape_entity_example__6fef1c47\" AS \"shape_entity_example_inventory__shape_entity_example__6fef1c47\", \"outer_rows__2\".\"shape_entity_example_inventory__shape_entity_example__ca959b48\" AS \"shape_entity_example_inventory__shape_entity_example__ca959b48\", $4 AS \"__presence__shape_entity_example_inventory\" FROM (SELECT \"cohesive_inventory\".\"sku\" AS \"shape_entity_example_inventory__shape_entity_example__ca959b48\", \"cohesive_inventory\".\"available\" AS \"shape_entity_example_inventory__shape_entity_example__6fef1c47\" FROM \"public\".\"cohesive_inventory\" AS \"cohesive_inventory\") AS \"outer_rows__2\") AS \"shape_entity_example_inventory_rows\" ON ((\"shape_entity_example_reservation_rows__2\".\"shape_entity_example_reservation__shape_entity_exampl__7e43fef8\" COLLATE \"C\") = (\"shape_entity_example_inventory_rows\".\"shape_entity_example_inventory__shape_entity_example__ca959b48\" COLLATE \"C\"))) AS bounded_result LIMIT 2147483647",
+        "types": "text,text,boolean,boolean",
+        "generic": 6594,
+        "custom": 5,
+        "sources": [
+          "public.cohesive_inventory",
+          "public.cohesive_orders",
+          "public.cohesive_reservations"
+        ],
+        "mapped": [
+          "public.cohesive_inventory",
+          "public.cohesive_orders",
+          "public.cohesive_reservations"
+        ],
+        "statementSha256": "a84b71cf02536de9238d411ea979cf56beb0147d262f53e1d2fa8d41b976ae56"
+      }
+    }
+  },
+  "samples": [
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 126792
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 429130
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 162792
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 314760,
+        "ticks": 488205
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 828862
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 985493
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 263035
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 532712
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 825420
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 911208
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 258632
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 513751
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 142633
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 413094
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 130363
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 503713
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 150698
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 424219
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 153220
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 546967
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 405494
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 725003
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 278321
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 464968
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 442097
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 734756
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 105707
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 497254
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 107927
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 350751
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 99579
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 447218
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 104211
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 315458
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 114419
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 407461
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 454373
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 799234
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 90050
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 496290
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 375653
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 697414
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 81956
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 449938
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 102418
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 294417
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 86829
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 385905
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 104468
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 361670
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 107421
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 425714
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 610204
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 1052587
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 101630
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 670834
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 600046
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 1003038
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 104714
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 670919
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 122796
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 392709
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 149040
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 460338
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 113911
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 336336
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 107208
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 405082
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 516162
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 863619
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 107591
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 527039
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 545668
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 874922
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 92075
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 512709
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 222629
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 512412
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 188796
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 757885
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 98204
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 305338
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 99044
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 391205
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 620588
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 1001333
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 156750
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 587293
+      }
+    },
+    {
+      "label": "column_equality",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 693600,
+        "ticks": 456206
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 855462
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 19200,
+        "ticks": 81383
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 405600,
+        "ticks": 462494
+      }
+    },
+    {
+      "label": "conventional",
+      "frequency": 1000000000,
+      "bind": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 240000,
+        "ticks": 179414
+      },
+      "decode": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 372000,
+        "ticks": 449240
+      },
+      "order": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 170400,
+        "ticks": 158089
+      },
+      "json": {
+        "calls": 300,
+        "moved": 0,
+        "allocated": 297600,
+        "ticks": 631652
+      }
+    }
+  ]
+}

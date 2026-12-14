@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet build tests/Fulfillment.Tests --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-pick-list=true\ndotnet run --project tests/Fulfillment.Tests --no-build\ndotnet run --project tests/Fulfillment.Tests --no-build -- --postgres \\\n  src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 110 ms).\n  1 of 2 projects are up-to-date for restore.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n  Fulfillment.Tests -> /tmp/work/tests/Fulfillment.Tests/bin/Debug/net10.0/Fulfillment.Tests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.55\nOffline fulfillment checks passed.\nOffline fulfillment checks passed.\nPostgreSQL pick-list pages, live changes, restart, and legacy state passed.\n",
+    "stderr": ""
+  }
+]

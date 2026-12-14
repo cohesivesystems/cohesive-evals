@@ -62,11 +62,11 @@ def history():
                 reachedCandidate=sum(row["otherPolicyFirstCrossing"] is not None for row in rows))
 
 
-def measurements(fresh, arm, session):
+def measurements(fresh, arm, session, policy=CALIBRATION):
     """Validate the final database and recompute every meter field from the controller trace."""
     if sha(fresh / "database.dump") != read_json(fresh / "checkpoint.json")["databaseSha256"]:
         raise ValueError(f"Unmatched final database for {arm}")
-    counts = replay(fresh / "events.jsonl.gz", session, CALIBRATION)
+    counts = replay(fresh / "events.jsonl.gz", session, policy)
     if arm != "cohesive-mcp" and counts["mcp"]:
         raise ValueError(f"Unexpected semantic call for {arm}")
     if session["budget"] != {
@@ -154,16 +154,16 @@ def grade_summary(path):
     return result
 
 
-def verify_dependencies(pins):
+def verify_dependencies(pins, stages=("remainder", "ranked")):
     """Reject a changed feed, project or lockfile between tasks even if a dispatch matches it."""
     for arm in ARMS:
         manifests = []
-        for stage in ("remainder", "ranked"):
+        for stage in stages:
             source = pins["stages"][stage]["arms"][arm]["source"]
             installed = {k: v for k, v in source.items()
                          if k.startswith("packages/") or k.endswith((".csproj", "packages.lock.json"))}
             manifests.append(installed)
-        if not manifests[0] or manifests[0] != manifests[1]:
+        if not manifests[0] or any(other != manifests[0] for other in manifests[1:]):
             raise ValueError(f"Dependency drift between tasks for {arm}")
         sdk = [k for k in manifests[0] if k.startswith("packages/Cohesive.")]
         if (arm != "conventional") != bool(sdk) or any(
@@ -172,12 +172,12 @@ def verify_dependencies(pins):
             raise ValueError(f"Unexpected SDK for {arm}")
 
 
-def checked_session(root, stage, arm, plan, packet):
+def checked_session(root, stage, arm, plan, packet, policy, guidance, *, sdk_lookup=False, pinned_tools=None):
     """Match a dispatch to the precommitted source, fixture, task and prior tool inventory."""
     folder = root / stage / arm
     seed = plan["arms"][arm]
     native = "cohesive" if arm == "cohesive-mcp" else arm
-    archive = packet.parent / "evidence" / native / "database.dump"
+    archive = HERE.parent / stage / "evidence" / native / "database.dump"
     if sha(archive) != seed["databaseSha256"]:
         raise ValueError(f"Changed database for {stage}/{arm}")
     if arm == "cohesive-mcp" and seed != dict(plan["arms"]["cohesive"], arm=arm):
@@ -187,30 +187,44 @@ def checked_session(root, stage, arm, plan, packet):
     previous = HERE / "evidence/budget-01" / arm
     expected = read_json(previous / "dispatch.json")
     expected.update(source=seed["source"], databaseSha256=seed["databaseSha256"],
-                    packet=CALIBRATION.prompt(packet.read_text()) + (root / "guidance.txt").read_text())
+                    tokens=policy.limit, tokenPolicy=policy.name,
+                    packet=policy.prompt(packet.read_text()) + (guidance / "guidance.txt").read_text())
+    if "authorImage" in seed:
+        expected["authorImage"] = seed["authorImage"]
     if arm == "cohesive-mcp":
-        expected["packet"] += (root / "refresh.txt").read_text()
-    if dispatch != expected or session["tools"] != read_json(previous / "session.json")["tools"]:
+        expected["packet"] += (guidance / "refresh.txt").read_text()
+    expected_tools = read_json(previous / "session.json")["tools"]
+    if pinned_tools is not None:
+        if arm != "cohesive-mcp" or sdk_lookup:
+            raise ValueError("An explicit inventory requires a single MCP treatment")
+        expected_tools = {"cohesive": pinned_tools}
+    elif sdk_lookup:
+        expected_tools["cohesive"] = sorted([*expected_tools["cohesive"], "sdk"])
+    if dispatch != expected or session["tools"] != expected_tools:
         raise ValueError(f"Dispatch drift for {stage}/{arm}")
     return session
 
 
-def followup(root):
+def followup(root, *, policy=CALIBRATION, guidance=None, stages=("remainder", "ranked")):
     """Reconcile both independent fixture starts, exact prompts, evidence and retained checks."""
     pins = read_json(root / "inputs.json")
-    if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (CALIBRATION.name, CALIBRATION.limit, 2700):
+    if (pins["policy"], pins["limit"], pins["wallSeconds"]) != (policy.name, policy.limit, 2700):
         raise ValueError("Unexpected budget policy")
-    verify_dependencies(pins)
+    if set(pins["stages"]) != set(stages):
+        raise ValueError("Unexpected task set")
+    verify_dependencies(pins, stages)
     rows = []
-    for stage in ("remainder", "ranked"):
+    for stage in stages:
         plan = pins["stages"][stage]
-        packet = HERE.parent / stage / "task.md"
+        packet = root / f"{stage}-task.md"
+        if not packet.is_file():
+            packet = HERE.parent / stage / "task.md"
         if sha(packet) != plan["packetSha256"]:
             raise ValueError(f"Changed request for {stage}")
         for arm in ARMS:
             folder = root / stage / arm
-            session = checked_session(root, stage, arm, plan, packet)
-            counts = measurements(folder, arm, session)
+            session = checked_session(root, stage, arm, plan, packet, policy, guidance or root)
+            counts = measurements(folder, arm, session, policy)
             retained = read_json(folder / "offline.json")
             submitted = submitted_result(folder)
             patch = (folder / "submission.patch").read_text()

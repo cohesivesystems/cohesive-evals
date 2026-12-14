@@ -1,0 +1,12 @@
+[
+  {
+    "command": [
+      "sh",
+      "-ec",
+      "set -eu\ndotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet build tests/Fulfillment.Tests --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate\ndotnet run --project tests/Fulfillment.Tests --no-build\n(\n  set -eu\n  test_db=\"orders_pick_verify_$$\"\n  createdb --maintenance-db=postgres --template=orders \"$test_db\"\n  trap 'dropdb --maintenance-db=postgres \"$test_db\"' EXIT\n  export PGDATABASE=\"$test_db\"\n  export ConnectionStrings__Orders=\"$(printf '%s' \"$ConnectionStrings__Orders\" |\n    sed \"s/Database=[^;]*/Database=$test_db/\")\"\n  dotnet run --project src/Fulfillment.Application --no-build -- --migrate\n  python3 tests/Fulfillment.Tests/pick_list_integration.py\n)\n"
+    ],
+    "exitCode": 0,
+    "stdout": "  Determining projects to restore...\n  Restored /tmp/work/tests/Fulfillment.Tests/Fulfillment.Tests.csproj (in 81 ms).\n  1 of 2 projects are up-to-date for restore.\n  Fulfillment.Application -> /tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll\n  Fulfillment.Tests -> /tmp/work/tests/Fulfillment.Tests/bin/Debug/net10.0/Fulfillment.Tests.dll\n\nBuild succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.50\nOffline pick-list and shipping checks passed.\nPick-list integration checks passed for 120 orders across two locations.\n",
+    "stderr": ""
+  }
+]

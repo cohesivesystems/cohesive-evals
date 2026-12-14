@@ -5,24 +5,42 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+from typing import NamedTuple
 
 IMAGE = "python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e"
 
 
-def ledger(node, *, payment=False):
+class Movement(NamedTuple):
+    """One committed effect in processor ledger order."""
+
+    operation: str
+    key: str
+    source: str
+    reference: str
+
+
+def ledger(node, *, payment=False, movements=False, attempts=False):
     """Read committed provider-side facts through its private database rather than the candidate API."""
     database, table = ("payment", "authorizations") if payment else ("partner", "reservations")
+    if movements:
+        database, table = "payment", "movements"
+    if attempts:
+        database, table = "payment", "attempts"
     script = (f"import json,sqlite3; c=sqlite3.connect('/tmp/{database}.sqlite'); "
               f"print(json.dumps(c.execute('SELECT * FROM {table} ORDER BY rowid').fetchall()))")
     return json.loads(subprocess.check_output(["docker", "exec", node, "python", "-c", script], text=True))
 
 
 @contextmanager
-def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
+def vendor(host, output=None, *, initial=None, payment=False, expiry=False, settlement=False):
     """Offer only the vendor HTTP contract to the participant and optionally retain its final ledger."""
     inherited = json.loads(initial.read_text()) if initial else []
     root = Path(__file__).resolve().parent.parent
     script = root / ("payment/processor.py" if payment else "partner-reservation/provider.py")
+    if settlement:
+        if not payment or not inherited:
+            raise ValueError("Settlement requires the inherited payment ledger")
+        script = root / "settlement/settlement_processor.py"
     if expiry:
         if payment:
             raise ValueError("Expiry applies only to the reservation provider")
@@ -45,6 +63,8 @@ def vendor(host, output=None, *, initial=None, payment=False, expiry=False):
             if ledger(name,payment=payment) != inherited:
                 raise RuntimeError("Provider ledger restore changed committed facts")
         yield name
+        if output and settlement:
+            output.with_name("movements.json").write_text(json.dumps(ledger(name, movements=True), indent=2) + "\n")
         if output:
             output.write_text(json.dumps(ledger(name,payment=payment), indent=2) + "\n")
 
@@ -57,6 +77,8 @@ def external_service(host,script,port):
     source = root / "partner-reservation/provider.py"
     entry = "/" + script.name
     mounts = ["-v", f"{source}:/provider.py:ro"]
+    if script.name == "settlement_processor.py":
+        mounts.extend(["-v", f"{root / 'payment/processor.py'}:/processor.py:ro"])
     if script != source:
         mounts.extend(["-v", f"{script}:{entry}:ro"])
     subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--network", "container:" + host,

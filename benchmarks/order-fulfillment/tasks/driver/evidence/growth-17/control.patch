@@ -1,0 +1,26 @@
+--- a/src/Fulfillment.Application/Picking.cs
++++ b/src/Fulfillment.Application/Picking.cs
+@@ -7,3 +7,4 @@
+ 
+ internal sealed record PickingSkuTotal(string OrderId, string Location, int Priority, string Sku, long Quantity);
+ internal sealed record PickingSkuCheck(string OrderId, int Priority, long Quantity, bool Covered);
++internal sealed record PickingTicket(string OrderId, int Priority, long Quantity);
+--- a/src/Fulfillment.Application/FulfillmentQueries.cs
++++ b/src/Fulfillment.Application/FulfillmentQueries.cs
+@@ -58,11 +58,11 @@
+                     (total, stock) => total.Location == stock.Location && total.Sku == stock.Sku)
+                 .Select((total, stock) => new PickingSkuCheck(total.OrderId, total.Priority, total.Quantity,
+                     total.Quantity <= (stock == null ? 0 : stock.Units)));
+-            return stockChecks.Join(packed, (check, order) => check.OrderId == order.Id)
+-                .Select((check, order) => new { check.OrderId, check.Priority, check.Quantity, check.Covered, order.Remaining })
+-                .GroupBy(row => new { row.OrderId, row.Priority, row.Remaining })
+-                .Where(group => group.All(row => row.Covered) && group.Sum(row => row.Quantity) == group.Key.Remaining)
+-                .Select(group => new PickListItem(group.Key.OrderId, group.Key.Priority));
++            var tickets = stockChecks.GroupBy(row => new { row.OrderId, row.Priority })
++                .Where(group => group.All(row => row.Covered))
++                .Select(group => new PickingTicket(group.Key.OrderId, group.Key.Priority, group.Sum(row => row.Quantity)));
++            return tickets.Join(packed, (ticket, order) => ticket.OrderId == order.Id && ticket.Quantity == order.Remaining)
++                .Select((ticket, order) => new PickListItem(ticket.OrderId, ticket.Priority));
+         });
+     }
+ 

@@ -1,0 +1,156 @@
+{
+  "inputsSha256": "1ac14af4ac5ab9f46c6babc39913030b1250dfe4fc82e5dd860b03bcf0498a86",
+  "controlSha256": "93dd1a528bbe9b4eeeb52d08636b59bf2d7a941b3104251c2c3a950aa1324ead",
+  "packageCheckSha256": "00f0d80b8b1b6a0c84e38808fd9a2780b00e7caa064c5a61792aaaa242efdea8",
+  "pinsSha256": "7fe38007cb0069e20f2980f0e8ac63a02c59e634821a69ad76c44ba07a3806c4",
+  "previousReportSha256": "96c2371c25b8a26da440ba1e04b0f7d1a9384d934fcf06ba9a925498c2d86ead",
+  "sessions": [
+    {
+      "arm": "cohesive-mcp",
+      "stop": "completed",
+      "seconds": 230.913,
+      "charged": 36964,
+      "overrun": 0,
+      "updates": 25,
+      "firstCrossing": null,
+      "otherPolicyFirstCrossing": null,
+      "shell": 18,
+      "mcp": 10,
+      "edits": 0,
+      "inputGrowth": 28666,
+      "output": 8298,
+      "previousCharge": 41733,
+      "calls": [
+        {
+          "tool": "learn",
+          "status": "completed",
+          "line": 5,
+          "topic": "external-postgres",
+          "receivedExample": true
+        },
+        {
+          "tool": "workspace",
+          "status": "completed",
+          "line": 7,
+          "receivedIndex": true,
+          "exportedCounts": {
+            "relation-query": 2,
+            "transition": 12,
+            "process": 1
+          }
+        },
+        {
+          "tool": "lookup",
+          "status": "completed",
+          "line": 13,
+          "symbol": "Sum",
+          "requestedLimit": null,
+          "resultCount": 5,
+          "versions": [
+            "0.1.0-eval.bfed4d41"
+          ],
+          "related": []
+        },
+        {
+          "tool": "lookup",
+          "status": "completed",
+          "line": 14,
+          "symbol": "PostgresRelationQueryColumnOptions",
+          "requestedLimit": null,
+          "resultCount": 6,
+          "versions": [
+            "0.1.0-eval.bfed4d41"
+          ],
+          "related": []
+        },
+        {
+          "tool": "lookup",
+          "status": "completed",
+          "line": 15,
+          "symbol": "ReadTable",
+          "requestedLimit": null,
+          "resultCount": 2,
+          "versions": [
+            "0.1.0-eval.bfed4d41"
+          ],
+          "related": [
+            "PostgresPersistenceBindings PostgresPersistenceBindings.ReadTables(Action<PostgresReadTables> configure, string schema = \"public\")"
+          ]
+        },
+        {
+          "tool": "lookup",
+          "status": "completed",
+          "line": 16,
+          "symbol": "RelationAssurance",
+          "requestedLimit": null,
+          "resultCount": 0,
+          "versions": [],
+          "related": []
+        },
+        {
+          "tool": "workspace",
+          "status": "completed",
+          "line": 42,
+          "receivedIndex": true,
+          "exportedCounts": {
+            "relation-query": 3,
+            "transition": 12,
+            "process": 1
+          }
+        },
+        {
+          "tool": "check",
+          "status": "completed",
+          "line": 44
+        },
+        {
+          "tool": "inspect",
+          "status": "completed",
+          "line": 45
+        },
+        {
+          "tool": "check",
+          "status": "completed",
+          "line": 63
+        }
+      ],
+      "grade": {
+        "kind": "passed",
+        "checks": 15
+      },
+      "retainedCancellation": {
+        "kind": "passed",
+        "checks": 310
+      },
+      "offline": {
+        "arm": "cohesive-mcp",
+        "states": 26,
+        "edges": 468,
+        "fuzzSeeds": 64,
+        "actionsPerSeed": 32,
+        "compared": 3452
+      },
+      "submittedTests": "passed",
+      "evidence": {
+        "cancellation.json": "9b19110fb08352c27983ca8743d976485bcadb6060e7112014cee7529d57e58b",
+        "checkpoint.json": "13fea41277ac29919b4bde3e124449b293d73778f2ebd4834802ada25323d130",
+        "database.dump": "32ea2b31e7e0684fb138149b8b1147403fa58f65fb10b92af66480ce5fd44ef2",
+        "dispatch.json": "491d90489612fde8edb5e23333d68a16b0c47623d03ca63dd3c709b3c852773a",
+        "events.jsonl.gz": "0cc02183bc7a3da1aa2990301c76f601e610fe14bcb8e0ec4bae0868b1aa93c3",
+        "exclusions.json": "628d43f25aa40e51b94a5b930b87f7c2b23e6f913a86bdb6e06fa3eb5603bc28",
+        "grade.json": "8960a58c2f47e35772b793b719eb402d49cfe61b21b27b1667f82c834d9c43b0",
+        "migration-args.json": "19aa37111e148b84a55ef4aaf2f66802e899c0b15f335cbbbeeb5995e0888742",
+        "offline.json": "fe772c02ebffcb6d0dff78c5b67aa3117442f45386c952de535d8a257746bb51",
+        "plan.json": "09e4cecabeea0a0dc420dec56e8cb1c97475ee711bba8fc21f301d4cf9fae96f",
+        "semantic-validation.json": "e7f5493189c36b6264743657c70aab828d22f9789fb1af96ec763495cfdbabfb",
+        "session.json": "c683d933b65f883ad96f0b710a49f4d8c5b3abaf56251755f0f2f950b903eee1",
+        "submission.patch": "c37012475f4ff1dfb021ceeb5aef6ea4efa7110dddf5219eb3351510afeeb26e",
+        "submitted-tests.json": "a22b60f37f8fc84e1265cdb6b057ecc51f78fdb25103710687611851f390f3ad"
+      },
+      "exclusions": {
+        "kind": "passed",
+        "checks": 7
+      }
+    }
+  ]
+}

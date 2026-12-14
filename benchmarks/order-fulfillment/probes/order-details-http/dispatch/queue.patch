@@ -1,0 +1,13 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -5,2 +5,4 @@
+ var builder = WebApplication.CreateBuilder(args);
++if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "threadpool")
++    builder.WebHost.UseSockets(options => options.IOQueueCount = 0);
+ var connection = builder.Configuration.GetConnectionString("Orders")
+@@ -19,2 +21,5 @@
+ var app = builder.Build();
++var transport = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<
++    Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets.SocketTransportOptions>>();
++Console.WriteLine($"IOQueueCount={transport.Value.IOQueueCount}");
+ await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();

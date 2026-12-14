@@ -1,4 +1,4 @@
-"""Upgrade the host-only semantic exporter and server to the same release as the native participant."""
+"""Upgrade the host-only semantic exporter and select the released MCP server for a trial."""
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +14,8 @@ from participant import SDK, stage_packages
 from sdk_release import checked
 
 
-def prepare(source, previous, feed, output, *, manifest_hash="b25b2c5ac8b6f73a89b3e4512f8456d20375fe4332f21af000af6f5c034ad6a3",
+def prepare(source, previous, feed, output, *, server_feed=None,
+            manifest_hash="b25b2c5ac8b6f73a89b3e4512f8456d20375fe4332f21af000af6f5c034ad6a3",
             tools_hash="2437830b2d8b5af1df2f1b6ddc7085d2fe4ffc6e3d9fa6f6890b09c6c6649f07"):
     """Restore the exporter offline from verified published assets and write a host-only server manifest."""
     manifest = checked(feed/"dependency-manifest.json",manifest_hash)
@@ -46,7 +47,7 @@ def prepare(source, previous, feed, output, *, manifest_hash="b25b2c5ac8b6f73a89
         "-v",f"{template}:/input:ro","-v",f"{lock}:/export.lock",SDK,"sh","-ec",
         "cp -R /input /tmp/work && cd /tmp/work && dotnet restore Development --force-evaluate && cp Development/packages.lock.json /export.lock"],check=True)
     lock.chmod(0o644)
-    configure(output,feed)
+    configure(output, server_feed or feed)
 
 
 if __name__ == "__main__":

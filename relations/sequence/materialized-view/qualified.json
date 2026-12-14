@@ -1,0 +1,443 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImage": "mongo:8.0",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "sdkManifest": "c6d5e002d2964a37ab9f90461c878a375c73012839690f3b2c6392ba9db405d7",
+    "dotnet": "10.0.402",
+    "inputs": {
+      "Contract.cs": "25de6af7fd276b89cf7fc86351c108534a8a36298e74928399e06ee4bc8c05ee",
+      "LoadSearch.csproj": "9da5430dbd63663aed617e63976cf3823e9cb1f8ffaccd479359dab70a01a38c",
+      "qualify.py": "e179968f22d75bbe02db86f5b7e96d2fe1ab5c2fce4b078030a73886b4b35076",
+      "scorer/defects.py": "d6fac98d9c2e1d51a9f167acda013220245802aa09167ed73fc151bbda2bb5e9",
+      "scorer/obligations.json": "0a771c1fa1560a2dcde3ae6575e06bea71343df65cf860daf6b2ddbd59912cf8",
+      "scorer/Cases.cs": "d25e79c326a9c0a8f30d7c0a74e31c59b8650408e3c1c6951c8fd98e416bdb59",
+      "scorer/Fixture.cs": "e5295fb019efab5edd712afec2ddc1fdc19e8f23768e66ebba542fceb6d59545",
+      "scorer/Probe.cs": "2fbee9c0f3fe70aae1bbd92d820bbccf53acbf2c5e49ba77bd98f55b0a7e14ff",
+      "scorer/Program.cs": "de34e3a4f896cf6a0f5d0bc5d41e796ae5b14ca81d7b3b59adfe76c98352f6db",
+      "scorer/StorageFaults.cs": "b7b66f1ceed4b2afdf9cc3836954cd1c08671628696801297a552350c9266daa",
+      "locks/Cohesive.json": "2b252721b1f6fd96e8aeb9b34f79e7bf06583a85f704faa2ee39cdd4e9e499cc",
+      "locks/Conventional.json": "803c4db7e2fc79dac44aa9a9c4c39ceeb61451dc9708c6cc743189c3dede4dd1"
+    },
+    "cases": [
+      {
+        "condition": "Conventional-1-reference",
+        "referenceSha256": "65336357e9cfceef91b24deb7869f28b253cae7a4d6ea37553408277d52ba5ff",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-1-defect",
+        "referenceSha256": "a9eed7eeeea96c5540aac44583426bed064166b02a0db918afbff5dd261c8b77",
+        "target": "MV-02",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "persisted document A",
+          "MV-02": "persisted document A",
+          "MV-03": "persisted document A"
+        }
+      },
+      {
+        "condition": "Cohesive-1-reference",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-1-defect",
+        "referenceSha256": "2ba79eb6c10ed504b02e2ceaab36ff825484303e658d45896eed7992e790cbc8",
+        "target": "MV-02",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "persisted document A",
+          "MV-02": "persisted document A",
+          "MV-03": "persisted document A"
+        }
+      },
+      {
+        "condition": "Conventional-2-reference",
+        "referenceSha256": "65336357e9cfceef91b24deb7869f28b253cae7a4d6ea37553408277d52ba5ff",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-2-defect",
+        "referenceSha256": "c0f39305197555406a27116c6d154d25774285532f6c62964557e4ac0fbefd62",
+        "target": "MV-04",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "persisted document Q",
+          "MV-02": "persisted document Q",
+          "MV-03": "persisted document Q",
+          "MV-04": "persisted document Q",
+          "MV-05": "persisted document Q"
+        }
+      },
+      {
+        "condition": "Cohesive-2-reference",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-2-defect",
+        "referenceSha256": "1a00b939e5712069edc9e3cfb763a6fd2ebdb83239af92d7c98dae8e048d5cc2",
+        "target": "MV-04",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "document Q differs from source projection",
+          "MV-02": "document Q differs from source projection",
+          "MV-03": "document Q differs from source projection",
+          "MV-04": "document Q differs from source projection",
+          "MV-05": "document Q differs from source projection"
+        }
+      },
+      {
+        "condition": "Conventional-3-reference",
+        "referenceSha256": "65336357e9cfceef91b24deb7869f28b253cae7a4d6ea37553408277d52ba5ff",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-3-defect",
+        "referenceSha256": "5d31629f041dc1ab94eb2d4f9d7416c02ebfc95fdf33fcbc9db7e64ed4835adf",
+        "target": "MV-07",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "unexpected root refresh",
+          "MV-08": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-3-reference",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-3-defect",
+        "referenceSha256": "c5ac527d17122b3fd9a0c59baabfcbf392c738f64054bfa687fdd6c326594e17",
+        "target": "MV-07",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "unexpected root refresh",
+          "MV-08": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-4-reference",
+        "referenceSha256": "65336357e9cfceef91b24deb7869f28b253cae7a4d6ea37553408277d52ba5ff",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-4-defect",
+        "referenceSha256": "839f8aeabb14fb35a268c83865b749ef726946378f4144c2ae3c3719a9c27201",
+        "target": "MV-09",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "unexpected root refresh",
+          "MV-10": "passed",
+          "MV-11": "unexpected root refresh"
+        }
+      },
+      {
+        "condition": "Cohesive-4-reference",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-4-storage-check",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": "MV-09",
+        "storageFault": "truncate-owners",
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "unexpected root refresh",
+          "MV-10": "passed",
+          "MV-11": "unexpected root refresh"
+        }
+      },
+      {
+        "condition": "Conventional-5-reference",
+        "referenceSha256": "65336357e9cfceef91b24deb7869f28b253cae7a4d6ea37553408277d52ba5ff",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "passed",
+          "MV-13": "passed",
+          "MV-14": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-5-defect",
+        "referenceSha256": "9f149427e00d8f95e8bae0c08446905264a67d62545ec38e097b552d75ccd430",
+        "target": "MV-12",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "incorrect resume cursor",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "incorrect resume cursor",
+          "MV-13": "incorrect resume cursor",
+          "MV-14": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-5-reference",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "passed",
+          "MV-13": "passed",
+          "MV-14": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-5-storage-check",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": "MV-12",
+        "storageFault": "advance-cursor",
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "incorrect resume cursor",
+          "MV-13": "incorrect resume cursor",
+          "MV-14": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-6-reference",
+        "referenceSha256": "65336357e9cfceef91b24deb7869f28b253cae7a4d6ea37553408277d52ba5ff",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "passed",
+          "MV-13": "passed",
+          "MV-14": "passed",
+          "MV-15": "passed"
+        }
+      },
+      {
+        "condition": "Conventional-6-defect",
+        "referenceSha256": "414926ed429ea0af615f77f0a47b841f7f9ccccd21cebe5d9dd3202dc0a1fa7b",
+        "target": "MV-15",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "passed",
+          "MV-13": "passed",
+          "MV-14": "passed",
+          "MV-15": "unexpected root refresh"
+        }
+      },
+      {
+        "condition": "Cohesive-6-reference",
+        "referenceSha256": "8bdb0f866c01ad356e4652e3e5a0839746d5671ace8bb07cd03d911ecb6c8b78",
+        "target": null,
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "passed",
+          "MV-13": "passed",
+          "MV-14": "passed",
+          "MV-15": "passed"
+        }
+      },
+      {
+        "condition": "Cohesive-6-defect",
+        "referenceSha256": "f3890b1633e178bb4c160fb693aa459fb9419b244dd3d9f419f2d3cf9d7a4faa",
+        "target": "MV-15",
+        "storageFault": null,
+        "checks": {
+          "MV-01": "passed",
+          "MV-02": "passed",
+          "MV-03": "passed",
+          "MV-04": "passed",
+          "MV-05": "passed",
+          "MV-06": "passed",
+          "MV-07": "passed",
+          "MV-08": "passed",
+          "MV-09": "passed",
+          "MV-10": "passed",
+          "MV-11": "passed",
+          "MV-12": "passed",
+          "MV-13": "passed",
+          "MV-14": "passed",
+          "MV-15": "unexpected root refresh"
+        }
+      }
+    ]
+  }
+}

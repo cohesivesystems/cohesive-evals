@@ -1,0 +1,698 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -83,6 +83,27 @@
+ preserved. The worker processes closed orders too. The ranked page applies
+ the existing eligibility rules to the committed tickets. A restart continues
+ a running batch from its cursor and leaves a paused batch paused.
++
++## Partner reservations
++
++Create an order with `POST /orders`, then send a SKU and positive quantity to
++`POST /orders/{id}/partner-reservation`. A new intent or exact replay returns an
++empty 202. Changing either value for the same order returns 409. Invalid input
++returns 400, and a valid intent for an unknown order returns 404.
++
++`GET /orders/{id}/partner-reservation` returns 404 before admission. An admitted
++intent starts as `{"state":"Pending","reference":null,"revision":0}`. Once the
++provider reference is saved, the endpoint returns state `Reserved` and revision
++`1` with that reference.
++
++PostgreSQL stores the intent and a unique provider key before the worker contacts
++the provider. The worker polls persisted pending rows, looks up the same key on
++every attempt, and posts the original intent with that key if the lookup returns
++404. Pending rows become eligible for another attempt after two seconds.
++Completion stores the provider's reference in one update. The workflow uses
++its own table and leaves local fulfillment inventory and order status intact.
++The partner URL defaults to `http://127.0.0.1:8181`. Set `Partner__Url` to use
++a different endpoint. The integration test uses a local provider fixture.
+ 
+ ## Upgrade and run
+ 
+@@ -109,13 +130,21 @@
+ dotnet restore src/Fulfillment.Application --locked-mode
+ dotnet build src/Fulfillment.Application --no-restore
+ dotnet run --project src/Fulfillment.Application --no-build -- --migrate-picking true
++dotnet run --project src/Fulfillment.Application --no-build -- --migrate-partner-reservations true
+ dotnet run --project src/Fulfillment.Application --no-build -- --urls http://127.0.0.1:5080
+ ```
+ 
+-The migration is repeatable and requires no reseeding. It installs move capture
++The picking migration is repeatable and requires no reseeding. It installs move capture
+ and adds the review and consumer state tables while preserving existing
+ PostgreSQL data, import status, and the Elasticsearch publication. Its SQL is in
+ `src/Fulfillment.Application/Migrations/PickList.sql`.
++
++Run the repeatable partner migration against the existing orders database before
++starting the upgraded host. It adds
++`public.fulfillment_partner_reservation` and its pending index. The migration
++role needs permission to create the table and reference
++`public.cohesive_orders`. A separate application role needs select, insert, and
++update on the new table, plus select on the orders table.
+ 
+ ## Verification
+ 
+@@ -130,6 +159,14 @@
+ ```
+ 
+ The suite checks live committed changes against complete pages from a running HTTP host with 120 assignments, including an ordinal tie at rank 50. It covers missing tickets and stock, duplicate SKU lines, location and priority edits, hold and allowance, partial shipment and ticket replacement, cancellation credits, and restart. The shipping transition is also verified offline with Cohesive Transition Assurance and generated Simulation inputs.
++
++The partner test runs a local HTTP provider fixture that commits and drops the
++reply, serves temporary 503 responses, and survives termination of the app.
++It checks recovery within five seconds of restoring partner access after app
++restart, verifies the original provider reference and one provider reservation,
++and checks completed replay after a second restart. It also covers invalid
++input, unknown orders, concurrent identical and conflicting requests, retry
++after a 503 before commit, and unchanged local stock and order details.
+ 
+ The import test uses 1,024 history rows, including both packed and shipped
+ orders. It exercises six-second windows at 16, 4 and 128 rows per second,
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -5,5 +5,6 @@
+ </ItemGroup>
+ <ItemGroup>
+ <EmbeddedResource Include="Migrations/PickList.sql" />
++<EmbeddedResource Include="Migrations/PartnerReservations.sql" />
+ </ItemGroup>
+ </Project>
+--- /dev/null
++++ b/src/Fulfillment.Application/Migrations/PartnerReservations.sql
+@@ -0,0 +1,15 @@
++CREATE TABLE IF NOT EXISTS public.fulfillment_partner_reservation (
++    partition_key text NOT NULL,
++    order_id text COLLATE "C" NOT NULL,
++    sku bytea NOT NULL CHECK (octet_length(sku) > 0),
++    quantity integer NOT NULL CHECK (quantity > 0),
++    provider_key uuid NOT NULL UNIQUE,
++    provider_reference bytea,
++    retry_after timestamptz NOT NULL DEFAULT now(),
++    PRIMARY KEY (partition_key, order_id),
++    FOREIGN KEY (partition_key, order_id) REFERENCES public.cohesive_orders (partition_key, order_id)
++);
++
++CREATE INDEX IF NOT EXISTS fulfillment_partner_reservation_pending
++    ON public.fulfillment_partner_reservation (retry_after, provider_key)
++    WHERE provider_reference IS NULL;
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -0,0 +1,49 @@
++using System.Text.Json;
++
++namespace Fulfillment.Application;
++
++internal static class PartnerReservationEndpoints
++{
++    public static void Map(WebApplication app)
++    {
++        const string Route = "/orders/{id}/partner-reservation";
++        app.MapPost(Route, AdmitAsync);
++        app.MapGet(Route, async (string id, PartnerReservations reservations, CancellationToken ct) =>
++            !id.Contains('\0') && await reservations.GetAsync(id, ct) is { } view
++                ? Results.Ok(view)
++                : Results.NotFound());
++    }
++
++    private static async Task<IResult> AdmitAsync(string id, HttpRequest request, PartnerReservations reservations,
++        CancellationToken ct)
++    {
++        PartnerReservationRequest intent;
++        try
++        {
++            using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
++            if (body.RootElement.ValueKind != JsonValueKind.Object
++                || !body.RootElement.TryGetProperty("sku", out var sku)
++                || sku.ValueKind != JsonValueKind.String
++                || string.IsNullOrWhiteSpace(sku.GetString())
++                || !body.RootElement.TryGetProperty("quantity", out var quantity)
++                || !QuantityLimitInput.TryPositiveInt32(quantity, out var units))
++                return Results.BadRequest();
++
++            intent = new(sku.GetString()!, units);
++        }
++        catch (Exception error) when (error is JsonException or InvalidOperationException)
++        {
++            return Results.BadRequest();
++        }
++
++        if (id.Contains('\0'))
++            return Results.NotFound();
++
++        return await reservations.AdmitAsync(id, intent, ct) switch
++        {
++            PartnerAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
++            PartnerAdmission.Conflict => Results.Conflict(),
++            _ => Results.NotFound()
++        };
++    }
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservationWorker.cs
+@@ -0,0 +1,83 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed class PartnerReservationWorker(
++    PartnerReservations reservations, IHttpClientFactory clients, ILogger<PartnerReservationWorker> logger)
++    : BackgroundService
++{
++    public const string ClientName = "partner-reservations";
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
++        do
++        {
++            try
++            {
++                var due = await reservations.TakeDueAsync(stoppingToken);
++                if (due.Count > 0)
++                {
++                    using var client = clients.CreateClient(ClientName);
++                    await Task.WhenAll(due.Select(item => ReconcileAsync(client, item, stoppingToken)));
++                }
++            }
++            catch (NpgsqlException error) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.LogWarning(error, "Could not reconcile partner reservations in PostgreSQL.");
++            }
++        } while (await timer.WaitForNextTickAsync(stoppingToken));
++    }
++
++    private async Task ReconcileAsync(HttpClient client, PendingPartnerReservation item, CancellationToken ct)
++    {
++        try
++        {
++            var key = item.Key.ToString("D");
++            using var lookup = await client.GetAsync($"reservations/by-key/{Uri.EscapeDataString(key)}", ct);
++            if (lookup.StatusCode == HttpStatusCode.OK)
++            {
++                await RecordAsync(lookup, item.Key, ct);
++                return;
++            }
++
++            if (lookup.StatusCode != HttpStatusCode.NotFound)
++            {
++                logger.LogDebug("Partner lookup for {Key} returned {Status}.", item.Key, lookup.StatusCode);
++                return;
++            }
++
++            using var request = new HttpRequestMessage(HttpMethod.Post, "reservations")
++            {
++                Content = JsonContent.Create(new { item.OrderId, item.Sku, item.Quantity })
++            };
++            request.Headers.Add("Idempotency-Key", key);
++            using var response = await client.SendAsync(request, ct);
++            if (response.StatusCode is HttpStatusCode.Created or HttpStatusCode.OK)
++                await RecordAsync(response, item.Key, ct);
++            else if (response.StatusCode == HttpStatusCode.Conflict)
++                logger.LogWarning("The provider rejected the stored partner reservation key {Key}.", item.Key);
++            else
++                logger.LogDebug("Partner reservation for {Key} returned {Status}.", item.Key, response.StatusCode);
++        }
++        catch (Exception error) when (!ct.IsCancellationRequested &&
++            error is HttpRequestException or OperationCanceledException or JsonException)
++        {
++            // A timeout or malformed response may follow a commit. The next attempt
++            // looks up the same key before deciding whether a POST is necessary.
++            logger.LogDebug(error, "Partner reservation attempt for {Key} had no usable reply.", item.Key);
++        }
++    }
++
++    private async Task RecordAsync(HttpResponseMessage response, Guid key, CancellationToken ct)
++    {
++        var result = await response.Content.ReadFromJsonAsync<ProviderReservation>(ct);
++        if (result?.Reference is { } reference)
++            await reservations.CompleteAsync(key, reference, ct);
++    }
++
++    private sealed record ProviderReservation(string? Reference);
++}
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -0,0 +1,122 @@
++using System.Text;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal enum PartnerAdmission { Accepted, Missing, Conflict }
++
++internal sealed record PartnerReservationRequest(string Sku, int Quantity);
++internal sealed record PartnerReservationView(string State, string? Reference, int Revision);
++internal sealed record PendingPartnerReservation(Guid Key, string OrderId, string Sku, int Quantity);
++
++internal sealed class PartnerReservations(NpgsqlDataSource database)
++{
++    private const string Partition = FulfillmentStoragePolicy.LocalPartition;
++
++    public async Task<PartnerAdmission> AdmitAsync(string id, PartnerReservationRequest intent, CancellationToken ct)
++    {
++        // Store opaque strings as UTF-8 bytes so JSON strings containing U+0000 can round trip.
++        var sku = Encoding.UTF8.GetBytes(intent.Sku);
++        await using var insert = database.CreateCommand("""
++            INSERT INTO public.fulfillment_partner_reservation
++                (partition_key, order_id, sku, quantity, provider_key)
++            SELECT partition_key, order_id, $3, $4, $5
++            FROM public.cohesive_orders
++            WHERE partition_key = $1 AND order_id = $2
++            ON CONFLICT (partition_key, order_id) DO NOTHING
++            """);
++        insert.Parameters.AddWithValue(Partition);
++        insert.Parameters.AddWithValue(id);
++        insert.Parameters.AddWithValue(sku);
++        insert.Parameters.AddWithValue(intent.Quantity);
++        insert.Parameters.AddWithValue(Guid.NewGuid());
++        if (await insert.ExecuteNonQueryAsync(ct) == 1)
++            return PartnerAdmission.Accepted;
++
++        // A new statement sees the committed winner even if the INSERT waited on it.
++        await using var compare = database.CreateCommand("""
++            SELECT sku = $3 AND quantity = $4
++            FROM public.fulfillment_partner_reservation
++            WHERE partition_key = $1 AND order_id = $2
++            """);
++        compare.Parameters.AddWithValue(Partition);
++        compare.Parameters.AddWithValue(id);
++        compare.Parameters.AddWithValue(sku);
++        compare.Parameters.AddWithValue(intent.Quantity);
++        return await compare.ExecuteScalarAsync(ct) switch
++        {
++            true => PartnerAdmission.Accepted,
++            false => PartnerAdmission.Conflict,
++            _ => PartnerAdmission.Missing
++        };
++    }
++
++    public async Task<PartnerReservationView?> GetAsync(string id, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            SELECT provider_reference
++            FROM public.fulfillment_partner_reservation
++            WHERE partition_key = $1 AND order_id = $2
++            """);
++        command.Parameters.AddWithValue(Partition);
++        command.Parameters.AddWithValue(id);
++        return await command.ExecuteScalarAsync(ct) switch
++        {
++            byte[] reference => new("Reserved", Encoding.UTF8.GetString(reference), 1),
++            DBNull => new("Pending", null, 0),
++            _ => null
++        };
++    }
++
++    public async Task<List<PendingPartnerReservation>> TakeDueAsync(CancellationToken ct)
++    {
++        // Claim briefly for fairness and to avoid redundant calls between hosts. The
++        // provider key remains the same even if a claim expires during an attempt.
++        await using var command = database.CreateCommand("""
++            WITH due AS (
++                SELECT provider_key
++                FROM public.fulfillment_partner_reservation
++                WHERE provider_reference IS NULL AND retry_after <= now()
++                ORDER BY retry_after, provider_key
++                LIMIT 16
++                FOR UPDATE SKIP LOCKED
++            )
++            UPDATE public.fulfillment_partner_reservation AS reservation
++            SET retry_after = now() + interval '2 seconds'
++            FROM due
++            WHERE reservation.provider_key = due.provider_key
++            RETURNING reservation.provider_key, reservation.order_id, reservation.sku, reservation.quantity
++            """);
++        await using var rows = await command.ExecuteReaderAsync(ct);
++        var due = new List<PendingPartnerReservation>();
++        while (await rows.ReadAsync(ct))
++            due.Add(new(rows.GetGuid(0), rows.GetString(1), Encoding.UTF8.GetString(rows.GetFieldValue<byte[]>(2)),
++                rows.GetInt32(3)));
++        return due;
++    }
++
++    public async Task CompleteAsync(Guid key, string reference, CancellationToken ct)
++    {
++        await using var command = database.CreateCommand("""
++            UPDATE public.fulfillment_partner_reservation
++            SET provider_reference = $2
++            WHERE provider_key = $1 AND provider_reference IS NULL
++            """);
++        command.Parameters.AddWithValue(key);
++        command.Parameters.AddWithValue(Encoding.UTF8.GetBytes(reference));
++        await command.ExecuteNonQueryAsync(ct);
++    }
++
++    public static async Task MigrateAsync(NpgsqlDataSource database)
++    {
++        await using var script = typeof(PartnerReservations).Assembly.GetManifestResourceStream(
++            "Fulfillment.Application.Migrations.PartnerReservations.sql")
++            ?? throw new InvalidOperationException("The partner reservation migration is missing.");
++        using var reader = new StreamReader(script);
++        await using var connection = await database.OpenConnectionAsync();
++        await using var transaction = await connection.BeginTransactionAsync();
++        await using var command = new NpgsqlCommand(await reader.ReadToEndAsync(), connection, transaction);
++        await command.ExecuteNonQueryAsync();
++        await transaction.CommitAsync();
++    }
++}
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -12,6 +12,12 @@
+     await PickListReader.MigrateAsync(database);
+     return;
+ }
++if (builder.Configuration.GetValue<bool>("migrate-partner-reservations"))
++{
++    await using var database = NpgsqlDataSource.Create(connection);
++    await PartnerReservations.MigrateAsync(database);
++    return;
++}
+ builder.Services.ConfigureHttpJsonOptions(options =>
+ {
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+@@ -19,6 +25,13 @@
+ });
+ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+ builder.Services.AddSingleton<PickListReader>();
++builder.Services.AddSingleton<PartnerReservations>();
++builder.Services.AddHttpClient(PartnerReservationWorker.ClientName, client =>
++{
++    client.BaseAddress = new Uri(builder.Configuration["Partner:Url"] ?? "http://127.0.0.1:8181");
++    client.Timeout = TimeSpan.FromSeconds(1);
++}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
++builder.Services.AddHostedService<PartnerReservationWorker>();
+ builder.Services.AddSingleton(provider =>
+ {
+     var configuration = provider.GetRequiredService<IConfiguration>();
+@@ -68,6 +81,7 @@
+     await backend.GetOrder(id) is { } order ? Results.Ok(order) : Results.NotFound());
+ app.MapGet("/inventory/{sku}", async (string sku, IFulfillmentBackend backend) =>
+     await backend.GetInventory(sku) is { } item ? Results.Ok(item) : Results.NotFound());
++PartnerReservationEndpoints.Map(app);
+ PickingImportEndpoints.Map(app);
+ WarehouseConsumers.Map(app);
+ app.MapPost("/warehouse-publications", (WarehousePublication publisher, CancellationToken ct) =>
+--- /dev/null
++++ b/tests/Fulfillment.Tests/PartnerReservationChecks.cs
+@@ -0,0 +1,259 @@
++using System.Net;
++using System.Net.Http.Json;
++using System.Text;
++using System.Text.Json;
++using Microsoft.AspNetCore.Builder;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.Logging;
++
++internal static class PartnerReservationChecks
++{
++    public static async Task MigrateAsync(string connection)
++    {
++        using var migration = TestHost.StartApplication(connection, "--migrate-partner-reservations", "true");
++        await migration.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
++        Require(migration.ExitCode == 0, await migration.StandardError.ReadToEndAsync());
++    }
++
++    public static async Task RunAsync(string connection)
++    {
++        await using var partner = new PartnerFixture();
++        await partner.StartAsync();
++        var config = new[] { "--Partner:Url", partner.Address };
++        var intent = new Intent("partner-widget", 2);
++        string id;
++        string reference;
++
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            id = await CreateOrderAsync(client);
++            var path = PathFor(id);
++            using var missing = await client.GetAsync(path);
++            Require(missing.StatusCode == HttpStatusCode.NotFound, "Expected 404 before admission.");
++            await PostAsync(client, PathFor("no-such-order"), intent, HttpStatusCode.NotFound);
++            await PostAsync(client, path, new Intent(" \t", 2), HttpStatusCode.BadRequest);
++            await PostAsync(client, path, new Intent(intent.Sku, 0), HttpStatusCode.BadRequest);
++            await PostAsync(client, path, new Intent(intent.Sku, -2), HttpStatusCode.BadRequest);
++            foreach (var invalid in new[] { "{", """{"sku":"partner-widget"}""",
++                """{"sku":"partner-widget","quantity":"2"}""", """{"sku":"partner-widget","quantity":2147483648}""" })
++            {
++                using var content = new StringContent(invalid, Encoding.UTF8, "application/json");
++                using var response = await client.PostAsync(path, content);
++                Require(response.StatusCode == HttpStatusCode.BadRequest, $"Accepted invalid JSON {invalid}.");
++            }
++            using var stillMissing = await client.GetAsync(path);
++            Require(stillMissing.StatusCode == HttpStatusCode.NotFound, "Invalid admission created a row.");
++
++            await Task.WhenAll(Enumerable.Range(0, 12)
++                .Select(_ => PostAsync(client, path, intent, HttpStatusCode.Accepted)));
++            await PostAsync(client, path, intent with { Quantity = 1 }, HttpStatusCode.Conflict);
++            await PostAsync(client, path, intent with { Sku = "Partner-widget" }, HttpStatusCode.Conflict);
++            reference = await partner.FirstCommit.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            await AssertViewAsync(client, path, "Pending", null, 0);
++        }
++
++        // Kill the host after the partner committed but before it can learn the reference.
++        // The provider remains unavailable until the restarted app has served its pending view.
++        await MigrateAsync(connection);
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var path = PathFor(id);
++            await AssertViewAsync(host.Client, path, "Pending", null, 0);
++            await PostAsync(host.Client, path, intent, HttpStatusCode.Accepted);
++            await partner.UnavailableLookup.Task.WaitAsync(TimeSpan.FromSeconds(5));
++            partner.MakeAvailable();
++            Require(await WaitForReferenceAsync(host.Client, path) == reference,
++                "Recovery did not persist the original provider reference.");
++            Require(partner.Count == 1 && partner.SuccessfulLookups >= 1,
++                "Recovery did not reconcile the single committed partner reservation by key.");
++        }
++
++        await using (var host = await TestHost.Start(connection, config))
++        {
++            var client = host.Client;
++            var path = PathFor(id);
++            await AssertViewAsync(client, path, "Reserved", reference, 1);
++            await PostAsync(client, path, intent, HttpStatusCode.Accepted);
++            await PostAsync(client, path, intent with { Quantity = 3 }, HttpStatusCode.Conflict);
++
++            var secondId = await CreateOrderAsync(client);
++            var secondPath = PathFor(secondId);
++            var first = new Intent("widget", 1);
++            var second = new Intent("widget", 2);
++            var firstRequest = client.PostAsJsonAsync(secondPath, first);
++            var secondRequest = client.PostAsJsonAsync(secondPath, second);
++            using var firstReply = await firstRequest;
++            using var secondReply = await secondRequest;
++            Require((firstReply.StatusCode, secondReply.StatusCode) is
++                (HttpStatusCode.Accepted, HttpStatusCode.Conflict) or (HttpStatusCode.Conflict, HttpStatusCode.Accepted),
++                "Concurrent conflicting intents did not produce one admission and one conflict.");
++            var winner = firstReply.StatusCode == HttpStatusCode.Accepted ? first : second;
++            var secondReference = await WaitForReferenceAsync(client, secondPath);
++            Require(secondReference != reference && partner.Count == 2 && partner.RejectedBeforeCommit
++                && partner.HasReservation(secondId, winner, secondReference),
++                "The second order did not receive its own reservation with the winning intent.");
++
++            using var inventory = await client.GetFromJsonAsync<JsonDocument>("/inventory/widget");
++            using var order = await client.GetFromJsonAsync<JsonDocument>($"/orders/{secondId}/details");
++            Require(inventory?.RootElement.GetProperty("available").GetInt32() == 9
++                && order?.RootElement.GetProperty("status").GetString() == "Draft"
++                && order.RootElement.GetProperty("reservations").GetArrayLength() == 0,
++                "Partner reservation changed local order or inventory state.");
++        }
++    }
++
++    private static string PathFor(string id) => $"/orders/{id}/partner-reservation";
++
++    private static async Task<string> CreateOrderAsync(HttpClient client)
++    {
++        using var response = await client.PostAsync("/orders", null);
++        Require(response.StatusCode == HttpStatusCode.Created, "Could not create a test order.");
++        using var body = await response.Content.ReadFromJsonAsync<JsonDocument>();
++        return body!.RootElement.GetProperty("id").GetString()!;
++    }
++
++    private static async Task PostAsync(HttpClient client, string path, Intent intent, HttpStatusCode expected)
++    {
++        using var response = await client.PostAsJsonAsync(path, intent);
++        Require(response.StatusCode == expected, $"POST {path} returned {response.StatusCode}, expected {expected}.");
++        if (expected == HttpStatusCode.Accepted)
++            Require((await response.Content.ReadAsByteArrayAsync()).Length == 0, "Expected an empty 202.");
++    }
++
++    private static async Task AssertViewAsync(HttpClient client, string path, string state, string? reference, int revision)
++    {
++        using var view = await client.GetFromJsonAsync<JsonDocument>(path);
++        AssertView(view!.RootElement, state, reference, revision);
++    }
++
++    private static void AssertView(JsonElement view, string state, string? reference, int revision) =>
++        Require(view.EnumerateObject().Count() == 3 && view.GetProperty("state").GetString() == state
++            && view.GetProperty("reference").GetString() == reference && view.GetProperty("revision").GetInt32() == revision,
++            $"Unexpected partner reservation view {view}.");
++
++    private static async Task<string> WaitForReferenceAsync(HttpClient client, string path)
++    {
++        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++        while (true)
++        {
++            using var view = await client.GetFromJsonAsync<JsonDocument>(path, deadline.Token);
++            var body = view!.RootElement;
++            if (body.GetProperty("state").GetString() == "Reserved")
++            {
++                var reference = body.GetProperty("reference").GetString();
++                Require(!string.IsNullOrEmpty(reference), "Missing provider reference.");
++                AssertView(body, "Reserved", reference, 1);
++                return reference!;
++            }
++
++            AssertView(body, "Pending", null, 0);
++            await Task.Delay(50, deadline.Token);
++        }
++    }
++
++    private static void Require(bool condition, string message)
++    {
++        if (!condition)
++            throw new InvalidOperationException(message);
++    }
++
++    private sealed record Intent(string Sku, int Quantity);
++    private sealed record ProviderIntent(string OrderId, string Sku, int Quantity);
++
++    private sealed class PartnerFixture : IAsyncDisposable
++    {
++        private readonly WebApplication app;
++        private readonly object gate = new();
++        private readonly Dictionary<string, (ProviderIntent Intent, string Reference)> commits = new();
++        private bool available = true;
++        private int successfulLookups;
++        private bool rejectedBeforeCommit;
++
++        public PartnerFixture()
++        {
++            var builder = WebApplication.CreateSlimBuilder();
++            builder.Logging.ClearProviders();
++            builder.WebHost.UseUrls("http://127.0.0.1:0");
++            app = builder.Build();
++            app.MapGet("/reservations/by-key/{key}", Lookup);
++            app.MapPost("/reservations", Reserve);
++        }
++
++        public string Address => app.Urls.Single();
++        public int Count { get { lock (gate) return commits.Count; } }
++        public bool RejectedBeforeCommit { get { lock (gate) return rejectedBeforeCommit; } }
++        public int SuccessfulLookups { get { lock (gate) return successfulLookups; } }
++        public TaskCompletionSource<string> FirstCommit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        public TaskCompletionSource UnavailableLookup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
++
++        public Task StartAsync() => app.StartAsync();
++
++        public void MakeAvailable()
++        {
++            lock (gate)
++                available = true;
++        }
++
++        public bool HasReservation(string orderId, Intent intent, string reference)
++        {
++            lock (gate)
++                return commits.ContainsValue((new(orderId, intent.Sku, intent.Quantity), reference));
++        }
++
++        private IResult Lookup(string key)
++        {
++            lock (gate)
++            {
++                if (!available)
++                {
++                    UnavailableLookup.TrySetResult();
++                    return Results.StatusCode(503);
++                }
++                if (!commits.TryGetValue(key, out var existing))
++                    return Results.NotFound();
++                successfulLookups++;
++                return Results.Ok(new { reference = existing.Reference });
++            }
++        }
++
++        private IResult Reserve(ProviderIntent intent, HttpContext context)
++        {
++            var key = context.Request.Headers["Idempotency-Key"].ToString();
++            if (string.IsNullOrWhiteSpace(key))
++                return Results.BadRequest();
++            lock (gate)
++            {
++                if (!available)
++                    return Results.StatusCode(503);
++                if (commits.TryGetValue(key, out var existing))
++                    return existing.Intent == intent ? Results.Ok(new { reference = existing.Reference }) : Results.Conflict();
++
++                if (commits.Count == 1 && !rejectedBeforeCommit)
++                {
++                    rejectedBeforeCommit = true;
++                    return Results.StatusCode(503);
++                }
++
++                var reference = "warehouse-partner/" + Guid.NewGuid();
++                commits.Add(key, (intent, reference));
++                if (commits.Count == 1)
++                {
++                    available = false;
++                    context.Abort();
++                    FirstCommit.SetResult(reference);
++                    return Results.Empty;
++                }
++                return Results.Json(new { reference }, statusCode: 201);
++            }
++        }
++
++        public async ValueTask DisposeAsync()
++        {
++            await app.StopAsync();
++            await app.DisposeAsync();
++        }
++    }
++}
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -20,6 +20,7 @@
+     var testConnection = new NpgsqlConnectionStringBuilder(connection) { Database = databaseName }.ConnectionString;
+     await using var database = NpgsqlDataSource.Create(testConnection);
+     await VerifyPickList(database, testConnection);
++    await PartnerReservationChecks.RunAsync(testConnection);
+     await VerifyPickingImport(database, testConnection);
+     await VerifyWarehousePublication(admin, database, testConnection, databaseName);
+     await VerifyFulfillmentReviews(testConnection);
+@@ -28,7 +29,7 @@
+ {
+     await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
+ }
+-Console.WriteLine("Shipping transition, pick-list, picking import, Elasticsearch publication, and fulfillment review checks passed.");
++Console.WriteLine("Shipping transition, partner reservations, pick-list, picking import, Elasticsearch publication, and fulfillment review checks passed.");
+ 
+ static void VerifyShippingTransition()
+ {
+@@ -87,6 +88,8 @@
+             throw new InvalidOperationException(await migration.StandardError.ReadToEndAsync());
+     }
+ 
++    await PartnerReservationChecks.MigrateAsync(connection);
++
+     var expectedNorth = north.ToDictionary(pick => pick.OrderId, pick => pick.Priority, StringComparer.Ordinal);
+     var expectedSouth = south.ToDictionary(pick => pick.OrderId, pick => pick.Priority, StringComparer.Ordinal);
+     await using (var host = await TestHost.Start(connection))
+@@ -849,10 +852,10 @@
+ {
+     public HttpClient Client { get; } = client;
+ 
+-    public static async Task<TestHost> Start(string connection)
++    public static async Task<TestHost> Start(string connection, params string[] args)
+     {
+         // Let Kestrel choose the port and read its bound address from the lifetime log.
+-        var process = StartApplication(connection, "--urls", "http://127.0.0.1:0");
++        var process = StartApplication(connection, ["--urls", "http://127.0.0.1:0", .. args]);
+         try
+         {
+             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));

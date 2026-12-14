@@ -1,5 +1,11 @@
 # Isolated lifecycle authoring driver
 
+The [integration continuation](evidence/integrations-01/README.md) follows the same applications through partner reservations and payment decisions.
+
+The [warehouse continuation](evidence/warehouse-01/README.md) carries ranked picking through historical import, publication and independent review delivery.
+
+The [cancellation repeat](evidence/growth-02/README.md) compares SDK and MCP discovery against the original trial. The [60,000 growth-token rehearsal](evidence/growth-01/README.md) runs both tasks with cache-independent accounting and a shared SDK example.
+
 See [budget calibration](CALIBRATION.md) for the trial limit and [cancellation and ranked picking](evidence/budget-02/README.md) for the six fixed-SDK runs. The [transcript analysis](evidence/transcripts/README.md) breaks down token use, tool calls and progress across 75 sessions. The [shared environment pilot](evidence/environment-01/README.md) tests an offline test project and common shell utilities. The [SDK discovery pilot](evidence/discovery-01/README.md) varies access to a [compiling offline example](COHESIVE-EXAMPLE.md) in that environment.
 
 For matched durability trials, see the [recovery test command and replay evidence](../../durability/test-contract-01/README.md) and [Claude Code setup and comparison](../../durability/claude-01/README.md). The [native history audit](../../durability/native-history-01) also runs during every matched_durability.py grade. It uses the verified submission and original staged database. See the [Effect repeats](../../durability/effect-repeat-01) for examples.
@@ -78,7 +84,7 @@ python3.13 "$driver/isolation.py" "$out/authoring" "$out/authoring/isolation.jso
 
 The first command restores and builds each application from its lockfile using a fresh NuGet cache in a disconnected .NET 10.0.402 container. The second checks the exact starting file manifest, verifies that the server and Semantics assembly are absent from the ordinary shell, and checks for unintended network routes and host mounts. The two Cohesive manifests are compared in full before either arm qualifies.
 
-[Input hashes and cold-build results](evidence/) · [First task packet](../partial-release/task.md) · [Driver acceptance criteria](https://github.com/cohesivesystems/cohesive-evals/issues/30)
+[Input hashes and cold-build results](evidence/) · [First task packet](partial-release.md) · [Driver acceptance criteria](https://github.com/cohesivesystems/cohesive-evals/issues/30)
 
 These checks cover workspace preparation. A scored run also requires a verified agent-session tool inventory, an enforced session budget, a carried database and an independent grade.
 

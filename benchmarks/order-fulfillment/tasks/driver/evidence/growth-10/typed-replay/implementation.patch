@@ -1,0 +1,538 @@
+diff --git a/src/Fulfillment.Application/FulfillmentBackend.cs b/src/Fulfillment.Application/FulfillmentBackend.cs
+index 4097dba..8179617 100644
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -22,7 +22,7 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+     PostgresQueryReader<string, OrderDetails?> details = null!;
+-    PostgresQueryReader<string, PickListLine[]> pickListLines = null!;
++    PostgresQueryReader<string, PickListEntry[]> eligiblePicks = null!;
+     PostgresPersistenceRegistration persistence = null!;
+     PostgresLocalTransition<Order, Unit, bool> cancelRemainder = null!;
+     PostgresLocalTransition<InventoryItem, StockQuantity, StockResult> creditStock = null!;
+@@ -67,8 +67,8 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+         // Adapter decoded-row limits must not reject an otherwise allowed response.
+         var queries = new FulfillmentQueries(domain);
+         details = persistence.Query(queries.OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+-        // The page limit applies to ready orders, after reading and evaluating their complete tickets.
+-        pickListLines = persistence.Query(queries.PickListLines, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
++        // Read all eligible orders before applying the ordinal tie-break at the page boundary.
++        eligiblePicks = persistence.Query(queries.EligiblePicks, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         cancelRemainder = persistence.PrepareTransition(domain.Orders, domain.OrderTransitions.CancelRemainder);
+         creditStock = persistence.PrepareTransition(domain.Inventory, domain.InventoryTransitions.Release);
+         var process = new FulfillmentProcess(domain);
+@@ -94,7 +94,7 @@ public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillment
+     public async Task<InventoryView?> GetInventory(string sku) =>
+         await inventory.TryGetEntity(Context(), sku, new(partitionKey: FulfillmentStoragePolicy.LocalPartition)) is { } item ? new(item.Sku, item.Available, item.MaxPerOrder) : null;
+     public async Task<PickListEntry[]> GetPickList(string location, CancellationToken cancellationToken) =>
+-        PickList.FirstPage(await pickListLines.ReadAsync(location, cancellationToken));
++        PickList.FirstPage(await eligiblePicks.ReadAsync(location, cancellationToken));
+     public void MapInventoryLimits(WebApplication app)
+     {
+         var endpoint = Cohesive.Api.Api.Define().Entity<InventoryItem>().Command("SetQuantityLimit")
+diff --git a/src/Fulfillment.Application/FulfillmentQueries.cs b/src/Fulfillment.Application/FulfillmentQueries.cs
+index f93eb45..1f82b51 100644
+--- a/src/Fulfillment.Application/FulfillmentQueries.cs
++++ b/src/Fulfillment.Application/FulfillmentQueries.cs
+@@ -43,7 +43,7 @@ public sealed class FulfillmentQueries : QueryModel
+                     row.OrderId, row.ReservationId, row.Sku, row.Quantity, item.Available));
+         });
+ 
+-        PickListLines = Queries.WithInput<string>("location").Array("fulfillment/pick-list-lines", (query, location) =>
++        EligiblePicks = Queries.WithInput<string>("location").Array("fulfillment/eligible-picks", (query, location) =>
+         {
+             // A complete ticket must match Remaining, so a held order needs at least that much allowance.
+             var orders = query.Source(domain.Orders).Where(order =>
+@@ -53,11 +53,20 @@ public sealed class FulfillmentQueries : QueryModel
+             var assigned = query.Source<PickingAssignment>().Where(row => row.Location == location.Value)
+                 .Join(orders, (assignment, order) => assignment.OrderId == order.Id)
+                 .Select((assignment, order) => new { assignment.OrderId, assignment.Priority, assignment.Location, order.Remaining });
+-            return assigned.Join(query.Source<PickingLine>(), (order, line) => order.OrderId == line.OrderId)
++            var demand = assigned.Join(query.Source<PickingLine>(), (order, line) => order.OrderId == line.OrderId)
+                 .Select((order, line) => new { order.OrderId, order.Priority, order.Location, order.Remaining, line.Sku, line.Quantity })
+-                .LeftJoin(query.Source<PickingStock>(), (line, stock) => line.Location == stock.Location && line.Sku == stock.Sku)
+-                .Select((line, stock) => new PickListLine(line.OrderId, line.Priority, line.Remaining, line.Sku,
+-                    line.Quantity, stock == null ? 0 : stock.Units));
++                .GroupBy(l => new { l.OrderId, l.Priority, l.Location, l.Remaining, l.Sku })
++                .Select(g => new
++                {
++                    g.Key.OrderId, g.Key.Priority, g.Key.Location, g.Key.Remaining, g.Key.Sku,
++                    Required = g.Sum(l => (long)l.Quantity)
++                });
++
++            return demand.LeftJoin(query.Source<PickingStock>(), (d, s) => d.Location == s.Location && d.Sku == s.Sku)
++                .Select((d, s) => new { d.OrderId, d.Priority, d.Remaining, d.Required, Available = s == null ? 0 : s.Units })
++                .GroupBy(d => new { d.OrderId, d.Priority, d.Remaining })
++                .Where(g => g.Sum(d => d.Required) == g.Key.Remaining && g.All(d => d.Required <= d.Available))
++                .Select(g => new PickListEntry(g.Key.OrderId, g.Key.Priority));
+         });
+     }
+ 
+@@ -67,7 +76,7 @@ public sealed class FulfillmentQueries : QueryModel
+     /// <summary>Canonical query shared by native and composed registrations.</summary>
+     public RelationQuery<string, ReservationAvailability[]> ReservationAvailability { get; }
+ 
+-    public RelationQuery<string, PickListLine[]> PickListLines { get; }
++    public RelationQuery<string, PickListEntry[]> EligiblePicks { get; }
+ 
+     static RelationQueryExpressionBoundNode<FilterQueryNode, Order> OrdersById(RelationQueryExpressionAuthoring query,
+         RelationQueryExpressionParameter<string> orderId, FulfillmentDomain domain) =>
+diff --git a/src/Fulfillment.Application/PickList.cs b/src/Fulfillment.Application/PickList.cs
+index 40bf864..e0a754e 100644
+--- a/src/Fulfillment.Application/PickList.cs
++++ b/src/Fulfillment.Application/PickList.cs
+@@ -4,18 +4,12 @@ public sealed record PickingAssignment(string OrderId, string Location, int Prio
+ public sealed record PickingLine(string Id, string OrderId, string Sku, int Quantity);
+ public sealed record PickingStock(string Location, string Sku, int Units);
+ 
+-public sealed record PickListLine(string OrderId, int Priority, int Remaining, string Sku, int Quantity, int Units);
+ public sealed record PickListEntry(string OrderId, int Priority);
+ 
+ public static class PickList
+ {
+-    public static PickListEntry[] FirstPage(IEnumerable<PickListLine> lines) =>
+-        lines.GroupBy(line => line.OrderId, StringComparer.Ordinal)
+-            .Where(order => order.Sum(line => (long)line.Quantity) == order.First().Remaining &&
+-                order.GroupBy(line => line.Sku, StringComparer.Ordinal)
+-                    .All(sku => sku.Sum(line => (long)line.Quantity) <= sku.First().Units))
+-            .Select(order => new PickListEntry(order.Key, order.First().Priority))
+-            .OrderByDescending(order => order.Priority)
++    public static PickListEntry[] FirstPage(IEnumerable<PickListEntry> eligible) =>
++        eligible.OrderByDescending(order => order.Priority)
+             .ThenBy(order => order.OrderId, StringComparer.Ordinal)
+             .Take(50)
+             .ToArray();
+diff --git a/tests/Fulfillment.Tests/Program.cs b/tests/Fulfillment.Tests/Program.cs
+index b45a3fd..4662bbe 100644
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Authoring;
+ using Cohesive.Simulation;
+ using Cohesive.Simulation.Generation;
+ using Cohesive.Transitions.Assurance;
+@@ -11,7 +12,11 @@ static void Check(bool condition, string message)
+         throw new InvalidOperationException(message);
+ }
+ 
+-var ready = PickList.FirstPage([
++// Each submitted ticket supplies its own stock snapshot. Reuse the production
++// relation over those independent snapshots before the original page assertion.
++var query = new FulfillmentQueries(new FulfillmentDomain()).EligiblePicks;
++var clr = new ClrAuthoringContext();
++PickListLine[] tickets = [
+     new("split", 5, 3, "A", 1, 2),
+     new("split", 5, 3, "A", 1, 2),
+     new("split", 5, 3, "a", 1, 1),
+@@ -22,7 +27,19 @@ var ready = PickList.FirstPage([
+     new("short-ticket", 9, 2, "A", 1, 2),
+     new("overflow", 9, int.MaxValue, "A", int.MaxValue, int.MaxValue),
+     new("overflow", 9, int.MaxValue, "A", 1, int.MaxValue)
+-]);
++];
++var ready = PickList.FirstPage(tickets.GroupBy(t => t.OrderId).SelectMany(ticket =>
++{
++    var header = ticket.First();
++    var order = new Order(header.OrderId, "local", OrderStatus.Packed, Remaining: header.Remaining);
++    var assignment = new PickingAssignment(order.Id, "A", header.Priority);
++    var lines = ticket.Select((t, i) => new PickingLine($"line-{i}", order.Id, t.Sku, t.Quantity));
++    var stock = ticket.Select(t => new PickingStock("A", t.Sku, t.Units)).Distinct();
++    return query.EvaluateInMemory("A", s => s.Bind(new[] { order })
++        .Bind(clr.Shape<PickingAssignment>(), [assignment], a => a.OrderId)
++        .Bind(lines)
++        .BindRows(clr.Shape<PickingStock>(), stock, r => new { r.Location, r.Sku }), 20);
++}));
+ Check(ready.SequenceEqual([new("split", 5), new("same-stock", 2)]), "Ticket and stock checks failed.");
+ 
+ var transitions = new FulfillmentDomain().OrderTransitions;
+@@ -45,3 +62,5 @@ var result = inputs.CheckProperty(seed: 42, property: input =>
+ }, options: new(requiredPassedCases: 32));
+ Check(result.Status == PropertyCaseRunStatus.Passed, result.ToString());
+ Console.WriteLine("Offline pick-list and shipping checks passed.");
++
++sealed record PickListLine(string OrderId, int Priority, int Remaining, string Sku, int Quantity, int Units);
+diff --git a/tests/Fulfillment.Tests/Fulfillment.Tests.csproj b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+index 1a25cfe..452b857 100644
+--- a/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
++++ b/tests/Fulfillment.Tests/Fulfillment.Tests.csproj
+@@ -5,7 +5,7 @@
+   <ItemGroup>
+     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+     <ProjectReference Include="../../src/Fulfillment.Application/Fulfillment.Application.csproj" />
+-    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.1271e64a]" />
+-    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.1271e64a]" />
++    <PackageReference Include="Cohesive.Transitions.Assurance" Version="[0.1.0-eval.c59c6ab5]" />
++    <PackageReference Include="Cohesive.Simulation" Version="[0.1.0-eval.c59c6ab5]" />
+   </ItemGroup>
+ </Project>
+diff --git a/tests/Fulfillment.Tests/packages.lock.json b/tests/Fulfillment.Tests/packages.lock.json
+index 1069ed8..01db1f8 100644
+--- a/tests/Fulfillment.Tests/packages.lock.json
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -4,238 +4,238 @@
+     "net10.0": {
+       "Cohesive.Simulation": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.1271e64a, 0.1.0-eval.1271e64a]",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "0B8Q0WyyJhCWycqzQCUA+7EQA6DHPY+EaMK69Vc4EeIYXs/M69JSZHtJapwdPofM24whxRU/D2WNtidnGz+BZg==",
++        "requested": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "pUdPBljDxJ/O426nzwqt7usu0Z6GHYoqlknY9KFl2iOnkWsLbSdqDOFT2JqGuyrQxbqYOq4TmhgLghNzYrJ8nw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Transitions.Assurance": {
+         "type": "Direct",
+-        "requested": "[0.1.0-eval.1271e64a, 0.1.0-eval.1271e64a]",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "2m+mlaEqQvIpyUP2raf0XBXSfAq624HX1S7ObZr1Z6rlF3BpoaiRAspSGU2MnpvDO49wsmnu8umRaSdZdUaL8Q==",
++        "requested": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "N741tiykNlv60w7TtZ2YnVQuZM3DdbpS9F3yrl4fq40YE+V/gV2kkFBUg40mXUHK6zsR90D1/ez7TIrEZeENtQ==",
+         "dependencies": {
+-          "Cohesive.Assurance": "0.1.0-eval.1271e64a",
+-          "Cohesive.Transitions": "0.1.0-eval.1271e64a"
++          "Cohesive.Assurance": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "L80rry0ghdwI2wXN9v9iawBD6EfkrgGKfqjKZqj+Qaf7ha5k+QkEFGnYi4bPWV16sJiutL5fvrzqrUSMBA2UZw==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "KRPhTE/ySUEFWevY260r9036ByXr8gI6s5xX6UK9NANy6amjuZ+YQrhozkvtfT2e3SReSwnD3zewmf8U6IaVxQ==",
+         "dependencies": {
+           "Microsoft.Extensions.AsyncState": "10.0.0"
+         }
+       },
+       "Cohesive.Adapters.AspNet": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "Lf6iLSz5eG2f20XUReu7IXTPpYZJDxKCJ2AVj6E3qFy1oizBo74exAwynghQVEQ3rgb1MXuL6tFIE8Sq2/m/Kg==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "MlqMwuEhry0V7bkBmH00X7F7nsKZlaeL7ysrhSNLQQwtIV9khO9aqCIUKyD+etCbzaNuWWevdKOm9N8z+XBYVA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Api": "0.1.0-eval.1271e64a",
+-          "Cohesive.Api.Execution": "0.1.0-eval.1271e64a",
+-          "Cohesive.Application": "0.1.0-eval.1271e64a",
+-          "Cohesive.Host": "0.1.0-eval.1271e64a",
+-          "Cohesive.Identity": "0.1.0-eval.1271e64a",
+-          "Cohesive.Processes": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Storage": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Api": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Api.Execution": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Application": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Host": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Identity": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Processes": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Storage": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Adapters.Postgres": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "D9kHw8INRuLoS2CsabcZVFI3IoAX09hDwCtuqyRDcN7wFvC7sINm58FTcmD/yeVfQufV7w8cQVWTEIMfQVdKww==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "8LngaFPpNXwfoG+mENScJHzttllevny6miKmLzW+bxonKrZRbx0RohzSpx0zPwR27eN1fO33LNZ8/kTpBYgphg==",
+         "dependencies": {
+-          "Cohesive.Adapters.Sql": "0.1.0-eval.1271e64a",
+-          "Cohesive.Processes.Distribution": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Storage": "0.1.0-eval.1271e64a",
++          "Cohesive.Adapters.Sql": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Processes.Distribution": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Storage": "0.1.0-eval.c59c6ab5",
+           "Npgsql": "10.0.3"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "BYRIDp4xi8xZLrdDN1RjSGshf9lAqi+ijAtoB3c61SzJnRoNskBnkxT4O4OIfFdA2bmLcjZ2Iovac5j/35eyng==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "jrVdELr6Iao+9K8jvb8civONWww7nQhIa8y++I491nVVpJGEfMhlxbsmCZoKq6V/S57fzE1B/doeEuxRTmmhoA==",
+         "dependencies": {
+-          "Cohesive.Adapters.Postgres": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations.Infra": "0.1.0-eval.1271e64a"
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations.Infra": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Services": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "g9Wll5deyz5O174yTxQNpegECn1tmjizdD4rN6/UmVI81t5ZkHCfWvjdrNdZC4zXB+Y1wV9WcE5mPYT39ggUsw==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "IpwpnbrZmc6+c4pydTC2eEvD0VpmI0V1bPhfw+/9bsaJhJIPbHq0oFropaGbVNInmlUHmLHkRIQ2EplgFSBcXA==",
+         "dependencies": {
+-          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.1271e64a",
+-          "Cohesive.Api.Execution": "0.1.0-eval.1271e64a"
++          "Cohesive.Adapters.Postgres.Infra": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Api.Execution": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Adapters.Sql": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "AJpqq3NjTvxVRdlOwi/s32HM4JuB8fAQa9mz/vhfjnZwTpOaqaOvrwueJTVqhFwCHa4aZChNBN7ORtzgzbf65g==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "vNEgr6+eZKOypyU9zdTe/lwBC6I389Grgib/rkNCjVRyeTQ7z4RkZ5MMFh5hjqfkxnC61EiG4pizvzwGTGN+pQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Analyzers": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "uUXKLiTgWJ82diXughh6gNgm+jac7CT3PonaG2NgCCujPM1P90PSuOVqJzrzROdoT6atKxXodnAhTtLVgfnC6w=="
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "mL82L0lnp+FlKeI7N3i0qs9VMvK7eAGjq0f+p3Agp7JwBHbY8oNTuVUsPB+5bWAfWRT1LJp89IUYckNlmztBIQ=="
+       },
+       "Cohesive.Api": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "l2IpNDVtatF7hjZTQeG1Zf38xK/wpZSMdzaoKyrrHFKMis9FsTs8GA7N6uUCIX7SB40mtYW60wLYYcnRVoepMw==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "SB7QC0uFr26dhMN4nJYSKTf7YhPI57ADnu88Y2r5ji0bW3EcHziW8xRahaTiAyaio+v0WieQfLozK0nB8Fj+DA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Transitions": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Api.Execution": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "P0sQyvRXUKRJJSYIZOJGTeTis864frh4PQobcraqPKyMYM2bCXdB4sf2m9mxs54cayGs9XGZ7O7N2yxfnz1qQw==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "WO/PFX9Pf5QGJyDHXfbk03EZXl4NsWKh5eiAmacTCkpEvQ1NL+4T58SAuQohB5EW0J/JfIiM5WAZqxiwsdYAqg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Api": "0.1.0-eval.1271e64a",
+-          "Cohesive.Identity": "0.1.0-eval.1271e64a",
+-          "Cohesive.Processes": "0.1.0-eval.1271e64a",
+-          "Cohesive.Storage": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Api": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Identity": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Processes": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Storage": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Application": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "TCnL/FakC4YO2dp6m2KsxOH4tt9oF2bjuYjQzu+XCrmkR9N6VhR76C7gx3XJmdTu0GDkBi9c3JYrTLbOAGCdSA==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "L9FkBguIs7WPBo8yNkLsNFg9io6GO6NUldQslbpM3A1wPusL+CD8j+ArwD40guk7CO7t+ZUmseLP47L1CwFy5g==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Api.Execution": "0.1.0-eval.1271e64a",
+-          "Cohesive.Infra": "0.1.0-eval.1271e64a",
+-          "Cohesive.Processes": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Storage": "0.1.0-eval.1271e64a",
+-          "Cohesive.Transitions": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Api.Execution": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Infra": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Processes": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Storage": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Assurance": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "SpDjhrxHrMhDAIbv2n1Ec7qcjvuk1TM+xBwEuMDX5fkNzEyoYO6LENcWpXQLa8YaSLAdXa3rzJpN+O01w6nP/w==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "YjpsbdlXg8FvZ9f4va9+mFm6MS9ctBQwm1XoJUZEQfeTYcIFZjycYI8FpiTFouHU84hGOxlLCLbajReiandpcg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Cli": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "L4eR7ZU8pQ3FcTllKAGBAF1bkrPPSwN6d/7h/meNnFQ/nURbwqu88PrW0zgEeTDScj/zChNcdrLgSJmH58R69g==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "OhkCgDJBd2OS/m1UO+GxBVSJWre3C01u5eDAeo9N5dxNApvJwevyhHBSYb0pmqdPD/u6QhGvmWiw91TIkcGidQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Configuration": "0.1.0-eval.1271e64a",
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Configuration": "0.1.0-eval.c59c6ab5",
+           "System.CommandLine": "2.0.5"
+         }
+       },
+       "Cohesive.Configuration": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "W6iuaTu3CY1na/V7tQRiCnUkWMhLjApddQoTLP4wrFf5yefFV1MvUk4K0AoFZj1lt8zFttsdS/juODIg7RDIYQ==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "oO+QYPgdt1h6uJOStVPTcn6zJM3gueR/hE7qRmK2pS7TZh5IRETJhb14ZyG8jd7FnWHnBxVp+MRnvGh+6bgCPw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Host": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "bg37DLEtZPUModuiA2yWrquRuMLs2w0ojdyfB/TtDW5JhxJe213E0OH8IE2+gisf6pG9WpJIO4PYPf82FzA3/g==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "C4LUXOAWRePDTINpy5+0M94ubQ/JXztjgLo53nsW0ylYqX77POkvXY6aTjDvb6uSyiWnHBmnkJqpzl0wSNQUmg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Api.Execution": "0.1.0-eval.1271e64a",
+-          "Cohesive.Cli": "0.1.0-eval.1271e64a",
+-          "Cohesive.Configuration": "0.1.0-eval.1271e64a",
+-          "Cohesive.Processes": "0.1.0-eval.1271e64a",
+-          "Cohesive.Storage": "0.1.0-eval.1271e64a",
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Api.Execution": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Cli": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Configuration": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Processes": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Storage": "0.1.0-eval.c59c6ab5",
+           "System.CommandLine": "2.0.5"
+         }
+       },
+       "Cohesive.Identity": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "ayYeTFCBKQ3Oy7rAgCb8hclkFROEFrwRENNsLovAchpaCnoIZgQwBXPDASmPTpr8k39wlSUWLXKvAmMYKfFYvA==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "1YvOs1t1BAj41dSUDydBN/XAPv0G3MV8UZtEdQuHdeUUcyB4vPjKhMjZmDrKOgr2FPjlbNFheiBqsHAwrBEiXQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Storage": "0.1.0-eval.1271e64a",
+-          "Cohesive.Transitions": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Storage": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "t28j8QzPCC7ls/iRAWwis640Z9bJ3mnHE0gIFkiJfdD+cyKNIA3YwIZ5BXjNUiBPM5g/vWoT7B8pYbIOKwnmIQ==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "oF6WNPhsxMrL4zweg3D/UQFPtVaHFf3OOCcvZ/mWZ8OIgHjAs0JXBqf9fI7aF6ak1sNOP0W9MCe1zpOV8Q5ziA==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Processes": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "QYoKcbH6gLZ2RYLprqkUu5FXUq32oXb+GeKER1Qa803pMHJvrOdEXN9tc5FpO9HE7teIwBn46T5JQ8Ol9ZMCXg==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "Db3QZY4vK0LLxqEudsHDdG4KQTxnON8gli5FXBv6J9qEREtjNinD+B+5KL2edY7xKgFYjKB6YLmmdmNfo5ZZXQ==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Transitions": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Processes.Distribution": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "nLhYSxEZbExNBnp1C4GglTw1tLqQYha58EhMWqb+TuBO+zUuogeOpjhM9Yf1s8PJcQSxcDVh0cO/ITWG778TvQ==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "j5VPg09TBXzI8JwsuIhzMWnXdgaUGRtHNhEQ3uWz5Ogw2DVs5+x6vijo72BK+EGshljtsl9LkbISKpMmHjsshQ==",
+         "dependencies": {
+-          "Cohesive.Processes": "0.1.0-eval.1271e64a"
++          "Cohesive.Processes": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Relations": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "NsT/oCcb2+lMyUjXpuCGzHZ2G2hLITWmJoCjiNecwjeB4P8U2J6Wi3DhO9wsf1swVZh7fFmN1jAbh39i+ZIzOw==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "xsLy2UdwDcdIkD/5lRyBJTP7IAPELUfNQFUV8HVuGB4Lb/XvMRUPLfigzIEui3I6KVTs0P7ObqKNiOWyltycag==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Relations.Infra": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "6GqH7gx/Csuxtmhaw0vlZjrfkaNO8L8TR7BeTmssLoURSKZoRmmVE0kRM1hI7jnY/X2F5a/NK6wVvZbZue5bkw==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "1PZsGO7mnsFdSZjgn77XwO5BezR6RNpNb9rQKhKpCvgewvYE+sObwIVOxBYV2zfAobLXDEMpSVhY086i3m7sEA==",
+         "dependencies": {
+-          "Cohesive.Infra": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a"
++          "Cohesive.Infra": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Storage": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "btWZBL///IISgwdpu0pvcMCJw3379ctl4SntKZcTO3txgEevS0lM1UOlsYPJUm1vfCK81zwp/cu8S5DxghDE9g==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "CdPSpe1ZPwcenlv55WfwWrI6IiAlXV1OzxOI0MuBw/9aJw6fg2gd47Pn2+Hti191Apbf39bho9n0cAvMKKg/pw==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Processes": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a",
+-          "Cohesive.Transitions": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Processes": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Transitions": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Cohesive.Transitions": {
+         "type": "Transitive",
+-        "resolved": "0.1.0-eval.1271e64a",
+-        "contentHash": "MRm3/PHWXbCiAzpnMUGb3r0J6lVlkm5AclLfnX1iKI8+ierMEusbnMyL2QFrvcDVP2/y9A6ue4t7K2ukJE7AkA==",
++        "resolved": "0.1.0-eval.c59c6ab5",
++        "contentHash": "lYr4srW9pPX1KoE/biCNREmAVeH3zqzz8qRe0mFSIOkHHUIKrMt3ckeKg9ra23sHv1HMhqTB1gjfhG2/ELNsfg==",
+         "dependencies": {
+-          "Cohesive": "0.1.0-eval.1271e64a",
+-          "Cohesive.Relations": "0.1.0-eval.1271e64a"
++          "Cohesive": "0.1.0-eval.c59c6ab5",
++          "Cohesive.Relations": "0.1.0-eval.c59c6ab5"
+         }
+       },
+       "Microsoft.Extensions.AsyncState": {
+@@ -264,9 +264,9 @@
+       "fulfillment.application": {
+         "type": "Project",
+         "dependencies": {
+-          "Cohesive.Adapters.AspNet": "[0.1.0-eval.1271e64a, 0.1.0-eval.1271e64a]",
+-          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.1271e64a, 0.1.0-eval.1271e64a]",
+-          "Cohesive.Analyzers": "[0.1.0-eval.1271e64a, 0.1.0-eval.1271e64a]",
++          "Cohesive.Adapters.AspNet": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
++          "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
++          "Cohesive.Analyzers": "[0.1.0-eval.c59c6ab5, 0.1.0-eval.c59c6ab5]",
+           "Npgsql": "[10.0.3, 10.0.3]"
+         }
+       }

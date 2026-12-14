@@ -1,0 +1,96 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,4 +40,10 @@
+     var version = "";
+     await using (var c = await db.OpenConnectionAsync()) version = c.PostgreSqlVersion.ToString();
++
++    if (args.Length == 5)
++    {
++        await Crossover.Run(db, count, rounds, version);
++        return;
++    }
+
+     static void Check<T>(T value, T expected, string name)
+--- /dev/null
++++ b/Crossover.cs
+@@ -0,0 +1,80 @@
++using System.Diagnostics;
++using System.Reflection;
++using System.Runtime.Loader;
++using System.Security.Cryptography;
++using System.Text.Json;
++using Npgsql;
++
++// Keep SDK state isolated while sharing one provider, connection and prepared plan cache.
++sealed class ReaderContext(string folder) : AssemblyLoadContext
++{
++    protected override Assembly? Load(AssemblyName name)
++        => name.Name!.StartsWith("Cohesive", StringComparison.Ordinal)
++            ? LoadFromAssemblyPath(Path.Combine(folder, name.Name + ".dll"))
++            : null;
++}
++
++static class Crossover
++{
++    public static (Func<int, Task>, Action<Task, int>) Bind(NpgsqlDataSource db, bool sdk)
++    {
++        var reader = new Reads(db);
++        return (cursor => reader.Page(sdk, cursor), Check);
++    }
++
++    static void Check(Task task, int cursor)
++    {
++        var page = ((Task<Header[]>)task).GetAwaiter().GetResult();
++        if (page.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
++        for (int j = 0; j < page.Length; j++)
++        {
++            int expected = cursor + j + 1;
++            if (page[j] != new Header($"o{expected}", "local", expected))
++                throw new InvalidDataException("Page values");
++        }
++    }
++
++    public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
++    {
++        string[] names = ["copy", "reuse", "direct", "csharp"];
++        int[] cursors = [512, 1021, 1024, 0];
++        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
++        var adapters = new Dictionary<string, string>();
++        foreach (var name in names[..^1])
++        {
++            var folder = Path.Combine(AppContext.BaseDirectory, name);
++            var context = new ReaderContext(folder);
++            var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
++            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
++            readers.Add(bind(db, true));
++            var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
++            adapters[name] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
++        }
++        readers.Add(Bind(db, false));
++
++        var observations = new List<object>();
++        for (int round = -8; round < rounds * 3; round++)
++        {
++            var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
++            for (int i = 0; i < times[0].Length; i++)
++            {
++                int cursor = cursors[i % cursors.Length];
++                for (int position = 0; position < names.Length; position++)
++                {
++                    // Every reader occupies each position equally often at each cursor.
++                    int index = (position + i + i / cursors.Length + round + 8) % names.Length;
++                    var reader = readers[index];
++                    long start = Stopwatch.GetTimestamp();
++                    var task = reader.Call(cursor);
++                    await task;
++                    times[index][i] = Stopwatch.GetTimestamp() - start;
++                    reader.Check(task, cursor);
++                }
++            }
++            if (round >= 0)
++                for (int i = 0; i < names.Length; i++)
++                    observations.Add(new { round, arm = names[i], ticks = times[i] });
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new { version, frequency = Stopwatch.Frequency, count, rounds, cursors, adapters, observations }));
++    }
++}
