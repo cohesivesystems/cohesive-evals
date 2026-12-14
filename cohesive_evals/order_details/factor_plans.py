@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.fixture import (
+    BIN,
     COUNTS,
     application,
     check,
@@ -35,7 +36,7 @@ def replay(root, out):
         with TemporaryDirectory(dir=root) as scratch:
             seed = Path(scratch) / "seed.json"
             dump(seed, data)
-            binaries = folder / "src/Fulfillment.Application/bin/Release/net10.0"
+            binaries = folder / BIN
             if (
                 sha(seed) != host["seed"]
                 or {p.name: sha(p) for p in binaries.glob("*.dll")} != host["binaries"]

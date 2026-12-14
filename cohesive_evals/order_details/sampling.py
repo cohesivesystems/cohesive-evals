@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import ADAPTER, KEYS, LABELS, ROUNDS
 from cohesive_evals.order_details.fixture import (
+    BIN,
     COUNTS,
     application,
     check,
@@ -84,7 +85,7 @@ def opened(
 ):
     """Start one disposable indexed fixture and verify both the layout and result contract."""
     folder = root / "conditions" / label
-    binaries = folder / "src/Fulfillment.Application/bin/Release/net10.0"
+    binaries = folder / BIN
     seed = directory / "seed.json"
     data, expected = fixture(COUNTS)
     dump(seed, data)

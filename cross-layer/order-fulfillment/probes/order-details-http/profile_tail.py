@@ -11,7 +11,6 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.load import (
     Load,
-    build_profile,
     concurrent,
     concurrent_summary,
     expected_hosts,
@@ -41,6 +40,8 @@ def probe_hashes():
 
 def profile(work, sdk):
     """Run the same ordered schedule for both defaults and a minimum-worker control."""
+    from prepare import build_profile
+
     work.mkdir()
     hosts = build_profile(
         work,

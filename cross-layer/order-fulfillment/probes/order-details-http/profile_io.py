@@ -14,7 +14,6 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY
 from cohesive_evals.order_details.load import (
     Load,
-    build_profile,
     bursts,
     concurrent,
     concurrent_summary,
@@ -78,6 +77,8 @@ def probes():
 
 def prepare_hosts(work, sdk):
     """Use identical DLLs for the SDK and both socket controls."""
+    from prepare import build_profile
+
     work.mkdir()
     hosts = build_profile(
         work,

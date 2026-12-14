@@ -2,14 +2,17 @@
 
 import shutil
 from collections import defaultdict
-from pathlib import Path
 from statistics import mean
+from typing import NamedTuple
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY
+from cohesive_evals.order_details.experiments import (
+    ADAPTER,
+    Comparison,
+    concurrent_studies,
+)
 from cohesive_evals.order_details.load import (
     Load,
-    build_profile,
     bursts,
     concurrent,
     concurrent_summary,
@@ -18,31 +21,27 @@ from cohesive_evals.order_details.load import (
     sensitivity,
 )
 
-HERE = (
-    Path(__file__).resolve().parents[2]
-    / "cross-layer/order-fulfillment/probes/order-details-http"
-)
-SOURCE = HERE / "burst"
-TAIL = HERE / "tail"
-BASELINE = HERE / "io/serial"
-CLIENT = HERE / "allocation/Client"
-(ROUTE_PROFILE,) = REGISTRY["parallel"].concurrent
+ROUTE_PROFILE = concurrent_studies(Comparison.ROUTING)["profile"]
 LABELS = ROUTE_PROFILE.labels
 PROFILE = ROUTE_PROFILE.load
 
 
-def provenance(root, hosts):
+def provenance(app, root, hosts):
     """Identify the SDK export, timing changes and binaries used by the hosts."""
     files = [
-        TAIL / name
+        app / "tail" / name
         for name in ("TailTiming.cs.in", "program.patch", "sdk.patch", "control.patch")
     ]
     files.extend(
-        (SOURCE / "pulse.patch", SOURCE / "client.patch", CLIENT / "Program.cs")
+        (
+            app / "burst/pulse.patch",
+            app / ROUTE_PROFILE.client_patch,
+            app / "allocation/Client/Program.cs",
+        )
     )
     return {
         "sdk": read_json(root / "sdk.json"),
-        "probes": {str(p.relative_to(HERE)): sha(p) for p in files},
+        "probes": {str(p.relative_to(app)): sha(p) for p in files},
         "binaries": {label: host["binaries"] for label, host in hosts.items()},
     }
 
@@ -90,6 +89,72 @@ def overlap(start, end, spans):
     )
 
 
+class Stage(NamedTuple):
+    """Decode the original client array once in TailTiming header order."""
+
+    entry: int
+    setup: int
+    dispatch: int
+    reader: int
+    rows: int
+    finish: int
+    pending: int
+    workers: int
+    switched: int
+    synchronous: int
+    server_gc: int
+    worker_delay: int
+    client_gc: int
+    start: int
+
+    @property
+    def reader_start(self):
+        """Return the start of the asynchronous wait relative to batch start."""
+        return self.start + self.entry + self.setup + self.dispatch
+
+    @property
+    def reader_end(self):
+        """Return the resumption timestamp relative to batch start."""
+        return self.reader_start + self.reader
+
+
+def decode(row):
+    """Reject incomplete or negative timings except the signed worker handoff."""
+    try:
+        stage = Stage(**row) if isinstance(row, dict) else Stage(*row)
+    except TypeError as error:
+        raise ValueError("Invalid burst fields") from error
+    # An outstanding work item reports the negative elapsed time since enqueue.
+    if (
+        any(type(v) is not int for v in stage)
+        or min(stage._replace(worker_delay=0)) < 0
+    ):
+        raise ValueError("Invalid HTTP timeline")
+    return stage
+
+
+class Observation(NamedTuple):
+    """Relate a timed request to the independent PostgreSQL probe intervals."""
+
+    total: int
+    stage: Stage
+    active: bool
+    both_idle: bool
+    shifted: bool
+    shared: int
+
+    @property
+    def delivery(self):
+        """Return the request duration left after server processing."""
+        return (
+            self.stage.start
+            + self.total
+            - self.stage.reader_end
+            - self.stage.rows
+            - self.stage.finish
+        )
+
+
 def observations(batch, frequency):
     """Select durations using client timestamps and untangle each server stage."""
     active, idle = intervals(batch, frequency)
@@ -100,67 +165,60 @@ def observations(batch, frequency):
         for offset in (shift, shift - batch["elapsed"])
     ]
     for total, row in zip(batch["ticks"], batch["stages"], strict=True):
-        if (
-            len(row) != 14
-            or min(row[:11]) < 0
-            or min(row[12:]) < 0
-            or sum(row[:6]) > total
-        ):
-            raise ValueError("Invalid HTTP timeline")
-        start = row[13]
-        end = start + total
-        if end > batch["elapsed"]:
+        stage = decode(row)
+        if stage.start + total > batch["elapsed"]:
             raise ValueError("Request outside batch")
-        begin = start + sum(row[:3])
-        finish = begin + row[3]
+        begin, finish = stage.reader_start, stage.reader_end
         # A circular half-batch shift retains the length of the reader wait and
         # both simultaneous probe delays while breaking their time alignment.
         shared = overlap(begin, finish, idle)
-        yield (
-            total,
-            start,
-            *row[:6],
-            total - sum(row[:6]),
-            row[10],
-            row[12],
-            overlap(begin, finish, active) * 1000 >= frequency,
-            shared * 1000 >= frequency,
-            overlap(begin, finish, shifted) * 1000 >= frequency,
-            shared,
+        point = Observation(
+            total=total,
+            stage=stage,
+            active=overlap(begin, finish, active) * 1000 >= frequency,
+            both_idle=shared * 1000 >= frequency,
+            shifted=overlap(begin, finish, shifted) * 1000 >= frequency,
+            shared=shared,
         )
+        if point.delivery < 0:
+            raise ValueError("Invalid HTTP timeline")
+        yield point
 
 
 def describe(samples, frequency):
     """Summarize additive component means and count overlapping independent signals."""
     if not samples:
         return {"count": 0}
-    columns = list(zip(*samples, strict=True))
-    names = (
-        "total",
-        "entry",
-        "setup",
-        "dispatch",
-        "reader",
-        "rows",
-        "finish",
-        "delivery",
-    )
-    durations = [columns[0], *columns[2:9]]
+
+    def micros(values):
+        """Convert mean stopwatch ticks to microseconds."""
+        return mean(values) * 1e6 / frequency
+
+    rows = [point.stage for point in samples]
     return {
         "count": len(samples),
         "meanUs": {
-            name: mean(values) * 1e6 / frequency
-            for name, values in zip(names, durations, strict=True)
+            "total": micros(p.total for p in samples),
+            "entry": micros(s.entry for s in rows),
+            "setup": micros(s.setup for s in rows),
+            "dispatch": micros(s.dispatch for s in rows),
+            "reader": micros(s.reader for s in rows),
+            "rows": micros(s.rows for s in rows),
+            "finish": micros(s.finish for s in rows),
+            "delivery": micros(p.delivery for p in samples),
         },
-        "serverGcMs": mean(columns[9]) / 10000,
-        "clientGcMs": mean(columns[10]) / 10000,
-        "serverGcOver1ms": sum(v >= 10000 for v in columns[9]),
-        "clientGcOver1ms": sum(v >= 10000 for v in columns[10]),
-        "active": sum(columns[11]),
-        "bothIdle": sum(columns[12]),
-        "shifted": sum(columns[13]),
-        "meanSharedUs": mean(columns[14]) * 1e6 / frequency,
-        "sharedWithoutGc": sum(r[12] and not r[9] and not r[10] for r in samples),
+        "serverGcMs": mean(s.server_gc for s in rows) / 10000,
+        "clientGcMs": mean(s.client_gc for s in rows) / 10000,
+        "serverGcOver1ms": sum(s.server_gc >= 10000 for s in rows),
+        "clientGcOver1ms": sum(s.client_gc >= 10000 for s in rows),
+        "active": sum(p.active for p in samples),
+        "bothIdle": sum(p.both_idle for p in samples),
+        "shifted": sum(p.shifted for p in samples),
+        "meanSharedUs": micros(p.shared for p in samples),
+        "sharedWithoutGc": sum(
+            p.both_idle and not p.stage.server_gc and not p.stage.client_gc
+            for p in samples
+        ),
     }
 
 
@@ -168,13 +226,13 @@ def clusters(events):
     """Count groups of overlapping long requests within a single batch."""
     last = -1
     groups = []
-    for point in sorted(events, key=lambda row: row[1]):
-        total, start = point[:2]
+    for point in sorted(events, key=lambda row: row.stage.start):
+        start = point.stage.start
         if start >= last:
             groups.append({"requests": 0, "bothIdle": 0})
         groups[-1]["requests"] += 1
-        groups[-1]["bothIdle"] += int(point[12])
-        last = max(last, start + total)
+        groups[-1]["bothIdle"] += int(point.both_idle)
+        last = max(last, start + point.total)
     return groups
 
 
@@ -193,9 +251,9 @@ def stages(trials, cutoffs):
             name = batch["label"]
             slow = []
             for point in observations(batch, frequency):
-                if point[0] * 1e6 / frequency >= cutoffs[name]:
+                if point.total * 1e6 / frequency >= cutoffs[name]:
                     tail[name].append(point)
-                if point[0] * 100 > frequency:
+                if point.total * 100 > frequency:
                     slow.append(point)
             bursts[name].extend(slow)
             per_trial[trial][name].append(clusters(slow))
@@ -261,7 +319,7 @@ def reports(folder, hosts, load):
     }
 
 
-def bench(work, prepared):
+def bench(app, work, prepared):
     """Compare two admission limits with unrestricted leases at the published revision."""
     hosts = session_hosts(prepared / "results")
     # The fixture selects the policy from the launcher-provided host label.
@@ -271,29 +329,28 @@ def bench(work, prepared):
     for name, load in SCHEDULES.items():
         destination = work / name
         destination.mkdir()
-        concurrent(prepared, destination, hosts, CLIENT, load)
+        concurrent(prepared, destination, hosts, app / "allocation/Client", load)
         folder = destination / "concurrent"
         for report, value in reports(folder, hosts, load).items():
             dump(folder / f"{report}.json", value)
 
 
-def build_probes(root, sdk):
-    """Prepare the instrumented hosts with the original bounded control."""
-    root.mkdir()
-    return build_profile(
-        root, sdk, TAIL, "parallel", BASELINE, LABELS, pool_patch=SOURCE / "pulse.patch"
-    )
-
-
-def profile(work, sdk):
+def profile(app, work, build_probes):
     """Build the previous SDK with timing headers, independent probes and an admission control."""
     root = work / "probe"
-    hosts = build_probes(root, sdk)
+    hosts = build_probes(root)
     destination = work / "profile"
     destination.mkdir()
-    concurrent(root, destination, hosts, CLIENT, PROFILE, patch=SOURCE / "client.patch")
+    concurrent(
+        root,
+        destination,
+        hosts,
+        app / "allocation/Client",
+        PROFILE,
+        patch=app / ROUTE_PROFILE.client_patch,
+    )
     folder = destination / "concurrent"
-    dump(folder / "inputs.json", provenance(root, hosts))
+    dump(folder / "inputs.json", provenance(app, root, hosts))
     for key, value in signal_reports(folder, hosts).items():
         dump(folder / f"{key}.json", value)
 
@@ -307,10 +364,10 @@ def signal_reports(folder, hosts):
     }
 
 
-def diagnostic_hosts(folder):
+def diagnostic_hosts(app, folder):
     """Check the instrumented builds against the pinned SDK and probe sources."""
     inputs = read_json(folder / "inputs.json")
-    baseline = expected_hosts(BASELINE, "parallel")
+    baseline = expected_hosts(app / "io/serial", "parallel")
     bins = inputs["binaries"]
     if (
         tuple(bins) != LABELS
@@ -324,15 +381,15 @@ def diagnostic_hosts(folder):
         if files["Npgsql.dll"] != original["binaries"]["Npgsql.dll"]:
             raise ValueError("Changed driver")
         hosts[label] = {**original, "binaries": files}
-    if inputs != provenance(BASELINE, hosts):
+    if inputs != provenance(app, app / "io/serial", hosts):
         raise ValueError("Changed timing inputs")
     return hosts
 
 
-def verify(root):
+def verify(app, root):
     """Validate the pinned diagnostic controls and replay every session comparison."""
     folder = root / "profile"
-    hosts = diagnostic_hosts(folder)
+    hosts = diagnostic_hosts(app, folder)
     for key, value in signal_reports(folder, hosts).items():
         if read_json(folder / f"{key}.json") != value:
             raise ValueError("Stale diagnostic timings")

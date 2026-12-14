@@ -11,7 +11,7 @@ from math import ceil
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import BUILD, LEVELS, REGISTRY, Load
+from cohesive_evals.order_details.experiments import BUILD, LEVELS, Load
 from cohesive_evals.order_details.fixture import COUNTS, fixture
 from cohesive_evals.order_details.placement import HOST
 from cohesive_evals.order_details.prepared import report
@@ -55,51 +55,6 @@ def expected_hosts(results, experiment="allocation"):
     ) != read_json(results / "summary.json"):
         raise ValueError("Expected verified serial comparison")
     return read_json(results / "first/prepared.json")["hosts"]
-
-
-def build_profile(work, sdk, source_dir, study, baseline, labels, *, pool_patch=None):
-    """Add measurement points in clean exports and clone one SDK host for a matched control."""
-    import prepare
-
-    tail = prepare.HERE / "tail"
-
-    source = prepare.build_inputs(work, sdk, study)
-    prepare.stage_files(work, REGISTRY[study].build)
-    adapter = source / "src/adapters/Cohesive.Adapters.Postgres"
-    run("git", "apply", tail / "sdk.patch", cwd=adapter)
-    shutil.copy2(source_dir / "TailTiming.cs.in", adapter / "TailTiming.cs")
-    hosts = expected_hosts(baseline, study)
-    control, original, variant = labels
-    for label in (control, original):
-        prepare.build_service(work, study, label, source)
-        service = work / "conditions" / label
-        project = service / prepare.PROJECT
-        run("git", "apply", source_dir / "program.patch", cwd=project.parent)
-        if pool_patch:
-            run("git", "apply", pool_patch, cwd=project.parent)
-        if label == control:
-            run("git", "apply", tail / "control.patch", cwd=project.parent)
-            shutil.copy2(
-                source_dir / "TailTiming.cs.in", project.parent / "TailTiming.cs"
-            )
-        run(
-            "dotnet",
-            "build",
-            project,
-            "--no-restore",
-            *prepare.BUILD,
-            cwd=service,
-            timeout=300,
-        )
-        hosts[label]["binaries"] = {
-            f.name: sha(f) for f in sorted((service / prepare.BIN).glob("*.dll"))
-        }
-    conditions = work / "conditions"
-    shutil.copytree(conditions / original, conditions / variant)
-    return {
-        **{label: hosts[label] for label in (control, original)},
-        variant: hosts[original],
-    }
 
 
 def percentile(values):

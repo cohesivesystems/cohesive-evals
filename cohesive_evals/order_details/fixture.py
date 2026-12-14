@@ -7,6 +7,7 @@ import subprocess
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from cohesive_evals.evidence import read_json
 from cohesive_evals.order_details.experiments import LABELS, REGISTRY
@@ -14,6 +15,9 @@ from cohesive_evals.order_details.placement import HOST, local_env
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
+PROJECT = Path("src/Fulfillment.Application/Fulfillment.Application.csproj")
+BIN = PROJECT.parent / "bin/Release/net10.0"
+APP = PROJECT.with_suffix(".dll").name
 AUTO_PREPARE_MIN_USAGES = 12
 COUNTS = {
     "empty": 0,
@@ -151,10 +155,7 @@ def application(
 ):
     """Use the application's seeder, then serve its unchanged endpoints on loopback."""
     output.mkdir()
-    dll = (
-        folder
-        / "src/Fulfillment.Application/bin/Release/net10.0/Fulfillment.Application.dll"
-    )
+    dll = folder / BIN / APP
     # Timed, guarded and allocation hosts sit two levels under the scratch root.
     with database(
         output, engine, folder.parents[1], pool_size=pool_size, native=native

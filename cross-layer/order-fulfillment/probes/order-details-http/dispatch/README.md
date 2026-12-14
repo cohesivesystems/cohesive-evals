@@ -77,7 +77,7 @@ This follows the [Linux routing comparison](../linux/README.md) on the same Mac 
 
 Each comparison uses three fresh trials of 12 rotated rounds, each with 8,192 requests per reader. Conventional C# pools connections. Both SDK hosts use unrestricted parallel leases with the same DLLs. Only the application entry assembly changes from the serial export. All three hosts have separate databases. The harness checks HTTP status and exact body bytes, SQL execution deltas across stable PostgreSQL backend PIDs, lease call counts, runtime routing and Kestrel configuration.
 
-The archived [client](archive/client.patch) records the start of each request and the first write to the HTTP/1.1 plaintext stream. Each request must issue exactly one write. The [server tap](archive/Ingress.cs.in) records the nonempty pipe read visible to Kestrel, completion of the socket query, middleware entry and response start. The client times the entire response. All processes share the Linux monotonic clock. The intervals include any time the corresponding thread spent descheduled.
+The archived [client](https://github.com/cohesivesystems/cohesive-evals/blob/bd8ef8e2d66e55c5732e47bc21095b4b8f590097/cross-layer/order-fulfillment/probes/order-details-http/dispatch/client.patch) records the start of each request and the first write to the HTTP/1.1 plaintext stream. Each request must issue exactly one write. The [server tap](https://github.com/cohesivesystems/cohesive-evals/blob/bd8ef8e2d66e55c5732e47bc21095b4b8f590097/cross-layer/order-fulfillment/probes/order-details-http/dispatch/Ingress.cs.in) records the nonempty pipe read visible to Kestrel, completion of the socket query, middleware entry and response start. The client times the entire response. All processes share the Linux monotonic clock. The intervals include any time the corresponding thread spent descheduled.
 
 | Interval | Interpretation |
 | --- | --- |
@@ -98,7 +98,7 @@ The GC check uses the change in server-wide pause duration from after the socket
 
 The [registry](../../../../../cohesive_evals/order_details/experiments.py) attaches each concurrent comparison to its pinned serial experiment. The [shared collector](../../../../../cohesive_evals/order_details/profiles.py) runs the route and dispatch recipes and decompresses each accepted trial once per replay.
 
-The published samples used the original array layout. Their manifests still verify the [original probe sources](archive). New collections record version 2 in the manifest. The [service](Ingress.cs.in) and [client](client.patch) exchange named JSON fields in the diagnostic header, and the client saves named timing rows. Header serialization and parsing can affect the traced workload. Compare results within a capture protocol. For the original collection code, use [bd8ef8e2](https://github.com/cohesivesystems/cohesive-evals/commit/bd8ef8e2d66e55c5732e47bc21095b4b8f590097).
+The published samples used the original array layout. Offline replay checks the two superseded files against [SHA-256 digests from the original commit](source-pins.json) and hashes the remaining sources from this checkout. New collections record version 2 in the manifest. The [service](Ingress.cs.in) and [client](client.patch) exchange named JSON fields in the diagnostic header, and the client saves named timing rows. Header serialization and parsing can affect the traced workload. Compare results within a capture protocol. For the original collection code, use [bd8ef8e2](https://github.com/cohesivesystems/cohesive-evals/commit/bd8ef8e2d66e55c5732e47bc21095b4b8f590097).
 
 The raw samples use the same index in `ticks` and `stages`. Each traced row stores request start relative to batch start, the first five intervals in the table, kernel age in ms, pending work items, server and client GC deltas in 100 ns units and synchronous write duration (−1 for pending writes). Other times use the trial's stopwatch frequency. Delivery is the remaining HTTP duration. The [verifier](../../../../../cohesive_evals/order_details/dispatch.py) checks per-worker ordering, stage nesting, operation counts, input hashes and the GC and queue controls.
 
@@ -123,3 +123,9 @@ python3.13 -B "$probe/profile_dispatch.py" "$work/dispatch" --prepared "$work/se
 ```
 
 Results are under `$work/dispatch/{profile,native,pause}/results`. Keep the reports, manifests and compressed samples separate from scratch applications, logs and connection settings.
+
+To test only the instrumented launch after preparing the serial services, run the following command. It rebuilds disposable services, checks their observed DLL hashes and named timing rows across three short trials, and verifies the original service binaries are unchanged. The test discards its temporary outputs and makes no performance comparison.
+
+```sh
+ORDER_DETAILS_PREPARED="$work/serial" python3.13 -B "$probe/order/test_prepared.py" -k test_dispatch_launches_instrumented_copy
+```

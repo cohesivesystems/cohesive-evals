@@ -221,26 +221,37 @@ class Intervention(Enum):
     NO_GC = auto()
 
 
-@dataclass(frozen=True)
+class Comparison(Enum):
+    """Select the CLI suite independently of the host intervention."""
+
+    ROUTING = "routing"
+    DISPATCH = "dispatch"
+
+
+@dataclass(frozen=True, kw_only=True)
 class ConcurrentStudy:
-    """Extend a serial fixture with explicit scheduling and replay settings."""
+    """Declare a complete load comparison on a pinned serial fixture."""
 
     name: str
+    comparison: Comparison
     labels: tuple[str, ...]
+    candidate: str
+    load: Load
+    client_patch: str | None = None
     timing: Timing = Timing.NONE
     intervention: Intervention | None = None
     extra_connections: int = 0
     extra_pairs: tuple[tuple[str, str], ...] = ()
 
-    @property
-    def load(self):
-        """Use the same balanced workload on every route, leasing the SDK hosts."""
-        return Load((32,), 8192, 12, self.labels[1:])
-
-    @property
-    def candidate(self):
-        """Choose the final reader for interventions and the unrestricted lease for routes."""
-        return self.labels[-1] if self.intervention else self.labels[1]
+    def __post_init__(self):
+        """Reject unknown readers and ambiguous schedules before collecting data."""
+        readers = set(self.labels)
+        if len(readers) != len(self.labels) or self.candidate not in readers:
+            raise ValueError("Invalid concurrent readers or candidate")
+        if not readers.issuperset(self.load.sessions) or any(
+            a == b or a not in readers or b not in readers for a, b in self.extra_pairs
+        ):
+            raise ValueError("Invalid concurrent sessions or comparisons")
 
     @property
     def traced(self):
@@ -255,6 +266,8 @@ class ConcurrentStudy:
 
 LEASED = ("conventional", "leased")
 SCHEDULED = (*LEASED, "threadpool")
+SUSTAINED = Load((32,), 8192, 12, ("leased",))
+QUEUE_LOAD = replace(SUSTAINED, sessions=("leased", "threadpool"))
 
 
 @dataclass(frozen=True)
@@ -535,18 +548,41 @@ REGISTRY = {
         ("leased", "queued"),
         ("burst/queued.patch",),
         concurrent=(
-            ConcurrentStudy("native", LEASED),
             ConcurrentStudy(
-                "profile", SCHEDULED, Timing.INGRESS, Intervention.THREAD_POOL
+                name="native",
+                comparison=Comparison.ROUTING,
+                labels=LEASED,
+                candidate="leased",
+                load=SUSTAINED,
             ),
             ConcurrentStudy(
-                "native",
-                SCHEDULED,
+                name="profile",
+                comparison=Comparison.DISPATCH,
+                labels=SCHEDULED,
+                candidate="threadpool",
+                load=QUEUE_LOAD,
+                timing=Timing.INGRESS,
+                client_patch="dispatch/client.patch",
+                intervention=Intervention.THREAD_POOL,
+            ),
+            ConcurrentStudy(
+                name="native",
+                comparison=Comparison.DISPATCH,
+                labels=SCHEDULED,
+                candidate="threadpool",
+                load=QUEUE_LOAD,
                 intervention=Intervention.THREAD_POOL,
                 extra_pairs=(("leased", "conventional"),),
             ),
             ConcurrentStudy(
-                "pause", (*LEASED, "nogc"), Timing.INGRESS, Intervention.NO_GC
+                name="pause",
+                comparison=Comparison.DISPATCH,
+                labels=(*LEASED, "nogc"),
+                candidate="nogc",
+                load=replace(SUSTAINED, sessions=("leased", "nogc")),
+                timing=Timing.INGRESS,
+                client_patch="dispatch/client.patch",
+                intervention=Intervention.NO_GC,
             ),
         ),
     ),
@@ -557,7 +593,14 @@ REGISTRY = {
         ("leased",),
         concurrent=(
             ConcurrentStudy(
-                "profile", (*LEASED, "limited"), Timing.IDLE, extra_connections=1
+                name="profile",
+                comparison=Comparison.ROUTING,
+                labels=(*LEASED, "limited"),
+                candidate="leased",
+                load=replace(SUSTAINED, sessions=("leased", "limited")),
+                timing=Timing.IDLE,
+                client_patch="burst/client.patch",
+                extra_connections=1,
             ),
         ),
     ),
@@ -630,3 +673,15 @@ REGISTRY = {
         PREPARED, replace(PARTITION_STUDY, revision=ALIGNED, baseline=COMPACT)
     ),
 }
+
+
+def concurrent_studies(comparison):
+    """Return registered studies in collection order, indexed by suite-local name."""
+    selected = {}
+    for experiment in REGISTRY.values():
+        for study in experiment.concurrent:
+            if study.comparison is comparison:
+                if study.name in selected:
+                    raise ValueError(f"Duplicate {comparison.value} study {study.name}")
+                selected[study.name] = study
+    return selected

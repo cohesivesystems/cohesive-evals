@@ -16,9 +16,12 @@ from cohesive_evals.order_details.experiments import (
 )
 from cohesive_evals.order_details.fixture import (
     BACKGROUND_ORDERS,
+    BIN,
     CHUNK_COUNT,
+    PROJECT,
     guard_limits,
 )
+from cohesive_evals.order_details.load import expected_hosts
 from cohesive_evals.runtime import capture, run
 
 HERE = Path(__file__).resolve().parent
@@ -61,10 +64,6 @@ def copy_sdk(sdk, copy):
         if (sdk / name).is_file():
             (copy / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(sdk / name, copy / name)
-
-
-PROJECT = Path("src/Fulfillment.Application/Fulfillment.Application.csproj")
-BIN = PROJECT.parent / "bin/Release/net10.0"
 
 
 def export_sdk(sdk, revision, dest):
@@ -246,6 +245,49 @@ def adapters(work, sdk, spec, *, instrument=None):
         field = "revision" if study.baseline else "version"
         data[label] = {field: version, "adapterSha256": sha(target)}
     dump(work / manifest, data)
+
+
+def build_profile(work, sdk, source_dir, study, baseline, labels, *, pool_patch=None):
+    """Add measurement points in clean exports and clone one SDK host for a matched control."""
+    tail = HERE / "tail"
+
+    source = build_inputs(work, sdk, study)
+    stage_files(work, REGISTRY[study].build)
+    adapter = source / "src/adapters/Cohesive.Adapters.Postgres"
+    run("git", "apply", tail / "sdk.patch", cwd=adapter)
+    shutil.copy2(source_dir / "TailTiming.cs.in", adapter / "TailTiming.cs")
+    hosts = expected_hosts(baseline, study)
+    control, original, variant = labels
+    for label in (control, original):
+        build_service(work, study, label, source)
+        service = work / "conditions" / label
+        project = service / PROJECT
+        run("git", "apply", source_dir / "program.patch", cwd=project.parent)
+        if pool_patch:
+            run("git", "apply", pool_patch, cwd=project.parent)
+        if label == control:
+            run("git", "apply", tail / "control.patch", cwd=project.parent)
+            shutil.copy2(
+                source_dir / "TailTiming.cs.in", project.parent / "TailTiming.cs"
+            )
+        run(
+            "dotnet",
+            "build",
+            project,
+            "--no-restore",
+            *BUILD,
+            cwd=service,
+            timeout=300,
+        )
+        hosts[label]["binaries"] = {
+            f.name: sha(f) for f in sorted((service / BIN).glob("*.dll"))
+        }
+    conditions = work / "conditions"
+    shutil.copytree(conditions / original, conditions / variant)
+    return {
+        **{label: hosts[label] for label in (control, original)},
+        variant: hosts[original],
+    }
 
 
 def prepare(work, sdk=None, experiment=None):

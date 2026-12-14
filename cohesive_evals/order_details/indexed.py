@@ -6,6 +6,7 @@ from statistics import mean
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.fixture import (
+    BIN,
     COUNTS,
     application,
     check,
@@ -51,14 +52,7 @@ def open_hosts(stack, root, directory, prepared, reference, labels):
             "layout": layout,
             "version": version,
             "trace": trace,
-            "binaries": {
-                p.name: sha(p)
-                for p in sorted(
-                    (folder / "src/Fulfillment.Application/bin/Release/net10.0").glob(
-                        "*.dll"
-                    )
-                )
-            },
+            "binaries": {p.name: sha(p) for p in sorted((folder / BIN).glob("*.dll"))},
         }
     return hosts, expected, result
 
