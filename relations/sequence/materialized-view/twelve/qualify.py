@@ -4,7 +4,6 @@ import importlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -13,7 +12,7 @@ sys.path.insert(0, str(BASE.parents[2]))
 from cohesive_evals.errors import AdapterError
 from cohesive_evals.evidence import dump, sha
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture, run
+from cohesive_evals.runtime import capture
 
 # Share the original database lifecycle and observation implementation.
 sys.path.insert(0, str(BASE))
@@ -36,28 +35,17 @@ def build(folder, arm, *, benchmark=False):
         shutil.copy(BASE / "scorer/Probe.cs", folder / "scorer")
     (folder / "references").mkdir()
     shutil.copy(HERE / f"references/{arm}.cs", folder / "references")
-    with (folder / "build.log").open("w") as log:
-        options = dict(cwd=folder, stdout=log, stderr=subprocess.STDOUT)
-        props = [f"-p:Variant={arm}", "-p:NuGetAudit=false"]
-        run("dotnet", "restore", *props, "--locked-mode", "--source", BASE / "sdk",
-            "--source", "https://api.nuget.org/v3/index.json", **options)
-        try:
-            run("dotnet", "build", "-c", "Release", "--no-restore", *props, **options)
-        except AdapterError as error:
-            raise AdapterError("build", f"See {log.name}") from error
+    pilot.build_locked(folder, arm)
 
 
 def main(output):
     """Run identical schedules and a dropped-delivery control with no model calls."""
     with verification_run(output, "twelve", pilot.VerdictError) as session, pilot.mongo(session) as (port, image):
         paths = [HERE / "Contract.cs", HERE / "qualify.py", BASE / "scorer/Probe.cs",
-                 BASE / "LoadSearch.csproj", BASE / "sdk/SHA256SUMS"]
+                 BASE / "LoadSearch.csproj", BASE / "sdk/SHA256SUMS", BASE / "qualify.py"]
         for directory, pattern in ((HERE / "references", "*.cs"), (HERE / "scorer", "*.cs"), (BASE / "locks", "*.json")):
             paths.extend(sorted(directory.glob(pattern)))
-        for line in (BASE / "sdk/SHA256SUMS").read_text().splitlines():
-            expected, package = line.split()
-            if sha(BASE / "sdk" / package) != expected:
-                raise AdapterError("configuration", package)
+        pilot.verify_packages()
         results = {}
         for arm in ("Conventional", "Cohesive"):
             folder = output / arm
@@ -68,9 +56,7 @@ def main(output):
                 session.condition = database
                 capture("docker", "exec", session.container, "createdb", "-U", "postgres", database)
                 path = folder / f"{mode}.log"
-                with path.open("w") as log:
-                    run("dotnet", "bin/Release/net10.0/LoadSearch.dll", session.port, port, database,
-                        mode, cwd=folder, stdout=log, stderr=subprocess.STDOUT)
+                pilot.run_scorer(session, port, folder, database, path, mode)
                 result = json.loads(path.read_text())
                 results[database] = result
                 dump(output / "observations.json", results)

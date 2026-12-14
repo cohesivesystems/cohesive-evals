@@ -2,6 +2,7 @@
 from hashlib import sha256
 from importlib import import_module
 from itertools import permutations
+import json
 from pathlib import Path
 import unittest
 
@@ -10,6 +11,8 @@ from cohesive_evals.evidence import read_json, sha
 
 ROOT = Path(__file__).resolve().parents[1] / "relations/sequence/materialized-view"
 CASE = ROOT / "twelve"
+CHECKS = list(import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS)
+HISTORY = read_json(CASE / "history.json")
 
 
 class TwelveInputTests(unittest.TestCase):
@@ -21,7 +24,7 @@ class TwelveInputTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         cases = report["conditions"]["cases"]
         self.assertEqual(len(cases), 6)
-        checks = "page collections shared late chain reassign move retry recovery overflow rebuild".split()
+        checks = CHECKS
         for arm in ("conventional", "cohesive"):
             self.assertEqual(cases[arm + "_reference"], {"passed": checks, "failed": None})
             for control, target in (("drop_type", "chain"), ("drop_move", "move")):
@@ -32,7 +35,7 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_sources(self):
         """Require fresh qualification after edits to the contract, references or scorer."""
-        sources = [CASE / "qualify.py", ROOT / "scorer/Probe.cs", ROOT / "LoadSearch.csproj", ROOT / "sdk/SHA256SUMS"]
+        sources = [ROOT / "qualify.py", CASE / "qualify.py", ROOT / "scorer/Probe.cs", ROOT / "LoadSearch.csproj", ROOT / "sdk/SHA256SUMS"]
         sources.append(CASE / "Contract.cs")
         for folder in ("references", "scorer"):
             sources.extend((CASE / folder).glob("*.cs"))
@@ -43,9 +46,9 @@ class TwelveInputTests(unittest.TestCase):
     def test_measurements(self):
         """Require all alternating pairs and complete observations against the qualified inputs."""
         report = read_json(CASE / "benchmark.json")["conditions"]
-        self.assertEqual(report["qualification"], sha(CASE / "qualified-original.json"))
+        self.assertIn(report["qualification"], HISTORY["qualifications"])
         self.assertEqual(report["runner"], sha(CASE / "benchmark.py"))
-        self.assertEqual(report["workload"], sha(CASE / "benchmark/Program.cs"))
+        self.assertEqual(report["workload"], HISTORY["runners"]["benchmark/Program.cs"])
         arms = ["Conventional", "Cohesive"]
         expected = [(i, arm) for i in range(6) for arm in (arms[::-1] if i % 2 else arms)]
         self.assertEqual([(r["pair"], r["arm"]) for r in report["runs"]], expected)
@@ -64,7 +67,7 @@ class TwelveInputTests(unittest.TestCase):
         results = CASE / "results"
         report = read_json(results / "results.json")
         self.assertEqual(report["package"], sha(author.PACKAGE))
-        checks = "page collections shared late chain reassign move retry recovery overflow rebuild".split()
+        checks = CHECKS
         self.assertEqual(len(report["runs"]), 4)
         for arm in author.ARMS:
             start = author.materialize(ROOT / "references" / f"{arm}.cs", 6)
@@ -87,75 +90,97 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertIsNone(verdict)
 
     def test_qualification_archive(self):
-        """Require unchanged outcomes and inputs apart from the documented scorer edits."""
-        old = read_json(CASE / "qualified-original.json")
-        batches = read_json(CASE / "qualified-batches.json")
-        scan = read_json(CASE / "qualified-scan.json")
-        new = read_json(CASE / "qualified.json")
-        probe = "scorer/Probe.cs"
-        old["conditions"]["inputs"][probe] = batches["conditions"]["inputs"][probe]
-        self.assertEqual(old, batches)
-        for path in (probe, "twelve/scorer/Program.cs"):
-            batches["conditions"]["inputs"][path] = scan["conditions"]["inputs"][path]
-        self.assertEqual(batches, scan)
-        scan["conditions"]["inputs"][probe] = new["conditions"]["inputs"][probe]
-        self.assertEqual(scan, new)
+        """Rebuild each historical digest from unchanged cases and the recorded scorer inputs."""
+        for digest, changes in HISTORY["qualifications"].items():
+            report = read_json(CASE / "qualified.json")
+            inputs = report["conditions"]["inputs"]
+            # The original runner predated the shared build helper.
+            del inputs["qualify.py"]
+            inputs["twelve/qualify.py"] = HISTORY["runners"]["qualify.py"]
+            self.assertEqual(set(changes), {"scorer/Probe.cs", "twelve/scorer/Program.cs"})
+            inputs.update(changes)
+            encoded = (json.dumps(report, indent=2) + "\n").encode()
+            self.assertEqual(sha256(encoded).hexdigest(), digest)
 
     def test_sdk_comparison(self):
-        """Check the balanced series and the example-only intervening commit."""
-        siblings = read_json(CASE / "comparison.json")["conditions"]
-        postgres = read_json(CASE / "postgres-comparison.json")["conditions"]
-        self.assertEqual(siblings["revisions"]["candidate"], postgres["revisions"]["parent"])
-        self.check_comparison(siblings, "qualified-original.json")
-        self.check_comparison(postgres, "qualified-batches.json")
-        scan = read_json(CASE / "scan-comparison.json")["conditions"]
-        # The recovery example changed after the batching run. The SDK tree stayed identical.
-        self.assertEqual(scan["revisions"]["parent"], "ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6")
-        # One ordered scan removes 26 point queries returning 512 roots.
-        scan_savings = {"rebuild": (26, 512)}
-        self.check_comparison(scan, "qualified-scan.json", scan_savings)
-        overlap = read_json(CASE / "scan-overlap.json")["conditions"]
-        self.assertEqual(scan["revisions"], overlap["revisions"])
-        self.check_comparison(overlap, "qualified-scan.json", scan_savings)
-        joins = read_json(CASE / "joins-comparison.json")["conditions"]
-        self.assertEqual(scan["revisions"]["candidate"], joins["revisions"]["parent"])
-        # Four shared SQL targets each used one SELECT and one result row per page.
-        self.check_comparison(joins, "qualified.json", {
-            "rebuild": (104, 104), "single": (4, 4), "group": (16, 16)
-        })
+        """Validate the SDK lineage, all evidence inputs and balanced measurement schedules."""
+        series = {}
+        traffic = {}
+        mongo = {}
+        for name in ("comparison", "postgres-comparison", "scan-comparison", "scan-overlap",
+                     "joins-comparison", "fresh-comparison", "fresh-repeat"):
+            with self.subTest(series=name):
+                report = read_json(CASE / f"{name}.json")["conditions"]
+                revisions = report["revisions"]
+                series[name] = revisions
+                self.assertIn(report["inputs"]["qualified.json"], HISTORY["qualifications"])
+                for path in ("compare.py", "benchmark.py", "benchmark/Program.cs"):
+                    self.assertEqual(report["inputs"][path], HISTORY["runners"][path])
+                self.check_schedule(report, ("conventional", "parent", "candidate"))
+                for run in report["runs"]:
+                    revision = revisions.get(run["arm"], "conventional")
+                    for sample in run["samples"]:
+                        for field in ("allocated", "ms", "selects", "rows", "finds", "returned"):
+                            self.assertGreater(sample[field], 0)
+                        mode = sample["mode"]
+                        # SQL plans can change across commits. The same revision in
+                        # another arm or round must still produce the same traffic.
+                        sql = sample["selects"], sample["rows"]
+                        self.assertEqual(sql, traffic.setdefault((revision, mode), sql))
+                        documents = sample["finds"], sample["returned"]
+                        self.assertEqual(documents, mongo.setdefault(mode, documents))
+        self.assertEqual(series["comparison"]["candidate"], series["postgres-comparison"]["parent"])
+        scan = series["scan-comparison"]
+        # Only the recovery example changed after the batching run.
+        self.assertEqual(scan["parent"], "ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6")
+        self.assertEqual(scan, series["scan-overlap"])
+        for name in ("joins-comparison", "fresh-comparison"):
+            self.assertEqual(scan["candidate"], series[name]["parent"])
+        self.assertEqual(series["fresh-repeat"], series["fresh-comparison"])
 
-        fresh = read_json(CASE / "fresh-comparison.json")["conditions"]
-        self.assertEqual(scan["revisions"]["candidate"], fresh["revisions"]["parent"])
-        self.check_comparison(fresh, "qualified.json")
-        repeat = read_json(CASE / "fresh-repeat.json")["conditions"]
-        self.assertEqual(fresh["revisions"], repeat["revisions"])
-        self.check_comparison(repeat, "qualified.json")
+    def test_diagnostics(self):
+        """Cross-check traced SQL counts against the original untraced workloads."""
+        for experiment in ("postgres", "joins", "fresh"):
+            timed = read_json(CASE / f"{experiment}-comparison.json")["conditions"]
+            traced = read_json(CASE / f"{experiment}-diagnostics.json")["conditions"]
+            self.assertTrue(traced["diagnostics"])
+            self.assertEqual(timed["revisions"], traced["revisions"])
+            self.check_schedule(traced, ("parent", "candidate"))
+            for path, digest in traced["inputs"].items():
+                self.assertEqual(sha(CASE / path), digest)
+            expected = {(run["arm"], sample["mode"]): (sample["selects"], sample["rows"])
+                        for run in timed["runs"] for sample in run["samples"]}
+            counts = {}
+            for run in traced["runs"]:
+                for sample in run["samples"]:
+                    key = run["arm"], sample["mode"]
+                    driver = sample["driver"]
+                    self.assertGreater(driver["calls"], 0)
+                    self.assertGreaterEqual(driver["statements"], driver["calls"])
+                    source = sample["source"]
+                    self.assertEqual((source["selects"], source["rows"]), expected[key])
+                    dependency = sample["dependency"]
+                    self.assertGreater(dependency["calls"], 0)
+                    self.assertEqual(dependency["inserted"] > 0,
+                                     sample["mode"] == "rebuild" or
+                                     (experiment == "postgres" and run["arm"] == "parent"))
+                    observed = driver, dependency["calls"], dependency["inserted"]
+                    self.assertEqual(observed, counts.setdefault(key, observed))
+                    for group in (source, dependency):
+                        self.assertGreater(group["planMs"], 0)
+                        self.assertGreater(group["execMs"], 0)
 
-    def check_comparison(self, report, qualification, savings=None):
-        """Check a series against its own qualification, schedule and source traffic."""
-        for path, digest in report["inputs"].items():
-            source = qualification if path == "qualified.json" else path
-            self.assertEqual(sha(CASE / source), digest)
-        cases = read_json(CASE / qualification)["conditions"]["cases"]
+    def check_schedule(self, report, arms):
+        """Require complete obligations, both expected failures and every arm ordering."""
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
         self.assertEqual(set(report["revisions"]), {"parent", "candidate"})
         self.assertNotEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
         for arm in report["revisions"]:
             for mode in ("reference", "drop_type", "drop_move"):
                 self.assertEqual(report["cases"][f"{arm}_{mode}"], cases[f"cohesive_{mode}"])
-        orders = permutations(("conventional", "parent", "candidate"))
-        expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
+        expected = [(i, arm) for i, order in enumerate(permutations(arms)) for arm in order]
         self.assertEqual([(r["round"], r["arm"]) for r in report["runs"]], expected)
-        traffic = {}
         for run in report["runs"]:
-            self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]],
-                             [("rebuild", 512), ("single", 1), ("group", 64)])
-            for sample in run["samples"]:
-                self.assertGreater(sample["allocated"], 0)
-                self.assertGreater(sample["ms"], 0)
-                key = (run["arm"] == "conventional", sample["mode"])
-                values = tuple(sample[k] for k in ("selects", "rows", "finds", "returned"))
-                if savings and run["arm"] == "candidate":
-                    calls_saved, rows_saved = savings.get(sample["mode"], (0, 0))
-                    selects, rows, finds, returned = values
-                    values = (selects + calls_saved, rows + rows_saved, finds, returned)
-                self.assertEqual(values, traffic.setdefault(key, values))
+            self.assertEqual([s["mode"] for s in run["samples"]], ["rebuild", "single", "group"])
+            if not report.get("diagnostics"):
+                self.assertEqual([s["roots"] for s in run["samples"]], [512, 1, 64])

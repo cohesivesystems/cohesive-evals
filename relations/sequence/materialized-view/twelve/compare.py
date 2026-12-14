@@ -29,7 +29,7 @@ def compile_sdk(folder, template, adapter):
             cwd=folder, stdout=log, stderr=subprocess.STDOUT)
 
 
-def compare(output, sdk, revision):
+def compare(output, sdk, revision, *, diagnose=False):
     """Gate all timings on matching the qualified reference and both negative controls."""
     previous = read_json(HERE / "qualified.json")["conditions"]
     for path, digest in previous["inputs"].items():
@@ -38,6 +38,8 @@ def compare(output, sdk, revision):
     head = capture("git", "rev-parse", "--verify", "--end-of-options", revision + "^{commit}", cwd=sdk)
     revisions = {"parent": capture("git", "rev-parse", head + "^", cwd=sdk), "candidate": head}
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
+    if diagnose:
+        options += ("-c", "pg_stat_statements.track_planning=on")
     with verification_run(output, "compare", pilot.VerdictError, server_args=options) as session, \
             pilot.mongo(session) as (port, image):
         def create(database):
@@ -45,7 +47,8 @@ def compare(output, sdk, revision):
             session.condition = database
             capture("docker", "exec", session.container, "createdb", "-U", "postgres", database)
 
-        build(output / "conventional", "Conventional", benchmark=True)
+        if not diagnose:
+            build(output / "conventional", "Conventional", benchmark=True)
         build(output / "workload", "Cohesive", benchmark=True)
         build(output / "scorer", "Cohesive")
         cases = {}
@@ -65,9 +68,7 @@ def compare(output, sdk, revision):
                 database = f"{arm}_{name}"
                 create(database)
                 log = grade / f"{name}.log"
-                with log.open("w") as stream:
-                    run("dotnet", "bin/Release/net10.0/LoadSearch.dll", session.port, port, database,
-                        mode, cwd=grade, stdout=stream, stderr=subprocess.STDOUT)
+                pilot.run_scorer(session, port, grade, database, log, mode)
                 result = read_json(log)
                 if result != previous["cases"]["cohesive_" + name]:
                     raise pilot.VerdictError(database, str(result))
@@ -75,18 +76,26 @@ def compare(output, sdk, revision):
                 print(database, flush=True)
 
         observations = []
-        for index, order in enumerate(permutations(("conventional", *revisions))):
+        # Instrument only the SDK pair, once in each order. Do not mix traced
+        # processes with the six uninstrumented timing rounds.
+        arms = tuple(revisions) if diagnose else ("conventional", *revisions)
+        for index, order in enumerate(permutations(arms)):
             for arm in order:
                 database = arm + str(index)
                 create(database)
-                data = sample(output / arm, session.port, port, database)
+                if diagnose:
+                    log = output / f"{database}.log"
+                    pilot.run_scorer(session, port, output / arm, database, log, "--diagnose")
+                    data = dict(samples=read_json(log))
+                else:
+                    data = sample(output / arm, session.port, port, database)
                 observations.append(dict(arm=arm, round=index, **data))
                 print(database, flush=True)
         session.report(dict(mongoImageId=image, dotnet=capture("dotnet", "--version"), revisions=revisions,
                             host=[platform.system(), platform.release(), platform.machine()], cases=cases,
                             inputs={path: sha(HERE / path) for path in
                                     ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json")},
-                            runs=observations))
+                            diagnostics=diagnose, runs=observations))
 
 
 if __name__ == "__main__":
@@ -94,5 +103,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("sdk", type=Path)
     parser.add_argument("revision")
+    parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
     args = parser.parse_args()
-    compare(args.output.resolve(), args.sdk.resolve(), args.revision)
+    compare(args.output.resolve(), args.sdk.resolve(), args.revision, diagnose=args.diagnose)

@@ -5,7 +5,22 @@ using MongoDB.Driver.Core.Events;
 using Npgsql;
 
 var connection = $"Host=127.0.0.1;Port={args[0]};Username=postgres;Password=fixture-only;Database={args[2]};Pooling=false;Enlist=false";
-await using var operators = NpgsqlDataSource.Create(connection);
+var diagnose = args is [_, _, _, "--diagnose"];
+int calls = 0, statements = 0;
+using var listener = new ActivityListener
+{
+    ShouldListenTo = source => source.Name == "Npgsql",
+    Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
+};
+var builder = new NpgsqlDataSourceBuilder(connection);
+if (diagnose)
+{
+    ActivitySource.AddActivityListener(listener);
+    builder.ConfigureTracing(t => t
+        .ConfigureCommandEnrichmentCallback((_, _) => { calls++; statements++; })
+        .ConfigureBatchEnrichmentCallback((_, batch) => { calls++; statements += batch.BatchCommands.Count; }));
+}
+await using var operators = builder.Build();
 await using var sql = await operators.OpenConnectionAsync();
 Task Exec(string text) => new NpgsqlCommand(text, sql).ExecuteNonQueryAsync();
 await Exec(Schema.Sources);
@@ -63,6 +78,7 @@ foreach (var mode in new[] { "rebuild", "single", "group" })
     }
     await Exec("truncate writes; select pg_stat_statements_reset()");
     finds = returned = 0;
+    calls = statements = 0;
     var start = GC.GetTotalAllocatedBytes(true);
     var timer = Stopwatch.StartNew();
     if (mode == "rebuild") await view.BackfillAsync();
@@ -70,15 +86,35 @@ foreach (var mode in new[] { "rebuild", "single", "group" })
     timer.Stop();
     var allocated = GC.GetTotalAllocatedBytes(true) - start;
 
+    // Snapshot before the observer issues its own SQL. One batch is one driver call.
+    var driver = new { calls, statements };
     // Count source result rows (including key scans), excluding storage and control statements.
     await using var stats = new NpgsqlCommand("""
-        select sum(calls)::bigint,sum(rows)::bigint from pg_stat_statements
-        where dbid=(select oid from pg_database where datname=current_database())
-          and replace(query,'"','') ~* '^\s*select\s.*\mfrom\s+(public\.)?(loads|stops|customers|equipment|equipment_types|carriers|shipments|tracking_events|dispatch_notes)\M'
+        with work as (
+            select calls, rows, total_plan_time, total_exec_time,
+                replace(query,'"','') ~* '^\s*select\s.*\mfrom\s+(public\.)?(loads|stops|customers|equipment|equipment_types|carriers|shipments|tracking_events|dispatch_notes)\M' as source,
+                replace(query,'"','') ~* '\minsert\s+into\s+(public\.)?cohesive_root_dependencies\M' as dependency
+            from pg_stat_statements
+            where toplevel and dbid=(select oid from pg_database where datname=current_database())
+        )
+        select sum(calls) filter (where source)::bigint, sum(rows) filter (where source)::bigint,
+            sum(total_plan_time) filter (where source), sum(total_exec_time) filter (where source),
+            sum(calls) filter (where dependency)::bigint, sum(rows) filter (where dependency)::bigint,
+            sum(total_plan_time) filter (where dependency), sum(total_exec_time) filter (where dependency)
+        from work
         """, sql);
     await using var reader = await stats.ExecuteReaderAsync();
     await reader.ReadAsync();
     long selects = reader.GetInt64(0), rows = reader.GetInt64(1);
+    if (diagnose && !warm)
+    {
+        if (driver.calls == 0 || reader.IsDBNull(4) || reader.GetDouble(2) <= 0)
+            throw new NotSupportedException("Missing driver, dependency or planning statistics.");
+        var source = new { selects, rows, planMs = reader.GetDouble(2), execMs = reader.GetDouble(3) };
+        var dependency = new { calls = reader.GetInt64(4), inserted = reader.GetInt64(5),
+            planMs = reader.GetDouble(6), execMs = reader.GetDouble(7) };
+        samples.Add(new { mode, driver, source, dependency });
+    }
     await reader.CloseAsync();
     int roots = mode switch { "rebuild" => 512, "single" => 1, _ => 64 };
     var written = (string[]) (await new NpgsqlCommand("select array_agg(root order by root) from writes", sql)
@@ -86,7 +122,7 @@ foreach (var mode in new[] { "rebuild", "single", "group" })
     if (partial != 0 || finds == 0 || rows < 9 * roots ||
         !written.SequenceEqual(Enumerable.Range(1, roots).Select(i => $"{i:D4}")))
         throw new InvalidOperationException($"Unexpected observations {mode}: {finds}, {rows}, {written.Length}");
-    if (!warm) samples.Add(new { mode, roots, ms = timer.Elapsed.TotalMilliseconds, allocated, selects, rows, finds, returned });
+    if (!warm && !diagnose) samples.Add(new { mode, roots, ms = timer.Elapsed.TotalMilliseconds, allocated, selects, rows, finds, returned });
 
     for (int i = 1; i <= 512; i++)
     {

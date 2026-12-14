@@ -116,9 +116,9 @@ The candidate beat its parent in all six rebuilds and all six single-owner refre
 
 The two SDK versions made identical source queries by count and returned the same row counts. A rebuild still issued 261 source SELECTs versus 157 for conventional C# and allocated 4.3 times as much managed memory. Both used 78 MongoDB finds.
 
-In a separate diagnostic run, we counted each Npgsql command or batch once during the call using the command and batch tracing callbacks. A rebuild went from 375 to 141 driver calls, a single-owner rename from 16 to 8 and a 64-owner rename from 55 to 23. These counts exclude transaction control and do not measure network packets. The rebuild still inserted 5,696 dependencies. For the two renames, PostgreSQL reported 12 and 768 inserted dependencies on the parent and zero on the candidate. An [SDK integration test](https://github.com/cohesivesystems/cohesive/blob/bc52d657/src/Cohesive.Tests/Storage/Conformance/PostgresRootedTablesTests.cs) separately checks inserts and deletes on rename and reassignment.
+In a separate diagnostic run ([reproduction](postgres-diagnostics.json)), we counted each Npgsql command or batch once during the call using the command and batch tracing callbacks. A rebuild went from 375 to 141 driver calls, a single-owner rename from 16 to 8 and a 64-owner rename from 55 to 23. These counts exclude transaction control and do not measure network packets. The rebuild still inserted 5,696 dependencies. For the two renames, PostgreSQL reported 12 and 768 inserted dependencies on the parent and zero on the candidate. An [SDK integration test](https://github.com/cohesivesystems/cohesive/blob/bc52d657/src/Cohesive.Tests/Storage/Conformance/PostgresRootedTablesTests.cs) separately checks inserts and deletes on rename and reassignment.
 
-The scorer now inspects each statement inside a batch with the same rules as standalone commands. Requalifying the locked packages reproduced all reference and control outcomes in both schedules. Only the observer digest changed. The original benchmark and sibling comparison use the [archived qualification](qualified-original.json) and [original observer](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/scorer/Probe.cs).
+The scorer now inspects each statement inside a batch with the same rules as standalone commands. Requalifying the locked packages reproduced all reference and control outcomes in both schedules. Only the observer digest changed. The original benchmark and sibling comparison use the [original qualification](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/twelve/qualified.json) and [original observer](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/scorer/Probe.cs).
 
 ### Root scan and allocation follow-up
 
@@ -139,7 +139,7 @@ The [first series](scan-overlap.json) overlapped the end of six-stage qualificat
 
 The combined scan removes 26 source SELECTs and 512 returned rows per rebuild. The remaining difference is three statements per nonempty page. Conventional C# reads IDs and then joins Loads with Carrier, Customer, Equipment and EquipmentType. Cohesive reads Loads and issues four separate scalar lookups. Both read four child tables per page and check for an empty final page. Batching makes the statement count an imperfect measure of network cost.
 
-For a scan that returns full rows, the scorer checks the ordered query, page limits, cursor sequence through the terminal empty scan and the owner IDs sent to Stops. Resume must start after B and fetch C, D, E and Z. Incremental checks still inspect exact root IDs and committed writes. The [previous qualification](qualified-batches.json) records the [batching scorer](https://github.com/cohesivesystems/cohesive-evals/tree/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/scorer). The locked references, fixtures and control outcomes remain unchanged.
+For a scan that returns full rows, the scorer checks the ordered query, page limits, cursor sequence through the terminal empty scan and the owner IDs sent to Stops. Resume must start after B and fetch C, D, E and Z. Incremental checks still inspect exact root IDs and committed writes. The [previous qualification](https://github.com/cohesivesystems/cohesive-evals/blob/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/qualified.json) records the [batching scorer](https://github.com/cohesivesystems/cohesive-evals/tree/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/scorer). The locked references, fixtures and control outcomes remain unchanged.
 
 ### Scalar join follow-up
 
@@ -161,7 +161,7 @@ For a scan that returns full rows, the scorer checks the ordered query, page lim
 
 Each nonempty page saves four SQL lookups. On a rebuild the candidate runs 26 sets of five source SELECTs plus one terminal scan. Conventional C# also reads the root IDs separately on each page. The joined rows now repeat the shared target columns once per Load, so the lower count of result rows does not establish a reduction in bytes. MongoDB traffic stayed at 78 finds and 83 returned documents on both SDK revisions. This fixture measures short scalar fields with extensive sharing. Wider fields or different key distributions could change the tradeoff.
 
-The observer recognizes a joined scan only when the ordered root query retains its inner limit and the outer query orders by the same key with an overflow row. Cursor, owner, rollback and resume checks remain in force. The [previous qualification](qualified-scan.json) retains the [earlier observer](https://github.com/cohesivesystems/cohesive-evals/blob/24f43c704875d3a25f75e5317917182149dfb70a/relations/sequence/materialized-view/scorer/Probe.cs). The locked references and negative controls reproduced their prior outcomes.
+The observer checks the bounded root scan inside a join independently of the outer projection, alias and overflow expression. Every scan must expose the expected cursor sequence, including the terminal empty scan. An unsupported scan shape stops qualification. The scorer checks page owners from root lookups or, for full-row scans, the Stop queries. The [previous qualification](https://github.com/cohesivesystems/cohesive-evals/blob/24f43c704875d3a25f75e5317917182149dfb70a/relations/sequence/materialized-view/twelve/qualified.json) retains the [earlier observer](https://github.com/cohesivesystems/cohesive-evals/blob/24f43c704875d3a25f75e5317917182149dfb70a/relations/sequence/materialized-view/scorer/Probe.cs). The locked references and negative controls reproduced their prior outcomes.
 
 A separate diagnostic ran parent, candidate, candidate, parent with Npgsql command and batch callbacks and PostgreSQL planning statistics enabled. Counting each batch once, a rebuild used 115 driver calls on the parent and 89 on the candidate. The difference was only one call per page because the parent already batches ready lookups. Source planning took 2.3–3.7 ms on the parent and 5.5–5.8 ms on the candidate. Across all four rebuilds, executing source SELECTs took 5.3–7.4 ms while the dependency reconciliation statement took 55–64 ms. These are server execution times, excluding client and network costs. This diagnostic suggests profiling dependency writes on fresh generations next. Results may differ with more network latency.
 
@@ -192,6 +192,8 @@ A separate [EXPLAIN ANALYZE diagnostic](dependency-insert-plan.txt) copied the 5
 
 ## Reproduce
 
+The [original timing runner and evidence](https://github.com/cohesivesystems/cohesive-evals/tree/105ff938f13ca8c66ea8d739602d4a8778d83d34/relations/sequence/materialized-view/twelve) predate the diagnostic flag. [History](history.json) stores the runner hashes and only the scorer hashes needed to reconstruct each historical qualification digest. Tests rebuild those digests from the unchanged cases and fixture inputs. They compare traffic across repetitions of each SDK revision and against independently collected diagnostic samples. The reduction in SQL calls is a measurement, not a pass criterion.
+
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
 
 For the reference measurements run `python3.13 twelve/benchmark.py /tmp/new-twelve-bench` from the same directory after qualification. Use a fresh path and macOS or GNU `/usr/bin/time` for peak RSS.
@@ -217,3 +219,21 @@ The additional driver and planning diagnostics are separate from the timed compa
 For the fresh generation comparison run
 `python3.13 twelve/compare.py /tmp/new-fresh-run /path/to/cohesive fcef247e6e2afed8cb34667eaf56c820d9a13d97`.
 Use a second fresh output directory for the repeat. The SQL diagnostics are separate from these timings.
+
+### Driver and server diagnostics
+
+Run the same comparison with `--diagnose` and a fresh directory. Both SDK revisions must pass qualification and reject both controls. This mode runs parent, candidate, candidate, parent. It omits conventional C# and reports no client timings. For example, to reproduce the scalar join investigation, run
+
+```sh
+python3.13 twelve/compare.py /tmp/trace-joins /path/to/cohesive 684ed4e0407e5be23debcfd42ede8332c2639f6b --diagnose
+```
+
+Use the PostgreSQL or fresh generation revision above to repeat the other diagnostics. The following results come from new runs of the committed diagnostic. Earlier timing observations above are retained separately.
+
+| Rebuild experiment | Driver calls, parent → candidate | Source execution, ms across both arms | Dependency execution, ms across both arms |
+| --- | ---: | ---: | ---: |
+| [Batching](postgres-diagnostics.json) | 375 → 141 | 5.6–5.8 | 48.2–55.6 |
+| [Scalar joins](joins-diagnostics.json) | 115 → 89 | 5.3–7.2 | 55.7–57.1 |
+| [Fresh generation](fresh-diagnostics.json) | 115 → 115 | 5.0–5.1 | 47.8–54.9 |
+
+In `report.json`, each sample counts an Npgsql command or batch once under `driver.calls` and counts individual statements under `driver.statements`. Both counts cover the operation only. They exclude transaction control and do not count network packets. The disposable server enables planning statistics. After each reset the runner sums top-level pg_stat_statements entries for source SELECTs and for statements inserting dependencies, including reconciliation CTEs. Each group reports planning and execution separately. Dependency `inserted` counts the outer INSERT rows, excluding deletes. The historical numbers vary with server load. The reproduced scalar join runs again spent substantially more server time writing dependencies than executing source SELECTs.

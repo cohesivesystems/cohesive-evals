@@ -116,16 +116,11 @@ async Task Change<T>(T? before, T? after, params string[] affected) where T : cl
 void CheckPages(string after, string[] ids, string reason)
 {
     Require(probe.Scans.Count > 0 && probe.Scans.All(n => n == 2), reason);
-    var pages = probe.Roots;
-    if (probe.FullRootCursors.Count > 0)
-    {
-        // A full-row scan has no second ID query. Check every cursor, including
-        // the terminal empty scan, and the actual owner IDs sent to Stops.
-        var cursors = ids.Chunk(2).Select(page => page[^1]).Prepend(after);
-        Require(probe.Roots.Count == 0 && probe.Scans.Count == probe.FullRootCursors.Count
-            && probe.FullRootCursors.SequenceEqual(cursors), reason);
-        pages = probe.Stops;
-    }
+    // Require every cursor including the terminal empty scan. When the scan
+    // returns full rows, the Stop lookup independently exposes the page IDs.
+    var cursors = ids.Chunk(2).Select(page => page[^1]).Prepend(after);
+    Require(probe.ScanCursors.SequenceEqual(cursors), reason);
+    var pages = probe.Roots.Count == 0 ? probe.Stops : probe.Roots;
     Require(pages.Count == ids.Length / 2 && pages.All(page => page.Length == 2)
         && pages.SelectMany(page => page).SequenceEqual(ids), reason);
 }

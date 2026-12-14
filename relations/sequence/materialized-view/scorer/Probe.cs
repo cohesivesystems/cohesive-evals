@@ -14,7 +14,7 @@ sealed class Probe : IDisposable
     };
     public readonly List<string[]> Roots = [], Stops = [], Facilities = [];
     public readonly List<int> Scans = [];
-    public readonly List<string> FullRootCursors = [];
+    public readonly List<string> ScanCursors = [];
     public int Writes { get; private set; }
     public bool UnfinishedPage { get; private set; }
 
@@ -26,7 +26,7 @@ sealed class Probe : IDisposable
         Roots.Clear();
         Stops.Clear();
         Scans.Clear();
-        FullRootCursors.Clear();
+        ScanCursors.Clear();
         ReverseLimits.Clear();
         Unknown.Clear();
         Facilities.Clear();
@@ -93,13 +93,16 @@ sealed class Probe : IDisposable
                 if (values.Length == 2)
                 {
                     Scans.Add(limit);
-                    // A joined scan must limit roots before any scalar lookup.
-                    const string scan = "select * from loads where id collate c > $1 order by id collate c limit $2";
-                    var joined = text.StartsWith("select r.*, ", StringComparison.Ordinal)
-                        && text.Contains($" from ({scan}) r left join ", StringComparison.Ordinal)
-                        && text.EndsWith(" order by r.id collate c limit ($2::bigint + 1)", StringComparison.Ordinal);
-                    if (values[0] is string cursor && (text == scan || joined))
-                        FullRootCursors.Add(cursor);
+                    // Observe key-only and full-row scans alike. The fixture key
+                    // is C-collated. Match the bounded root read, not outer aliases.
+                    var order = Regex.IsMatch(text, @"^select (?:\w+\.)?id\b")
+                        ? @"(?:1|(?:\w+\.)?id(?: collate c)?)" : @"(?:\w+\.)?id(?: collate c)?";
+                    if (values[0] is string cursor && Regex.IsMatch(text,
+                        @"\bfrom loads\b[^()]*?\bwhere (?:\w+\.)?id(?: collate c)?\s*>\s*\$1 " +
+                        @"order by " + order + @"(?: asc)? limit \$2(?:\s*\)|;?$)"))
+                        ScanCursors.Add(cursor);
+                    else
+                        Unknown.Add(text);
                 }
                 else if (values.Length == 3)
                     ReverseLimits.Add(limit);

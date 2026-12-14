@@ -1,0 +1,357 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "revisions": {
+      "parent": "67f325e72d4f7d510d8beb7eab20042f6b0175bb",
+      "candidate": "684ed4e0407e5be23debcfd42ede8332c2639f6b"
+    },
+    "host": [
+      "Darwin",
+      "27.2.0",
+      "arm64"
+    ],
+    "cases": {
+      "parent_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "parent_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "parent_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      },
+      "candidate_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "candidate_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "candidate_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "inputs": {
+      "compare.py": "eef8719375d19c0f6fd7ffc5e9e5b4b20794e01480f567188c9f2e9f592051d7",
+      "benchmark.py": "e4c6245b8b4dbd1c821f6ef48ecf38000a9cc876500761dd3cb0bf1d8bb83869",
+      "benchmark/Program.cs": "2598436b73985c24c61841a83f70d188f62495ac2fe17408a4e962c2a65b5603",
+      "qualified.json": "336b2f4fc5187d958ade6fe63adbba5eff020411921e9dc04107c83c91eed999"
+    },
+    "diagnostics": true,
+    "runs": [
+      {
+        "arm": "parent",
+        "round": 0,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "driver": {
+              "calls": 115,
+              "statements": 323
+            },
+            "source": {
+              "selects": 235,
+              "rows": 4712,
+              "planMs": 2.244372,
+              "execMs": 5.340958000000001
+            },
+            "dependency": {
+              "calls": 26,
+              "inserted": 5696,
+              "planMs": 3.017045,
+              "execMs": 56.95738099999999
+            }
+          },
+          {
+            "mode": "single",
+            "driver": {
+              "calls": 8,
+              "statements": 15
+            },
+            "source": {
+              "selects": 9,
+              "rows": 13,
+              "planMs": 0.08462599999999999,
+              "execMs": 0.080958
+            },
+            "dependency": {
+              "calls": 1,
+              "inserted": 0,
+              "planMs": 0.108166,
+              "execMs": 0.033416
+            }
+          },
+          {
+            "mode": "group",
+            "driver": {
+              "calls": 23,
+              "statements": 51
+            },
+            "source": {
+              "selects": 36,
+              "rows": 592,
+              "planMs": 0.39487800000000006,
+              "execMs": 0.851502
+            },
+            "dependency": {
+              "calls": 4,
+              "inserted": 0,
+              "planMs": 0.461084,
+              "execMs": 2.497707
+            }
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 0,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "driver": {
+              "calls": 89,
+              "statements": 219
+            },
+            "source": {
+              "selects": 131,
+              "rows": 4608,
+              "planMs": 5.598916,
+              "execMs": 7.175626
+            },
+            "dependency": {
+              "calls": 26,
+              "inserted": 5696,
+              "planMs": 2.900085,
+              "execMs": 57.07412599999999
+            }
+          },
+          {
+            "mode": "single",
+            "driver": {
+              "calls": 7,
+              "statements": 11
+            },
+            "source": {
+              "selects": 5,
+              "rows": 9,
+              "planMs": 0.176418,
+              "execMs": 0.069957
+            },
+            "dependency": {
+              "calls": 1,
+              "inserted": 0,
+              "planMs": 0.104875,
+              "execMs": 0.033874999999999995
+            }
+          },
+          {
+            "mode": "group",
+            "driver": {
+              "calls": 19,
+              "statements": 35
+            },
+            "source": {
+              "selects": 20,
+              "rows": 576,
+              "planMs": 0.741917,
+              "execMs": 0.852832
+            },
+            "dependency": {
+              "calls": 4,
+              "inserted": 0,
+              "planMs": 0.435541,
+              "execMs": 2.534291
+            }
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 1,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "driver": {
+              "calls": 89,
+              "statements": 219
+            },
+            "source": {
+              "selects": 131,
+              "rows": 4608,
+              "planMs": 5.432873,
+              "execMs": 7.05292
+            },
+            "dependency": {
+              "calls": 26,
+              "inserted": 5696,
+              "planMs": 2.914998,
+              "execMs": 55.751248000000004
+            }
+          },
+          {
+            "mode": "single",
+            "driver": {
+              "calls": 7,
+              "statements": 11
+            },
+            "source": {
+              "selects": 5,
+              "rows": 9,
+              "planMs": 0.173042,
+              "execMs": 0.069
+            },
+            "dependency": {
+              "calls": 1,
+              "inserted": 0,
+              "planMs": 0.100625,
+              "execMs": 0.033624999999999995
+            }
+          },
+          {
+            "mode": "group",
+            "driver": {
+              "calls": 19,
+              "statements": 35
+            },
+            "source": {
+              "selects": 20,
+              "rows": 576,
+              "planMs": 0.827917,
+              "execMs": 0.8803320000000001
+            },
+            "dependency": {
+              "calls": 4,
+              "inserted": 0,
+              "planMs": 0.426875,
+              "execMs": 2.551125
+            }
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 1,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "driver": {
+              "calls": 115,
+              "statements": 323
+            },
+            "source": {
+              "selects": 235,
+              "rows": 4712,
+              "planMs": 2.327210000000001,
+              "execMs": 5.405047
+            },
+            "dependency": {
+              "calls": 26,
+              "inserted": 5696,
+              "planMs": 2.9252080000000005,
+              "execMs": 56.32337600000001
+            }
+          },
+          {
+            "mode": "single",
+            "driver": {
+              "calls": 8,
+              "statements": 15
+            },
+            "source": {
+              "selects": 9,
+              "rows": 13,
+              "planMs": 0.08220999999999999,
+              "execMs": 0.08024799999999999
+            },
+            "dependency": {
+              "calls": 1,
+              "inserted": 0,
+              "planMs": 0.113708,
+              "execMs": 0.032417
+            }
+          },
+          {
+            "mode": "group",
+            "driver": {
+              "calls": 23,
+              "statements": 51
+            },
+            "source": {
+              "selects": 36,
+              "rows": 592,
+              "planMs": 0.310538,
+              "execMs": 0.8100400000000001
+            },
+            "dependency": {
+              "calls": 4,
+              "inserted": 0,
+              "planMs": 0.43866700000000003,
+              "execMs": 2.527541
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
