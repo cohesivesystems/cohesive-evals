@@ -10,7 +10,7 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
-The [compact child projection](#compact-child-fields-and-collection-assembly) reduced grouped rebuild allocations by 15%. The in-memory page was faster while median end-to-end rebuild time increased.
+The [compact child projection](#compact-child-fields-and-collection-assembly) reduced grouped rebuild allocations by 15%. The [latency investigation](#end-to-end-latency-investigation) found substantial warmup after the first cycle. The earlier end-to-end slowdown did not recur consistently.
 
 The [single-owner and evaluator changes](#single-owner-tracking-and-deferred-evaluator-binding) reduced grouped rebuild allocations by about 8% across two series. Rebuild timing was mixed.
 
@@ -26,6 +26,53 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## End-to-end latency investigation
+
+Why did [compact child projection](#compact-child-fields-and-collection-assembly) speed up an isolated page while two short database runs got slower? The first measured rebuild still showed substantial warmup. On later rebuilds with normal tiering, projection and DTO conversion together took about 2.4% of elapsed time. Even a 10% saving there would remove less than half a millisecond from a 177 ms rebuild.
+
+We compared parent `2236b0a0` and candidate `2b6b6696` in six fresh process pairs per setting. Each pair used separate databases on the same PostgreSQL and MongoDB servers. After one warmup cycle, each process ran six timed cycles of a 512-load rebuild, a single-owner refresh and a 64-owner refresh. Each cycle finished its document and write checks before the other process ran. First position alternated across pairs and measured cycles. Both arms used 20-root pages, two stops per load and grouped dependencies with immediate GIN maintenance.
+
+### Where rebuild time went
+
+[Instrumented SDKs](child-latency.json) with [phase timers](PageLatency.cs). Values are medians in milliseconds. The paired column takes the median of candidate minus parent within each round and cycle. Its values need not equal differences of medians or add up to the total. The 30 later observations per arm share six processes.
+
+| Tiering | Cycle | Work | Parent | Candidate | Paired change |
+|---|---|---|---:|---:|---:|
+| Default | 1 | Entire rebuild | 238.90 | 230.42 | −5.55 |
+| Default | 1 | Projection and DTO conversion | 17.11 | 16.62 | −0.78 |
+| Default | 2–6 | Entire rebuild | 177.13 | 177.43 | +5.51 |
+| Default | 2–6 | Projection and DTO conversion | 4.52 | 4.30 | −0.12 |
+| Default | 2–6 | Provider batches | 58.21 | 58.51 | +0.08 |
+| Default | 2–6 | Persistence | 87.81 | 86.30 | +3.96 |
+| Disabled | 2–6 | Entire rebuild | 179.30 | 173.18 | −3.42 |
+| Disabled | 2–6 | Projection and DTO conversion | 5.94 | 5.09 | −1.04 |
+
+The isolated page experiment disabled tiering. With that setting the candidate projected and converted faster in 27 of 30 later rebuilds, versus 17 of 30 under normal tiering. With tiering disabled the parent already spent only 5.81 ms in this phase on cycle one. A single warmup cycle makes the default runtime particularly sensitive to when sampling starts.
+
+Provider batches include driver work, materialization and waits. Persistence includes batch execution and commit. Under normal tiering the largest later paired increase was in persistence. PostgreSQL dependency inserts accounted for a paired +0.43 ms, and source SELECTs changed by −0.19 ms. These server counters overlap client phases. Root scans and lifecycle work fall under `control`. Process-wide JIT time can overlap foreground work, and GC pause time fell slightly. The timings cannot isolate a particular database wait or explain the exact cause of either earlier run.
+
+### Untouched SDK control
+
+The [control](child-control.json) repeated the default-tier schedule with only the benchmark barriers and cycle count changed. The last column compares medians within each fresh process pair.
+
+| Operation | Cycle | Parent ms | Candidate ms | Paired change ms | Faster process pairs |
+|---|---|---:|---:|---:|---:|
+| Rebuild | 1 | 218.19 | 206.54 | −17.01 | 4/6 |
+| Rebuild | 2–6 | 165.39 | 161.33 | −1.54 | 4/6 |
+| Single owner | 1 | 5.53 | 5.75 | −0.005 | 3/6 |
+| Single owner | 2–6 | 4.96 | 4.90 | −0.03 | 3/6 |
+| 64 owners | 1 | 24.99 | 23.00 | −1.87 | 4/6 |
+| 64 owners | 2–6 | 18.39 | 18.07 | −0.09 | 4/6 |
+
+The candidate won 17 of 30 later rebuilds here and 12 of 30 with timers. The 64-owner refresh also changed direction, from a paired +0.66 ms with timers to −0.09 ms without. The series ran separately on a shared host, so these differences cannot be attributed to the timers alone. Neither an end-to-end regression nor a speedup is established. Rebuild allocations fell in all 36 control comparisons, from 12.32 to 10.41 MiB at the later medians. Keep the change for memory savings and report the first measured cycle separately in future comparisons.
+
+Run from the materialized-view directory with a trusted SDK clone containing both commits. The [original probe runner](https://github.com/cohesivesystems/cohesive-evals/blob/288e9758ee6232bb919ab45955c506b9a62b1c7d/relations/sequence/materialized-view/twelve/child_latency.py) predates the control flag. The current runner supports both schedules.
+
+```sh
+python3.13 twelve/child_latency.py /tmp/child-timing "$sdk"
+python3.13 twelve/child_latency.py /tmp/child-control "$sdk" --control
+```
 
 ## Compact child fields and collection assembly
 

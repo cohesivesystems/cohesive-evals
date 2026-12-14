@@ -17,8 +17,8 @@ from cohesive_evals.runtime import capture, run
 CYCLES = 6
 
 
-def stage(output, sdk, baseline):
-    """Add equal timing boundaries to both archived SDKs and gate each verified cycle on stdin."""
+def stage(output, sdk, baseline, control):
+    """Gate verified cycles on stdin and optionally instrument both archived SDKs."""
     template = output / "template"
     build(template, "Cohesive", benchmark=True)
     if group_dependencies(template) != baseline["groupedSource"]:
@@ -31,7 +31,9 @@ def stage(output, sdk, baseline):
         Console.WriteLine("ready");
         if (Console.ReadLine() != "run") throw new InvalidOperationException("Missing cycle permission");
     }
-    Facility before ="""),
+    Facility before ="""))
+    if not control:
+        substitute(program,
                ("    var timer = Stopwatch.StartNew();", "    PageLatency.Begin(); var timer = Stopwatch.StartNew();"),
                ("    timer.Stop();", "    timer.Stop(); var timing = PageLatency.Snapshot();"),
                ("allocated, selects, rows, finds, returned", "allocated, selects, rows, finds, returned, timing, sourceMs, dependencyMs"),
@@ -43,26 +45,32 @@ def stage(output, sdk, baseline):
         source = output / (arm + "-sdk")
         source.mkdir()
         run("tar", "-xf", archive, "-C", source)
-        relations = source / "src/Cohesive.Relations"
-        shutil.copy(HERE / "PageLatency.cs", relations)
-
-        def before(anchor, phase):
-            """Mark the end of the preceding phase, requiring one unique insertion point."""
-            return anchor, f'PageLatency.End("{phase}"); ' + anchor
-
-        substitute(relations / "Authoring/RootedPage.cs",
-                   before("var admissions = await", "binding"),
-                   before("for (var i = 0; i < batch.Length; i++)", "providers"),
-                   before("if (!NeedsEvaluationTelemetry", "binding"),
-                   before("var documents = new TResult[projected.Length];", "projection"),
-                   before("return new(documents, dependencies, identities);", "dto"))
         adapter = source / "src/adapters/Cohesive.Adapters.Postgres"
-        substitute(adapter / "PostgresRootedView.cs",
-                   before("var page = await relation.ReadPageAsync", "control"),
-                   before("await batch.ExecuteNonQueryAsync(ct);", "pack"),
-                   ("await Persist(generation, ids, mode, present, bodies, page.Dependencies, ct);",
-                    'await Persist(generation, ids, mode, present, bodies, page.Dependencies, ct); PageLatency.End("persist");'))
+        if not control:
+            instrument(source, adapter)
         compile_sdk(output / arm, template, adapter / "Cohesive.Adapters.Postgres.csproj")
+
+
+def instrument(source, adapter):
+    """Bracket sequential SDK phases only in disposable profiling builds."""
+    relations = source / "src/Cohesive.Relations"
+    shutil.copy(HERE / "PageLatency.cs", relations)
+
+    def before(anchor, phase):
+        """Mark the end of the preceding phase, requiring one unique insertion point."""
+        return anchor, f'PageLatency.End("{phase}"); ' + anchor
+
+    substitute(relations / "Authoring/RootedPage.cs",
+               before("var admissions = await", "binding"),
+               before("for (var i = 0; i < batch.Length; i++)", "providers"),
+               before("if (!NeedsEvaluationTelemetry", "binding"),
+               before("var documents = new TResult[projected.Length];", "projection"),
+               before("return new(documents, dependencies, identities);", "dto"))
+    substitute(adapter / "PostgresRootedView.cs",
+               before("var page = await relation.ReadPageAsync", "control"),
+               before("await batch.ExecuteNonQueryAsync(ct);", "pack"),
+               ("await Persist(generation, ids, mode, present, bodies, page.Dependencies, ct);",
+                'await Persist(generation, ids, mode, present, bodies, page.Dependencies, ct); PageLatency.End("persist");'))
 
 
 def response(process, name):
@@ -95,7 +103,7 @@ def worker(session, port, folder, name, tiered):
             process.stdout.close()
 
 
-def measure(output, sdk):
+def measure(output, sdk, control):
     """Alternate cycle order within each pair and reverse first position across fresh pairs."""
     baseline = read_json(HERE / "children-comparison.json")["conditions"]
     for path, digest in read_json(HERE / "qualified.json")["conditions"]["inputs"].items():
@@ -105,11 +113,12 @@ def measure(output, sdk):
     with verification_run(output, "latency", pilot.VerdictError, server_args=options) as session, \
             pilot.mongo(session) as (port, image):
         session.condition = "build"
-        stage(output, sdk, baseline)
+        stage(output, sdk, baseline, control)
         runs = []
         for index in range(6):
             arms = ("parent", "candidate") if index % 2 == 0 else ("candidate", "parent")
-            for tiered in ((True, False) if index % 2 == 0 else (False, True)):
+            settings = (True, False) if index % 2 == 0 else (False, True)
+            for tiered in (True,) if control else settings:
                 with ExitStack() as stack:
                     workers = {}
                     for arm in arms:
@@ -136,7 +145,7 @@ def measure(output, sdk):
                             print(name, flush=True)
         paths = ("child_latency.py", "PageLatency.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
                  "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
-        session.report(dict(revisions=baseline["revisions"], mongoImageId=image, dotnet=capture("dotnet", "--version"),
+        session.report(dict(control=control, revisions=baseline["revisions"], mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             inputs={p: sha(HERE / p) for p in paths}, runs=runs))
 
 
@@ -144,5 +153,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("sdk", type=Path)
+    parser.add_argument("--control", action="store_true", help="Run untouched SDKs with normal tiering")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.sdk.resolve())
+    measure(args.output.resolve(), args.sdk.resolve(), args.control)

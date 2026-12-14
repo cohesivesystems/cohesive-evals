@@ -118,15 +118,25 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_interleaved_child_latency(self):
         """Check all paired cycles, phase coverage and matching source traffic without timing gates."""
-        report = read_json(CASE / "child-latency.json")
+        for control, name in [(False, "child-latency.json"), (True, "child-control.json")]:
+            with self.subTest(name=name):
+                self.check_child_cycles(read_json(CASE / name), control)
+
+    def check_child_cycles(self, report, control):
+        """Verify both SDK builds ran the same workloads with and without probe code."""
+        self.assertEqual(report["conditions"].get("control", False), control)
         self.assertTrue(report["passed"])
         data = report["conditions"]
         comparison = read_json(CASE / "children-comparison.json")["conditions"]
         self.assertEqual(data["revisions"], comparison["revisions"])
         paths = ("child_latency.py", "PageLatency.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
                  "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
-        expected = [(i, tiered, arm) for i in range(6) for tiered in (True, False)
+        inputs = {p: sha(CASE / p) for p in paths}
+        if not control:
+            inputs["child_latency.py"] = HISTORY["childTimingRunner"]["sha256"]
+        self.assertEqual(data["inputs"], inputs)
+        settings = (True,) if control else (True, False)
+        expected = [(i, tiered, arm) for i in range(6) for tiered in settings
                     for arm in ("parent", "candidate")]
         self.assertCountEqual([(r["round"], r["tiered"], r["arm"]) for r in data["runs"]], expected)
         source = next(r for r in comparison["runs"] if r["arm"] == "parent")
@@ -135,6 +145,9 @@ class TwelveInputTests(unittest.TestCase):
             for sample, original in zip(run["samples"], source["samples"] * 6, strict=True):
                 for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
                     self.assertEqual(sample[key], original[key])
+                if control:
+                    self.assertNotIn("timing", sample)
+                    continue
                 timing = sample["timing"]
                 self.assertEqual(timing["pages"], (sample["roots"] + 19) // 20)
                 self.assertEqual(set(timing["phases"]),
