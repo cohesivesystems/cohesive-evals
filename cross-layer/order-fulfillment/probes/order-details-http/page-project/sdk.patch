@@ -1,0 +1,36 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresArrayProjection.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresArrayProjection.cs
+@@ -208,2 +208,3 @@
+             Interlocked.CompareExchange(ref owner.spare, this, null);
++            ProjectionClock.Cleared = ProjectionClock.Now;
+         }
+@@ -215,2 +216,3 @@
+         // be able to hand the original rows to canonical assembly exactly once.
++        ProjectionClock.Start = ProjectionClock.Now;
+         result = default!;
+@@ -224,3 +226,5 @@
+         token.ThrowIfCancellationRequested();
++        ProjectionClock.Validated = ProjectionClock.Now;
+         result = materialize(rows);
++        ProjectionClock.Built = ProjectionClock.Now;
+         return true;
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/ProjectionClock.cs
+@@ -0,0 +1,17 @@
++namespace Cohesive.Adapters.Postgres;
++
++// Timed reads are serial. Each isolated adapter owns its own markers.
++public static class ProjectionClock
++{
++    public static long Start, Validated, Built, Cleared;
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++
++    public static (long, long, long, long) Take(long end)
++    {
++        if (Start <= 0 || Validated < Start || Built < Validated || Cleared < Built || end < Cleared)
++            throw new InvalidOperationException("Incomplete projection markers");
++        var result = (Validated - Start, Built - Validated, Cleared - Built, end - Cleared);
++        Start = Validated = Built = Cleared = 0;
++        return result;
++    }
++}

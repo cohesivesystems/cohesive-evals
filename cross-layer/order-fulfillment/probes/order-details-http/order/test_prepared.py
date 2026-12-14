@@ -997,6 +997,58 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_projection_evidence(self):
+        """Replay projection clocks, the uninstrumented crossover and all native results."""
+        root = HERE.parent / "page-project"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "page-finish/native"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        for name, baseline, study in (
+            ("before", prior, "project-base"),
+            ("after", candidate, "project-pair"),
+        ):
+            self.assertEqual(
+                pagination.summarize_projection(root / name, source, baseline, study),
+                read_json(root / name / "summary.json"),
+            )
+        self.assertEqual(
+            pagination.repeated_crossover(
+                root / "crossover", source, candidate, "project-cross"
+            ),
+            read_json(root / "crossover/summary.json"),
+        )
+        self.check_page_trials(root / "sessions", source, candidate)
+
+    def test_page_projection_rejects_broken_markers(self):
+        """Reject impossible durations, incomplete phases and invented C# timings."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-project/before/first",
+            root / "matrix",
+            root / "page-finish/native",
+            "project-base",
+        )
+        rows = data["observations"]
+        first = rows[0]
+        sample, *rest = first["stages"]
+        for bad in (
+            sample | {"Validate": True},
+            sample | {"Clear": -1},
+            sample | {"Build": first["ticks"][0] + 1},
+            {key: value for key, value in sample.items() if key != "Return"},
+        ):
+            with self.assertRaisesRegex(ValueError, "projection markers"):
+                pagination.projection_batches(
+                    [first | {"stages": [bad, *rest]}, *rows[1:]],
+                    pagination.FINISH_CONTROLS,
+                )
+        next(row for row in rows if row["arm"] == "csharp")["stages"] = []
+        with self.assertRaisesRegex(ValueError, "C# baseline"):
+            pagination.projection_batches(rows, pagination.FINISH_CONTROLS)
+
     def test_page_finish_evidence(self):
         """Prove the row-loop change used identical SQL and replay all measurements."""
         root = HERE.parent / "page-finish"

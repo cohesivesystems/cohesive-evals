@@ -36,6 +36,9 @@ PROBE_MODES = {
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
     "page-cross": "page-cross",
+    "project-base": "project-base",
+    "project-pair": "project-pair",
+    "project-cross": "project-cross",
     "loop-pair": "loop-pair",
     "finish-cross": "finish-cross",
     "fold-cross": "fold-cross",
@@ -103,7 +106,15 @@ FINISH_CONTROLS = {
     "pooled": POOLED,
     "folded": "26569643c7ae2c3018256cd8ebea7fe6095f5eb4",
 }
+PROJECT_CONTROLS = {
+    "inline": "fff4a042c5dfb33b5544fd77db770ae45ad796c5",
+    "folded": FINISH_CONTROLS["folded"],
+}
+PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
 CROSSOVER_CONTROLS = {
+    "project-base": FINISH_CONTROLS,
+    "project-pair": PROJECT_CONTROLS,
+    "project-cross": PROJECT_CONTROLS,
     "loop-pair": FINISH_CONTROLS,
     "finish-cross": FINISH_CONTROLS,
     "fold-cross": {
@@ -321,6 +332,12 @@ def probe_patches(source, study, revision):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
     if study in CROSSOVER_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
+    if study in PROJECTION_PROBES:
+        folder = source.parent / "page-project"
+        patches["sdkPatch"] = folder / "sdk.patch"
+        patches["labelsPatch"] = (
+            source.parent / PROJECTION_PROBES[study] / "profile.patch"
+        )
     if study == "loop-pair":
         patches["sdkPatch"] = folder / "sdk.patch"
         patches["labelsPatch"] = source.parent / "finish-cross/profile.patch"
@@ -332,7 +349,11 @@ def probe_patches(source, study, revision):
 
 def probe_trials(study):
     """Use a second series for the noisy pooled tail comparison."""
-    return TRIALS + CONFIRMATION if study in ("fold-cross", "finish-cross") else TRIALS
+    return (
+        TRIALS + CONFIRMATION
+        if study in ("fold-cross", "finish-cross", "project-cross")
+        else TRIALS
+    )
 
 
 def collect_probe(source, sdk, work, baseline, study):
@@ -566,7 +587,7 @@ def summarize_crossover(folder, source, baseline):
     return compare_crossover(batches, CONTROLS)
 
 
-def crossover_batches(folder, source, baseline, study, controls):
+def crossover_observations(folder, source, baseline, study, controls):
     """Verify the loaded adapters against their staged binaries before comparing timings."""
     data = read_probe(folder, source, baseline, study)
     inputs = read_json(folder / "inputs.json")
@@ -586,9 +607,13 @@ def crossover_batches(folder, source, baseline, study, controls):
         )
     ):
         raise ValueError("Unexpected crossover builds")
-    return checked_crossover(
-        data["observations"], controls, row_loop=study == "loop-pair"
-    )
+    return data["observations"]
+
+
+def crossover_batches(folder, source, baseline, study, controls):
+    """Check adapter identity and the full rotation before pairing elapsed times."""
+    observations = crossover_observations(folder, source, baseline, study, controls)
+    return checked_crossover(observations, controls, row_loop=study == "loop-pair")
 
 
 def checked_crossover(observations, controls, *, row_loop=False):
@@ -642,6 +667,96 @@ def compare_crossover(batches, controls):
 COST_ARMS = ("sdk", "generated", "flat", "csharp")
 COST_PHASES = ("Setup", "Execute", "Finish")
 FINISH_PHASES = ("Rows", "Close", "Release", "Project")
+PROJECT_PHASES = ("Validate", "Build", "Clear", "Return")
+
+
+def projection_batches(observations, controls):
+    """Require exactly one complete projection per SDK call inside its wall time."""
+    checked_crossover(observations, controls)
+    groups = {arm: [] for arm in (*controls, "direct")}
+    for batch in observations:
+        samples = batch["stages"]
+        arm = batch["arm"]
+        if arm == "csharp":
+            if samples is not None:
+                raise ValueError("Unexpected projection on C# baseline")
+            continue
+        if not isinstance(samples, list) or len(samples) != len(batch["ticks"]):
+            raise ValueError("Missing projection samples")
+        for sample, elapsed in zip(samples, batch["ticks"], strict=True):
+            if (
+                not isinstance(sample, dict)
+                or sample.keys() != set(PROJECT_PHASES)
+                or any(type(t) is not int or t < 0 for t in sample.values())
+                or not 0 < sum(sample.values()) <= elapsed
+            ):
+                raise ValueError("Invalid projection markers")
+        groups[arm].append(samples)
+    return groups
+
+
+def phase_statistics(groups, phase):
+    """Sum each call before computing per-reader, per-round percentiles in µs."""
+    durations = {
+        arm: [
+            [sum(s.values()) if phase == "Total" else s[phase] for s in batch]
+            for batch in batches
+        ]
+        for arm, batches in groups.items()
+    }
+    metrics = {
+        metric: {
+            arm: [stat(batch) / 1000 for batch in batches]
+            for arm, batches in durations.items()
+        }
+        for metric, stat in (("p50Us", median), ("p99Us", percentile))
+    }
+    return durations, metrics
+
+
+def projection_report(groups):
+    """Measure individual stages and the sum for each call before pairing rounds."""
+    report = {
+        "tail": {
+            arm: slow_pages(batches, PROJECT_PHASES) for arm, batches in groups.items()
+        }
+    }
+    for phase in (*PROJECT_PHASES, "Total"):
+        durations, metrics = phase_statistics(groups, phase)
+        if phase == "Build" and "inline" in groups:
+            # Cursor 1024 constructs an empty array, with no per-row delegate calls.
+            report["constructionByCursor"] = by_cursor(durations, "direct", "inline")
+        # Supplement the percentiles for phases that last only a few clock ticks.
+        metrics["meanUs"] = {
+            arm: [mean(batch) / 1000 for batch in batches]
+            for arm, batches in durations.items()
+        }
+        report[phase] = {}
+        for metric, values in metrics.items():
+            report[phase][metric] = {
+                "median": {arm: median(times) for arm, times in values.items()},
+                # A sub-tick phase cannot serve as a ratio denominator.
+                "directVs": {
+                    arm: compare(values["direct"], times) if all(times) else None
+                    for arm, times in values.items()
+                    if arm != "direct"
+                },
+            }
+    return report
+
+
+def summarize_projection(folder, source, baseline, study):
+    """Verify each process and summarize all paired rounds at equal weight."""
+    controls = CROSSOVER_CONTROLS[study]
+    groups = {arm: [] for arm in (*controls, "direct")}
+    trials = {}
+    for name, path in repeated_probe(folder).items():
+        rows = crossover_observations(path, source, baseline, study, controls)
+        batches = projection_batches(rows, controls)
+        trials[name] = projection_report(batches)
+        for arm, samples in batches.items():
+            groups[arm].extend(samples)
+    return {"trials": trials, "combined": projection_report(groups)}
 
 
 def cost_batches(data, phases=COST_PHASES):
@@ -707,23 +822,12 @@ def cost_report(groups, phases=COST_PHASES):
         arm: slow_pages(batches, phases) for arm, batches in groups.items()
     }
     for phase in (*phases, "Total"):
-        # Add intervals for an individual call before taking its percentile.
-        durations = {
-            arm: [
-                [sum(s.values()) if phase == "Total" else s[phase] for s in batch]
-                for batch in batches
-            ]
-            for arm, batches in groups.items()
-        }
+        durations, metrics = phase_statistics(groups, phase)
         report[phase] = {}
         if phase == "Rows":
             # The empty page separates fixed reader work from per-row decoding.
             report[phase]["byCursor"] = by_cursor(durations, "sdk", "csharp")
-        for metric, stat in (("p50Us", median), ("p99Us", percentile)):
-            values = {
-                arm: [stat(batch) / 1000 for batch in batches]
-                for arm, batches in durations.items()
-            }
+        for metric, values in metrics.items():
             # The C# release interval contains just adjacent clock reads.
             positive = all(v > 0 for v in values["csharp"])
             if not positive and phase != "Release":

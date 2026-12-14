@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Pooled page DTO construction
+
+[Compiling DTO constructors into the page loop](page-project/README.md) at SDK `fe4ddf34` reduced median construction time by 23.1%. Full-page p50 fell 0.29% and p99 rose 0.58% against `fff4a042`, with the p99 direction reversing between runs. Pooled p99 was 2.2% above C# and the matrix measured 31% fewer bytes per page.
+
 ## Pooled page row decoding
 
 [Deferring row continuations until I/O is needed](page-finish/README.md) at SDK `fff4a042` reduced row-loop p99 by 10.9% across 108 paired rounds. Whole-page p99 was essentially unchanged against `26569643` and 2.1% behind C# in six interleaved trials. Pooled allocation held at 1,763 B/page with normal resets.
