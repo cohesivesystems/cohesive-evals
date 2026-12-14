@@ -240,64 +240,84 @@ def trace_summary(folder, hosts):
 def concurrent(
     root, work, hosts, client_source, load=DEFAULT_LOAD, *, patch=None, native=None
 ):
-    """Run a closed-loop client against three matched pools per fresh trial."""
-    labels = tuple(hosts)
+    """Run a closed-loop client against matched pools per fresh trial."""
     target = work / "concurrent"
     target.mkdir()
     client = build(client_source, work, patch=patch)
     reference = {}
     for trial in TRIALS:
-        path = target / trial
-        path.mkdir()
-        with ExitStack() as stack:
-            urls = {}
-            observed = {}
-            for label in labels:
-                conn, host = opened(
-                    stack,
-                    root,
-                    path,
-                    label,
-                    "native",
-                    True,
-                    reference,
-                    pool_size=POOL,
-                    native=native,
-                )
-                observed[label] = identity(host)
-                if observed[label] != identity(hosts[label]):
-                    raise ValueError("Changed concurrency fixture")
-                urls[label] = f"http://127.0.0.1:{conn.port}/"
-            config = path / "input.json"
-            dump(
-                config,
-                {
-                    "Urls": urls,
-                    "Sessions": load.sessions,
-                    "Pool": POOL,
-                    "Warm": WARM,
-                    "Count": load.count,
-                    "Sql": {
-                        label: h["before"]["statementSha256"]
-                        for label, h in hosts.items()
-                    },
-                    "Body": base64.b64encode(reference["small"][1]).decode(),
-                    "Schedule": [
-                        {"Label": label, "Concurrency": level}
-                        for label, level in schedule(labels, load.levels, load.rounds)
-                    ],
+        concurrent_trial(
+            root, target, trial, hosts, client, load, reference, native=native
+        )
+
+
+def concurrent_trial(
+    root, target, trial, hosts, client, load, reference, *, native=None, placement=None
+):
+    """Collect one validated trial, allowing measurements to alternate between machines."""
+    labels = tuple(hosts)
+    path = target / trial
+    path.mkdir()
+    with ExitStack() as stack:
+        urls = {}
+        observed = {}
+        for label in labels:
+            conn, host = opened(
+                stack,
+                root,
+                path,
+                label,
+                "native",
+                True,
+                reference,
+                pool_size=POOL,
+                native=native,
+                placement=placement,
+            )
+            observed[label] = identity(host)
+            if observed[label] != identity(hosts[label]):
+                raise ValueError("Changed concurrency fixture")
+            urls[label] = (
+                placement.url(label) if placement else f"http://127.0.0.1:{conn.port}/"
+            )
+        config = path / "input.json"
+        dump(
+            config,
+            {
+                "Urls": urls,
+                "Sessions": load.sessions,
+                "Pool": POOL,
+                "Warm": WARM,
+                "Count": load.count,
+                "Sql": {
+                    label: h["before"]["statementSha256"] for label, h in hosts.items()
                 },
-            )
-            raw = path / "samples.json"
+                "Body": base64.b64encode(reference["small"][1]).decode(),
+                "Schedule": [
+                    {"Label": label, "Concurrency": level}
+                    for label, level in schedule(labels, load.levels, load.rounds)
+                ],
+            },
+        )
+        raw = path / "samples.json"
+        if placement:
+            placement.measure(client, config, raw)
+        else:
             run("dotnet", client, config, raw, timeout=420)
-            data = read_json(raw)
-            data["hosts"] = observed
-            data["bodySha256"] = sha256(reference["small"][1]).hexdigest()
-            validate(data, hosts, load)
-            (target / f"{trial}.json.gz").write_bytes(
-                gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
-            )
-            print(trial, "concurrency verified", flush=True)
+        data = read_json(raw)
+        data["clientSha256"] = sha(client)
+        if placement:
+            data["placement"] = placement.evidence()
+        data["hosts"] = observed
+        data["bodySha256"] = sha256(reference["small"][1]).hexdigest()
+        validate(data, hosts, load)
+        # Flag broken process counters during collection, while the raw file is available.
+        for batch_data in data["observations"]:
+            metrics(batch_data, data["frequency"], load)
+        (target / f"{trial}.json.gz").write_bytes(
+            gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
+        )
+        print(trial, "concurrency verified", flush=True)
 
 
 def validate(data, hosts, load=DEFAULT_LOAD):
@@ -361,11 +381,12 @@ def metrics(batch, frequency, load=DEFAULT_LOAD):
     elapsed = batch["elapsed"]
     allocated = end["allocated"] - start["allocated"]
     gc = [b - a for a, b in zip(start["collections"], end["collections"], strict=True)]
+    if allocated <= 0:
+        raise ValueError(f"Non-increasing allocation counter for {batch['label']}")
     if (
         len(ticks) != load.count
         or min(ticks) <= 0
         or ticks[-1] > elapsed
-        or allocated <= 0
         or end["ticks"] <= start["ticks"]
         or len(gc) != 3
         or min(gc) < 0

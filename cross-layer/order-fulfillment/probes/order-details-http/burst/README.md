@@ -4,6 +4,8 @@
 
 Keep the [existing parallel lease](../io/README.md) for this workload. The new [opt-in queue](https://github.com/cohesivesystems/cohesive/commit/a4818ccf6653b967c600a9fcd5bf0a18ae036994) lets callers reserve fewer connections. The measurements support using it when a connection budget is required. They do not justify enabling it to improve latency.
 
+The [Linux follow-up](../linux/README.md) compares direct connections inside the Docker VM with the same Linux applications using published host ports and a fresh Mac run.
+
 ## What caused the bursts
 
 The [previous sustained comparison](../io/README.md#why-the-p99-answer-depends-on-aggregation) had 527 leased responses over 10 ms. All occurred in the first trial. One batch accounted for 336 and the immediately following C# batch had 325. Those samples have no request-level breakdown, so they cannot prove the cause of that historical incident.

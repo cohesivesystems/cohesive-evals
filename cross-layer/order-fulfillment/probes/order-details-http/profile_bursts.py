@@ -11,14 +11,18 @@ from statistics import mean
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.load import (
+    POOL,
     Load,
+    build,
     build_profile,
     bursts,
     concurrent,
     concurrent_summary,
+    concurrent_trial,
     expected_hosts,
     sensitivity,
 )
+from cohesive_evals.order_details.placement import check_route, runner
 from cohesive_evals.paired import TRIALS
 
 HERE = Path(__file__).resolve().parent
@@ -280,13 +284,18 @@ def bench(work, prepared):
             dump(folder / f"{report}.json", value)
 
 
+def build_probes(root, sdk):
+    """Prepare the instrumented hosts with the original bounded control."""
+    root.mkdir()
+    return build_profile(
+        root, sdk, TAIL, "parallel", BASELINE, LABELS, pool_patch=SOURCE / "pulse.patch"
+    )
+
+
 def profile(work, sdk):
     """Build the previous SDK with timing headers, independent probes and an admission control."""
     root = work / "probe"
-    root.mkdir()
-    hosts = build_profile(
-        root, sdk, TAIL, "parallel", BASELINE, LABELS, pool_patch=SOURCE / "pulse.patch"
-    )
+    hosts = build_probes(root, sdk)
     destination = work / "profile"
     destination.mkdir()
     concurrent(root, destination, hosts, CLIENT, PROFILE, patch=SOURCE / "client.patch")
@@ -296,9 +305,8 @@ def profile(work, sdk):
     dump(folder / "stages.json", stages(folder))
 
 
-def verify(root):
-    """Validate the pinned diagnostic controls and replay every session comparison."""
-    folder = root / "profile"
+def diagnostic_hosts(folder):
+    """Check the instrumented builds against the pinned SDK and probe sources."""
     inputs = read_json(folder / "inputs.json")
     baseline = expected_hosts(BASELINE, "parallel")
     bins = inputs["binaries"]
@@ -316,6 +324,13 @@ def verify(root):
         hosts[label] = {**original, "binaries": files}
     if inputs != provenance(BASELINE, hosts):
         raise ValueError("Changed timing inputs")
+    return hosts
+
+
+def verify(root):
+    """Validate the pinned diagnostic controls and replay every session comparison."""
+    folder = root / "profile"
+    hosts = diagnostic_hosts(folder)
     if concurrent_summary(folder, hosts, PROFILE) != read_json(
         folder / "summary.json"
     ) or stages(folder) != read_json(folder / "stages.json"):
@@ -327,13 +342,94 @@ def verify(root):
                 raise ValueError(f"Stale {name} {report}")
 
 
+ROUTES = ("direct", "forwarded", "host")
+NATIVE = Load((32,), 8192, 12, ("leased",))
+
+
+def collect_routes(work, root, hosts, load, patch=None):
+    """Rotate the order of three placements while holding the executable and load fixed."""
+    work.mkdir()
+    client = build(CLIENT, work, patch=patch)
+    reference = {}
+    for route in ROUTES:
+        (work / route).mkdir()
+    for i, trial in enumerate(TRIALS):
+        for route in ROUTES[i:] + ROUTES[:i]:
+            print(work.name, trial, route, flush=True)
+            with runner(route, hosts) as placement:
+                concurrent_trial(
+                    root,
+                    work / route,
+                    trial,
+                    hosts,
+                    client,
+                    load,
+                    reference,
+                    placement=placement,
+                )
+
+
+def native_hosts(serial):
+    """Restrict the final SDK export to the original C# and unrestricted leased readers."""
+    hosts = expected_hosts(serial, "queued")
+    return {label: hosts[label] for label in LABELS[:2]}
+
+
+def collect(work, prepared, sdk):
+    """Measure the final export first, then repeat with the independent timing probes."""
+    serial = prepared / "results"
+    collect_routes(work / "native", prepared, native_hosts(serial), NATIVE)
+    probe = work / "probe"
+    hosts = build_probes(probe, sdk)
+    dump(work / "inputs.json", provenance(probe, hosts))
+    collect_routes(work / "profile", probe, hosts, PROFILE, SOURCE / "client.patch")
+    replay_routes(work, serial, write=True)
+
+
+def replay_routes(work, serial, *, write=False):
+    """Check executable and route identities, then derive all reports from raw trials."""
+    studies = (
+        ("native", native_hosts(serial), NATIVE),
+        ("profile", diagnostic_hosts(work), PROFILE),
+    )
+    for name, hosts, load in studies:
+        identities = set()
+        for route in ROUTES:
+            folder = work / name / route
+            for trial in TRIALS:
+                with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
+                    data = json.load(stream)
+                peers = POOL + int(name == "profile")
+                check_route(route, data.get("placement"), hosts, peers)
+                identities.add(data["clientSha256"])
+            values = {
+                "summary": concurrent_summary(folder, hosts, load, candidate="leased"),
+                "sensitivity": sensitivity(folder, tuple(hosts)),
+                "bursts": bursts(folder, hosts),
+            }
+            if name == "profile":
+                values["stages"] = stages(folder)
+            for key, value in values.items():
+                path = folder / f"{key}.json"
+                if write:
+                    dump(path, value)
+                elif read_json(path) != value:
+                    raise ValueError(f"Stale {name} {route} {key}")
+        if len(identities) != 1:
+            raise ValueError(f"Changed {name} client DLL")
+
+
 def main():
     """Build fresh probes, use verified serial binaries, or replay saved evidence offline."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--sdk", type=Path, help="SDK repository for diagnostic exports")
-    mode.add_argument(
+    parser.add_argument(
+        "--routes", action="store_true", help="Compare host and both Linux routes"
+    )
+    parser.add_argument(
+        "--sdk", type=Path, help="SDK repository for diagnostic exports"
+    )
+    parser.add_argument(
         "--prepared",
         type=Path,
         help="Completed --queued workspace for native comparisons",
@@ -341,13 +437,23 @@ def main():
     args = parser.parse_args()
     root = args.folder.resolve()
     if not args.sdk and not args.prepared:
+        if args.routes:
+            replay_routes(root, SOURCE / "serial")
+            print("Verified host, direct and forwarded database routes")
+            return
         verify(root)
         print("Verified independent stall probes and both admission comparisons")
         return
     if root.is_relative_to(HERE.parents[3]):
         parser.error("Choose an external work directory")
+    if args.routes != bool(args.sdk and args.prepared):
+        parser.error(
+            "For collection use both --sdk and --prepared with --routes, otherwise supply one"
+        )
     root.mkdir()
-    if args.sdk:
+    if args.routes:
+        collect(root, args.prepared.resolve(), args.sdk.resolve())
+    elif args.sdk:
         profile(root, args.sdk.resolve())
     else:
         bench(root, args.prepared.resolve())

@@ -134,6 +134,7 @@ def application(
     trace_samples=False,
     pool_size=1,
     native=None,
+    placement=None,
 ):
     """Use the application's seeder, then serve its unchanged endpoints on loopback."""
     output.mkdir()
@@ -150,14 +151,13 @@ def application(
         version,
         container,
     ):
-        env = dict(
-            os.environ,
-            ConnectionStrings__Orders=connection,
-            ASPNETCORE_ENVIRONMENT="Production",
-            DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE="false",
-            DOTNET_USE_POLLING_FILE_WATCHER="1",
-            Logging__LogLevel__Default="Warning",
-        )
+        env = {
+            "ConnectionStrings__Orders": connection,
+            "ASPNETCORE_ENVIRONMENT": "Production",
+            "DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE": "false",
+            "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+            "Logging__LogLevel__Default": "Warning",
+        }
         # The launcher owns the reader label, even when the host inherits environment settings.
         env["ORDER_DETAILS_READER"] = folder.name
         env["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information"
@@ -168,7 +168,7 @@ def application(
                 "--seed",
                 seed,
                 cwd=folder,
-                env=dict(env, FULFILLMENT_SETUP="1"),
+                env=dict(os.environ, **env, FULFILLMENT_SETUP="1"),
                 stdout=seedlog,
                 stderr=seedlog,
                 timeout=180,
@@ -202,8 +202,15 @@ def application(
             env["ConnectionStrings__Orders"] += (
                 f";Max Auto Prepare=32;Auto Prepare Min Usages={AUTO_PREPARE_MIN_USAGES}"
             )
+        if placement is not None:
+            with placement.application(folder, output, dll, env, container) as conn:
+                yield conn, pg, version
+            return
         with host(
-            ["dotnet", dll, "--urls", "http://127.0.0.1:0"], folder, output, env
+            ["dotnet", dll, "--urls", "http://127.0.0.1:0"],
+            folder,
+            output,
+            dict(os.environ, **env),
         ) as proc:
             url = urlsplit(kestrel_url(proc, output / "host.log", 0))
             conn = http.client.HTTPConnection(url.hostname, url.port, timeout=20)

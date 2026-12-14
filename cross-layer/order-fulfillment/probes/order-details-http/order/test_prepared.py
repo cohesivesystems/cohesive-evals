@@ -10,6 +10,7 @@ from cohesive_evals.evidence import read_json, sha
 from cohesive_evals.order_details import load
 from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
 from cohesive_evals.order_details.fixture import expanded_counts
+from cohesive_evals.order_details.placement import IMAGE, check_route, runner
 from cohesive_evals.order_details.prepared import (
     SERVER_VERSION,
     check_hosts,
@@ -245,6 +246,69 @@ class ArchivedComparison(unittest.TestCase):
             self.assertEqual(scans[candidate]["Index Name"], "cohesive_orders_pkey")
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
+
+    def test_rejected_route_trial(self):
+        """Keep the reason for excluding the original diagnostic trial reproducible."""
+        import gzip
+        import json
+
+        root = HERE.parent / "linux"
+        probe = runpy.run_path(str(root.parent / "profile_bursts.py"))
+        hosts = probe["diagnostic_hosts"](root)
+        with gzip.open(root / "rejected/third.json.gz", "rt") as stream:
+            data = json.load(stream)
+        load.validate(data, hosts, probe["PROFILE"])
+        check_route("direct", data["placement"], hosts, load.POOL + 1)
+        rejected = []
+        for number, batch in enumerate(data["observations"], 1):
+            try:
+                load.metrics(batch, data["frequency"], probe["PROFILE"])
+            except ValueError as error:
+                rejected.append((number, str(error)))
+        self.assertEqual(
+            [(30, "Non-increasing allocation counter for limited")], rejected
+        )
+
+    def test_nonmonotonic_allocations(self):
+        """Fail the entire batch even when timing and collection counters look valid."""
+        batch = {
+            "label": "control",
+            "ticks": [1, 2],
+            "elapsed": 3,
+            "start": {"allocated": 500, "ticks": 1, "collections": [1, 0, 0]},
+            "end": {"allocated": 400, "ticks": 2, "collections": [2, 1, 0]},
+        }
+        with self.assertRaisesRegex(ValueError, "allocation counter for control"):
+            load.metrics(batch, 1000, load.Load(count=2))
+        batch["end"]["allocated"] = 600
+        self.assertEqual(
+            50, load.metrics(batch, 1000, load.Load(count=2))["bytesPerRequest"]
+        )
+
+    def test_database_routes(self):
+        """Reject mixed connections, missing probes and a forwarded run filed as direct."""
+        labels = ("conventional", "leased")
+        with runner("host", labels) as host:
+            self.assertIsNone(host)
+            check_route("host", None, labels, 64)
+        peers = {label: {"total": 65, "direct": 65} for label in labels}
+        placement = {"route": "direct", "image": IMAGE, "connections": peers}
+        check_route("direct", placement, labels, 65)
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", placement, labels, 64)
+        peers["leased"]["direct"] = 64
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", placement, labels, 65)
+        for counts in peers.values():
+            counts["direct"] = 0
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", placement, labels, 65)
+        placement["route"] = "forwarded"
+        check_route("forwarded", placement, labels, 65)
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("host", placement, labels, 65)
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", None, labels, 65)
 
     def test_simultaneous_idle_probes(self):
         """Require simultaneous idle delays during the reader wait and exclude probe GC."""

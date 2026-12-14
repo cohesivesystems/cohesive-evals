@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+**At 32 clients, running the HTTP workload and PostgreSQL together on Linux reached 66,302 leased requests/s.** The Mac host reached 28,690. Direct Linux access cut typical batch p99 from 2.272 to 1.281 ms. Bursts persisted on both paths. See the [controlled routing comparison](linux/README.md), [raw trials](linux/README.md#evidence) and [reproduction steps](linux/README.md#reproduce).
+
+## Shared stalls and admission control
+
 **The 32-client latency bursts coincided with delays on two independent idle databases.** Reducing active SDK reads to 24 or 16 did not reliably improve p99 and reduced throughput. See the [burst analysis](burst/README.md), [native comparisons](burst/README.md#sustained-32-clients) and [reproduction instructions](burst/README.md#reproduce).
 
 ## Parallel sessions

@@ -79,6 +79,7 @@ def opened(
     leased=False,
     pool_size=1,
     native=None,
+    placement=None,
 ):
     """Start one disposable indexed fixture and verify both the layout and result contract."""
     folder = root / "conditions" / label
@@ -113,6 +114,7 @@ def opened(
             trace_samples=trace,
             pool_size=pool_size,
             native=native,
+            placement=placement,
         )
     )
     meta["version"] = version
