@@ -220,3 +220,88 @@ class NeonEvidenceTests(unittest.TestCase):
                 self.assertEqual(snapshot(row), snapshot(case["clean"]))
             elif row["kind"] == "behavior":
                 self.assertEqual(row["verdicts"]["passed"], CHECKS[:CHECKS.index(row["verdicts"]["failed"])])
+
+
+class MatchedNeonTests(unittest.TestCase):
+    """Validate the paired 200K evidence independently of live SDK and database access."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the matched archive and its original 60K source selection."""
+        cls.root = AUTHORS / "matched"
+        cls.data = read_json(cls.root / "results.json")
+        cls.prior = read_json(AUTHORS / "neon/results.json")
+
+    def test_pairs(self):
+        """Require exactly the six original cases, one shared setup and balanced first slots."""
+        data = self.data
+        self.assertEqual(data["model"], "gemini-4-neon")
+        self.assertEqual(data["limit"], 200000)
+        self.assertEqual(data["prior"], sha(AUTHORS / "neon/results.json"))
+        self.assertEqual(data["reporter"], sha(AUTHORS / "matched_report.py"))
+        for name, digest in data["scripts"].items():
+            self.assertEqual(sha(AUTHORS / name), digest)
+        prior = [row["initial"] for row in self.prior["runs"] if row["arm"] in ("parent", "candidate")]
+        self.assertCountEqual([case["initial"] for case in data["cases"]], prior)
+        self.assertCountEqual([n for lane in data["lanes"] for n in lane], range(1, 7))
+        self.assertEqual(len(data["runs"]), 12)
+        self.assertEqual(len({(r["prompt"], r["common"], r["image"]) for r in data["runs"]}), 1)
+        for defective in (True, False):
+            first = [c["order"][0] for c in data["cases"] if bool(c["labels"]) == defective]
+            self.assertCountEqual(first, ["v3", "v4"] * (2 if defective else 1))
+        for case in data["cases"]:
+            n = case["pair"]
+            runs = [r for r in data["runs"] if r["pair"] == n]
+            self.assertEqual([r["layout"] for r in runs], case["order"])
+            self.assertCountEqual(case["order"], ["v3", "v4"])
+            inputs = {r["layout"]: (self.root / r["supplied"]).read_text() for r in runs}
+            marker = ".GroupDependenciesByRoot()"
+            self.assertEqual(inputs["v4"].count(marker), 1)
+            self.assertEqual(inputs["v4"].replace(marker, ""), inputs["v3"])
+            self.assertEqual(runs[0]["before"], runs[1]["before"])
+
+    def test_grades_and_counts(self):
+        """Recompute structured answer scores against measured pair and single-fault snapshots."""
+        data = self.data
+        for run, dispatch in zip(data["runs"], data["dispatch"], strict=True):
+            self.assertEqual(dispatch, {k: run[k] for k in dispatch})
+            self.assertEqual(run["version"], data["model"])
+            self.assertIn(run["stop"], ("completed", "token-budget", "wall-budget"))
+            self.assertEqual(run["charged"], run["uncached"] + run["output"])
+            last = run["lastRequest"]
+            self.assertTrue(0 <= run["beforeLast"] < data["limit"])
+            self.assertEqual(last["totalTokens"], last["inputTokens"] + last["outputTokens"])
+            self.assertEqual(run["beforeLast"] + last["totalTokens"] - last["cachedInputTokens"], run["charged"])
+            self.assertEqual(run["budget"]["charged"], run["charged"])
+            self.assertEqual(run["budget"]["overrun"], max(0, run["charged"] - data["limit"]))
+            self.assertEqual(run["stop"] == "token-budget", run["charged"] >= data["limit"])
+            self.assertTrue(0 <= run["thinking"] <= run["output"])
+            case = data["cases"][run["pair"] - 1]
+            pair = data["controls"][f'{run["pair"]}/{run["layout"]}']
+            self.assertEqual(pair["input"]["source"], run["initial"])
+            self.assertEqual(pair["clean"]["kind"], "passed")
+            self.assertEqual(snapshot(pair["clean"]), DESIGN.GOOD)
+            self.assertEqual(snapshot(pair["input"]), DESIGN.expected(case["labels"]))
+            for key in LABELS:
+                self.assertEqual(snapshot(pair["singles"][key]), DESIGN.expected([key]))
+            for file, digest, counts in (("supplied", "initial", "before"), ("filename", "source", "after")):
+                path = self.root / run[file]
+                self.assertEqual(sha(path), run[digest])
+                lines = path.read_text().splitlines()
+                self.assertEqual(len(lines), run[counts]["physical"])
+                self.assertEqual(sum(bool(line.strip()) for line in lines), run[counts]["nonblank"])
+            self.assertEqual(run["added"] - run["removed"], run["after"]["physical"] - run["before"]["physical"])
+            answer = run["answer"] if isinstance(run["answer"], dict) else {}
+            supplied = snapshot(pair["input"])
+            changed = run["source"] != run["initial"]
+            sites = DESIGN.locations((self.root / run["supplied"]).read_text(), case["labels"])
+            self.assertEqual(sites, pair["sites"])
+            self.assertEqual(run["diagnosis"], DESIGN.diagnose(answer, sites, supplied, changed))
+            singles = {k: snapshot(v) for k, v in pair["singles"].items()}
+            self.assertEqual(run["regression"], DESIGN.assertions(
+                answer.get("tests"), snapshot(pair["clean"]), supplied, snapshot(run), singles))
+            if run["kind"] == "passed":
+                self.assertEqual(run["verdicts"]["passed"], CHECKS)
+                self.assertEqual(snapshot(run), DESIGN.GOOD)
+            elif run["kind"] == "behavior":
+                self.assertEqual(run["verdicts"]["passed"], CHECKS[:CHECKS.index(run["verdicts"]["failed"])])
