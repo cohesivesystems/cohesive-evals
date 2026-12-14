@@ -116,6 +116,50 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_persistence_pages(self):
+        """Check page coverage, durable settings and equal logical work across page sizes."""
+        report = read_json(CASE / "persistence.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "child-control.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        self.assertEqual(data["fsyncAndSyncCommit"], "on|on")
+        paths = ("persistence.py", "child_latency.py", "PageLatency.cs", "RebuildCosts.cs", "benchmark/Program.cs",
+                 "benchmark/Sustained.cs", "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for series in ("runs", "controls"):
+            self.assertCountEqual([(r["round"], r["size"]) for r in data[series]],
+                                  [(i, size) for i in range(6) for size in (20, 50)])
+            for run in data[series]:
+                self.assertEqual(run["storage"], baseline["runs"][0]["storage"])
+                expected = [("rebuild", 512), ("single", 1), ("group", 64)] * 6
+                self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]], expected)
+                for sample in run["samples"]:
+                    pages = (sample["roots"] + run["size"] - 1) // run["size"]
+                    self.assertEqual(sample["finds"], 3 * pages)
+                    self.assertEqual(sample["selects"], 9 * pages + int(sample["mode"] == "rebuild"))
+                    self.assertEqual(sample["rows"], 9 * sample["roots"] + 4 * pages)
+                    if series == "controls":
+                        self.assertTrue({"timing", "costs", "driver"}.isdisjoint(sample))
+                        continue
+                    self.check_persistence_trace(sample, pages, data["statements"])
+
+    def check_persistence_trace(self, sample, pages, statements):
+        """Distinguish page transactions from atomic live refreshes in the server evidence."""
+        self.assertEqual(sample["timing"]["pages"], pages)
+        self.assertGreater(sample["driver"]["calls"], 0)
+        self.assertGreater(sample["driver"]["statements"], sample["driver"]["calls"])
+        self.assertGreater(sample["timing"]["phases"]["batch"], 0)
+        commits = sum(c["calls"] for c in sample["costs"]
+                      if statements[c["statement"]].upper() == "COMMIT")
+        if sample["mode"] == "rebuild":
+            self.assertEqual(commits, pages + 2)
+            self.assertGreater(sample["timing"]["phases"]["retire"], 0)
+        else:
+            self.assertEqual(commits, 1)
+        for cost in sample["costs"]:
+            self.assertIn(cost["statement"], range(len(statements)))
+            self.assertGreater(cost["calls"], 0)
     def test_interleaved_child_latency(self):
         """Check all paired cycles, phase coverage and matching source traffic without timing gates."""
         for control, name in [(False, "child-latency.json"), (True, "child-control.json")]:

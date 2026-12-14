@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [persistence and round-trip comparison](#persistence-and-database-round-trips) reduced median rebuild time by 34.5% by fitting this fixture into 11 pages instead of 26.
+
 The [compact child projection](#compact-child-fields-and-collection-assembly) reduced grouped rebuild allocations by 15%. The [latency investigation](#end-to-end-latency-investigation) found substantial warmup after the first cycle. The earlier end-to-end slowdown did not recur consistently.
 
 The [single-owner and evaluator changes](#single-owner-tracking-and-deferred-evaluator-binding) reduced grouped rebuild allocations by about 8% across two series. Rebuild timing was mixed.
@@ -26,6 +28,66 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Persistence and database round trips
+
+We varied one setting on [SDK 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) with grouped dependencies and immediate GIN maintenance. Increasing the root page from 20 to 50 keeps this two-stop fixture within the original limits of 100 rows per source and 1,200 dependencies per page. The 512 loads, expected writes and 5,696 dependency memberships stayed the same. PostgreSQL had both `fsync` and `synchronous_commit` on.
+
+[Raw results and SQL](persistence.json) include two series with normal .NET tiering. The first used the untouched SDK. The second added SDK phase timers and Npgsql callbacks. Both collected PostgreSQL planning and execution statistics. Each series used six fresh process pairs with isolated databases. One warmup cycle preceded six measured cycles per process. Page sizes alternated first position across pairs and measured cycles. Each cycle verified documents and exact writes before the next process ran.
+
+### Untouched SDK
+
+Medians in milliseconds. Wins compare the two sizes within the same round and cycle. Cycles 2–6 share six process pairs.
+
+| Operation | Timed cycles | 20 roots | 50 roots | Faster at 50 |
+|---|---|---:|---:|---:|
+| 512-load rebuild | 1 | 211.66 | 145.49 | 6/6 |
+| 512-load rebuild | 2–6 | 166.81 | 109.22 | 30/30 |
+| 64-owner refresh | 1 | 26.64 | 15.23 | 6/6 |
+| 64-owner refresh | 2–6 | 18.87 | 12.37 | 29/30 |
+| Single owner | 1 | 5.70 | 6.01 | 2/6 |
+| Single owner | 2–6 | 5.00 | 5.06 | 17/30 |
+
+Later rebuilds took 34.5% less time and allocated 24.6% less (10.41 to 7.84 MiB). Both multi-page workloads improved in all six pairs by process median. The single-owner control used one page in both configurations and showed little change.
+
+### How many database calls disappeared?
+
+| Per rebuild | 20 roots | 50 roots |
+|---|---:|---:|
+| Nonempty pages | 26 | 11 |
+| PostgreSQL source SELECTs | 235 | 100 |
+| Npgsql command or batch calls | 115 | 55 |
+| MongoDB finds | 78 | 33 |
+| PostgreSQL commits | 28 | 13 |
+
+Each eliminated page removes four Npgsql calls (root scan, two lookup batches, one write batch), three MongoDB finds and one page commit. Start and publication still commit once each. The final empty root scan still runs. Npgsql callbacks count each batch once, while PostgreSQL counts its statements individually. Transaction control is measured separately. These counts describe logical calls and waits. We did not capture network packets.
+
+### Where the savings came from
+
+The traced series also favored 50 roots in 29 of 30 later rebuilds. A preliminary traced run before adding the untouched control showed the same direction (160.80 to 110.57 ms). The table uses the final traced series only. Compare sizes within each series because tracing adds overhead and host conditions varied.
+
+| Later rebuild, ms | 20 roots | 50 roots | Median paired saving |
+|---|---:|---:|---:|
+| Entire operation | 189.43 | 123.21 | 63.13 |
+| Source provider batches | 68.13 | 28.43 | 35.44 |
+| Write batch | 72.60 | 60.34 | 14.64 |
+| Page commit and disposal | 18.31 | 10.01 | 7.50 |
+| Retire old generation | 4.30 | 4.39 | 0.02 |
+| PostgreSQL planning and execution, all observed top-level statements | 63.13 | 55.26 | 8.18 |
+| PostgreSQL dependency upsert execution | 32.70 | 30.74 | 1.79 |
+| PostgreSQL document upsert execution | 10.53 | 9.40 | 1.08 |
+
+The largest saving came from fewer provider batches. At 50 roots the write batch was the largest remaining client phase, and grouped dependency upserts still took about 31 ms on PostgreSQL. A useful next experiment would isolate the cost of packing and indexing the same memberships at this larger page size. Each saving is the median of 20-root minus 50-root elapsed times within the same pair and cycle. Medians do not add.
+
+Each write batch already combines document upserts, dependency reconciliation and checkpoint advancement. The client checks the checkpoint row count before committing. Live refreshes commit once for the whole change, so their commit falls outside the page timer. PostgreSQL statement counters overlap client phases and omit client work, transport and some transaction completion costs. The difference between client and server time cannot be assigned entirely to the network.
+
+Fifty roots leave no spare capacity for another child in a full page of this fixture. A five-stop page would exceed the source limit. Larger pages also increase the working set and the amount of work repeated after a failed checkpoint. Keep the 20-root comparison baseline and choose page size against actual fan-out and memory limits. This experiment compares two settings on one SDK and provides no conventional C# comparison.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned commit.
+
+```sh
+python3.13 twelve/persistence.py /tmp/load-search-persistence "$sdk"
+```
 
 ## End-to-end latency investigation
 
