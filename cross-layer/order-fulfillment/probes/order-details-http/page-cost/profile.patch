@@ -1,0 +1,140 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -170,5 +170,7 @@
+         await using var cmd = db.CreateCommand("SELECT id,tenant,number FROM orders WHERE tenant='local' AND number>$1 ORDER BY number LIMIT 8");
+         cmd.Parameters.AddWithValue(after);
++        PageClock.Start();
+         await using var reader = await cmd.ExecuteReaderAsync();
++        PageClock.End();
+         var values = new List<Header>();
+         while (await reader.ReadAsync())
+--- a/PageProfile.cs
++++ b/PageProfile.cs
+@@ -1,2 +1,3 @@
++using Cohesive.Adapters.Postgres;
+ using System.Diagnostics;
+ using System.Text.Json;
+@@ -38,44 +39,59 @@
+         var sdk = await Capture(reads, true);
+         var csharp = await Capture(reads, false);
+-        var first = sdk.Replace("ASC NULLS LAST", "ASC NULLS FIRST", StringComparison.Ordinal);
+-        var last = sdk.Replace("ASC NULLS FIRST", "ASC NULLS LAST", StringComparison.Ordinal);
+-        if (first == last || (sdk != first && sdk != last))
+-            throw new InvalidOperationException("Expected a single ascending page key");
++        const string flat = """
++            SELECT id,number,tenant FROM public.orders
++            WHERE tenant COLLATE "C" = $1 COLLATE "C" AND number > $2
++            ORDER BY number ASC NULLS LAST LIMIT 8 OFFSET 0
++            """;
+         var statements = new Dictionary<string,string> {
+-            ["csharp"] = csharp, ["sdk"] = sdk, ["first"] = first, ["last"] = last
++            ["sdk"] = sdk, ["generated"] = sdk, ["flat"] = flat, ["csharp"] = csharp
+         };
++        await using var generated = Create(sdk);
++        await using var simple = Create(flat);
++        NpgsqlCommand Create(string sql)
++        {
++            var command = db.CreateCommand(sql);
++            command.Parameters.Add(new NpgsqlParameter() { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
++            command.Parameters.Add(new NpgsqlParameter() { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer });
++            return command;
++        }
++
+         string[] labels = [.. statements.Keys];
+-        var results = new Header[count][];
+         var observations = new List<object>();
+-        for (int round = -4; round < rounds; round++)
++        for (int round = -8; round < rounds * 3; round++)
+         {
+-            for (int offset = 0; offset < labels.Length; offset++)
++            var samples = labels.Select(_ => new Sample[count * Cursors.Length]).ToArray();
++            for (int i = 0; i < samples[0].Length; i++)
+             {
+-                string label = labels[(round + labels.Length + offset) % labels.Length];
+-                var ticks = new long[count];
+-                long before = GC.GetTotalAllocatedBytes(true);
+-                for (int i = 0; i < count; i++)
++                int cursor = Cursors[i % Cursors.Length];
++                for (int position = 0; position < labels.Length; position++)
+                 {
+-                    int cursor = Cursors[i % Cursors.Length];
++                    int index = (position + i + i / Cursors.Length + round + 8) % labels.Length;
++                    string label = labels[index];
++                    PageClock.Before = PageClock.After = 0;
+                     long start = Stopwatch.GetTimestamp();
+-                    results[i] = label switch
++                    var result = label switch
+                     {
+                         "csharp" => await reads.Page(false, cursor),
+                         "sdk" => await reads.Page(true, cursor),
+-                        _ => await Replay(db, statements[label], cursor)
++                        "generated" => await Replay(generated, cursor),
++                        "flat" => await Replay(simple, cursor),
++                        _ => throw new InvalidOperationException()
+                     };
+-                    ticks[i] = Stopwatch.GetTimestamp() - start;
++                    long end = Stopwatch.GetTimestamp();
++                    samples[index][i] = new(PageClock.Before - start, PageClock.After - PageClock.Before,
++                        end - PageClock.After);
++                    if (result.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
++                    for (int j = 0; j < result.Length; j++)
++                    {
++                        int number = cursor + j + 1;
++                        if (result[j] != new Header($"o{number}", "local", number))
++                            throw new InvalidDataException("Page values");
++                    }
+                 }
+-                long allocated = GC.GetTotalAllocatedBytes(true) - before;
+-                for (int i = 0; i < count; i++)
+-                {
+-                    int after = Cursors[i % Cursors.Length];
+-                    var expected = Enumerable.Range(after+1, Math.Min(8,1024-after))
+-                        .Select(j => new Header($"o{j}", "local", j));
+-                    if (!results[i].SequenceEqual(expected))
+-                        throw new InvalidDataException($"Incorrect {label} page after {after}");
+-                }
+-                if (round >= 0) observations.Add(new { round, label, ticks, allocated });
+             }
++            if (round >= 0)
++                for (int i = 0; i < labels.Length; i++)
++                    observations.Add(new { round, label = labels[i], samples = samples[i] });
+         }
+
+@@ -83,5 +99,5 @@
+         var plans = new List<object>();
+         await using var connection = await db.OpenConnectionAsync();
+-        foreach (var label in new[] { "csharp", "first", "last" })
++        foreach (var label in new[] { "csharp", "generated", "flat" })
+             foreach (var cursor in Cursors)
+             {
+@@ -106,13 +122,22 @@
+     }
+
+-    static async Task<Header[]> Replay(NpgsqlDataSource db, string sql, int cursor)
++    readonly record struct Sample(long Setup, long Execute, long Finish);
++
++    static async Task<Header[]> Replay(NpgsqlCommand cmd, int cursor)
+     {
+-        await using var cmd = db.CreateCommand(sql);
+-        cmd.Parameters.AddWithValue("local");
+-        cmd.Parameters.AddWithValue(cursor);
+-        await using var reader = await cmd.ExecuteReaderAsync();
+-        var values = new List<Header>();
+-        while (await reader.ReadAsync())
+-            values.Add(new(reader.GetString(0), reader.GetString(2), reader.GetInt32(1)));
++        cmd.Parameters[0].Value = "local";
++        cmd.Parameters[1].Value = cursor;
++        List<Header> values;
++        PageClock.Start();
++        await using (var reader = await cmd.ExecuteReaderAsync())
++        {
++            PageClock.End();
++            values = [];
++            while (await reader.ReadAsync())
++                values.Add(new(reader.GetString(0), reader.GetString(2), reader.GetInt32(1)));
++        }
++        cmd.Parameters[0].Value = cmd.Parameters[1].Value = null;
++        var sql = cmd.CommandText;
++        cmd.CommandText = sql;
+         return values.ToArray();
+     }

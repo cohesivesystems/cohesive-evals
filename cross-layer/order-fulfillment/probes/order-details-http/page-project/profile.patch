@@ -1,0 +1,45 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -16,8 +16,10 @@
+
++readonly record struct Stages(long Validate, long Build, long Clear, long Return);
++
+ static class Crossover
+ {
+-    public static (Func<int, Task>, Action<Task, int>) Bind(NpgsqlDataSource db, bool sdk)
++    public static (Func<int, Task>, Action<Task, int>, Func<long, (long, long, long, long)>) Bind(NpgsqlDataSource db, bool sdk)
+     {
+         var reader = new Reads(db);
+-        return (cursor => reader.Page(sdk, cursor), Check);
++        return (cursor => reader.Page(sdk, cursor), Check, Cohesive.Adapters.Postgres.ProjectionClock.Take);
+     }
+@@ -40,3 +42,3 @@
+         int[] cursors = [512, 1021, 1024, 0];
+-        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
++        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check, Func<long, (long, long, long, long)> Take)>();
+         var adapters = new Dictionary<string, string>();
+@@ -47,3 +49,3 @@
+             var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
+-            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
++            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>, Func<long, (long, long, long, long)>)>>();
+             readers.Add(bind(db, true));
+@@ -58,2 +60,3 @@
+             var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
++            var phases = names[..^1].Select(_ => new Stages[times[0].Length]).ToArray();
+             for (int i = 0; i < times[0].Length; i++)
+@@ -69,3 +72,9 @@
+                     await task;
+-                    times[index][i] = Stopwatch.GetTimestamp() - start;
++                    long end = Stopwatch.GetTimestamp();
++                    times[index][i] = end - start;
++                    if (index < phases.Length)
++                    {
++                        var (validate, build, clear, finish) = reader.Take(end);
++                        phases[index][i] = new(validate, build, clear, finish);
++                    }
+                     reader.Check(task, cursor);
+@@ -75,3 +84,3 @@
+                 for (int i = 0; i < names.Length; i++)
+-                    observations.Add(new { round, arm = names[i], ticks = times[i] });
++                    observations.Add(new { round, arm = names[i], ticks = times[i], stages = i < phases.Length ? phases[i] : null });
+         }

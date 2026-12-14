@@ -982,18 +982,341 @@ class ArchivedComparison(unittest.TestCase):
             folder = root / arm
             summary = matrix.retained_summary(folder, source, root / baseline)
             self.assertEqual(summary, read_json(folder / "summary.json"))
-            trials = []
-            for name in ("first", "second", "third"):
-                trial = delivery.summarize_sessions(
-                    folder / name, source, root / baseline
-                )
-                self.assertEqual(trial, read_json(folder / name / "summary.json"))
-                trials.append(trial)
-            self.assertEqual(
-                delivery.session_summary(trials), read_json(folder / "sessions.json")
-            )
+            self.check_page_trials(folder, source, root / baseline)
         with self.assertRaisesRegex(ValueError, "profile inputs"):
             matrix.retained_summary(root / "before", source, root / "native")
+
+    def check_page_trials(self, folder, source, baseline):
+        """Recompute all matched comparisons before checking the pooled summary."""
+        trials = []
+        for name in ("first", "second", "third"):
+            trial = delivery.summarize_sessions(folder / name, source, baseline)
+            self.assertEqual(trial, read_json(folder / name / "summary.json"))
+            trials.append(trial)
+        self.assertEqual(
+            delivery.session_summary(trials), read_json(folder / "sessions.json")
+        )
+
+    def test_page_return_evidence(self):
+        """Replay preview and published return paths, allocation and timing on pinned builds."""
+        root = HERE.parent / "return-path"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "page-project/native"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        for name, baseline, study in (
+            ("before", prior, "return-path"),
+            ("after", candidate, "return-path"),
+            ("allocation", candidate, "return-alloc"),
+            ("crossover", candidate, "return-cross"),
+            ("direct", candidate, "return-direct"),
+            ("direct-crossover", candidate, "return-direct-cross"),
+        ):
+            self.assertEqual(
+                delivery.summarize_returns(root / name, source, baseline, study),
+                read_json(root / name / "summary.json"),
+            )
+        self.check_page_trials(root / "sessions", source, candidate)
+
+    def test_page_return_rejects_instrumented_control(self):
+        """A valid client patch cannot hide an extra SDK timing patch."""
+        root = HERE.parent
+        archive = root / "return-path/allocation/first"
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            dump(
+                folder / "inputs.json",
+                read_json(archive / "inputs.json") | {"sdkPatch": "a" * 64},
+            )
+            with self.assertRaisesRegex(ValueError, "return probe patches"):
+                pagination.read_probe(
+                    folder, root / "matrix", root / "return-path/native", "return-alloc"
+                )
+
+    def test_page_return_rejects_missing_or_impossible_intervals(self):
+        """Markers must match the wrapper and fit inside the corresponding call."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "return-path/after/first",
+            root / "matrix",
+            root / "return-path/native",
+            "return-path",
+        )
+        rows = data["observations"]
+        task, forward = rows[:2]
+        sample, *rest = task["samples"]
+        for invalid in (
+            sample | {"Completion": task["ticks"][0] + 1},
+            sample | {"Caller": -1},
+            sample | {"CallerHop": 1},
+            {k: v for k, v in sample.items() if k != "CompletionHop"},
+        ):
+            with self.assertRaisesRegex(ValueError, "return markers"):
+                delivery.return_samples(
+                    [task | {"samples": [invalid, *rest]}, *rows[1:]]
+                )
+        with self.assertRaisesRegex(ValueError, "return samples"):
+            delivery.return_samples([task | {"samples": rest}, *rows[1:]])
+        forward["samples"][0]["CallerHop"] = True
+        with self.assertRaisesRegex(ValueError, "return markers"):
+            delivery.return_samples(rows)
+
+    def test_page_projection_evidence(self):
+        """Replay projection clocks, the uninstrumented crossover and all native results."""
+        root = HERE.parent / "page-project"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "page-finish/native"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        for name, baseline, study in (
+            ("before", prior, "project-base"),
+            ("after", candidate, "project-pair"),
+        ):
+            self.assertEqual(
+                pagination.summarize_projection(root / name, source, baseline, study),
+                read_json(root / name / "summary.json"),
+            )
+        self.assertEqual(
+            pagination.repeated_crossover(
+                root / "crossover", source, candidate, "project-cross"
+            ),
+            read_json(root / "crossover/summary.json"),
+        )
+        self.check_page_trials(root / "sessions", source, candidate)
+
+    def test_page_projection_rejects_broken_markers(self):
+        """Reject impossible durations, incomplete phases and invented C# timings."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-project/before/first",
+            root / "matrix",
+            root / "page-finish/native",
+            "project-base",
+        )
+        rows = data["observations"]
+        first = rows[0]
+        sample, *rest = first["stages"]
+        for bad in (
+            sample | {"Validate": True},
+            sample | {"Clear": -1},
+            sample | {"Build": first["ticks"][0] + 1},
+            {key: value for key, value in sample.items() if key != "Return"},
+        ):
+            with self.assertRaisesRegex(ValueError, "projection markers"):
+                pagination.projection_batches(
+                    [first | {"stages": [bad, *rest]}, *rows[1:]],
+                    pagination.FINISH_CONTROLS,
+                )
+        next(row for row in rows if row["arm"] == "csharp")["stages"] = []
+        with self.assertRaisesRegex(ValueError, "C# baseline"):
+            pagination.projection_batches(rows, pagination.FINISH_CONTROLS)
+
+    def test_page_finish_evidence(self):
+        """Prove the row-loop change used identical SQL and replay all measurements."""
+        root = HERE.parent / "page-finish"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "page-cost/native"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        before = pagination.summarize_finish(root / "before", source, prior)
+        after = pagination.summarize_finish(root / "after", source, candidate)
+        self.assertEqual(before, read_json(root / "before/summary.json"))
+        self.assertEqual(after, read_json(root / "after/summary.json"))
+        self.assertEqual(before["statements"], after["statements"])
+        self.check_page_trials(root / "sessions", source, candidate)
+        self.assertEqual(
+            pagination.summarize_finish_cross(root / "crossover", source, candidate),
+            read_json(root / "crossover/summary.json"),
+        )
+        self.assertEqual(
+            pagination.summarize_loop_pair(root / "loops", source, candidate),
+            read_json(root / "loops/summary.json"),
+        )
+
+    def test_page_finish_rejects_missing_loop_time(self):
+        """A zero duration on a populated cursor cannot represent a complete loop."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-finish/loops/first",
+            root / "matrix",
+            root / "page-finish/native",
+            "loop-pair",
+        )
+        data["observations"][0]["ticks"][0] = 0
+        with self.assertRaisesRegex(ValueError, "crossover batch"):
+            pagination.checked_crossover(
+                data["observations"], pagination.FINISH_CONTROLS, row_loop=True
+            )
+
+    def test_page_finish_rejects_invalid_intervals(self):
+        """A sub-tick phase is legal, but incomplete or reversed clocks are not."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-finish/before/first",
+            root / "matrix",
+            root / "page-cost/native",
+            "page-finish",
+        )
+        first = data["observations"][0]
+        sample, *rest = first["samples"]
+        for bad in (
+            sample | {"Close": -1},
+            sample | {"Rows": True},
+            {key: val for key, val in sample.items() if key != "Release"},
+            dict.fromkeys(sample, 0),
+        ):
+            batch = first | {"samples": [bad, *rest]}
+            with self.assertRaisesRegex(ValueError, "page cost batch"):
+                pagination.cost_batches(
+                    data | {"observations": [batch]}, pagination.FINISH_PHASES
+                )
+
+    def test_page_cost_evidence(self):
+        """Check the unchanged decoder SQL and isolate the final query change."""
+        root = HERE.parent / "page-cost"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "pool-read/native"
+        original = pagination.summarize_page_cost(root / "before", source, prior)
+        self.assertEqual(original, read_json(root / "before/summary.json"))
+        for folder, replay in (
+            (root / "decoder", pagination.summarize_decode_cross),
+            (root / "terminal", pagination.summarize_page_cross),
+            (root, pagination.summarize_fold_cross),
+        ):
+            candidate = folder / "native"
+            profile = pagination.summarize_page_cost(
+                folder / "after", source, candidate
+            )
+            self.assertEqual(profile, read_json(folder / "after/summary.json"))
+            self.check_page_trials(folder / "sessions", source, candidate)
+            self.assertEqual(
+                replay(folder / "crossover", source, candidate),
+                read_json(folder / "crossover/summary.json"),
+            )
+            for label in ("csharp", "flat"):
+                self.assertEqual(
+                    original["statements"][label], profile["statements"][label]
+                )
+            if folder == root / "decoder":
+                self.assertEqual(original["statements"], profile["statements"])
+                continue
+            self.assertNotEqual(
+                original["statements"]["sdk"], profile["statements"]["sdk"]
+            )
+            for trial in profile["trials"].values():
+                for plan in trial["plans"]["generated"].values():
+                    operations = [node["operation"] for node in plan["nodes"]]
+                    self.assertEqual(operations[0], "Limit")
+                    self.assertEqual(
+                        "Subquery Scan" in operations, folder == root / "terminal"
+                    )
+                    self.assertFalse(plan["sort"])
+
+    def test_fold_confirmation_requires_independent_trials(self):
+        """A repeated capture or a different build cannot stand in for confirmation."""
+        names = pagination.probe_trials("fold-cross")
+        self.assertEqual(len(names), 6)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in names:
+                folder = root / name
+                folder.mkdir()
+                dump(
+                    folder / "inputs.json",
+                    {"client": "c", "adapter": "a", "trial": name},
+                )
+            self.assertEqual(tuple(pagination.repeated_probe(root, names)), names)
+            for mismatch in ({"trial": names[0]}, {"adapter": "changed"}):
+                dump(
+                    folder / "inputs.json",
+                    {"client": "c", "adapter": "a", "trial": name} | mismatch,
+                )
+                with self.assertRaisesRegex(ValueError, "independent trials"):
+                    pagination.repeated_probe(root, names)
+
+    def test_page_cost_rejects_invalid_comparisons(self):
+        """Reject substituted SQL, reordered arms and malformed call intervals."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-cost/before/first",
+            root / "matrix",
+            root / "pool-read/native",
+            "page-cost",
+        )
+        statements = data["statements"]
+        with self.assertRaisesRegex(ValueError, "statements"):
+            pagination.cost_batches(
+                data | {"statements": statements | {"generated": statements["flat"]}}
+            )
+        first = data["observations"][0]
+        sample, *rest = first["samples"]
+        for batch in (
+            first | {"label": "generated"},
+            first | {"samples": rest},
+            first | {"samples": [sample | {"Execute": 0}, *rest]},
+            first | {"samples": [sample | {"Finish": -1}, *rest]},
+            first | {"samples": [sample | {"Other": 1}, *rest]},
+        ):
+            with self.assertRaisesRegex(ValueError, "page cost batch"):
+                pagination.cost_batches(data | {"observations": [batch]})
+
+    def test_page_cost_tail_follows_whole_calls(self):
+        """The slowest finish alone need not be in the whole-page tail."""
+        slow = {"Setup": 1000, "Execute": 10000, "Finish": 1000}
+        fast = {"Setup": 1000, "Execute": 1000, "Finish": 5000}
+        result = pagination.slow_pages([[fast, slow]])
+        self.assertEqual(result["calls"], 1)
+        self.assertEqual(result["meanUs"], {"Setup": 1, "Execute": 10, "Finish": 1})
+
+    def test_pool_read_evidence(self):
+        """Replay phase, reset, native and crossover evidence against the exact SDK."""
+        root = HERE.parent / "pool-read"
+        source = HERE.parent / "matrix"
+        for revision, runs in (("control", "before"), ("native", "after")):
+            self.check_page_trials(root / runs, source, root / revision)
+            socket = root / runs / "socket"
+            self.assertEqual(
+                delivery.summarize(socket, source, root / revision),
+                read_json(socket / "summary.json"),
+            )
+        for folder, revision, summarize in (
+            ("sites", "control", delivery.summarize_pool_read),
+            ("crossover", "native", pagination.summarize_pool_cross),
+        ):
+            self.assertEqual(
+                summarize(root / folder, source, root / revision),
+                read_json(root / folder / "summary.json"),
+            )
+        with self.assertRaisesRegex(ValueError, "pagination inputs"):
+            delivery.summarize_pool_read(root / "sites", source, root / "native")
+
+    def test_pool_read_counters(self):
+        """Reject a missing disposal, negative time, absent execution or excess allocation."""
+        root = HERE.parent / "pool-read"
+        observations = pagination.read_probe(
+            root / "sites/first", HERE.parent / "matrix", root / "control", "pool-read"
+        )["observations"]
+        first = observations[0]
+        sample, *rest = first["samples"]
+        for invalid in (
+            {k: v for k, v in sample.items() if k != "Close"},
+            sample | {"Create": -1},
+            sample | {"Execute": 0},
+            sample | {"CommandBytes": first["allocated"] + 1},
+        ):
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaisesRegex(ValueError, "pool sample|exceed process"),
+            ):
+                delivery.pool_batches([first | {"samples": [invalid, *rest]}])
+        with self.assertRaisesRegex(ValueError, "pool sample count"):
+            delivery.pool_batches([first | {"samples": rest}])
 
     def test_retained_driver_identity(self):
         """Reject a pooled or modified session driver even when the marker patch matches."""

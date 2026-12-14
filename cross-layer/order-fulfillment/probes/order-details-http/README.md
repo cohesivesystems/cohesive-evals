@@ -1,5 +1,25 @@
 # Order Details over HTTP
 
+## Returning pooled pages
+
+[Single-consumer reads](return-path/README.md) at SDK `644ae72c` reduced whole-page p99 by 1.9% against `ReadAsync` with equivalent wrappers, leaving a 1.5% gap to C#. Direct ValueTask forwarding allocated 1,473 B/page (42.5% below C#), but p99 rose 1.1% against direct Task forwarding.
+
+## Pooled page DTO construction
+
+[Compiling DTO constructors into the page loop](page-project/README.md) at SDK `fe4ddf34` reduced median construction time by 23.1%. Full-page p50 fell 0.29% and p99 rose 0.58% against `fff4a042`, with the p99 direction reversing between runs. Pooled p99 was 2.2% above C# and the matrix measured 31% fewer bytes per page.
+
+## Pooled page row decoding
+
+[Deferring row continuations until I/O is needed](page-finish/README.md) at SDK `fff4a042` reduced row-loop p99 by 10.9% across 108 paired rounds. Whole-page p99 was essentially unchanged against `26569643` and 2.1% behind C# in six interleaved trials. Pooled allocation held at 1,763 B/page with normal resets.
+
+## Pooled page tail latency
+
+[Bounded decoding and ordered page projections](page-cost/README.md) at SDK `26569643` brought pooled p99 within 3.1% of C# across 216 interleaved rounds. P99 fell 1.46% against `6691cf69`, with the improvement concentrated in the repeat. Allocation stayed at 1,763 B/page with normal connection resets.
+
+## Pooled page reads
+
+[Reusing one idle command](pool-read/README.md) at SDK `6691cf69` reduced pooled allocation 38.4% to 1,763 B/page. Interleaving SDKs on the same pool improved p99 by 2.7%, leaving a 4.3% gap to C#. Reset traffic added latency for both readers. Separate-process p99 comparisons varied.
+
 ## Short UTF-8 fields
 
 [Reading short text through the column stream](text-read/README.md) at SDK `9134a25a` kept allocation at 1,373 B/page. The interleaved comparison improved p50 by 0.7% and p99 by 1.3% versus `94685fae`. The separate pooled and retained trials showed wider gaps to C#.

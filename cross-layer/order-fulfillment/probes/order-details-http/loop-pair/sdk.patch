@@ -1,0 +1,33 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -352,4 +352,5 @@
+             .ExecuteReaderAsync(behavior, cancellationToken)
+             .ConfigureAwait(false);
++        RowClock.Start();
+         var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+         if (reader.FieldCount != expected)
+@@ -368,4 +369,5 @@
+             count++;
+         }
++        RowClock.Stop();
+     }
+
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/RowClock.cs
+@@ -0,0 +1,16 @@
++namespace Cohesive.Adapters.Postgres;
++
++// Serial benchmark only. One independent clock per isolated adapter.
++public static class RowClock
++{
++    static long start, elapsed = -1;
++    public static void Start() => start = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static void Stop() => elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - start;
++    public static long Take()
++    {
++        if (elapsed < 0) throw new InvalidOperationException("Missing row markers");
++        long result = elapsed;
++        elapsed = -1;
++        return result;
++    }
++}

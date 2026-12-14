@@ -1,0 +1,91 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -194,4 +194,5 @@
+         if (session is not null && session.CommandText != sql)
+             throw new InvalidOperationException("The session command belongs to a different projection.");
++        PoolClock.BeginCommand();
+         var native = session ?? (transaction is null ? source.CreateCommand(sql) : TransactionCommand(transaction));
+         await using var owned = session is null ? native : null;
+@@ -308,26 +309,33 @@
+         // Only session commands survive a projection. Always validate the
+         // complete parameter shape before refreshing their positional values.
++        PoolClock.Created = PoolClock.Now;
+         BindParameters(command.Parameters, sourceCommand.Parameters, sourceCommand.ResultTypes,
+             sourceCommand.PermitTemporalValues, command.Parameters.Count != 0, invocation.Argument);
+
+-        await using var reader = await command
+-            .ExecuteReaderAsync(behavior, cancellationToken)
+-            .ConfigureAwait(false);
+-        var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+-        if (reader.FieldCount != expected)
+-        {
+-            throw new InvalidOperationException(
+-                $"PostgreSQL returned {reader.FieldCount} columns for a projection of {expected} columns.");
+-        }
+-
+-        var budget = new PostgresNpgsqlResultBudget(sourceCommand.MaximumResultBytes);
+-        var count = 0;
+-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+-        {
+-            if (sourceCommand.MaximumRows is { } maximumRows && count == maximumRows)
+-                throw new PostgresNpgsqlResultRowLimitExceededException(maximumRows);
+-            await consume(reader, budget, cancellationToken).ConfigureAwait(false);
+-            count++;
+-        }
++        PoolClock.EndCommand();
++        {
++            await using var reader = await command
++                .ExecuteReaderAsync(behavior, cancellationToken)
++                .ConfigureAwait(false);
++            PoolClock.Executed = PoolClock.Now;
++            var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
++            if (reader.FieldCount != expected)
++            {
++                throw new InvalidOperationException(
++                    $"PostgreSQL returned {reader.FieldCount} columns for a projection of {expected} columns.");
++            }
++
++            var budget = new PostgresNpgsqlResultBudget(sourceCommand.MaximumResultBytes);
++            var count = 0;
++            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
++            {
++                if (sourceCommand.MaximumRows is { } maximumRows && count == maximumRows)
++                    throw new PostgresNpgsqlResultRowLimitExceededException(maximumRows);
++                await consume(reader, budget, cancellationToken).ConfigureAwait(false);
++                count++;
++            }
++            PoolClock.Read = PoolClock.Now;
++        }
++        PoolClock.Closed = PoolClock.Now;
+     }
+
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/PoolClock.cs
+@@ -0,0 +1,27 @@
++namespace Cohesive.Adapters.Postgres;
++
++// One serial caller in this diagnostic process. Only setup stays on one thread.
++public static class PoolClock
++{
++    public readonly record struct Sample(long Setup, long Create, long Bind, long Execute,
++        long Read, long Close, long Finish, long CommandBytes);
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++    public static long Created, Executed, Read, Closed;
++    static long setup, bound, bytes;
++
++    public static void BeginCommand()
++    {
++        bytes = GC.GetAllocatedBytesForCurrentThread();
++        setup = Now;
++    }
++
++    public static void EndCommand()
++    {
++        bound = Now;
++        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
++    }
++
++    public static Sample Complete(long start) =>
++        new(setup - start, Created - setup, bound - Created, Executed - bound,
++            Read - Executed, Closed - Read, Now - Closed, bytes);
++}

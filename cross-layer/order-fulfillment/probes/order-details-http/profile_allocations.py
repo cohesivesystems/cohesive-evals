@@ -1,6 +1,7 @@
 """Collect or replay native allocation and concurrent runs on pinned binaries."""
 
 import argparse
+from functools import partial
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
@@ -36,6 +37,39 @@ def main():
         "retained": (matrix.collect_retained, matrix.retained_summary),
         "retained-untiered": (matrix.collect_untiered, matrix.untiered_summary),
         "socket": (delivery.collect, delivery.summarize),
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.summarize_projection, study=study),
+            )
+            for study in pagination.PROJECTION_PROBES
+        },
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(delivery.summarize_returns, study=study),
+            )
+            for study in pagination.RETURN_STUDIES
+        },
+        "project-cross": (
+            partial(pagination.collect_probe, study="project-cross"),
+            partial(pagination.repeated_crossover, study="project-cross"),
+        ),
+        "loop-pair": (pagination.collect_loop_pair, pagination.summarize_loop_pair),
+        "page-finish": (pagination.collect_finish, pagination.summarize_finish),
+        "finish-cross": (
+            pagination.collect_finish_cross,
+            pagination.summarize_finish_cross,
+        ),
+        "fold-cross": (pagination.collect_fold_cross, pagination.summarize_fold_cross),
+        "page-cross": (pagination.collect_page_cross, pagination.summarize_page_cross),
+        "page-cost": (pagination.collect_page_cost, pagination.summarize_page_cost),
+        "decode-cross": (
+            pagination.collect_decode_cross,
+            pagination.summarize_decode_cross,
+        ),
+        "pool-read": (pagination.collect_pool_read, delivery.summarize_pool_read),
+        "pool-cross": (pagination.collect_pool_cross, pagination.summarize_pool_cross),
         "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
         "pagination": (pagination.collect, pagination.summarize),
         "command": (pagination.collect_command, delivery.summarize_command),
