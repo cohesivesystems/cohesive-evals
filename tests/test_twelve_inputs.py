@@ -129,7 +129,31 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["cases"]["reference"], {"passed": CHECKS, "failed": None})
         for control, failure in (("drop-type", "chain"), ("drop-move", "move")):
             self.assertEqual(data["cases"][control]["failed"], failure)
-        labels = {"conventional": "cohesive", "cohesive": "direct"}
+        self.check_source_runs(data, prior, "cohesive", "direct")
+
+    def test_indexed_sources(self):
+        """Require both published SDK arms to pass the same controls and verified histories."""
+        report = read_json(CASE / "indexed-sources.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], "2a5dbb0dc7247e0d0678fcffe60b700263e96e1f")
+        paths = ("indexed_sources.py", "reference_scale.py", "scale_cycles.py", "ScaleCycles.cs",
+                 "Scale.cs", "RebuildCosts.cs", "qualified.json", "compare.py", "child_latency.py",
+                 "qualify.py", "typescript_compare.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        qualified = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        reference = (CASE / "references/Cohesive.cs").read_text()
+        for arm, opt_in in (("grouped", ""), ("source", ".UseSourceLookups()")):
+            source = reference.replace(".Open(name, Plan,", ".GroupDependenciesByRoot()" + opt_in + ".Open(name, Plan,")
+            self.assertEqual(data["bindings"][arm], sha256(source.encode()).hexdigest())
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], qualified["cohesive_" + mode])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.check_source_runs(data, prior, "grouped", "source")
+
+    def check_source_runs(self, data, prior, stored, direct):
+        """Check matched pages, document writes and physical routing against the frozen workload."""
+        labels = {"conventional": stored, "cohesive": direct}
         for step, baseline in zip(data["runs"], prior["runs"], strict=True):
             self.assertEqual((step["shape"], step["step"], step["arm"]),
                              (baseline["shape"], baseline["step"], labels[baseline["arm"]]))
@@ -138,7 +162,7 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual((sample["mode"], roots), (expected["mode"], expected["roots"]))
                 self.assertGreater(sample["ms"], 0)
                 self.assertGreater(sample["allocated"], 0)
-                if step["arm"] == "cohesive":
+                if step["arm"] == stored:
                     self.check_reference_statements(sample, "cohesive", data["statements"])
                     continue
                 costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]

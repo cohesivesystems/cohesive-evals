@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [published SDK comparison](#published-sdk-source-lookups) measured 37–45% less total replacement time and 21–24% less total cycle time with opt-in source lookups.
+
 The [source index experiment](#deriving-reverse-lookups-from-source-indexes) cut replacement time by 41–45% and exposed a correctness tradeoff when owner changes arrive late.
 
 The [100K reference comparison](#comparing-the-two-references-at-100k) found faster conventional rebuilds and similar one-root move times. Cohesive spent 5.7–6.3 seconds per replacement writing dependencies.
@@ -44,6 +46,42 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Published SDK source lookups
+
+The [matched run](indexed-sources.json) uses [SDK 2a5dbb0d](https://github.com/cohesivesystems/cohesive/commit/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f) in both arms. The [runner](indexed_sources.py) changes only the application binding between arms. It builds the adapter directly from the archived commit, with no SDK edits. Both arms enable grouped storage. The source arm adds one call before opening the view.
+
+```csharp
+.GroupDependenciesByRoot()
+.UseSourceLookups()
+.Open(name, Plan, d => d.Id, operators);
+```
+
+Use `.UseSourceLookup<Facility>()` to select only facility changes. The SDK retains stored memberships for unselected and unsupported paths, including paths through custom intermediate readers. Inspect `view.SourceLookupInputs` to see the effective input IDs. The application must provide suitable indexes. A change to the effective lookup strategy requires a new generation.
+
+**Choose the owner semantics first.** A facility arriving before a stop move can refresh the new load while the old load still contains the stop. Source routing requires reliable delivery of both images of the move. See the [delayed owner experiment](#when-a-move-or-delete-arrives-late) and [SDK contract](https://github.com/cohesivesystems/cohesive/blob/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f/eng/examples/load-search/README.md#optional-source-lookups).
+
+**Source lookup finished faster in all eight replacement pairs and all 24 cycle pairs.** Summed replacement times fell 36.8% on flat demand and 44.8% on skewed demand. Summed cycle times fell 20.6% and 24.2%. The table shows medians except for the single initial publication per arm and distribution.
+
+| Measurement | Flat grouped | Flat source | Skewed grouped | Skewed source |
+|---|---:|---:|---:|---:|
+| Initial build (s) | 31.43 | 16.06 | 18.53 | 11.84 |
+| Replacement (s) | 25.09 | 15.68 | 20.26 | 11.36 |
+| Replacement statement WAL (MiB) | 1,091 | 135 | 1,067 | 168 |
+| Replacement managed allocation (MiB) | 1,948 | 1,913 | 1,927 | 1,892 |
+| Seven-change cycle (ms) | 197 | 155 | 693 | 529 |
+| Busiest rename (ms) | 37.1 | 30.9 | 597 | 450 |
+| Reverse SQL within busiest rename (ms) | 1.22 | 0.34 | 53.83 | 5.19 |
+
+The source arm issued no dependency statements in the measured operations. Summed replacement WAL fell 87.7% and 84.8%. The busiest skewed rename still wrote 4,451 documents across 90 pages with an additional empty lookup. Its median statement WAL stayed at 4.29 MiB. The SDK still computes dependencies in memory. Managed allocation decreased about 1.8% on replacements and 2% on cycles.
+
+Both settings passed all 11 checks. The dropped type and move deliveries failed at chain and move respectively in both arms. The [same alternating 100K histories](#comparing-the-two-references-at-100k) verified all 20 builds and 336 changes. Each distribution has one initial build, four replacements and 12 seven-operation cycles per arm. Timings exclude fixture edits and verification. These sequential measurements do not establish concurrent throughput. The benchmark exercises the full opt-in. PostgreSQL conformance tests separately cover mixed routes and a writer active during rebuild.
+
+Reproduce from the materialized-view directory using a trusted clone with the pinned commit.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/indexed-sources "$sdk"
+```
 
 ## Deriving reverse lookups from source indexes
 
