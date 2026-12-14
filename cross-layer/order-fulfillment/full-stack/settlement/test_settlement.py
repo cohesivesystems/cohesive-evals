@@ -164,6 +164,26 @@ class DeliveryRepeatTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     tool_pins(INTEGRATED)
 
+    def test_atomic_example_changes_both_tools_and_preserves_the_lookup_manifest(self):
+        """Prevent mixing a new catalog with stale binaries or application references."""
+        from unittest.mock import patch
+        from discovery_pair import ATOMIC, INTEGRATED, tool_pins
+
+        original = tool_pins(INTEGRATED)
+        current = tool_pins(ATOMIC)
+        wrong = {key: original[key] for key in ("cliTree", "serverTree", "serverDll")}
+        wrong["lookupManifest"] = current["manifest"]
+        for key, stale in wrong.items():
+            def substitute(path):
+                """Replace one discovery pin while preserving the previous trial."""
+                if path == ATOMIC / "tools.json":
+                    return {**current, key: stale}
+                return read_json(path)
+
+            with self.subTest(key=key), patch("discovery_pair.read_json", substitute):
+                with self.assertRaises(ValueError):
+                    tool_pins(ATOMIC)
+
     def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
         """Reject helpful hints, unrelated package changes and a substituted SDK package."""
         from discovery_pair import GUIDE, PARENT, RECEIPT_PARENTS, receipt_source
