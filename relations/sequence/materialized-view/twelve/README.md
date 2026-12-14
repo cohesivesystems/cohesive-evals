@@ -61,6 +61,8 @@ One gap remains in the schedule. The conventional Claude code uses the Load's fo
 
 ## Reference runtime
 
+[Phase profile and controlled variations](profile.md) examine the cost of sibling combinations, source round trips and dependency writes separately.
+
 Cohesive took **4.3× as long for a replacement** and **3.7× as long for a 64-owner change** by median. The one-owner medians differed by 3.9 ms. Cohesive allocated about 28× as many managed bytes on rebuild. Both stacks issued the same MongoDB traffic. The conventional reference combines scalar SQL lookups in one join, while the adapter reads the tables separately. These measurements do not isolate how much time is due to SQL, relation execution or maintaining dependencies.
 
 | Operation | Stack | Median ms (min–max) | Allocated MiB | SQL calls / rows | Mongo finds / documents |
