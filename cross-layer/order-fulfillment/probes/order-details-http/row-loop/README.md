@@ -2,6 +2,8 @@
 
 **Completing positioned cells inline reduced p50 by 1.4% and p99 by 2.6% against the preceding SDK** in three interleaved trials. The new reader remained 4.2% behind hand-written C# at p50 and 5.4% at p99. The separate retained-session trials measured **1,373 bytes per page on both SDKs**, versus 1,364 for C#. The cumulative UTF-8 byte limit is unchanged.
 
+The [text acquisition follow-up](../text-read/README.md) separates provider setup, extraction and release, then compares two paths on the same retained session.
+
 ## Why change the array reader?
 
 The [preceding command study](../command/README.md) found that the largest local p99 difference was in the read loop. For this fixture a row has two text columns and one Int32. The [new diagnostic](sdk.patch) separates advancing the reader, positioning fields with the null check, and getting the values. **Text was the largest part of the measured SDK loop.** Inside text, obtaining the decoded string was more expensive than charging its UTF-8 bytes.

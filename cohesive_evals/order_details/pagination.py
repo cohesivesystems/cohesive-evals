@@ -34,9 +34,12 @@ PROBE_MODES = {
     "integers": "integers",
     "command": "command",
     "row-loop": "row-loop",
+    "text-read": "text-read",
+    "text-pair": "text-pair",
     "crossover": "crossover",
     "command-cross": "command-cross",
     "row-cross": "row-cross",
+    "text-cross": "text-cross",
 }
 
 
@@ -89,7 +92,31 @@ RETAINED_CONTROLS = {
         "unboxed": COMMAND_CONTROLS["unboxed"],
         "bound": "9c9cec0481e2dca884774e3bddcbb3ee6331b3dd",
     },
+    "text-cross": {
+        "bound": "9c9cec0481e2dca884774e3bddcbb3ee6331b3dd",
+        "inline": "94685fae69e5cbacb9cf94d46ea70996927483bd",
+    },
 }
+
+
+def collect_text_pair(source, sdk, work, baseline):
+    """Compare the two acquisition paths on a single retained SDK session."""
+    return collect_probe(source, sdk, work, baseline, "text-pair")
+
+
+def collect_text_read(source, sdk, work, baseline):
+    """Measure per-field provider acquisition, extraction and release."""
+    return collect_probe(source, sdk, work, baseline, "text-read")
+
+
+def collect_text_cross(source, sdk, work, baseline):
+    """Interleave the unmodified text reader and two pinned controls."""
+    return collect_probe(source, sdk, work, baseline, "text-cross")
+
+
+def summarize_text_cross(folder, source, baseline):
+    """Compare text-reader revisions within the same process and round."""
+    return retained_crossover(folder, source, baseline, "text-cross")
 
 
 def collect_row_loop(source, sdk, work, baseline):
@@ -147,17 +174,29 @@ def probe_patches(source, study, revision):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
+    if study == "text-pair":
+        patches["sdkPatch"] = source.parent / "text-read/optimized.patch"
+        patches["textPatch"] = folder / "sdk.patch"
+        patches["sessionPatch"] = source.parent / "page-session/profile.patch"
+        patches["rowPatch"] = source.parent / "row-loop/profile.patch"
+    if study == "text-read":
+        if revision == RETAINED_CONTROLS["text-cross"]["inline"]:
+            patches["sdkPatch"] = source.parent / "row-loop/sdk.patch"
+            patches["textPatch"] = folder / "sdk.patch"
+        else:
+            patches["sdkPatch"] = folder / "optimized.patch"
+        folder = source.parent / "row-loop"
     if study in ("decoder", "buffers", "integers", "row-loop"):
         patches["sdkPatch"] = folder / "sdk.patch"
     if study == "command":
         patches["sdkPatch"] = folder / (
             "sdk.patch" if copies_command(revision) else "bound.patch"
         )
-    if study in ("buffers", "integers", "command", "row-loop"):
+    if study in ("buffers", "integers", "command", "row-loop", "text-read"):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
     if study in RETAINED_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
-    if study == "row-cross":
+    if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
     return patches
@@ -170,8 +209,9 @@ def collect_probe(source, sdk, work, baseline, study):
     export_sdk(sdk, revision, work / "sdk")
     patches = probe_patches(source, study, revision)
     instrumentation = {key: sha(path) for key, path in patches.items()}
-    if sdk_patch := patches.pop("sdkPatch", None):
-        run("git", "apply", sdk_patch, cwd=work / "sdk")
+    for key in ("sdkPatch", "textPatch"):
+        if sdk_patch := patches.pop(key, None):
+            run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=tuple(patches.values()))
     if study == "crossover" or study in RETAINED_CONTROLS:
         controls = RETAINED_CONTROLS.get(study, CONTROLS)
@@ -179,7 +219,7 @@ def collect_probe(source, sdk, work, baseline, study):
             source, sdk, work, client, revision, controls
         )
     result = work / "results"
-    if study in RETAINED_CONTROLS or study == "row-loop":
+    if study in RETAINED_CONTROLS or study in ("row-loop", "text-read", "text-pair"):
         result.mkdir()
         for trial in TRIALS:
             measure_probe(

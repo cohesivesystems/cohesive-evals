@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Short UTF-8 fields
+
+[Reading short text through the column stream](text-read/README.md) at SDK `9134a25a` kept allocation at 1,373 B/page. The interleaved comparison improved p50 by 0.7% and p99 by 1.3% versus `94685fae`. The separate pooled and retained trials showed wider gaps to C#.
+
 ## Bounded row decoding
 
 [Completing positioned cells inline](row-loop/README.md) at SDK `94685fae` reduced median row-loop time from 391 to 334 ns/row. Against `9c9cec04` in the same process, p50 fell 1.4% and p99 fell 2.6%. Retained allocation stayed near 1,373 B/page with the same cumulative UTF-8 limit.

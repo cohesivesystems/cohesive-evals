@@ -432,26 +432,48 @@ ROW_TIMES = ("Loop", "Advance", "Position", "Text", "Integer", "Acquire", "Charg
 ROW_LABELS = ("csharpSession", "sdkSession")
 
 
-def summarize_row_loop(folder, source, baseline):
+def summarize_text_pair(folder, source, baseline):
+    """Isolate the short stream path using identical clocks on both SDK modes."""
+    return summarize_row_loop(folder, source, baseline, "text-pair", "ShortFields")
+
+
+def summarize_text_read(folder, source, baseline):
+    """Separate provider setup, extraction and release for each reader revision."""
+    sdk = read_json(baseline / "inputs.json")["sdk"]
+    counter = (
+        "Prepared"
+        if sdk == pagination.RETAINED_CONTROLS["text-cross"]["inline"]
+        else "Inline"
+    )
+    return summarize_row_loop(folder, source, baseline, "text-read", counter)
+
+
+def summarize_row_loop(folder, source, baseline, study="row-loop", counter=None):
     """Check provenance before pooling row timings from independent clients."""
     trials = {}
     strategies = read_json(baseline / "summary.json")["strategies"]
     for name, path in pagination.repeated_probe(folder).items():
-        data = pagination.read_probe(path, source, baseline, "row-loop")
+        data = pagination.read_probe(path, source, baseline, study)
         if data["frequency"] != 1_000_000_000 or data["strategies"] != strategies:
             raise ValueError("Unexpected row loop clock or strategy")
-        trials[name] = row_batches(data["observations"])
+        trials[name] = row_batches(data["observations"], counter)
     return {
-        "trials": {name: row_summary(batches) for name, batches in trials.items()},
+        "trials": {
+            name: row_summary(batches, counter) for name, batches in trials.items()
+        },
         "combined": row_summary(
-            [batch for trial in trials.values() for batch in trial]
+            [batch for trial in trials.values() for batch in trial], counter
         ),
     }
 
 
-def row_batches(observations):
+TEXT_TIMES = ("Open", "Extract", "Release")
+
+
+def row_batches(observations, counter=None):
     """Validate order, field counts and nested intervals, returning one record per round."""
-    labels = ROW_LABELS
+    paired = counter == "ShortFields"
+    labels = ("reader", "stream") if paired else ROW_LABELS
     size = rows_per_batch()
     batches = [{label: [] for label in labels} for _ in range(3 * matrix.ROUNDS)]
     order = (
@@ -461,6 +483,10 @@ def row_batches(observations):
         for offset in range(len(labels))
     )
     fields = {*ROW_TIMES, "Rows", "Strings", "Integers"}
+    if paired:
+        fields.add(counter)
+    elif counter:
+        fields.update((*TEXT_TIMES, counter))
     for (r, cycle, label), row in zip(order, observations, strict=True):
         costs = row["costs"]
         if (
@@ -474,8 +500,8 @@ def row_batches(observations):
             != (size, 2 * size, size)
         ):
             raise ValueError("Invalid row loop batch")
-        # Only the sequential SDK reader has separate null and UTF-8 checks.
-        detailed_sdk = cycle % 2 == 1 and label == "sdkSession"
+        # The path comparison disables nested clocks equally on both readers.
+        positioned = cycle % 2 == 1 and label != "csharpSession"
         # Acquire and Charge sit inside Text. Never add them to the outer intervals.
         if (
             not 0 < costs["Loop"] <= row["elapsed"]
@@ -484,19 +510,43 @@ def row_batches(observations):
             > costs["Loop"]
             or (cycle % 2 == 0 and any(costs[k] for k in ROW_TIMES if k != "Loop"))
             or (cycle % 2 and not all(costs[k] for k in ("Advance", "Text", "Integer")))
+            or bool(costs["Position"]) != positioned
             or any(
-                bool(costs[k]) != detailed_sdk
-                for k in ("Position", "Acquire", "Charge")
+                bool(costs[k]) != (positioned and not paired)
+                for k in ("Acquire", "Charge")
             )
         ):
             raise ValueError("Invalid row loop intervals")
+        if paired:
+            if costs[counter] != (costs["Strings"] if label == "stream" else 0):
+                raise ValueError("Unexpected short stream count")
+        elif counter:
+            check_text_costs(costs, counter, label, cycle)
         batches[r][label].append(costs)
     return batches
 
 
-def row_summary(rounds):
+def check_text_costs(costs, counter, label, cycle):
+    """Require valid per-field accounting without equating asynchronous and inline reads."""
+    sdk = label == "sdkSession"
+    if (
+        costs[counter] > (costs["Strings"] if sdk else 0)
+        or (not sdk or cycle % 2 == 0)
+        and any(costs[k] for k in TEXT_TIMES)
+        or (
+            costs[counter] == costs["Strings"]
+            and costs["Acquire"] != costs["Open"] + costs["Extract"]
+        )
+        or sum(costs[k] for k in TEXT_TIMES) + costs["Charge"] > costs["Text"]
+    ):
+        raise ValueError("Invalid text acquisition intervals")
+
+
+def row_summary(rounds, counter=None):
     """Pair the two loop-only blocks per round and report detailed ns per returned row separately."""
     size = 2 * rows_per_batch()
+    if counter == "ShortFields":
+        return text_pair_summary(rounds, size)
     result = {}
     for mode, offset, keys in (("outer", 0, ("Loop",)), ("detail", 1, ROW_TIMES)):
         result[mode] = {}
@@ -514,7 +564,36 @@ def row_summary(rounds):
                     values["sdkSession"], values["csharpSession"]
                 )
             result[mode][key] = metric
+    if counter:
+        # Both SDK text columns contribute, including calls with empty results in the loop cost.
+        blocks = [r["sdkSession"] for r in rounds]
+        result["text"] = {
+            "fields": sum(b["Strings"] for group in blocks for b in group),
+            counter: sum(b[counter] for group in blocks for b in group),
+            "nsPerField": {
+                key: median(
+                    sum(b[key] for b in group[1::2]) / (2 * size) for group in blocks
+                )
+                for key in (*TEXT_TIMES, "Charge", "Text")
+            },
+        }
     return result
+
+
+def text_pair_summary(rounds, size):
+    """Compute within-round ratios for loops per row and text per field."""
+    report = {}
+    for key, offset, divisor in (("Loop", 0, size), ("Text", 1, 2 * size)):
+        samples = {
+            label: [sum(b[key] for b in r[label][offset::2]) / divisor for r in rounds]
+            for label in ("reader", "stream")
+        }
+        report[key] = {
+            "readerNs": median(samples["reader"]),
+            "streamNs": median(samples["stream"]),
+            "paired": compare(samples["stream"], samples["reader"]),
+        }
+    return report
 
 
 def summarize_integers(folder, source, baseline):

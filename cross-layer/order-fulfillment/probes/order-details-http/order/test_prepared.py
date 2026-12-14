@@ -707,24 +707,90 @@ class ArchivedComparison(unittest.TestCase):
         """Rebuild each allocation profile and all six paired session trials offline."""
         self.check_session_evidence(HERE.parent / "retained")
 
+    def test_text_acquisition_evidence(self):
+        """Replay text acquisition profiles, checked trials and independent traces."""
+        self.check_reader_evidence(
+            HERE.parent / "text-read",
+            delivery.summarize_text_read,
+            pagination.summarize_text_cross,
+        )
+
+    def test_text_acquisition_pair(self):
+        """Require equal-clock trials to select the expected path for every field."""
+        root = HERE.parent / "text-read"
+        source = HERE.parent / "matrix"
+        folder = root / "paired"
+        self.assertEqual(
+            delivery.summarize_text_pair(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+        data = pagination.read_probe(
+            folder / "first", source, root / "native", "text-pair"
+        )
+        rows = data["observations"]
+        stream = rows[1]
+        with self.assertRaisesRegex(ValueError, "short stream count"):
+            delivery.row_batches(
+                [rows[0], stream | {"costs": stream["costs"] | {"ShortFields": 0}}],
+                "ShortFields",
+            )
+
+    def test_text_acquisition_accounting(self):
+        """Reject a mixed reader identity, impossible field counts and overlapping timings."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "text-read"
+        for name, baseline, counter in (
+            ("previous", "control", "Prepared"),
+            ("optimized", "native", "Inline"),
+        ):
+            data = pagination.read_probe(
+                root / name / "first", source, root / baseline, "text-read"
+            )
+            rows = data["observations"]
+            batch = rows[2]
+            costs = batch["costs"]
+            for change in (
+                {counter: costs["Strings"] + 1},
+                {"Release": costs["Text"]},
+                {"Open": costs["Text"] + 1},
+            ):
+                with (
+                    self.subTest(name=name, change=change),
+                    self.assertRaisesRegex(ValueError, "text acquisition"),
+                ):
+                    delivery.row_batches(
+                        [*rows[:2], batch | {"costs": costs | change}], counter
+                    )
+            with self.assertRaisesRegex(ValueError, "row loop batch"):
+                delivery.row_batches(
+                    rows, "Prepared" if counter == "Inline" else "Inline"
+                )
+
     def test_row_loop_evidence(self):
         """Rebuild both row diagnostics, every session profile and the retained crossover."""
-        root = HERE.parent / "row-loop"
+        self.check_reader_evidence(
+            HERE.parent / "row-loop",
+            delivery.summarize_row_loop,
+            pagination.summarize_row_cross,
+        )
+
+    def check_reader_evidence(self, root, summarize, crossover):
+        """Reject swapped SDK identities and compare each replay to its saved report."""
         source = HERE.parent / "matrix"
         self.check_tiered_evidence(root)
         for name, baseline in (("previous", "control"), ("optimized", "native")):
             folder = root / name
-            summary = delivery.summarize_row_loop(folder, source, root / baseline)
+            summary = summarize(folder, source, root / baseline)
             self.assertEqual(summary, read_json(folder / "summary.json"))
             with self.assertRaisesRegex(ValueError, "pagination inputs"):
-                delivery.summarize_row_loop(
+                summarize(
                     folder,
                     source,
                     root / ("native" if baseline == "control" else "control"),
                 )
         folder = root / "crossover"
         self.assertEqual(
-            pagination.summarize_row_cross(folder, source, root / "native"),
+            crossover(folder, source, root / "native"),
             read_json(folder / "summary.json"),
         )
 

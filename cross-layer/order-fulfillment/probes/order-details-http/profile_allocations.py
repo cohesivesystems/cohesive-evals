@@ -39,6 +39,9 @@ def main():
         "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
         "pagination": (pagination.collect, pagination.summarize),
         "command": (pagination.collect_command, delivery.summarize_command),
+        "text-pair": (pagination.collect_text_pair, delivery.summarize_text_pair),
+        "text-read": (pagination.collect_text_read, delivery.summarize_text_read),
+        "text-cross": (pagination.collect_text_cross, pagination.summarize_text_cross),
         "row-loop": (pagination.collect_row_loop, delivery.summarize_row_loop),
         "row-cross": (pagination.collect_row_cross, pagination.summarize_row_cross),
         "command-cross": (
