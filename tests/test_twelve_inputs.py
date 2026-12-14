@@ -101,10 +101,23 @@ class TwelveInputTests(unittest.TestCase):
         """Verify that only the grouped opt-in differs on the pinned integrated SDK."""
         revision = "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177"
         self.check_short_series(["layout-comparison.json"], dict(parent=revision, candidate=revision),
-                                {}, grouped=True)
+                                {"compare.py": HISTORY["layoutRunner"]["sha256"]}, grouped=True)
         self.check_sustained("layout", grouped=True)
         timed = read_json(CASE / "layout-comparison.json")["conditions"]
         self.check_large_diagnostics("layout-diagnostics.json", timed, timed["inputs"])
+
+    def test_single_key_paging(self):
+        """Separate the grouped SDK change from the layout choice on the optimized build."""
+        previous = "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177"
+        current = "aec25cab6806347491498113c8ee864c04ef8495"
+        for name, baseline in (("key", previous), ("ordered", current)):
+            revisions = dict(parent=baseline, candidate=current)
+            self.check_short_series([f"{name}-comparison.json"], revisions, {}, grouped=True,
+                                    grouped_baseline=name == "key")
+            self.check_sustained(name, grouped=True, grouped_baseline=name == "key")
+        self.check_sustained("key", grouped=True, grouped_baseline=True, series="repeat")
+        timed = read_json(CASE / "ordered-comparison.json")["conditions"]
+        self.check_large_diagnostics("ordered-diagnostics.json", timed, timed["inputs"])
 
     def test_reverse_plans(self):
         """Verify both stores and exact cursor samples without fixing planner choices or timings."""
@@ -158,7 +171,7 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
         self.check_allocation_windows(traced, grouped=grouped)
 
-    def check_short_series(self, series, revisions, archived, *, grouped):
+    def check_short_series(self, series, revisions, archived, *, grouped, grouped_baseline=False):
         """Check balanced timing runs, identical reads and physical storage for the expected pair."""
         reads = {}
         for name in series:
@@ -166,6 +179,7 @@ class TwelveInputTests(unittest.TestCase):
             self.assertTrue(report["passed"])
             timed = report["conditions"]
             self.assertFalse(timed["diagnostics"])
+            self.assertEqual(timed.get("groupedBaseline", False), grouped_baseline)
             if grouped:
                 original = read_json(CASE / "grouped-comparison.json")["conditions"]
                 self.assertEqual(timed["groupedSource"], original["groupedSource"])
@@ -178,7 +192,7 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(timed["inputs"], {path: archived.get(path, sha(CASE / path)) for path in inputs})
             for run in timed["runs"]:
                 if grouped and run["arm"] != "conventional":
-                    version, rows = (4, 512) if run["arm"] == "candidate" else (3, 5696)
+                    version, rows = (4, 512) if grouped_baseline or run["arm"] == "candidate" else (3, 5696)
                     self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
                 for sample in run["samples"]:
                     self.assertGreater(sample["allocated"], 0)
@@ -439,9 +453,9 @@ class TwelveInputTests(unittest.TestCase):
         self.check_sustained("grouped", grouped=True)
         self.check_sustained("projection", grouped=False)
 
-    def check_sustained(self, experiment, *, grouped):
+    def check_sustained(self, experiment, *, grouped, grouped_baseline=False, series="sustained"):
         """Check repeated change verdicts and layout counts against the corresponding SDK pair."""
-        report = read_json(CASE / f"{experiment}-sustained.json")
+        report = read_json(CASE / f"{experiment}-{series}.json")
         self.assertTrue(report["passed"])
         data = report["conditions"]
         prior = read_json(CASE / f"{experiment}-comparison.json")["conditions"]
@@ -449,6 +463,9 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(data[key], prior[key])
         paths = ("compare.py", "benchmark.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json")
         expected = {path: sha(CASE / path) for path in paths}
+        self.assertEqual(data.get("groupedBaseline", False), grouped_baseline)
+        if experiment == "layout":
+            expected["compare.py"] = HISTORY["layoutRunner"]["sha256"]
         if experiment in ("projection", "combined"):
             expected["compare.py"] = HISTORY["combinedRunner"]["sha256"]
         if grouped:
@@ -470,7 +487,8 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(tables["loads"]["estimate"], 2048)
             self.assertEqual(tables["stops"]["estimate"], 10240)
             if row["arm"] != "conventional":
-                version, count = (4, 2048) if grouped and row["arm"] == "candidate" else (3, 28736)
+                uses_groups = grouped_baseline or (grouped and row["arm"] == "candidate")
+                version, count = (4, 2048) if uses_groups else (3, 28736)
                 self.assertEqual(tables["cohesive_root_dependencies"]["estimate"], count)
                 for phase in ("initial", "final"):
                     self.assertEqual((row[phase]["rows"], row[phase]["memberships"]), (count, 28736))
@@ -643,7 +661,8 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["limit"], 60000)
         self.assertEqual(data["seed"], 2542314510)
         for path, digest in data["inputs"].items():
-            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, sha(CASE / path)), digest)
+            expected = HISTORY["layoutRunner"]["sha256"] if path == "compare.py" else sha(CASE / path)
+            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, expected), digest)
         self.check_size(root, data)
         rng = random.Random(data["seed"])
         order = []

@@ -6,7 +6,7 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
-The [same-revision comparison](#storage-on-the-same-sdk-revision) isolates grouped storage on SDK #764. Grouping reduced rebuild time and storage size. Sustained updates were slower in four of six rounds.
+The [single-key optimization](#single-key-paging-in-the-sdk) on SDK #764 improved grouped reverse lookup for widely shared keys. On the optimized build grouping won five of six sustained cycles against default storage, up from two of six in the [earlier comparison](#storage-on-the-same-sdk-revision).
 
 The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Effect and Alchemy Domain. Grouped Cohesive and conventional TypeScript each won three of six incremental cycles. Conventional TypeScript rebuilt faster in five of six rounds.
 
@@ -616,7 +616,55 @@ The [SQL probe](reverse_plans.sql) also tried supplying the one key directly to 
 
 [Captured plans](reverse-plans.json) include the first, middle, last populated and empty pages. Totals sum the top-level counters across every page. Hits count repeated accesses and all shared reads were zero. This is one warm PostgreSQL replay with value-specific plans, using the statements recorded by `pg_stat_statements` after a verified refresh. The probe restores the normalized colon in the grouped key and executes each page again to verify the roots. It excludes network time, writes and application work. Generic prepared plans may behave differently.
 
-The next SDK experiment is a grouped single-key branch. Keep the existing ordered merge and deduplication for multiple keys, including moves between owners. Measure the full sustained workload again before drawing conclusions about update latency.
+The [SDK follow-up](#single-key-paging-in-the-sdk) measures this change end to end.
+
+### Single-key paging in the SDK
+
+[SDK #764 at aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495) now uses the direct lookup for grouped changes with one key. Multiple keys still use the ordered merge with deduplication. The schema and application binding are unchanged.
+
+#### Effect of the SDK change
+
+The [sustained comparison](key-sustained.json) and [short comparison](key-comparison.json) enabled grouped storage on both the previous commit (`bdad3ebd`) and its successor (`aec25cab`). Each ran all six orders with conventional C# as a third arm. The sustained fixture measured eight 63-change cycles per process on 2,048 loads. Each process verified 17,216 writes and all documents before and after rebuilding. Short runs used 512 loads. Times are medians in milliseconds, using process means for sustained operations. The final column counts paired wins over the previous grouped build.
+
+| Workload | Conventional | Previous grouped | New grouped | Change | Faster |
+|---|---:|---:|---:|---:|---:|
+| Sustained cycle | 1,301.05 | 1,340.70 | 1,177.46 | −12.2% | 5/6 |
+| ↳ Refresh 2,047 owners | 848.91 | 867.22 | 764.06 | −11.9% | 5/6 |
+| ↳ Refresh 64 owners | 33.40 | 32.02 | 29.75 | −7.1% | 4/6 |
+| ↳ Refresh fixed single owner | 8.57 | 8.12 | 8.08 | −0.5% | 3/6 |
+| ↳ Reassign stop | 8.59 | 9.02 | 8.50 | −5.8% | 4/6 |
+| ↳ Rename vacated facility | 1.81 | 2.37 | 2.13 | −10.0% | 5/6 |
+| ↳ Rename new facility | 10.11 | 8.72 | 8.11 | −6.9% | 5/6 |
+| Short rebuild | 137.41 | 188.56 | 200.56 | +6.4% | 2/6 |
+| Short refresh 1 | 5.74 | 6.08 | 5.56 | −8.5% | 4/6 |
+| Short refresh 64 | 20.23 | 23.91 | 24.59 | +2.9% | 3/6 |
+
+The new build won five cycles against the previous grouped build and four against conventional C#. Host performance varied considerably. Conventional cycles ranged from 775 to 1,802 ms. The short rebuild does not exercise reverse lookup and its median increased. Rebuild allocations stayed close at 13.812 and 13.811 MiB respectively. Treat these as local observations and compare within each series.
+
+The [sustained repeat](key-repeat.json) used the same six orders after the other measurements below. The conventional control was steadier (627–707 ms per cycle). Median cycle time fell from 717.52 to 665.77 ms (7.2% faster, five of six pairs). The 2,047-owner refresh fell from 499.20 to 456.98 ms (8.5% faster, six of six). Conventional C# took 656.42 ms per cycle and split the pairs evenly with the new build. Across the two series the optimization won 10 of 12 cycles and 11 of 12 broad refreshes against the previous grouped SDK. The direction held, while the size of the gain varied.
+
+#### Effect of grouping on the optimized build
+
+The [sustained](ordered-sustained.json) and [short](ordered-comparison.json) series held both SDK arms at `aec25cab`. The only binding difference was `GroupDependenciesByRoot()`. The final column counts paired wins over default storage.
+
+| Workload, ms | Conventional | Default | Grouped | Change | Faster |
+|---|---:|---:|---:|---:|---:|
+| Sustained cycle | 669.74 | 670.14 | 648.51 | −3.2% | 5/6 |
+| ↳ Refresh 2,047 owners | 454.81 | 456.58 | 442.15 | −3.2% | 5/6 |
+| ↳ Refresh 64 owners | 17.77 | 18.22 | 17.76 | −2.6% | 3/6 |
+| ↳ Refresh fixed single owner | 4.54 | 4.19 | 3.99 | −4.7% | 5/6 |
+| ↳ Reassign stop | 3.93 | 4.21 | 4.18 | −0.7% | 3/6 |
+| ↳ Rename vacated facility | 0.87 | 1.07 | 1.03 | −3.8% | 5/6 |
+| ↳ Rename new facility | 4.73 | 4.22 | 4.05 | −4.0% | 4/6 |
+| Short rebuild | 139.81 | 229.43 | 181.81 | −20.8% | 6/6 |
+| Short refresh 1 | 5.14 | 5.73 | 5.45 | −4.9% | 3/6 |
+| Short refresh 64 | 19.03 | 26.45 | 23.24 | −12.1% | 5/6 |
+
+The dependency table and indexes used 6.69–6.75 MiB grouped versus 11.27–11.28 MiB by default after churn. Both retained 28,736 memberships. Conventional C# won all six short rebuilds and allocated 5.40 MiB against 13.81 MiB on either SDK layout. Both SDK arms passed the eleven checks and both seeded faults failed as expected.
+
+The [separate SDK diagnostic](ordered-diagnostics.json) measured 104 reverse queries for 2,047 roots. With explicit `ANALYZE`, grouped lookup took 1.88 and 1.86 ms in the two orders, against 2.33 and 2.79 ms by default. This is consistent with the [direct query experiment](#why-a-shared-key-is-expensive). Without explicit statistics the grouped runs took 33.59 and 1.80 ms. A fast plan is still sensitive to planner statistics after a bulk load.
+
+Keep the single-key path. Leave grouping opt-in given the offline migration and the variable results without fresh statistics.
 
 ### Reproduction
 
@@ -635,6 +683,15 @@ python3.13 twelve/compare.py /tmp/layout-long "$sdk" "$candidate" --baseline "$c
 python3.13 twelve/compare.py /tmp/layout-short "$sdk" "$candidate" --baseline "$candidate" --grouped
 python3.13 twelve/compare.py /tmp/layout-diagnostics "$sdk" "$candidate" --baseline "$candidate" --grouped --scale --diagnose
 python3.13 twelve/reverse_plans.py /tmp/reverse-plans /tmp/layout-diagnostics
+
+# Single-key SDK change, both grouped, then isolate grouping on the new build.
+optimized=aec25cab6806347491498113c8ee864c04ef8495
+python3.13 twelve/compare.py /tmp/key-long "$sdk" "$optimized" --grouped --grouped-baseline --sustained
+python3.13 twelve/compare.py /tmp/key-short "$sdk" "$optimized" --grouped --grouped-baseline
+python3.13 twelve/compare.py /tmp/ordered-long "$sdk" "$optimized" --baseline "$optimized" --grouped --sustained
+python3.13 twelve/compare.py /tmp/ordered-short "$sdk" "$optimized" --baseline "$optimized" --grouped
+python3.13 twelve/compare.py /tmp/ordered-diagnostics "$sdk" "$optimized" --baseline "$optimized" --grouped --scale --diagnose
+python3.13 twelve/compare.py /tmp/key-repeat "$sdk" "$optimized" --grouped --grouped-baseline --sustained
 ```
 
 ## Reproduce

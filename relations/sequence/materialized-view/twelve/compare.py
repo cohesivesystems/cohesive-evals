@@ -71,7 +71,8 @@ def schedule(arms, scale, diagnose):
                 yield index, arm, loads, stops, False
 
 
-def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False, scale=False, sustained=False):
+def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False, scale=False,
+            sustained=False, grouped_baseline=False):
     """Gate all timings on matching the qualified reference and both negative controls."""
     previous = read_json(HERE / "qualified.json")["conditions"]
     for path, digest in previous["inputs"].items():
@@ -82,8 +83,10 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
     base = baseline + "^{commit}" if baseline else head + "^"
     parent = capture("git", "rev-parse", "--verify", "--end-of-options", base, cwd=sdk)
     # A matched SDK pair isolates the storage switch. Both layouts are checked after every run.
-    if parent == head and not grouped:
-        raise ValueError("Identical SDK revisions require --grouped to vary the storage layout")
+    if grouped_baseline and not grouped:
+        raise ValueError("A grouped baseline requires a grouped candidate")
+    if parent == head and grouped == grouped_baseline:
+        raise ValueError("Identical SDK revisions require different storage layouts")
     revisions = {"parent": parent, "candidate": head}
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
     if diagnose:
@@ -101,6 +104,8 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
         build(output / "scorer", "Cohesive")
         cases = {}
         configuration = {}
+        if grouped_baseline:
+            configuration["groupedBaseline"] = True
         for arm, commit in revisions.items():
             session.condition = arm
             archive = output / f"{arm}.tar"
@@ -110,8 +115,8 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
             run("tar", "-xf", archive, cwd=source)
             adapter = source / "src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj"
             grade = output / f"{arm}-grade"
-            if grouped and arm == "candidate":
-                # The baseline has already been compiled into independent copies.
+            if grouped and arm == ("parent" if grouped_baseline else "candidate"):
+                # Switch the shared templates once, before compiling the first grouped arm.
                 source = group_dependencies(output / "scorer")
                 if group_dependencies(output / "workload") != source:
                     raise ValueError("Candidate scorer and benchmark bindings differ")
@@ -141,7 +146,7 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
                 if analyze:
                     database += "_analyze"
             create(database)
-            grouped_store = grouped and arm == "candidate"
+            grouped_store = grouped if arm == "candidate" else grouped_baseline and arm == "parent"
             if sustained:
                 loads, stops = 2048, 5
                 log = output / f"{database}.log"
@@ -187,13 +192,16 @@ if __name__ == "__main__":
     parser.add_argument("revision")
     parser.add_argument("--baseline", help="Explicit comparison revision (defaults to the candidate parent)")
     parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
-    parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage, allowing the same baseline revision")
+    parser.add_argument("--grouped", action="store_true", help="opt the candidate into grouped storage")
+    parser.add_argument("--grouped-baseline", action="store_true", help="also use grouped storage on the baseline")
     parser.add_argument("--scale", action="store_true", help="measure four load and stop counts with --grouped")
     parser.add_argument("--sustained", action="store_true", help="reuse analyzed databases across update cycles")
     args = parser.parse_args()
     if args.sustained and (args.scale or args.diagnose):
         parser.error("--sustained excludes --scale and --diagnose")
+    if args.grouped_baseline and not args.grouped:
+        parser.error("--grouped-baseline requires --grouped")
     if args.scale and not args.grouped:
         parser.error("--scale requires --grouped")
     compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose,
-            grouped=args.grouped, scale=args.scale, sustained=args.sustained)
+            grouped=args.grouped, scale=args.scale, sustained=args.sustained, grouped_baseline=args.grouped_baseline)
