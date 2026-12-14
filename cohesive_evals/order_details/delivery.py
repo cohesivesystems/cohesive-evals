@@ -287,13 +287,13 @@ def summarize_sessions(folder, source, baseline):
     return session_report(data["observations"])
 
 
-def session_batches(observations):
+def session_batches(observations, arms=SESSION_ARMS):
     """Require complete rotated batches and positive process allocation deltas."""
     order = (
-        (r, cycle, SESSION_ARMS[(offset + cycle + r) % len(SESSION_ARMS)])
+        (r, cycle, arms[(offset + cycle + r) % len(arms)])
         for r in range(matrix.ROUNDS)
-        for cycle in range(len(SESSION_ARMS))
-        for offset in range(len(SESSION_ARMS))
+        for cycle in range(len(arms))
+        for offset in range(len(arms))
     )
     for (r, cycle, label), row in zip(order, observations, strict=True):
         if (
@@ -712,10 +712,10 @@ def buffer_report(observations):
     }
 
 
-def session_report(observations):
+def session_report(observations, arms=SESSION_ARMS):
     """Reduce the four rotated blocks to one paired observation per reader per round."""
-    groups = {arm: [[] for _ in range(matrix.ROUNDS)] for arm in SESSION_ARMS}
-    for label, r, row in session_batches(observations):
+    groups = {arm: [[] for _ in range(matrix.ROUNDS)] for arm in arms}
+    for label, r, row in session_batches(observations, arms):
         if len(row["ticks"]) != matrix.COUNT or any(
             type(v) is not int or v <= 0 for v in row["ticks"]
         ):
@@ -745,13 +745,137 @@ def session_summary(reports):
         "matched": ("sdkSession", "csharpSession"),
         "csharpSessionVsPooled": ("csharpSession", "csharp"),
     }
+    return reader_summary(reports, SESSION_ARMS, pairs)
+
+
+def reader_summary(reports, arms, pairs):
+    """Compare per-round elapsed time and allocation for the requested reader pairs."""
     result = {}
     for key in ("p50Us", "p99Us", "bytes"):
         values = {
-            arm: [row[key] for trial in reports for row in trial[arm]]
-            for arm in SESSION_ARMS
+            arm: [row[key] for trial in reports for row in trial[arm]] for arm in arms
         }
         result[key] = {arm: median(samples) for arm, samples in values.items()}
         for name, (current, baseline) in pairs.items():
             result[key][name] = compare(values[current], values[baseline])
+    return result
+
+
+RETURN_ARMS = ("task", "forward", "once", "csharp")
+RETURN_PAIRS = {
+    "onceVsTask": ("once", "task"),
+    "onceVsForward": ("once", "forward"),
+    "onceVsCsharp": ("once", "csharp"),
+    "forwardVsTask": ("forward", "task"),
+    "taskVsCsharp": ("task", "csharp"),
+}
+
+
+def return_samples(rows):
+    """Validate return markers inside each timed call and group by reader and round."""
+    groups = {
+        arm: [[] for _ in range(matrix.ROUNDS)]
+        for arm in RETURN_ARMS
+        if arm != "csharp"
+    }
+    for arm, r, batch in session_batches(rows, RETURN_ARMS):
+        samples = batch["samples"]
+        if arm == "csharp":
+            if samples is not None:
+                raise ValueError("Unexpected return markers on C#")
+            continue
+        if not isinstance(samples, list) or len(samples) != matrix.COUNT:
+            raise ValueError("Missing return samples")
+        for sample, elapsed in zip(samples, batch["ticks"], strict=True):
+            if (
+                not isinstance(sample, dict)
+                or sample.keys()
+                != {"Completion", "Caller", "CompletionHop", "CallerHop"}
+                or any(
+                    type(sample[k]) is not int or sample[k] < 0
+                    for k in ("Completion", "Caller")
+                )
+                or any(
+                    type(sample[k]) is not bool for k in ("CompletionHop", "CallerHop")
+                )
+                or sample["Completion"] + sample["Caller"] > elapsed
+                or (arm == "forward" and (sample["Caller"] or sample["CallerHop"]))
+            ):
+                raise ValueError("Invalid return markers")
+        groups[arm][r].extend(samples)
+    return groups
+
+
+def return_report(groups):
+    """Count observed thread changes and pair stage timings within each round."""
+    result = {"threads": {}}
+    for arm, batches in groups.items():
+        calls = [s for batch in batches for s in batch]
+        result["threads"][arm] = {
+            "calls": len(calls),
+            "completionChanges": sum(s["CompletionHop"] for s in calls),
+            "callerChanges": sum(s["CallerHop"] for s in calls),
+        }
+    for phase in ("Completion", "Caller", "Total"):
+        # A forwarded Task has only one consumer and therefore no wrapper interval.
+        durations = {
+            arm: [
+                [
+                    s["Completion"] + s["Caller"] if phase == "Total" else s[phase]
+                    for s in batch
+                ]
+                for batch in batches
+            ]
+            for arm, batches in groups.items()
+            if phase == "Total" or arm != "forward"
+        }
+        result[phase] = {}
+        for metric, stat in (("p50Us", median), ("p99Us", percentile)):
+            values = {
+                arm: [stat(batch) / 1000 for batch in batches]
+                for arm, batches in durations.items()
+            }
+            result[phase][metric] = {
+                "median": {arm: median(times) for arm, times in values.items()},
+                "onceVsTask": compare(values["once"], values["task"]),
+            }
+    return result
+
+
+def summarize_returns(folder, source, baseline, study):
+    """Replay the timing diagnostic, allocation blocks or per-call rotation."""
+    trials = {}
+    reports = []
+    combined = {arm: [] for arm in RETURN_ARMS if arm != "csharp"}
+    for name, path in pagination.repeated_probe(
+        folder, pagination.probe_trials(study)
+    ).items():
+        data = pagination.read_probe(path, source, baseline, study)
+        if (
+            data["frequency"] != 1_000_000_000
+            or data["strategies"] != read_json(baseline / "summary.json")["strategies"]
+        ):
+            raise ValueError("Unexpected return timing inputs")
+        rows = data["observations"]
+        if study in pagination.RETURN_CROSSOVERS:
+            trials[name] = pagination.checked_crossover(
+                rows, ("task", "forward"), candidate="once"
+            )
+            continue
+        report = session_report(rows, RETURN_ARMS)
+        reports.append(report)
+        trials[name] = {"readers": reader_summary([report], RETURN_ARMS, RETURN_PAIRS)}
+        if study == "return-path":
+            groups = return_samples(rows)
+            trials[name]["return"] = return_report(groups)
+            for arm, batches in groups.items():
+                combined[arm].extend(batches)
+    if study in pagination.RETURN_CROSSOVERS:
+        return pagination.crossover_summary(trials, ("task", "forward"))
+    result = {
+        "trials": trials,
+        "readers": reader_summary(reports, RETURN_ARMS, RETURN_PAIRS),
+    }
+    if study == "return-path":
+        result["return"] = return_report(combined)
     return result

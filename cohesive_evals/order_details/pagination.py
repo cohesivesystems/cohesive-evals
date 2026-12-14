@@ -25,11 +25,15 @@ from cohesive_evals.runtime import capture, run
 
 CURSORS = [512, 1021, 1024, 0]
 # Archive filenames and command modes must agree with the instrumented client.
+RETURN_CROSSOVERS = ("return-cross", "return-direct-cross")
+RETURN_DIRECT = ("return-direct", "return-direct-cross")
+RETURN_STUDIES = ("return-path", "return-alloc", "return-direct", *RETURN_CROSSOVERS)
 PROBE_MODES = {
     "pagination": "page",
     "scalars": "scalars",
     "decoder": "decoder",
     "page-session": "session",
+    **{study: study for study in RETURN_STUDIES},
     "pool-read": "pool-read",
     "page-cost": "page-cost",
     "page-finish": "page-finish",
@@ -297,6 +301,18 @@ def probe_patches(source, study, revision):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
+    if study in RETURN_STUDIES:
+        patches["sessionPatch"] = source.parent / "page-session/profile.patch"
+        if study != "return-alloc":
+            patches["readerPatch"] = source.parent / "return-alloc/profile.patch"
+        if study in RETURN_DIRECT:
+            if study in RETURN_CROSSOVERS:
+                patches["rotationPatch"] = source.parent / "return-cross/profile.patch"
+            folder = source.parent / "return-direct"
+        if study == "return-path":
+            patches["sdkPatch"] = folder / "sdk.patch"
+            if revision == "fe4ddf3423c0597e2cbb2f57b4215e942f9047bd":
+                patches["textPatch"] = folder / "preview.patch"
     if study in ("page-cost", "page-finish"):
         patches["sdkPatch"] = source.parent / "page-cost/sdk.patch"
         patches["capturePatch"] = source.parent / "pagination/profile.patch"
@@ -351,7 +367,7 @@ def probe_trials(study):
     """Use a second series for the noisy pooled tail comparison."""
     return (
         TRIALS + CONFIRMATION
-        if study in ("fold-cross", "finish-cross", "project-cross")
+        if study in ("fold-cross", "finish-cross", "project-cross", *RETURN_CROSSOVERS)
         else TRIALS
     )
 
@@ -382,6 +398,7 @@ def collect_probe(source, sdk, work, baseline, study):
         "pool-read",
         "page-cost",
         "page-finish",
+        *RETURN_STUDIES,
     ):
         result.mkdir()
         for trial in probe_trials(study):
@@ -496,6 +513,12 @@ def read_probe(folder, source, baseline, study):
     mode = PROBE_MODES[study]
     manifest = read_json(folder / "inputs.json")
     path = folder / f"{mode}.json.gz"
+    patches = probe_patches(source, study, manifest["sdk"])
+    # A diagnostic SDK build must never be counted as an uninstrumented run.
+    if study in RETURN_STUDIES and {
+        key for key in manifest if key.lower().endswith("patch")
+    } != set(patches):
+        raise ValueError("Unexpected return probe patches")
     if (
         any(
             not re.fullmatch("[0-9a-f]{64}", manifest[key])
@@ -504,10 +527,7 @@ def read_probe(folder, source, baseline, study):
         or manifest["trial"] != sha(path)
         or manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
         or manifest["sources"] != sources(source)
-        or any(
-            manifest.get(key) != sha(diff)
-            for key, diff in probe_patches(source, study, manifest["sdk"]).items()
-        )
+        or any(manifest.get(key) != sha(diff) for key, diff in patches.items())
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
     ):
@@ -560,11 +580,17 @@ def repeated_crossover(folder, source, baseline, study):
         for name, path in repeated_probe(folder, probe_trials(study)).items()
     }
 
+    return crossover_summary(trials, controls)
+
+
+def crossover_summary(trials, controls):
+    """Pool verified rotations and expose independent confirmation when collected."""
+
     def aggregate(names):
         """Keep raw rounds equally weighted across selected processes."""
         combined = {
             label: [batch for name in names for batch in trials[name][label]]
-            for label in (*controls, "direct", "csharp")
+            for label in trials[TRIALS[0]]
         }
         return compare_crossover(combined, controls)
 
@@ -616,9 +642,9 @@ def crossover_batches(folder, source, baseline, study, controls):
     return checked_crossover(observations, controls, row_loop=study == "loop-pair")
 
 
-def checked_crossover(observations, controls, *, row_loop=False):
+def checked_crossover(observations, controls, *, row_loop=False, candidate="direct"):
     """Reject partial or reordered batches before combining independent trials."""
-    labels = (*controls, "direct", "csharp")
+    labels = (*controls, candidate, "csharp")
     expected = ((r, label) for r in range(3 * ROUNDS) for label in labels)
     batches = {label: [] for label in labels}
     for (r, label), row in zip(expected, observations, strict=True):

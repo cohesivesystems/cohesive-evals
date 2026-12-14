@@ -997,6 +997,72 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_return_evidence(self):
+        """Replay preview and published return paths, allocation and timing on pinned builds."""
+        root = HERE.parent / "return-path"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "page-project/native"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        for name, baseline, study in (
+            ("before", prior, "return-path"),
+            ("after", candidate, "return-path"),
+            ("allocation", candidate, "return-alloc"),
+            ("crossover", candidate, "return-cross"),
+            ("direct", candidate, "return-direct"),
+            ("direct-crossover", candidate, "return-direct-cross"),
+        ):
+            self.assertEqual(
+                delivery.summarize_returns(root / name, source, baseline, study),
+                read_json(root / name / "summary.json"),
+            )
+        self.check_page_trials(root / "sessions", source, candidate)
+
+    def test_page_return_rejects_instrumented_control(self):
+        """A valid client patch cannot hide an extra SDK timing patch."""
+        root = HERE.parent
+        archive = root / "return-path/allocation/first"
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            dump(
+                folder / "inputs.json",
+                read_json(archive / "inputs.json") | {"sdkPatch": "a" * 64},
+            )
+            with self.assertRaisesRegex(ValueError, "return probe patches"):
+                pagination.read_probe(
+                    folder, root / "matrix", root / "return-path/native", "return-alloc"
+                )
+
+    def test_page_return_rejects_missing_or_impossible_intervals(self):
+        """Markers must match the wrapper and fit inside the corresponding call."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "return-path/after/first",
+            root / "matrix",
+            root / "return-path/native",
+            "return-path",
+        )
+        rows = data["observations"]
+        task, forward = rows[:2]
+        sample, *rest = task["samples"]
+        for invalid in (
+            sample | {"Completion": task["ticks"][0] + 1},
+            sample | {"Caller": -1},
+            sample | {"CallerHop": 1},
+            {k: v for k, v in sample.items() if k != "CompletionHop"},
+        ):
+            with self.assertRaisesRegex(ValueError, "return markers"):
+                delivery.return_samples(
+                    [task | {"samples": [invalid, *rest]}, *rows[1:]]
+                )
+        with self.assertRaisesRegex(ValueError, "return samples"):
+            delivery.return_samples([task | {"samples": rest}, *rows[1:]])
+        forward["samples"][0]["CallerHop"] = True
+        with self.assertRaisesRegex(ValueError, "return markers"):
+            delivery.return_samples(rows)
+
     def test_page_projection_evidence(self):
         """Replay projection clocks, the uninstrumented crossover and all native results."""
         root = HERE.parent / "page-project"

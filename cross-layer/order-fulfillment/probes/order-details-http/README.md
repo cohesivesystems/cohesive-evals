@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Returning pooled pages
+
+[Single-consumer reads](return-path/README.md) at SDK `644ae72c` reduced whole-page p99 by 1.9% against `ReadAsync` with equivalent wrappers, leaving a 1.5% gap to C#. Direct ValueTask forwarding allocated 1,473 B/page (42.5% below C#), but p99 rose 1.1% against direct Task forwarding.
+
 ## Pooled page DTO construction
 
 [Compiling DTO constructors into the page loop](page-project/README.md) at SDK `fe4ddf34` reduced median construction time by 23.1%. Full-page p50 fell 0.29% and p99 rose 0.58% against `fff4a042`, with the p99 direction reversing between runs. Pooled p99 was 2.2% above C# and the matrix measured 31% fewer bytes per page.

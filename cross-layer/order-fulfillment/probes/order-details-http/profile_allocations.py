@@ -44,6 +44,13 @@ def main():
             )
             for study in pagination.PROJECTION_PROBES
         },
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(delivery.summarize_returns, study=study),
+            )
+            for study in pagination.RETURN_STUDIES
+        },
         "project-cross": (
             partial(pagination.collect_probe, study="project-cross"),
             partial(pagination.repeated_crossover, study="project-cross"),

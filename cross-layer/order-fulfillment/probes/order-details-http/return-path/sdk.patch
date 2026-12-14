@@ -1,0 +1,30 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresArrayProjection.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresArrayProjection.cs
+@@ -218,4 +218,5 @@
+             Count = 0;
+             Interlocked.CompareExchange(ref owner.spare, this, null);
++            ReturnClock.Start();
+         }
+     }
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/ReturnClock.cs
+@@ -0,0 +1,19 @@
++namespace Cohesive.Adapters.Postgres;
++
++// Serial diagnostic. A thread change is observable, same-thread queuing is not.
++public static class ReturnClock
++{
++    public static long Cleared, Resumed;
++    public static int FirstThread, ResumeThread;
++    public static void Start()
++    {
++        FirstThread = Environment.CurrentManagedThreadId;
++        Resumed = ResumeThread = 0;
++        Cleared = System.Diagnostics.Stopwatch.GetTimestamp();
++    }
++    public static void Resume()
++    {
++        Resumed = System.Diagnostics.Stopwatch.GetTimestamp();
++        ResumeThread = Environment.CurrentManagedThreadId;
++    }
++}

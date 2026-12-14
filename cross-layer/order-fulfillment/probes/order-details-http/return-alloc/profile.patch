@@ -1,0 +1,56 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -178,4 +178,18 @@
+     }
+
++    public Task<Header[]> Forward(int cursor) => page.ReadAsync(cursor);
++
++    public async Task<Header[]> Once(int cursor)
++    {
++        var result = await page.ReadOnceAsync(cursor);
++        return result;
++    }
++
++    public async Task<Header[]> Wrapped(int cursor)
++    {
++        var result = await page.ReadAsync(cursor);
++        return result;
++    }
++
+     public async Task<Header[]> Page(bool sdk, int after)
+     {
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -7,13 +7,5 @@
+     public static async Task Run(Reads pooled, string connection, int count, int rounds, string version)
+     {
+-        // Each retained reader has its own single-connection pool. Normal resets stay enabled.
+-        await using var csharpDb = NpgsqlDataSource.Create(connection);
+-        await using var sdkDb = NpgsqlDataSource.Create(connection);
+-        await using var open = await csharpDb.OpenConnectionAsync();
+-        await using var command = new NpgsqlCommand(Reads.PageSql, open);
+-        command.Parameters.AddWithValue(0);
+-        var owned = new Reads(sdkDb);
+-        await using var session = await owned.OpenPages();
+-        string[] labels = ["csharp", "sdk", "csharpSession", "sdkSession"];
++        string[] labels = ["task", "forward", "once", "csharp"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var observations = new List<object>();
+@@ -33,7 +25,7 @@
+                 {
+                     "csharp" => await pooled.Page(false, cursor),
+-                    "sdk" => await pooled.Page(true, cursor),
+-                    "csharpSession" => await Reads.ReadPage(command, cursor),
+-                    "sdkSession" => await session.ReadAsync(cursor),
++                    "task" => await pooled.Wrapped(cursor),
++                    "forward" => await pooled.Forward(cursor),
++                    "once" => await pooled.Once(cursor),
+                     _ => throw new InvalidOperationException()
+                 };
+@@ -55,5 +47,5 @@
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations,
+-            frequency = Stopwatch.Frequency, strategies = owned.Strategies }));
++            frequency = Stopwatch.Frequency, strategies = pooled.Strategies }));
+     }
+ }
