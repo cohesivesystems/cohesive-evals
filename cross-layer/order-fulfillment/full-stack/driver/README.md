@@ -6,7 +6,7 @@ For matched durability trials, see the [recovery test command and replay evidenc
 
 See the [runnable example comparison](../../durability/example-01) for paired shell telemetry, setup failures, task outcomes and instructions for `--example`.
 
-The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. New matched Cohesive turns include the named policy adapter, bounded Storage retry package, package guides, fixed core, observer and runnable example by default. Use `--guides-only` to omit just the example. To reproduce an earlier authoring command, add `--legacy-fixture` to its historical flags. Grading an existing output infers the original fixture from its manifest.
+The [named policy comparison](../../durability/example-02) adds `--policies` for the published ASP.NET adapter and a revised `--example` with allowed and denied HTTP calls. New matched Cohesive turns include the named policy adapter, bounded Storage retry package, package guides, fixed core, observer and runnable example by default. Use `--guides-only` for the historical full guides without the example. To reproduce an earlier authoring command, add `--legacy-fixture` to its historical flags. Grading an existing output infers the original fixture from its manifest.
 
 ```sh
 # New output directory. The first invocation spends one author turn.
@@ -19,8 +19,11 @@ python3.13 matched_durability.py cohesive "$provider" "$out" --grade-to "$out/ev
 ### Token efficiency
 
 The [efficiency comparison](../../durability/concurrency-07) uses the trusted input as its control.
-Choose `--experiment compact`, `--experiment bounded` or `--experiment combined` on the author command
-for the compact documentation, automatic shell limit or both. Grading uses the unchanged evaluator.
+New Cohesive turns default to `--experiment compact` with the trusted adapter, runnable restart
+example, SDK index and one short guide. Automatic output clipping remains opt-in. Choose
+`--experiment bounded` for full guides with clipping or `--experiment combined` for compact guides
+with clipping. The [current recovery observer](../../durability/concurrency-08) is pinned at dispatch.
+Archived dispatches without this pin keep their original observer.
 
 ### Trusted callers and restart example
 
@@ -32,7 +35,7 @@ Echo recovery example. The ordinary grade command infers the observer lock from 
 
 The [24-turn experiment](../../durability/concurrency-05) adds optional public inputs to the current
 Cohesive task. Use `--experiment discovery`, `--experiment scaffold` or `--experiment both` on the
-author command. The default is `control`. Grade without the flag using the frozen dispatch.
+author command. Use `--experiment control` for its original baseline. Grade without the flag using the frozen dispatch.
 
 ### Temporal .NET
 

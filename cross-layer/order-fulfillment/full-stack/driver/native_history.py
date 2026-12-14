@@ -54,7 +54,7 @@ def restore(root, arm, dispatch, patch):
     return work, folder / "database.dump", digest
 
 
-def durable_runs(host, feed):
+def durable_runs(host, feed, *, failures=False):
     """Query the hub with an offline SDK client in a separate container without candidate code."""
     output = subprocess.run([
         "docker", "run", "--rm", "--network", f"container:{host}", "--read-only",
@@ -62,7 +62,7 @@ def durable_runs(host, feed):
         "--tmpfs", "/tmp:rw,exec,mode=1777", "-e", "HOME=/tmp", "-e", "DOTNET_NOLOGO=1",
         "-v", f"{REPORT / 'reader'}:/reader:ro", "-v", f"{feed}:/feed:ro", SDK,
         "sh", "-ec", 'cp -r /reader /tmp/app; cd /tmp/app; dotnet build --source /feed -m:1 >&2; '
-        'dotnet bin/Debug/net10.0/History.dll "$1"', "reader", HUB,
+        'dotnet bin/Debug/net10.0/History.dll "$@"', "reader", HUB, *(["--failures"] if failures else []),
     ], text=True, capture_output=True, timeout=60)
     if output.returncode:
         raise RuntimeError(output.stderr[-1600:])
@@ -285,14 +285,20 @@ def scheduler_for(host, dispatch):
     return temporal_service(host, dispatch.get("temporalImage"))
 
 
+def verified_feed(work, source):
+    """Return the offline reader feed only when it still matches the dispatched packages."""
+    feed = work / "packages"
+    actual = {f"packages/{name}": value for name, value in files(feed).items()}
+    if not actual or actual != {k: v for k, v in source.items() if k.startswith("packages/")}:
+        raise ValueError("Submission changed the offline feed")
+    return feed
+
+
 def probe(work, dispatch, snapshot, digest):
     """Build a verified replay and provision separate databases and schedulers for both probes."""
     arm = dispatch["arm"]
     if arm in DOTNET_ARMS:
-        # The independent history client must only restore packages from the verified feed.
-        feed = {f"packages/{name}": value for name, value in files(work / "packages").items()}
-        if feed != {k: v for k, v in dispatch["source"].items() if k.startswith("packages/")}:
-            raise ValueError("Submission changed the offline feed")
+        verified_feed(work, dispatch["source"])
     with candidate_host(work, dispatch) as (host, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-1600:])

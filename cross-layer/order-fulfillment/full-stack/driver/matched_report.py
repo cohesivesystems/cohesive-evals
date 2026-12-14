@@ -6,7 +6,7 @@ from zipfile import ZipFile
 from budget import Meter, token_update, token_updates
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from matched_durability import (
-    CONFIGURATIONS, EFFICIENCY, EFFICIENCY_ARMS, FACTORIAL, TRUSTED, files, output_policy,
+    CONFIGURATIONS, RECOVERY_HOST, EFFICIENCY, EFFICIENCY_ARMS, FACTORIAL, TRUSTED, files, output_policy,
     ARMS, CONCURRENCY, DURABLE, EXAMPLE, POLICIES, POLICY, STORAGE, TEMPORAL_IMAGE, TEMPORAL_NET,
     concurrency_packet, observer_packet, packet, test_instructions,
 )
@@ -350,6 +350,12 @@ def concurrency_dispatch(arm, provider, folder):
 def contention_trial(arm, provider, folder, *, configuration="control"):
     """Verify one concurrent author submission against its exact dispatch and audit hashes."""
     expected = concurrency_dispatch(arm, provider, folder)
+    if arm == "cohesive" and "recoveryHostSha256" in read_json(folder / "dispatch.json"):
+        expected["recoveryHostSha256"] = sha(RECOVERY_HOST)
+        grade = read_json(folder / "grade.json")
+        if grade["kind"] in ("passed", "behavior") and grade.get("observer", {}).get(
+                "tests/Fulfillment.TestHost/Program.cs") != sha(RECOVERY_HOST):
+            raise ValueError("Incorrect recovery observer")
     factors = () if configuration in EFFICIENCY_ARMS else CONFIGURATIONS[configuration]
     if configuration in EFFICIENCY_ARMS:
         expected["source"] = updated_source(expected["source"], TRUSTED, TRUSTED, "Cohesive.Adapters.AspNet")

@@ -290,6 +290,8 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
 /semantic-refresh/result and check for Ready before inspecting the new snapshot.
 """
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
+    if "recoveryHostSha256" in checkpoint:
+        environment["recoveryHostSha256"] = checkpoint["recoveryHostSha256"]
     bounded = "shellOutput" in checkpoint
     if bounded:
         if arm != "cohesive" or image != SDK or checkpoint["shellOutput"] != output_policy():

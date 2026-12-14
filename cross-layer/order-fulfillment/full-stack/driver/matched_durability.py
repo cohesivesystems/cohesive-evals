@@ -31,6 +31,7 @@ POLICIES = DURABLE / "example-02"
 STORAGE = DURABLE / "shared-stock-02"
 CONCURRENCY = DURABLE / "concurrency-01"
 EFFICIENCY = DURABLE / "concurrency-07"
+RECOVERY_HOST = DURABLE / "concurrency-08/Program.cs"
 EFFICIENCY_ARMS = {"trusted": (), "compact": ("compact",), "bounded": ("bounded",),
                    "combined": ("compact", "bounded")}
 TRUSTED = DURABLE / "concurrency-06"
@@ -452,7 +453,8 @@ def prepare_observer(root, *, core_replay=False, historical=False, policies=Fals
     return files(root)
 
 
-def install_observer(host, *, core_replay=False, policies=False, entry=None, lock_patch=None, type_replay=False):
+def install_observer(host, *, core_replay=False, policies=False, entry=None, lock_patch=None,
+                     type_replay=False, current_host=False):
     """Build the hidden host after a successful production build. Distinguish incompatible bindings."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -465,10 +467,14 @@ def install_observer(host, *, core_replay=False, policies=False, entry=None, loc
         if lock_patch:
             subprocess.run(["git", "apply", f"--include={OBSERVER_PROJECT}/packages.lock.json",
                             str(lock_patch)], cwd=root, check=True)
+        if current_host:
+            if entry or type_replay:
+                raise ValueError("Conflicting observer entry points")
+            shutil.copyfile(RECOVERY_HOST, root / OBSERVER_PROJECT / "Program.cs")
         if type_replay:
             subprocess.run(["git", "apply", str(EFFICIENCY / "diagnostics/registration.patch")],
                            cwd=root, check=True)
-        if entry or lock_patch or type_replay:
+        if entry or lock_patch or type_replay or current_host:
             hashes = files(root)
         command(host, "mkdir", "-p", "tests")
         command(host, "mkdir", str(OBSERVER_PROJECT))
@@ -500,8 +506,24 @@ def replay_observer(work, stage, *, core_replay=False, capacity_only=False):
                             capacity_only=capacity_only, core_replay=core_replay)
 
 
+def failure_snapshot(host, db, work, source):
+    """Capture independent post-failure facts before teardown, preserving the behavioral verdict."""
+    import recovery
+    from native_history import durable_runs, verified_feed
+
+    facts = {}
+    try:
+        facts["ledger"] = recovery.ledger(db, "cohesive")
+        facts["runs"] = durable_runs(host, verified_feed(work, source), failures=True)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        # Diagnostic failure does not erase the original HTTP response or disclose logs.
+        facts["collectionError"] = type(error).__name__
+    return facts
+
+
 def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_only=False, core_replay=False,
-                 legacy_tests=False, policies=False, concurrency=False, replay_point=None, type_replay=False):
+                 legacy_tests=False, policies=False, concurrency=False, replay_point=None,
+                 type_replay=False, current_host=False, replay_delays=None):
     """Use the shared crash oracle on clean PostgreSQL and scheduler instances for every case."""
     import recovery
 
@@ -518,7 +540,7 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
         if observer:
             lock = observer_lock(read_json(folder / "checkpoint.json")["source"]) if concurrency else None
             evidence = install_observer(host, core_replay=core_replay, policies=policies, lock_patch=lock,
-                                        type_replay=type_replay)
+                                        type_replay=type_replay, current_host=current_host)
         if "kind" in evidence:
             return evidence
         points = ["capacity"] if capacity_only else [*recovery.protocol.POINTS, "capacity"]
@@ -527,8 +549,14 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
                 raise ValueError("Unknown recovery checkpoint")
             # Only diagnostic replays supply a point. Reports reject partial graded schedules.
             points = [replay_point]
-        for point in points:
+        if replay_delays is not None:
+            if replay_point != "after-admission-commit" or not replay_delays:
+                raise ValueError("Crash timing requires a diagnostic admission replay")
+            points = [replay_point] * len(replay_delays)
+        for index, point in enumerate(points):
             observation = dict(dotnet=arm, point=point)
+            if replay_delays is not None:
+                observation["delayMs"] = replay_delays[index]
             with (carried_database(host, folder / "database.dump", digest) as db,
                   dotnet_engine(host, arm)):
                 seed = dict(orders=[dict(id=key, status="Submitted" if key == "a" and point == "after-release"
@@ -551,9 +579,14 @@ def dotnet_grade(work, image, *, tests, arm, stage, observer=False, capacity_onl
                     return dict(kind="unsupported", point=point, cases=records, detail=str(error), **evidence)
                 except AssertionError as error:
                     observation.update(kind="behavior", detail=str(error))
+                    if (current_host or replay_delays is not None) and point == "after-admission-commit":
+                        source = read_json(folder / "checkpoint.json")["source"]
+                        observation["afterFailure"] = failure_snapshot(host, db, work, source)
                 except RuntimeError as error:
                     if not str(error).startswith("Host readiness failed"):
                         raise
+                    if current_host and "InvalidOperationException: Unsupported recovery observer binding." in str(error):
+                        return dict(kind="unsupported", point=point, cases=records, detail=str(error), **evidence)
                     return dict(kind="startup", point=point, cases=records, detail=str(error))
                 except subprocess.SubprocessError as error:
                     return dict(kind="setup", point=point, cases=records, detail=str(error)[:500])
@@ -603,6 +636,14 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
     if arm in ARMS and (matched_image or binary == Path("claude")):
         verify_matched_fixture(arm, dispatch, claude=binary == Path("claude"))
     concurrency = policies and fixture_flags(dispatch["source"])["concurrency"]
+    current_host = False
+    if arm == "cohesive":
+        checkpoint = read_json(stage / "evidence/cohesive/checkpoint.json")
+        current_host = "recoveryHostSha256" in dispatch or "recoveryHostSha256" in checkpoint
+        if current_host and (not concurrency or not observer or
+                             any(row.get("recoveryHostSha256") != sha(RECOVERY_HOST)
+                                 for row in (dispatch, checkpoint))):
+            raise ValueError("Recovery observer differs from dispatch")
     concurrency_grade = caller_grade = None
     tasks = (observer_packet(),) if observer else (packet(arm), packet(arm, legacy=True))
     if concurrency:
@@ -626,7 +667,8 @@ def evaluate(arm, output, destination, temporal_image, binary, *, observer=False
         # Historical packets did not declare an entry point. Keep their original invocation.
         legacy_tests = legacy_test_packet(dispatch["packet"], arm)
         grader = partial(dotnet_grade, arm=arm, stage=stage, observer=observer,
-                         core_replay=fixed_core, legacy_tests=legacy_tests, policies=policies, concurrency=concurrency)
+                         core_replay=fixed_core, legacy_tests=legacy_tests, policies=policies,
+                         concurrency=concurrency, current_host=current_host)
     else:
         grader = partial(grade, temporal_image=temporal_image, native=True)
     assess(arm, output, destination, stage=stage, grader=grader, policy=POLICY,
@@ -676,7 +718,8 @@ def main():
     parser.add_argument("arm", choices=[*ARMS, *DOTNET_ARMS])
     parser.add_argument("binary", type=Path, help="Codex exec server, or the literal claude for Claude Code")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--experiment", choices=[*CONFIGURATIONS, *EFFICIENCY_ARMS], default="control")
+    parser.add_argument("--experiment", choices=[*CONFIGURATIONS, *EFFICIENCY_ARMS],
+                        help="Defaults to compact for new Cohesive turns with the example")
     parser.add_argument("--temporal-image")
     parser.add_argument("--matched-image", action="store_true",
                         help="Reuse the original matched TypeScript image for a Codex repeat")
@@ -701,6 +744,9 @@ def main():
         select_fixture(args, source)
     except ValueError as error:
         parser.error(str(error))
+    current_host = arm == "cohesive" and not args.grade_to and not args.legacy_fixture
+    if args.experiment is None:
+        args.experiment = "compact" if current_host and args.example else "control"
     if args.experiment != "control" and (not args.concurrency or not args.example or args.grade_to):
         parser.error("Experiment supplements require a new current Cohesive turn with the example")
     if args.matched_image and arm not in ARMS:
@@ -742,6 +788,9 @@ def main():
             expose_guides(output, example=args.example, **options)
             if args.experiment != "control":
                 supplement(output, args.experiment)
+            if current_host:
+                checkpoint = stage / "evidence/cohesive/checkpoint.json"
+                record(checkpoint, dict(read_json(checkpoint), recoveryHostSha256=sha(RECOVERY_HOST)))
         image = None
     task_text = observer_packet() if args.observer else packet(arm)
     if arm != "cohesive" or args.concurrency:

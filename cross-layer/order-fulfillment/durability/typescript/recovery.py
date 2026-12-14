@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 from probe import NODE, POSTGRES_ENV, carried_database, command, compiled_host, get, result, scalar, seed_for, serve, sql
 from author_typescript import grade as release_grade
@@ -164,6 +165,9 @@ def scenario(host, db, record, *, base=NODE, instrumented=None):
                 pending = pool.submit(client.post, request)
                 try:
                     barrier(host, db, point, marker, record, external=instrumented is not None)
+                    # Only unscored timing replays allow extra worker progress before the kill.
+                    if "delayMs" in record:
+                        time.sleep(record["delayMs"] / 1000)
                 finally:
                     kill(host)
                 original = protocol.acknowledged_receipt(pending)

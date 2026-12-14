@@ -18,20 +18,108 @@ class FixtureTests(unittest.TestCase):
     """Exercise CLI selection and audit dispatch without starting author turns."""
 
     def test_default_and_comparator(self):
-        """Require identical authorization instructions and adapter versions in both current conditions."""
-        for switches, example in (([], True), (["--guides-only"], False)):
+        """Verify the compact default, explicit overrides and historical guides-only comparator."""
+        for switches, example, supplement in (([], True, "compact"), (["--guides-only"], False, None),
+                                              (["--experiment", "control"], True, None),
+                                              (["--experiment", "combined"], True, "combined")):
             with self.subTest(switches=switches), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
+                checkpoint = root / "evidence/cohesive/checkpoint.json"
+                checkpoint.parent.mkdir(parents=True)
+                driver.record(checkpoint, {})
                 with (patch.object(sys, "argv", ["driver", "cohesive", "claude", tmp, *switches]),
+                      patch.object(driver, "supplement") as apply_inputs,
                       patch.object(driver, "dotnet_stage", return_value=root),
                       patch.object(driver, "expose_guides") as expose,
                       patch.object(driver, "author") as author):
                     driver.main()
                 author.assert_awaited_once()
+                if supplement:
+                    apply_inputs.assert_called_once_with(root.resolve(), supplement)
+                else:
+                    apply_inputs.assert_not_called()
+                self.assertEqual(read_json(checkpoint)["recoveryHostSha256"], sha(driver.RECOVERY_HOST))
                 expose.assert_called_once_with(root.resolve(), retention=True, observer=True, fixed_core=True,
                                                policies=True, example=example, concurrency=True)
                 self.assertEqual((root / "task.md").read_text(), driver.concurrency_packet())
                 self.assertNotIn("sequential independent intents", driver.concurrency_packet())
+
+    def test_host_pin(self):
+        """Reject missing or changed observer pins on either side of a fresh dispatch."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed = root / "stage/evidence/cohesive"
+            seed.mkdir(parents=True)
+            (root / "session").mkdir()
+            dispatch = read_json(driver.EFFICIENCY / "compact/claude1/dispatch.json")
+            pin = sha(driver.RECOVERY_HOST)
+            dispatch["recoveryHostSha256"] = pin
+            driver.record(root / "session/dispatch.json", dispatch)
+            with patch.object(driver, "assess") as assess:
+                for digest in (None, "changed", pin):
+                    checkpoint = dict(source=dispatch["source"])
+                    if digest:
+                        checkpoint["recoveryHostSha256"] = digest
+                    driver.record(seed / "checkpoint.json", checkpoint)
+                    args = ("cohesive", root, root / "grade", None, Path("claude"))
+                    if digest == pin:
+                        driver.evaluate(*args, observer=True, policies=True)
+                        self.assertTrue(assess.call_args.kwargs["grader"].keywords["current_host"])
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Recovery observer"):
+                            driver.evaluate(*args, observer=True, policies=True)
+
+    def test_failure_snapshot(self):
+        """A failed reader must leave the ledger intact and exclude diagnostic log contents."""
+        with (patch("recovery.ledger", return_value={"available": 5}),
+              patch("native_history.verified_feed", return_value=Path("packages")),
+              patch("native_history.durable_runs", side_effect=RuntimeError("private log"))):
+            facts = driver.failure_snapshot("host", "db", Path("work"), {})
+        self.assertEqual(facts, dict(ledger={"available": 5}, collectionError="RuntimeError"))
+
+    def test_observer_qualification(self):
+        """Reconcile both registration styles against frozen assemblies and all original hooks."""
+        for path in (driver.EFFICIENCY / "diagnostics").glob("*.json"):
+            with self.subTest(path=path):
+                previous = read_json(path)
+                entry = read_json(driver.RECOVERY_HOST.parent / path.name)
+                for key in ("session", "patchSha256", "dispatchSha256"):
+                    self.assertEqual(entry[key], previous[key])
+                result = entry["result"]
+                original = previous["replays"][0]
+                self.assertEqual(result["applicationSha256"], original["applicationSha256"])
+                hooks = original["observer"].copy()
+                hooks["tests/Fulfillment.TestHost/Program.cs"] = sha(driver.RECOVERY_HOST)
+                self.assertEqual(result["observer"], hooks)
+                score = matched_report.recovery_score(result)
+                if entry["session"] == "compact/claude2":
+                    # Wrong public error bodies must still fail under the new observer.
+                    grade = read_json(driver.EFFICIENCY / entry["session"] / "grade.json")
+                    self.assertEqual(score, matched_report.recovery_score(grade))
+                    self.assertEqual([c["detail"] for c in result["cases"]], [c["detail"] for c in grade["cases"]])
+                    captured = next(c for c in result["cases"] if c["point"] == "after-admission-commit")
+                    self.assertTrue(captured["afterFailure"]["runs"])
+                else:
+                    self.assertEqual(score["passed"], 11)
+
+    def test_admission_timing(self):
+        """Ensure every delay was run with the old observer and excluded from scored schedules."""
+        for name in ("gpt", "claude"):
+            trial = read_json(driver.RECOVERY_HOST.parent / f"{name}-delay.json")
+            folder = driver.EFFICIENCY / trial["session"]
+            original = read_json(folder / "grade.json")
+            self.assertEqual(trial["dispatchSha256"], sha(folder / "dispatch.json"))
+            self.assertEqual(trial["patchSha256"], sha(folder / "submission.patch"))
+            replay, = trial["replays"]
+            for key in ("observer", "applicationSha256"):
+                self.assertEqual(replay[key], original[key])
+            self.assertEqual([c["delayMs"] for c in replay["cases"]], [50, 100, 150, 200, 250, 300] * 3)
+            for case in replay["cases"]:
+                self.assertEqual(case["point"], "after-admission-commit")
+                self.assertFalse(case["acknowledgedBeforeRestart"])
+                self.assertEqual(case["kind"], "passed")
+            with self.assertRaisesRegex(ValueError, "Incomplete recovery"):
+                matched_report.recovery_score(replay)
 
     def test_archive_selection(self):
         """Historical tasks keep their original inputs and do not gain new scores on replay."""
@@ -60,6 +148,7 @@ class FixtureTests(unittest.TestCase):
                 self.assertIs(assess.call_args.kwargs["concurrency_audit"], contention.audit if concurrent else None)
                 self.assertEqual(assess.call_args.kwargs["grader"].keywords["concurrency"], concurrent)
                 self.assertTrue(assess.call_args.kwargs["grader"].keywords["observer"])
+                self.assertFalse(assess.call_args.kwargs["grader"].keywords["current_host"])
 
 
     def test_cross_stack_task_selection(self):
