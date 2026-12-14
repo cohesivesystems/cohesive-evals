@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [reverse lookup and WAL diagnostics](#reverse-plans-and-unchanged-membership-wal) reproduce slow plans for both sparse and busy origins. Heap locks explain WAL on unchanged memberships.
+
 The [scale study](#scale-and-key-sharing) compares synthetic flat and skewed demand at 10,000 and 100,000 loads. The busiest origin at 100,000 loads affected 4,451 documents.
 
 The [committed rebuilds](#committed-rebuilds-across-generations) show why dependency costs changed across generations. After GIN posting trees appeared, median dependency writes settled near 18 ms.
@@ -34,6 +36,72 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Reverse plans and unchanged membership WAL
+
+**Statistics affected the two keys in opposite ways.** The 200-owner lookup slowed when PostgreSQL scanned nearly the entire primary key. The 4,451-owner lookup slowed when it repeatedly intersected primary-key and GIN bitmaps. Current statistics let the planner choose different paths for each. Separately, unchanged memberships still generated WAL because the conflict check locked each matching tuple.
+
+The [runner](lookup_probe.py) repeated the [100,000-load histories](#scale-and-key-sharing) using the same SDK and inputs. The [session probe](LookupProbe.cs) collected actual `auto_explain` plans through PostgreSQL notices only during live renames. It enabled execution, buffer and WAL counters with per-node timing off. The [report](lookup-probe.json) retains each cursor page's duration, access paths and buffer counters, representative plans, and WAL for the dependency heap from `pg_walinspect`. Instrumentation adds work, so these are diagnostic runs.
+
+After three generations, each database repeated one selected change, ran `ANALYZE cohesive_root_dependencies`, repeated the change, forced a checkpoint in the disposable instance and repeated the change twice more. The selected keys were flat `o0` (200 owners) and skewed `o0` (4,451 owners). Every rename changed an actual facility name. The verifier checked exact writes and each resulting document, including the four extra controls per database.
+
+### Reverse lookup
+
+Numbers sum all queries for one rename, including the terminal empty page. Each query's root plan node supplies buffer counts, so a block accessed on multiple pages counts multiple times. Reads are shared-buffer misses and can hit the operating system cache.
+
+| Key | Generation or control | Reverse ms | Hits | Reads | Access paths |
+|---|---|---:|---:|---:|---|
+| Flat | 1 | 10.52 | 1,266 | 554 | 5 intersections |
+| Flat | 2 | 10.56 | 1,749 | 1,090 | 5 intersections |
+| Flat | 3 | 11.18 | 1,741 | 1,093 | 5 intersections |
+| Flat | Repeat | 9.93 | 2,834 | 0 | 5 intersections |
+| Flat | After analysis | 1.67 | 1,429 | 200 | 4 GIN, 1 intersection |
+| Skewed | 1 | 63.89 | 5,199 | 15,953 | 86 primary, 5 intersections |
+| Skewed | 2 | 77.23 | 13,606 | 13,293 | 68 primary, 23 intersections |
+| Skewed | 3 | 46.13 | 465 | 17,435 | 91 primary |
+| Skewed | Repeat | 50.53 | 347 | 17,553 | 91 primary |
+| Skewed | After analysis | 53.68 | 1,468 | 16,463 | 85 primary, 6 intersections |
+
+The flat history did not reproduce the previous jump from 1.85 to 43.17 ms. In this run PostgreSQL intersected a primary-key bitmap with a GIN bitmap on every page before manual analysis. In generation three the first page estimated 6,250 primary-key entries and actually read 100,000. Even the middle page read 54,632. After analysis four of five queries used the GIN bitmap alone. The terminal query still intersected both. The warm repeat fell from 9.93 to 1.67 ms despite 200 buffer reads after analysis.
+
+For the busy origin the ordered primary-key scan can stop at 50 matches and resume at the last root. In generation three it rejected 95,554 rows across all 91 queries to return 4,451 matches. After analysis, the first scan estimated 4,598 matches instead of one, but the overall time barely changed. A better estimate alone does not guarantee a faster plan.
+
+### Controlling statistics history
+
+The original scale benchmark recorded one automatic vacuum by the first flat publication and none in the skewed history. This diagnostic's maintenance timing differed. To isolate planner state, the [second runner](lookup_statistics.py) disabled automatic maintenance on the disposable dependency table only. It analyzed the flat table after generation one, then deliberately left those statistics unchanged. It left the skewed table unanalyzed. Both received the same final controls as the first run. The [controlled results](lookup-statistics.json) reproduce a mechanism for the earlier slowdown. The original run did not preserve its plans.
+
+| Statistics history | Generation 1 ms | Generation 2 ms | Generation 3 ms | Repeat ms | After analysis ms |
+|---|---:|---:|---:|---:|---:|
+| Flat, analyzed after first publication | 0.97 | 45.49 | 44.22 | 39.54 | 1.97 |
+| Skewed, no manual analysis until final controls | 350.37 | 308.56 | 328.29 | 301.95 | 52.58 |
+
+The flat key's owners stayed fixed, but every publication introduced a new scope UUID. With statistics describing the old scope, PostgreSQL estimated one matching row on the first primary-key scan. Across five queries it filtered out 99,800 of 100,000 rows in generation two and again in generation three. The first, middle and terminal queries in generation three read 3,845, 4,848 and 40 shared blocks respectively. The repeat used 17,154 reads and 416 hits. With current statistics it used 404 reads and 2,026 hits, with four GIN-only bitmap queries and one intersection.
+
+The skewed key used both bitmaps on all 91 queries before analysis. In generation three the first, middle and terminal primary-key bitmaps included 100,000, 49,868 and 5 entries. The GIN bitmap returned 13,353 entries on each of those queries, including earlier generations. Rebuilding both bitmaps repeatedly was expensive even with cached data. The repeat used 220,555 hits and 74 reads. After analysis 84 queries used ordered primary-key scans and seven used both bitmaps. Accesses fell to 4,433 hits and 13,693 reads. These controls changed the timing and access paths within one database per distribution. They do not measure the cost of running analysis on each publication.
+
+### Why unchanged keys generate WAL
+
+The SQL uses `ON CONFLICT DO UPDATE … WHERE stored.keys IS DISTINCT FROM excluded.keys`. All conflicts failed the update predicate. PostgreSQL had already locked each conflicting heap tuple. The plans count the rejected updates, and the WAL inspection independently counts one heap `LOCK` record per owner. The lock records can include full page images after a checkpoint. Concurrent maintenance can also emit records for this relation, so image totals below count only heap locks. The dependency statement counters exclude document writes.
+
+| Key | Control | Locks | Full page images | Image bytes | Dependency WAL bytes |
+|---|---|---:|---:|---:|---:|
+| Flat | Before checkpoint | 200 | 0 | 0 | 10,800 |
+| Flat | First rename after | 200 | 200 | 1,505,352 | 1,517,152 |
+| Flat | Immediate repeat | 200 | 0 | 0 | 10,800 |
+| Skewed | Before checkpoint | 4,451 | 0 | 0 | 240,354 |
+| Skewed | First rename after | 4,451 | 3,978 | 29,895,704 | 30,155,948 |
+| Skewed | Immediate repeat | 4,451 | 0 | 0 | 240,354 |
+
+The busiest rename logged 54 bytes per lock on the immediate repeat. On the first rename after a checkpoint, images accounted for 99.1% of dependency WAL. Checkpoint timing explains why zero changed memberships can produce very different amounts of WAL.
+
+**Next SDK experiments.** Evaluate refreshing planner statistics after publication, measuring its cost and effect on other views sharing the table. For unchanged memberships, compare the incoming page to existing arrays before attempting the upsert. Keep the conflict check for changed rows. Verify the write-gate and generation-lease assumptions, including concurrent changes, missing roots, removals and recovery, before relying on that prefilter. No production maintenance setting or SDK behavior changed in these diagnostics.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing `2b6b6696`. The runner uses only local disposable servers.
+
+```sh
+python3.13 twelve/lookup_probe.py /tmp/load-search-lookups "$sdk"
+python3.13 twelve/lookup_statistics.py /tmp/load-search-statistics "$sdk"
+```
 
 ## Scale and key sharing
 
@@ -71,7 +139,7 @@ Medians across one rename per generation for each selected origin. The three fla
 
 The busiest origin at 100,000 loads needed 90 nonempty pages and one final empty lookup. Reverse lookup alone took a median 296 ms of server execution. Its dependency upserts reported zero changed rows yet generated a median 21.95 MiB of WAL. The counters do not identify the underlying WAL records.
 
-Even fixed fan-out exposed a change. For flat origin `o0`, five reverse queries returned the same 200 owners each generation, but total server execution went from 1.85 to 42.79 to 43.17 ms. Client time went from 52.6 to 79.8 to 84.0 ms. Capture actual plans and buffer usage by cursor position and generation before choosing a new index or paging strategy. This observation alone cannot distinguish plan selection, index history and caching.
+Even fixed fan-out exposed a change. For flat origin `o0`, five reverse queries returned the same 200 owners each generation, but total server execution went from 1.85 to 42.79 to 43.17 ms. Client time went from 52.6 to 79.8 to 84.0 ms. The [follow-up](#reverse-plans-and-unchanged-membership-wal) captures actual plans and buffer usage by cursor position and generation. This observation alone cannot distinguish plan selection, index history and caching.
 
 ### Method and limitations
 

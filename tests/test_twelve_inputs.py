@@ -116,6 +116,67 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_lookup_probe(self):
+        """Verify the real refresh schedule, ordered cursor coverage and per-statement WAL."""
+        report = read_json(CASE / "lookup-probe.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "scale.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revision"])
+        paths = ("lookup_probe.py", "LookupProbe.cs", "scale.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.check_lookup_history(data, baseline)
+
+    def test_lookup_statistics(self):
+        """Check the fixed-statistics histories against the same independent workload."""
+        report = read_json(CASE / "lookup-statistics.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "scale.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revision"])
+        paths = ("lookup_statistics.py", "lookup-probe.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for run in data["runs"]:
+            for sample in run["samples"][::4]:
+                self.assertEqual(sample["trace"]["after"]["autoVacuum"], 0)
+        self.check_lookup_history(data, baseline)
+
+    def check_lookup_history(self, data, baseline):
+        """Require the same builds, target keys, write sets and extra controls in both series."""
+        self.assertEqual([r["shape"] for r in data["runs"]], ["flat", "skew"])
+        for run in data["runs"]:
+            source = next(r for r in baseline["runs"] if r["count"] == 100000 and r["shape"] == run["shape"])
+            for sample, expected in zip(run["samples"], source["samples"], strict=True):
+                for key in ("mode", "key", "roots"):
+                    self.assertEqual(sample[key], expected[key])
+                self.check_scale_sql(sample, data["statements"])
+            changes = [s for s in run["samples"] if s["mode"] != "rebuild"]
+            controls = ("repeat", "analyzed", "checkpoint", "again")
+            expected = [(s["mode"], s["roots"]) for s in changes]
+            target = changes[0] if run["shape"] == "flat" else changes[-1]
+            expected.extend((mode, target["roots"]) for mode in controls)
+            for probe, (mode, roots) in zip(run["probes"], expected, strict=True):
+                self.assertEqual(probe["mode"], mode)
+                self.check_lookup_pages(probe, roots)
+            for probe, sample in zip(run["probes"][:9], changes, strict=True):
+                cost, = [c for c in sample["trace"]["costs"]
+                         if "with packed" in data["statements"][c["statement"]]]
+                self.assertEqual(probe["totals"]["WAL Bytes"], cost["walBytes"])
+
+    def check_lookup_pages(self, probe, roots):
+        """Keep actual plans and WAL attribution independently checkable without latency thresholds."""
+        rows = [min(50, roots - i) for i in range(0, roots, 50)] + [0]
+        self.assertEqual([s["rows"] for s in probe["scans"]], rows)
+        self.assertEqual(len(probe["reverseMs"]), len(rows))
+        self.assertEqual(len(probe["examples"]), len({0, len(rows) // 2, len(rows) - 2, len(rows) - 1}))
+        self.assertGreater(sum(s["hits"] + s["reads"] for s in probe["scans"]), 0)
+        totals = probe["totals"]
+        self.assertEqual(totals["Conflicting Tuples"], roots)
+        self.assertEqual(totals["Rows Removed by Conflict Filter"], roots)
+        locks = [r for r in probe["wal"] if r["resource_manager"] == "Heap" and r["record_type"] == "LOCK"]
+        self.assertEqual(sum(r["records"] for r in locks), roots)
+        self.assertLessEqual(sum(r["images"] for r in locks), totals["WAL Bytes"])
+
     def test_scale_histories(self):
         """Verify matched populations, coverage, publication and changed-root counts at scale."""
         report = read_json(CASE / "scale.json")
