@@ -307,20 +307,72 @@ def session_batches(observations):
         yield label, r, row
 
 
-def summarize_buffers(folder, source, baseline):
-    """Verify instrumented buffer counts against independent page sizes and counters."""
-    data = pagination.read_probe(folder, source, baseline, "buffers")
+def counter_batches(folder, source, baseline, study):
+    """Verify diagnostic identity and projection choice before reading counters."""
+    data = pagination.read_probe(folder, source, baseline, study)
     if data["strategies"] != read_json(baseline / "summary.json")["strategies"]:
         raise ValueError("Changed page strategies")
-    return buffer_report(data["observations"])
+    return data["observations"]
+
+
+def rows_per_batch():
+    """Count fixture rows independently from the SDK, including the partial page."""
+    return sum(
+        min(8, 1024 - pagination.CURSORS[index % len(pagination.CURSORS)])
+        for index in range(matrix.COUNT)
+    )
+
+
+def summarize_integers(folder, source, baseline):
+    """Check the integer diagnostic against the selected native matrix."""
+    return integer_report(counter_batches(folder, source, baseline, "integers"))
+
+
+def integer_report(observations):
+    """Check each field count and separate synchronous provider and boxing traffic."""
+    fields = ("Fields", "Pending", "Reused", "Provider", "Boxing")
+    totals = {arm: dict.fromkeys(fields, 0) for arm in SESSION_ARMS}
+    expected = rows_per_batch()
+    for label, _, row in session_batches(observations):
+        sample = row["integers"]
+        sdk = label in ("sdk", "sdkSession")
+        if (
+            set(sample) != set(fields)
+            or any(type(value) is not int or value < 0 for value in sample.values())
+            or sample["Fields"] != (expected if sdk else 0)
+            or max(sample["Pending"], sample["Reused"]) > sample["Fields"]
+            or (not sdk and any(sample.values()))
+            or (sdk and sample["Boxing"] == 0)
+            or (sample["Provider"] == 0) != (sample["Reused"] == sample["Fields"])
+            or sample["Provider"] + sample["Boxing"] > row["allocated"]
+        ):
+            raise ValueError("Invalid integer accounting")
+        for key in fields:
+            totals[label][key] += sample[key]
+    pages = matrix.ROUNDS * len(SESSION_ARMS) * matrix.COUNT
+    return {
+        arm: {
+            "pages": pages,
+            "fields": sample["Fields"],
+            "pending": sample["Pending"],
+            "zeroAllocation": sample["Reused"],
+            "providerBytesPerPage": sample["Provider"] / pages,
+            "boxingBytesPerPage": sample["Boxing"] / pages,
+        }
+        for arm, sample in totals.items()
+    }
+
+
+def summarize_buffers(folder, source, baseline):
+    """Verify instrumented buffer counts against independent page sizes and counters."""
+    return buffer_report(counter_batches(folder, source, baseline, "buffers"))
 
 
 def buffer_report(observations):
     """Separate row storage from builder growth and the final immutable copy."""
     fields = ("Arrays", "Builders", "Growth", "Copies")
     totals = {arm: dict.fromkeys(fields, 0) for arm in SESSION_ARMS}
-    rows = sum(min(8, 1024 - cursor) for cursor in pagination.CURSORS)
-    expected = rows * matrix.COUNT // len(pagination.CURSORS)
+    expected = rows_per_batch()
     for label, _, row in session_batches(observations):
         sample = row["storage"]
         sdk = label in ("sdk", "sdkSession")

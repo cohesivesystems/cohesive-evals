@@ -31,6 +31,7 @@ PROBE_MODES = {
     "decoder": "decoder",
     "page-session": "session",
     "buffers": "buffers",
+    "integers": "integers",
     "crossover": "crossover",
 }
 
@@ -53,6 +54,11 @@ def collect_sessions(source, sdk, work, baseline):
 def collect_buffers(source, sdk, work, baseline):
     """Count synchronous storage allocations on the matched page readers."""
     return collect_probe(source, sdk, work, baseline, "buffers")
+
+
+def collect_integers(source, sdk, work, baseline):
+    """Separate provider task allocation from integer boxing on the matched readers."""
+    return collect_probe(source, sdk, work, baseline, "integers")
 
 
 def collect_decoder(source, sdk, work, baseline):
@@ -97,9 +103,9 @@ def probe_patches(source, study):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
-    if study in ("decoder", "buffers"):
+    if study in ("decoder", "buffers", "integers"):
         patches["sdkPatch"] = folder / "sdk.patch"
-    if study == "buffers":
+    if study in ("buffers", "integers"):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
     patches["patch"] = folder / "profile.patch"
     return patches

@@ -1,0 +1,38 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -31,4 +31,17 @@
+     PostgresNpgsqlCommand command,
+     CancellationToken cancellationToken);
++
++// Single outstanding read in the counter client. No allocation window crosses an await.
++public static class IntegerCosts
++{
++    internal static long Fields, Pending, Reused, Provider, Boxing;
++
++    public static object Take()
++    {
++        var sample = new { Fields, Pending, Reused, Provider, Boxing };
++        Fields = Pending = Reused = Provider = Boxing = 0;
++        return sample;
++    }
++}
+
+ internal static class PostgresNpgsqlExecution
+@@ -968,5 +981,16 @@
+             case PostgresRelationQueryScalarType.Int32:
+                 budget.Consume(sizeof(int));
+-                return await reader.GetFieldValueAsync<int>(ordinal, cancellationToken).ConfigureAwait(false);
++                var before = GC.GetAllocatedBytesForCurrentThread();
++                var read = reader.GetFieldValueAsync<int>(ordinal, cancellationToken);
++                var delta = GC.GetAllocatedBytesForCurrentThread() - before;
++                IntegerCosts.Fields++;
++                IntegerCosts.Provider += delta;
++                if (!read.IsCompleted) IntegerCosts.Pending++;
++                if (delta == 0) IntegerCosts.Reused++;
++                int number = await read.ConfigureAwait(false);
++                before = GC.GetAllocatedBytesForCurrentThread();
++                object boxed = number;
++                IntegerCosts.Boxing += GC.GetAllocatedBytesForCurrentThread() - before;
++                return boxed;
+             case PostgresRelationQueryScalarType.Int64:
+                 budget.Consume(sizeof(long));

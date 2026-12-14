@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Typed page integer decoding
+
+[Reading a positioned binary integer asynchronously](integers/README.md) at SDK `535505c8` cut retained allocation by 9.9%, from 1.41× to 1.27× C#. With both readers retaining a connection and command, the p50 gap widened from 6.0% to 6.3% and the p99 gap from 1.5% to 2.8%.
+
 ## Compiled page storage
 
 [Reusing cleared scratch rows](buffers/README.md) at SDK `bfffabf0` reduced allocation by 18.2%, from 1.73× to 1.41× C# with both readers retaining a connection and command. The paired p50 gap narrowed from 6.8% to 6.1% and the p99 gap widened from 4.2% to 8.0%.

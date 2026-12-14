@@ -707,37 +707,66 @@ class ArchivedComparison(unittest.TestCase):
         """Rebuild each allocation profile and all six paired session trials offline."""
         self.check_session_evidence(HERE.parent / "retained")
 
+    def test_integer_evidence(self):
+        """Replay the integer study and reject a counter run pinned to the other SDK."""
+        self.check_counter_evidence("integers", delivery.summarize_integers)
+
     def test_buffer_evidence(self):
-        """Reconcile row counters with the fresh matched sessions and both profiles."""
-        root = HERE.parent / "buffers"
+        """Replay the row storage study with both matched session revisions."""
+        self.check_counter_evidence("buffers", delivery.summarize_buffers)
+
+    def check_counter_evidence(self, study, summarize):
+        """Compare counters to the correct control and verify the uninstrumented arms."""
+        root = HERE.parent / study
         self.check_session_evidence(root)
         source = HERE.parent / "matrix"
-        summary = delivery.summarize_buffers(root / "sites", source, root / "control")
+        summary = summarize(root / "sites", source, root / "control")
         self.assertEqual(summary, read_json(root / "sites/summary.json"))
         with self.assertRaisesRegex(ValueError, "pagination inputs"):
-            delivery.summarize_buffers(root / "sites", source, root / "native")
+            summarize(root / "sites", source, root / "native")
+
+    def test_integer_counter_boundaries(self):
+        """Reject missing fields, impossible task counts and excessive byte attribution."""
+        changes = (
+            ("sdk", "Fields", 0),
+            ("sdkSession", "Pending", 10**6),
+            ("sdkSession", "Reused", -1),
+            ("sdkSession", "Boxing", 0),
+            ("sdk", "Provider", 10**9),
+            ("csharp", "Boxing", 1),
+        )
+        self.check_counter_changes(
+            "integers", "integers", delivery.integer_report, changes
+        )
 
     def test_buffer_counter_boundaries(self):
         """Reject missing rows, counter leakage to C# and totals beyond the process delta."""
-        root = HERE.parent / "buffers"
-        data = pagination.read_probe(
-            root / "sites", HERE.parent / "matrix", root / "control", "buffers"
-        )
-        for arm, key, value in (
+        changes = (
             ("sdkSession", "Rows", 0),
             ("sdk", "Pages", 1),
             ("csharpSession", "Growth", 1),
             ("sdkSession", "Copies", 10**9),
-        ):
+        )
+        self.check_counter_changes(
+            "buffers", "storage", delivery.buffer_report, changes
+        )
+
+    def check_counter_changes(self, study, counters, report, changes):
+        """Corrupt one counter in an otherwise valid block and require rejection."""
+        root = HERE.parent / study
+        data = pagination.read_probe(
+            root / "sites", HERE.parent / "matrix", root / "control", study
+        )
+        for arm, key, value in changes:
             with self.subTest(arm=arm, key=key):
                 observations = data["observations"].copy()
                 index = next(
                     i for i, row in enumerate(observations) if row["label"] == arm
                 )
                 row = observations[index]
-                observations[index] = {**row, "storage": {**row["storage"], key: value}}
-                with self.assertRaisesRegex(ValueError, "storage accounting"):
-                    delivery.buffer_report(observations)
+                observations[index] = {**row, counters: {**row[counters], key: value}}
+                with self.assertRaisesRegex(ValueError, "accounting"):
+                    report(observations)
 
     def check_session_evidence(self, root):
         """Replay both revisions under one study and reject a mismatched SDK."""

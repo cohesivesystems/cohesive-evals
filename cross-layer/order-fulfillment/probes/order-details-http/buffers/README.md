@@ -2,6 +2,8 @@
 
 **Retained page allocation fell 18.2%, from 2,354 to 1,925 bytes per SDK call.** Hand-written C# stayed at 1,364 bytes with the same connection and command reuse. The ratio fell from 1.73× to 1.41×, closing 43.3% of the excess. About 561 bytes per page remain. The relative p99 gap widened in both the retained and pooled runs.
 
+The [integer decoding study](../integers/README.md) separates provider tasks from boxing and repeats the matched comparison at SDK `535505c8`.
+
 ## Isolating row storage
 
 The [previous allocation study](../retained/README.md) traced roughly 390 B/page to temporary object arrays and row buffers at [d79bf897](https://github.com/cohesivesystems/cohesive/commit/d79bf8972c2c6fb104b10976f74d4e73fabb994b). We checked that estimate with [synchronous allocation counters](sdk.patch) on a disposable copy of that revision.
