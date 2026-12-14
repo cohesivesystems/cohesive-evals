@@ -205,7 +205,7 @@ if __name__ == "__main__":
     choice.add_argument("--combined", dest="experiment", action="store_const", const="combined")
     choice.add_argument("--owners", dest="experiment", action="store_const", const="owners")
     choice.add_argument("--scale", dest="experiment", nargs="?", const="source-allocations.json",
-                        choices=("source-allocations.json", "snapshot-comparison.json"),
+                        choices=("source-allocations.json", "snapshot-comparison.json", "field-comparison.json"),
                         help="Profile the source arm from the specified verified 100K comparison")
     parser.set_defaults(experiment="grouped")
     args = parser.parse_args()

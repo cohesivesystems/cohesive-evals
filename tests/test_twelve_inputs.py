@@ -92,7 +92,12 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_snapshot_profile(self):
         """Check profiles for the SDK that reuses admitted snapshots."""
-        self.check_scale_profile("snapshot-profile.json", "snapshot-comparison.json", {})
+        self.check_scale_profile("snapshot-profile.json", "snapshot-comparison.json",
+                                 HISTORY["beforeFieldStorage"]["inputs"])
+
+    def test_field_profile(self):
+        """Verify trace coverage and counters for the SDK using shared field storage."""
+        self.check_scale_profile("field-profile.json", "field-comparison.json", {})
 
     def check_scale_profile(self, filename, comparison, archive):
         """Verify independent counters and trace windows for the matching qualified candidate."""
@@ -201,6 +206,11 @@ class TwelveInputTests(unittest.TestCase):
         """Verify matched builds before and after removing the per-row allocations."""
         self.check_source_pair("snapshot-comparison.json", "4957bb8d945543cdc44f35df67062c8ef8f7f1dc",
                                "b88450e3412f005d3468c81f1e5852b2b2f06f3d", sha(CASE / "indexed_sources.py"))
+
+    def test_field_comparison(self):
+        """Require the same Load Search binding and workload on both sides of field packing."""
+        self.check_source_pair("field-comparison.json", "b88450e3412f005d3468c81f1e5852b2b2f06f3d",
+                               "186fd716f64f0d31e0d92abdde74b7bbdf38de50", sha(CASE / "indexed_sources.py"))
 
     def check_source_pair(self, filename, parent, candidate, runner):
         """Require both SDK versions to match the previously qualified source lookup binding."""

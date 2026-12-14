@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [field storage benchmark](#packing-fields-into-page-storage) saved another 4.9% per 100K replacement and 4.7–4.8% per mixed cycle.
+
 The [snapshot reuse benchmark](#reusing-validated-input-snapshots) reduced managed allocations by about 12% per replacement and 11% per mixed update cycle.
 
 The [100K allocation profile](#allocation-profile-at-100k) measured 2.43× the conventional allocation volume on replacements. Input binding accounts for 402–432 MiB per SDK replacement.
@@ -52,6 +54,37 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Packing fields into page storage
+
+**Each 100,000-load replacement saved about 77 MiB of managed allocations.** The [matched comparison](field-comparison.json) used the same application and indexed source lookups on [b88450e3](https://github.com/cohesivesystems/cohesive/commit/b88450e3412f005d3468c81f1e5852b2b2f06f3d) and [186fd716](https://github.com/cohesivesystems/cohesive/commit/186fd716f64f0d31e0d92abdde74b7bbdf38de50). The SDK now writes complete scalar inputs directly into separate ranges of a shared array. Independent collection projections use the same approach for parents and children with up to 16 fields. Wider objects keep dictionary lookup. Each range belongs to one observation for its lifetime, so retaining one row can retain the rest of its chunk. Chunks hold at most 1,024 fields unless a single input exceeds that width.
+
+Both SDKs passed all 11 checks and detected both dropped changes at the expected chain and move checks. The [matched workload](#comparing-the-two-references-at-100k) verified 20 publications and 336 changes. The medians below exclude initial builds. Each SDK ran four replacements and twelve seven-operation cycles per distribution, alternating which SDK went first.
+
+| Operation | Before MiB | After MiB | Before time | After time |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,590.7 | 1,513.2 | 15.61 s | 15.60 s |
+| Skewed replacement | 1,574.7 | 1,497.9 | 12.45 s | 11.75 s |
+| Flat cycle | 16.00 | 15.25 | 140 ms | 142 ms |
+| Skewed cycle | 76.36 | 72.69 | 575 ms | 561 ms |
+| Busiest skewed rename | 68.53 | 65.20 | 492 ms | 481 ms |
+
+All eight replacements allocated less, saving 4.9% in total on each distribution. All 24 cycles allocated less, saving 4.7% flat and 4.8% skewed. The two single-root moves per cycle together still allocated about 0.325 MiB.
+
+Elapsed time varied. The candidate finished two of four flat replacements faster and all four skewed replacements faster. Summed replacement time fell 1.2% flat and 6.1% skewed. Total cycle time rose 0.7% flat and fell 2.3% skewed. This run supports an allocation reduction across both distributions. With only four pairs and flat replacements ranging from 13.7 to 19.2 seconds, the latency effect is less certain.
+
+The [allocation profile](field-profile.json) independently verified eight builds and 112 changes. Process counters measured 1,513 versus 742 MiB for a flat replacement and 1,498 versus 735 MiB for a skewed replacement. Cohesive now allocates 2.04× conventional C# on both distributions, down from 2.14× in the [previous profile](snapshot-profile.json). Renaming a carrier shared by 4,451 loads averaged 65.18 versus 31.49 MiB.
+
+EventPipe lost no events and sampled totals were within 0.2% of replacement counters. Input binding remains the largest sampled SDK category, rising from 362 to 432 MiB flat and 347 to 381 MiB skewed. The field values still need storage. The new arrays hold multiple rows, and allocation ticks attribute an interval to a sampled allocation. Changing array sizes can shift those estimates. Independent collections plus nested assembly fell from 264 to 234 MiB flat and 287 to 262 MiB skewed. Only the combined saving is established by the paired counters. Separate runs with each optimization enabled independently would quantify their individual contributions.
+
+Reproduce from the materialized-view directory with both revisions in a trusted SDK clone. The profiler reads the checked-in comparison.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/field-pairs "$sdk" \
+  --baseline b88450e3412f005d3468c81f1e5852b2b2f06f3d \
+  --candidate 186fd716f64f0d31e0d92abdde74b7bbdf38de50
+python3.13 twelve/allocations.py /tmp/field-profile "$sdk" --scale field-comparison.json
+```
 
 ## Reusing validated input snapshots
 
