@@ -33,8 +33,10 @@ PROBE_MODES = {
     "buffers": "buffers",
     "integers": "integers",
     "command": "command",
+    "row-loop": "row-loop",
     "crossover": "crossover",
     "command-cross": "command-cross",
+    "row-cross": "row-cross",
 }
 
 
@@ -79,6 +81,25 @@ COMMAND_CONTROLS = {
     "boxed": "535505c83af4662c71b5b14fd773a3a257929955",
     "unboxed": "da9f30dcf7b521566187de306b9a5389c09d0a6f",
 }
+
+
+RETAINED_CONTROLS = {
+    "command-cross": COMMAND_CONTROLS,
+    "row-cross": {
+        "unboxed": COMMAND_CONTROLS["unboxed"],
+        "bound": "9c9cec0481e2dca884774e3bddcbb3ee6331b3dd",
+    },
+}
+
+
+def collect_row_loop(source, sdk, work, baseline):
+    """Time retained row iteration and field admission on the selected SDK."""
+    return collect_probe(source, sdk, work, baseline, "row-loop")
+
+
+def collect_row_cross(source, sdk, work, baseline):
+    """Compare the uninstrumented decoder with two earlier SDKs and C#."""
+    return collect_probe(source, sdk, work, baseline, "row-cross")
 
 
 def copies_command(revision):
@@ -126,16 +147,18 @@ def probe_patches(source, study, revision):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
-    if study in ("decoder", "buffers", "integers"):
+    if study in ("decoder", "buffers", "integers", "row-loop"):
         patches["sdkPatch"] = folder / "sdk.patch"
     if study == "command":
         patches["sdkPatch"] = folder / (
             "sdk.patch" if copies_command(revision) else "bound.patch"
         )
-    if study in ("buffers", "integers", "command"):
+    if study in ("buffers", "integers", "command", "row-loop"):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
-    if study == "command-cross":
+    if study in RETAINED_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
+    if study == "row-cross":
+        patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
     return patches
 
@@ -150,13 +173,13 @@ def collect_probe(source, sdk, work, baseline, study):
     if sdk_patch := patches.pop("sdkPatch", None):
         run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=tuple(patches.values()))
-    if study in ("crossover", "command-cross"):
-        controls = COMMAND_CONTROLS if study == "command-cross" else CONTROLS
+    if study == "crossover" or study in RETAINED_CONTROLS:
+        controls = RETAINED_CONTROLS.get(study, CONTROLS)
         instrumentation["builds"] = stage_adapters(
             source, sdk, work, client, revision, controls
         )
     result = work / "results"
-    if study == "command-cross":
+    if study in RETAINED_CONTROLS or study == "row-loop":
         result.mkdir()
         for trial in TRIALS:
             measure_probe(
@@ -299,32 +322,45 @@ DECODERS = ("Copy", "Reuse", "NoLength", "OneCount", "Both", "Direct", "Csharp")
 
 
 def summarize_command_cross(folder, source, baseline):
-    """Require identical binaries across independent processes and pool paired rounds."""
-    trials = {}
+    """Compare the command change with its two control builds."""
+    return retained_crossover(folder, source, baseline, "command-cross")
+
+
+def summarize_row_cross(folder, source, baseline):
+    """Compare the decoder change with its two control builds."""
+    return retained_crossover(folder, source, baseline, "row-cross")
+
+
+def repeated_probe(folder):
+    """Require identical builds and three independent captures before combining rounds."""
     binaries = []
     captures = set()
     for trial in TRIALS:
-        path = folder / trial
-        trials[trial] = crossover_batches(
-            path, source, baseline, "command-cross", COMMAND_CONTROLS
-        )
-        inputs = read_json(path / "inputs.json")
-        binaries.append((inputs["client"], inputs["builds"]))
+        inputs = read_json(folder / trial / "inputs.json")
+        binaries.append((inputs["client"], inputs["adapter"], inputs.get("builds")))
         captures.add(inputs["trial"])
     if len(captures) != len(TRIALS) or any(pair != binaries[0] for pair in binaries):
-        raise ValueError(
-            "Expected independent trials with identical crossover binaries"
-        )
+        raise ValueError("Expected independent trials with identical probe binaries")
+    return {trial: folder / trial for trial in TRIALS}
+
+
+def retained_crossover(folder, source, baseline, study):
+    """Check each loaded adapter before pooling the paired rounds."""
+    controls = RETAINED_CONTROLS[study]
+    trials = {
+        name: crossover_batches(path, source, baseline, study, controls)
+        for name, path in repeated_probe(folder).items()
+    }
     combined = {
         label: [batch for groups in trials.values() for batch in groups[label]]
-        for label in (*COMMAND_CONTROLS, "direct", "csharp")
+        for label in (*controls, "direct", "csharp")
     }
     return {
         "trials": {
-            trial: compare_crossover(groups, COMMAND_CONTROLS)
+            trial: compare_crossover(groups, controls)
             for trial, groups in trials.items()
         },
-        "combined": compare_crossover(combined, COMMAND_CONTROLS),
+        "combined": compare_crossover(combined, controls),
     }
 
 

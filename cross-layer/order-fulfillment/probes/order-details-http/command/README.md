@@ -4,6 +4,8 @@
 
 **The previous p99 regression did not repeat in a same-process comparison.** Against C# the new SDK was 4.1% slower at p50 and 5.1% slower at p99. Against the immediately preceding SDK, the p99 difference was +0.23%, with the new build faster in 50 of 108 paired rounds. Separate trials were much more variable. The evidence supports an allocation improvement. It does not show a reliable latency improvement.
 
+The [row decoding follow-up](../row-loop/README.md) separates text and integer costs and compares the optimized reader against this revision.
+
 ## Where the allocation went
 
 The [previous study](../boxing/README.md) found integer samples in parameter conversion after eliminating result boxing. To distinguish those samples from allocating a command on every page, the [instrumented client](profile.patch) reads synchronous thread-local allocation counters around each step, separately from the process-wide batch counter. No byte delta spans an await. Each reader owns a connection and a command. The probes run with one request in flight and check every result outside the measured interval.

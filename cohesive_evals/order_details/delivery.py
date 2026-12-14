@@ -428,6 +428,95 @@ def rows_per_batch():
     )
 
 
+ROW_TIMES = ("Loop", "Advance", "Position", "Text", "Integer", "Acquire", "Charge")
+ROW_LABELS = ("csharpSession", "sdkSession")
+
+
+def summarize_row_loop(folder, source, baseline):
+    """Check provenance before pooling row timings from independent clients."""
+    trials = {}
+    strategies = read_json(baseline / "summary.json")["strategies"]
+    for name, path in pagination.repeated_probe(folder).items():
+        data = pagination.read_probe(path, source, baseline, "row-loop")
+        if data["frequency"] != 1_000_000_000 or data["strategies"] != strategies:
+            raise ValueError("Unexpected row loop clock or strategy")
+        trials[name] = row_batches(data["observations"])
+    return {
+        "trials": {name: row_summary(batches) for name, batches in trials.items()},
+        "combined": row_summary(
+            [batch for trial in trials.values() for batch in trial]
+        ),
+    }
+
+
+def row_batches(observations):
+    """Validate order, field counts and nested intervals, returning one record per round."""
+    labels = ROW_LABELS
+    size = rows_per_batch()
+    batches = [{label: [] for label in labels} for _ in range(3 * matrix.ROUNDS)]
+    order = (
+        (r, cycle, labels[(offset + cycle + cycle // 2 + r) % len(labels)])
+        for r in range(len(batches))
+        for cycle in range(4)
+        for offset in range(len(labels))
+    )
+    fields = {*ROW_TIMES, "Rows", "Strings", "Integers"}
+    for (r, cycle, label), row in zip(order, observations, strict=True):
+        costs = row["costs"]
+        if (
+            (row["round"], row["cycle"], row["label"]) != (r, cycle, label)
+            or type(row["allocated"]) is not int
+            or row["allocated"] <= 0
+            or type(row["elapsed"]) is not int
+            or costs.keys() != fields
+            or any(type(v) is not int or v < 0 for v in costs.values())
+            or (costs["Rows"], costs["Strings"], costs["Integers"])
+            != (size, 2 * size, size)
+        ):
+            raise ValueError("Invalid row loop batch")
+        # Only the sequential SDK reader has separate null and UTF-8 checks.
+        detailed_sdk = cycle % 2 == 1 and label == "sdkSession"
+        # Acquire and Charge sit inside Text. Never add them to the outer intervals.
+        if (
+            not 0 < costs["Loop"] <= row["elapsed"]
+            or costs["Acquire"] + costs["Charge"] > costs["Text"]
+            or sum(costs[k] for k in ("Advance", "Position", "Text", "Integer"))
+            > costs["Loop"]
+            or (cycle % 2 == 0 and any(costs[k] for k in ROW_TIMES if k != "Loop"))
+            or (cycle % 2 and not all(costs[k] for k in ("Advance", "Text", "Integer")))
+            or any(
+                bool(costs[k]) != detailed_sdk
+                for k in ("Position", "Acquire", "Charge")
+            )
+        ):
+            raise ValueError("Invalid row loop intervals")
+        batches[r][label].append(costs)
+    return batches
+
+
+def row_summary(rounds):
+    """Pair the two loop-only blocks per round and report detailed ns per returned row separately."""
+    size = 2 * rows_per_batch()
+    result = {}
+    for mode, offset, keys in (("outer", 0, ("Loop",)), ("detail", 1, ROW_TIMES)):
+        result[mode] = {}
+        for key in keys:
+            values = {
+                label: [
+                    sum(block[key] for block in r[label][offset::2]) / size
+                    for r in rounds
+                ]
+                for label in ROW_LABELS
+            }
+            metric = {label: median(samples) for label, samples in values.items()}
+            if key == "Loop":
+                metric["matched"] = compare(
+                    values["sdkSession"], values["csharpSession"]
+                )
+            result[mode][key] = metric
+    return result
+
+
 def summarize_integers(folder, source, baseline):
     """Check the integer diagnostic against the selected native matrix."""
     return integer_report(counter_batches(folder, source, baseline, "integers"))

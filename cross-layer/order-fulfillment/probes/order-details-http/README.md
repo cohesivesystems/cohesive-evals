@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Bounded row decoding
+
+[Completing positioned cells inline](row-loop/README.md) at SDK `94685fae` reduced median row-loop time from 391 to 334 ns/row. Against `9c9cec04` in the same process, p50 fell 1.4% and p99 fell 2.6%. Retained allocation stayed near 1,373 B/page with the same cumulative UTF-8 limit.
+
 ## Scalar command binding
 
 [Sharing immutable command metadata](command/README.md) at SDK `9c9cec04` cut retained page allocation from 1,533 to 1,373 bytes, 0.7% above C#. Three interleaved trials put the SDK 4.1% behind C# at p50 and 5.1% at p99. The binding change alone showed no clear p99 effect.

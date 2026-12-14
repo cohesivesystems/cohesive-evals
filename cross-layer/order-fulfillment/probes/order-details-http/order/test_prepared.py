@@ -707,6 +707,80 @@ class ArchivedComparison(unittest.TestCase):
         """Rebuild each allocation profile and all six paired session trials offline."""
         self.check_session_evidence(HERE.parent / "retained")
 
+    def test_row_loop_evidence(self):
+        """Rebuild both row diagnostics, every session profile and the retained crossover."""
+        root = HERE.parent / "row-loop"
+        source = HERE.parent / "matrix"
+        self.check_tiered_evidence(root)
+        for name, baseline in (("previous", "control"), ("optimized", "native")):
+            folder = root / name
+            summary = delivery.summarize_row_loop(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            with self.assertRaisesRegex(ValueError, "pagination inputs"):
+                delivery.summarize_row_loop(
+                    folder,
+                    source,
+                    root / ("native" if baseline == "control" else "control"),
+                )
+        folder = root / "crossover"
+        self.assertEqual(
+            pagination.summarize_row_cross(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+
+    def test_repeated_probe_requires_distinct_trials_with_identical_binaries(self):
+        """Reject duplicate captures and a changed client before combining round ratios."""
+        root = HERE.parent / "row-loop/previous"
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            for name in ("first", "second", "third"):
+                (scratch / name).mkdir()
+                dump(
+                    scratch / name / "inputs.json",
+                    read_json(root / name / "inputs.json"),
+                )
+            for field, value in (
+                ("trial", read_json(root / "first/inputs.json")["trial"]),
+                ("client", "0" * 64),
+            ):
+                dump(
+                    scratch / "third/inputs.json",
+                    read_json(root / "third/inputs.json") | {field: value},
+                )
+                with (
+                    self.subTest(field=field),
+                    self.assertRaisesRegex(ValueError, "independent trials"),
+                ):
+                    pagination.repeated_probe(scratch)
+
+    def test_row_loop_rejects_overlapping_clocks_and_wrong_workloads(self):
+        """Reject clocks in the wrong mode, nested costs outside text and incomplete pages."""
+        root = HERE.parent / "row-loop"
+        data = pagination.read_probe(
+            root / "previous/first",
+            HERE.parent / "matrix",
+            root / "control",
+            "row-loop",
+        )
+        rows = data["observations"]
+        for index, change in (
+            (0, {"Advance": 1}),
+            (1, {"Rows": 0}),
+            (2, {"Loop": -1}),
+            (2, {"Charge": 0}),
+            (2, {"Acquire": rows[2]["costs"]["Text"] + 1}),
+            (3, {"Integer": rows[3]["costs"]["Loop"]}),
+        ):
+            batch = rows[index]
+            altered = batch | {"costs": batch["costs"] | change}
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "row loop"),
+            ):
+                delivery.row_batches([*rows[:index], altered])
+        with self.assertRaisesRegex(ValueError, "row loop batch"):
+            delivery.row_batches(rows[1:])
+
     def test_command_evidence(self):
         """Replay all command profiles, unmodified sessions and three-commit crossover."""
         root = HERE.parent / "command"
