@@ -8,7 +8,8 @@ var connection = $"Host=127.0.0.1;Port={args[0]};Username=postgres;Password=fixt
 var diagnose = args is [_, _, _, "--diagnose", ..];
 var analyze = diagnose && args.Length == 5 && args[4] == "--analyze";
 var scale = args is [_, _, _, "--scale", _, _];
-var traceLarge = diagnose && args.Length == 5;
+var sustained = args is [_, _, _, "--sustained"];
+var traceLarge = sustained || (diagnose && args.Length == 5);
 var loads = scale ? int.Parse(args[4]) : traceLarge ? 2048 : 512;
 var stops = scale ? int.Parse(args[5]) : traceLarge ? 5 : 2;
 if (loads is not (512 or 2048) || stops is not (2 or 5))
@@ -82,6 +83,12 @@ await Exec($"""
     begin insert into writes values(new.root); return null; end $$;
     create trigger monitor after insert or update on {table} for each row execute function monitor();
     """);
+
+if (sustained)
+{
+    await new Sustained(sql, facilities, view, loads).Run();
+    return;
+}
 
 string single = "S", group = "G", other = "O";
 string[] modes = scale || traceLarge ? ["rebuild", "single", "group", "other"] : ["rebuild", "single", "group"];

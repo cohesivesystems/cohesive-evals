@@ -2,6 +2,8 @@
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+See the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
+
 ## Inferred source bindings
 
 The [candidate constructor](bindings.cs) on [SDK #747](https://github.com/cohesivesystems/cohesive/pull/747) removes nine repeated SQL selectors and the application’s MongoDB query helper. For example, `Children<Stop>(s => s.LoadId)` already specifies the owner. The application binds `.Table<Stop>("stops")` and the SDK resolves `load_id`. The three MongoDB sources use `db.ById<T>(collection)` with a bounded string `_id` lookup. The application still selects physical sources, page limits and the output document key.
@@ -333,6 +335,47 @@ From the materialized-view directory use a fresh path for each invocation. The [
 ```sh
 python3.13 twelve/compare.py /tmp/grouped-scale /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale
 python3.13 twelve/compare.py /tmp/grouped-trace /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale --diagnose
+```
+
+### Sustained updates after ANALYZE
+
+[Issue #229](https://github.com/cohesivesystems/cohesive-evals/issues/229) follows the planner diagnostic with [18 client runs](grouped-sustained.json). Each of the six rounds uses a different order of conventional C#, #741 (v3) and opt-in #749 (v4). Each process starts with fresh PostgreSQL and MongoDB databases, backfills 2,048 loads with five stops each, runs one warmup cycle and issues one database-wide `ANALYZE`. The same published view then handles eight measured cycles without a forced statistics refresh or intervening rebuild.
+
+Each cycle moves the third stop of 20 loads to different facilities, rotating through four cohorts. Each move is followed by renaming the vacated facility and its replacement. The expected write counts are one, zero and one. Three further renames affect one, 64 and 2,047 loads respectively. That makes 504 timed changes and 17,216 document writes per process. Only `ApplyAsync` is timed. Source mutations and verification happen outside the timer.
+
+A trigger records the exact multiset of written roots for every event. The fixture checks the first affected document after every nonempty event, then compares all 2,048 documents with independently constructed expectations both before and after a final rebuild. Both SDKs must retain 28,736 memberships through warmup, churn and rebuild.
+
+All 18 runs passed. PostgreSQL initially estimated exactly 2,048 loads, 10,240 stops and the correct dependency row counts in every applicable run. After churn the dependency table including indexes occupied 11.27–11.28 MiB on v3 and 6.69–6.75 MiB on v4.
+
+Times below are milliseconds. Compute a mean per operation within each process, then take the median across six processes per arm. The cycle row sums all 63 calls per cycle before averaging. The eight cycles share state and are repeated observations within a run.
+
+| Change | Conventional C# | #741 v3 | #749 v4 |
+| --- | ---: | ---: | ---: |
+| Reassign stop | 4.87 | 7.67 | 5.46 |
+| Rename vacated facility | 1.07 | 1.88 | 1.43 |
+| Rename new facility | 5.75 | 7.30 | 5.33 |
+| Rename fixed single-owner facility | 6.07 | 6.92 | 4.97 |
+| Rename 64-owner facility | 21.52 | 27.81 | 21.63 |
+| Rename 2,047-owner facility | 550.55 | 678.60 | 591.34 |
+| Full cycle | 821.96 | 1,050.06 | 861.55 |
+
+**Keep grouping opt-in.** The median cycle was 18% shorter with v4 than v3 and 5% longer than conventional C#. The broad refresh accounted for most of a cycle. Its earlier multi-second gap did not recur at the median. The workload, maintenance and observation schedule all changed, so this comparison cannot isolate the effect of planner statistics.
+
+| Execution order (C means conventional) | C ms/cycle | v3 ms/cycle | v4 ms/cycle |
+| --- | ---: | ---: | ---: |
+| C, v3, v4 | 740 | 1,125 | 819 |
+| C, v4, v3 | 796 | 975 | 805 |
+| v3, C, v4 | 848 | 1,696 | 904 |
+| v3, v4, C | 857 | 1,445 | 782 |
+| v4, C, v3 | 753 | 723 | 1,251 |
+| v4, v3, C | 908 | 951 | 1,374 |
+
+V4 won four pairs and lost both rounds where it ran first, by 73% and 45%. Those were also the last two rounds, so order and time are confounded. Comparing the first two cycles with the last two, median cycle times fell from 895 to 724 ms for C#, 1,056 to 1,028 ms for v3 and 957 to 838 ms for v4. These short, serial, synthetic runs cannot establish long-term maintenance costs or production latency. A repeat with randomized order across multiple balanced blocks would test whether the reversal persists.
+
+From the materialized-view directory run
+
+```sh
+python3.13 twelve/compare.py /tmp/grouped-sustained /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --sustained
 ```
 
 ### Managed allocation profile

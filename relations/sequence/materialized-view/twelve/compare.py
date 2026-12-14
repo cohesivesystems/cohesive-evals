@@ -72,7 +72,7 @@ def schedule(arms, scale, diagnose):
                 yield index, arm, loads, stops, False
 
 
-def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False, scale=False):
+def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False, scale=False, sustained=False):
     """Gate all timings on matching the qualified reference and both negative controls."""
     previous = read_json(HERE / "qualified.json")["conditions"]
     for path, digest in previous["inputs"].items():
@@ -141,7 +141,21 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
                 if analyze:
                     database += "_analyze"
             create(database)
-            if diagnose:
+            if sustained:
+                loads, stops = 2048, 5
+                log = output / f"{database}.log"
+                pilot.run_scorer(session, port, output / arm, database, log, "--sustained")
+                data = read_json(log)
+                if "failed" in data:
+                    raise pilot.VerdictError(data["failed"], database)
+                for phase in ("initial", "final"):
+                    snapshot = data[phase]
+                    if arm != "conventional":
+                        rows = loads if arm == "candidate" else 28736
+                        if (snapshot["rows"], snapshot["memberships"]) != (rows, 28736):
+                            raise pilot.VerdictError(f"{phase} dependency counts", database)
+                data.update(loads=loads, stops=stops)
+            elif diagnose:
                 log = output / f"{database}.log"
                 extra = ("--analyze" if analyze else "--no-analyze",) if scale else ()
                 pilot.run_scorer(session, port, output / arm, database, log, "--diagnose", *extra)
@@ -157,10 +171,10 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
                 data["storage"] = storage_counts(session, database, arm, loads, stops)
             observations.append(dict(arm=arm, round=index, **data))
             print(database, flush=True)
+        inputs = ["compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs"]
         session.report(dict(mongoImageId=image, dotnet=capture("dotnet", "--version"), revisions=revisions,
                             host=[platform.system(), platform.release(), platform.machine()], cases=cases,
-                            inputs={path: sha(HERE / path) for path in
-                                    ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json")},
+                            inputs={path: sha(HERE / path) for path in inputs},
                             diagnostics=diagnose, runs=observations, **configuration))
 
 
@@ -173,8 +187,11 @@ if __name__ == "__main__":
     parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
     parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage")
     parser.add_argument("--scale", action="store_true", help="measure four load and stop counts with --grouped")
+    parser.add_argument("--sustained", action="store_true", help="reuse analyzed databases across update cycles")
     args = parser.parse_args()
+    if args.sustained and (not args.grouped or args.scale or args.diagnose):
+        parser.error("--sustained requires --grouped and excludes --scale and --diagnose")
     if args.scale and not args.grouped:
         parser.error("--scale requires --grouped")
     compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose,
-            grouped=args.grouped, scale=args.scale)
+            grouped=args.grouped, scale=args.scale, sustained=args.sustained)

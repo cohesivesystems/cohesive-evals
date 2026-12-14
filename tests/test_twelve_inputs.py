@@ -76,7 +76,9 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["revisions"], comparison["revisions"])
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  "compare.py", "benchmark/Program.cs", "qualified.json", "grouped-comparison.json")
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        archived = HISTORY["scaleDiagnostic"]["inputs"]
+        self.assertEqual(data["inputs"], {path: archived[path] if path in ("compare.py", "benchmark/Program.cs")
+                                          else sha(CASE / path) for path in paths})
         order = ["Conventional", "parent", "candidate"]
         self.assertEqual([r["arm"] for r in data["runs"]], order + order[::-1])
         for run in data["runs"]:
@@ -294,7 +296,7 @@ class TwelveInputTests(unittest.TestCase):
         for field in ("cases", "groupedSource", "revisions"):
             self.assertEqual(data[field], timed[field])
         self.assertTrue(data["diagnostics"])
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in timed["inputs"]})
+        self.assertEqual(data["inputs"], HISTORY["scaleDiagnostic"]["inputs"])
         expected = [(i, analyze, arm) for i, order in enumerate(permutations(("parent", "candidate")))
                     for analyze in (bool(i), not bool(i)) for arm in order]
         self.assertEqual([(row["round"], row["analyze"], row["arm"]) for row in data["runs"]], expected)
@@ -316,6 +318,38 @@ class TwelveInputTests(unittest.TestCase):
                 dependency = sample["dependency"]
                 self.assertEqual(dependency["inserted"], row["storage"]["rows"] if mode == "rebuild" else 0)
                 self.assertGreater(dependency["execMs"], 0)
+
+    def test_sustained_updates(self):
+        """Require all balanced orders, populated statistics and exact writes across both move directions."""
+        report = read_json(CASE / "grouped-sustained.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "grouped-comparison.json")["conditions"]
+        for key in ("cases", "revisions", "groupedSource"):
+            self.assertEqual(data[key], prior[key])
+        paths = ("compare.py", "benchmark.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertFalse(data["diagnostics"])
+        orders = permutations(("conventional", "parent", "candidate"))
+        expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
+        self.assertEqual([(row["round"], row["arm"]) for row in data["runs"]], expected)
+        batches = [("move", 20, 20), ("vacated", 20, 0), ("current", 20, 20),
+                   ("single", 1, 1), ("group", 1, 64), ("other", 1, 2047)]
+        for row in data["runs"]:
+            self.assertEqual((row["loads"], row["stops"], row["verified"]), (2048, 5, 2048))
+            tables = row["initial"]["tables"]
+            self.assertEqual(tables["loads"]["estimate"], 2048)
+            self.assertEqual(tables["stops"]["estimate"], 10240)
+            if row["arm"] != "conventional":
+                version, count = (3, 28736) if row["arm"] == "parent" else (4, 2048)
+                self.assertEqual(tables["cohesive_root_dependencies"]["estimate"], count)
+                for phase in ("initial", "final"):
+                    self.assertEqual((row[phase]["rows"], row[phase]["memberships"]), (count, 28736))
+                self.assertEqual(row["storage"], dict(version=version, rows=count, memberships=28736))
+            self.assertEqual([(s["cycle"], s["mode"], s["operations"], s["writes"]) for s in row["samples"]],
+                             [(i, *batch) for i in range(1, 9) for batch in batches])
+            for sample in row["samples"]:
+                self.assertGreater(sample["ms"], 0)
 
     def test_dependency_layouts(self):
         """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
