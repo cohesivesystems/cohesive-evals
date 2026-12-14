@@ -997,6 +997,68 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_finish_evidence(self):
+        """Prove the row-loop change used identical SQL and replay all measurements."""
+        root = HERE.parent / "page-finish"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "page-cost/native"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        before = pagination.summarize_finish(root / "before", source, prior)
+        after = pagination.summarize_finish(root / "after", source, candidate)
+        self.assertEqual(before, read_json(root / "before/summary.json"))
+        self.assertEqual(after, read_json(root / "after/summary.json"))
+        self.assertEqual(before["statements"], after["statements"])
+        self.check_page_trials(root / "sessions", source, candidate)
+        self.assertEqual(
+            pagination.summarize_finish_cross(root / "crossover", source, candidate),
+            read_json(root / "crossover/summary.json"),
+        )
+        self.assertEqual(
+            pagination.summarize_loop_pair(root / "loops", source, candidate),
+            read_json(root / "loops/summary.json"),
+        )
+
+    def test_page_finish_rejects_missing_loop_time(self):
+        """A zero duration on a populated cursor cannot represent a complete loop."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-finish/loops/first",
+            root / "matrix",
+            root / "page-finish/native",
+            "loop-pair",
+        )
+        data["observations"][0]["ticks"][0] = 0
+        with self.assertRaisesRegex(ValueError, "crossover batch"):
+            pagination.checked_crossover(
+                data["observations"], pagination.FINISH_CONTROLS, row_loop=True
+            )
+
+    def test_page_finish_rejects_invalid_intervals(self):
+        """A sub-tick phase is legal, but incomplete or reversed clocks are not."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-finish/before/first",
+            root / "matrix",
+            root / "page-cost/native",
+            "page-finish",
+        )
+        first = data["observations"][0]
+        sample, *rest = first["samples"]
+        for bad in (
+            sample | {"Close": -1},
+            sample | {"Rows": True},
+            {key: val for key, val in sample.items() if key != "Release"},
+            dict.fromkeys(sample, 0),
+        ):
+            batch = first | {"samples": [bad, *rest]}
+            with self.assertRaisesRegex(ValueError, "page cost batch"):
+                pagination.cost_batches(
+                    data | {"observations": [batch]}, pagination.FINISH_PHASES
+                )
+
     def test_page_cost_evidence(self):
         """Check the unchanged decoder SQL and isolate the final query change."""
         root = HERE.parent / "page-cost"

@@ -1,0 +1,55 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -171,9 +171,15 @@
+         cmd.Parameters.AddWithValue(after);
+         PageClock.Start();
+-        await using var reader = await cmd.ExecuteReaderAsync();
+-        PageClock.End();
+-        var values = new List<Header>();
+-        while (await reader.ReadAsync())
+-            values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++        List<Header> values;
++        await using (var reader = await cmd.ExecuteReaderAsync())
++        {
++            PageClock.End();
++            values = [];
++            while (await reader.ReadAsync())
++                values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++            PageClock.Rows = PageClock.Now;
++        }
++        PageClock.Closed = PageClock.Now;
++        PageClock.Project = PageClock.Now;
+         return values.ToArray();
+     }
+--- a/PageProfile.cs
++++ b/PageProfile.cs
+@@ -80,6 +80,8 @@
+                     };
+                     long end = Stopwatch.GetTimestamp();
+-                    samples[index][i] = new(PageClock.Before - start, PageClock.After - PageClock.Before,
+-                        end - PageClock.After);
++                    if (PageClock.Before < start || PageClock.After <= PageClock.Before)
++                        throw new InvalidDataException("Missing execution markers");
++                    samples[index][i] = new(PageClock.Rows - PageClock.After, PageClock.Closed - PageClock.Rows,
++                        PageClock.Project - PageClock.Closed, end - PageClock.Project);
+                     if (result.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
+                     for (int j = 0; j < result.Length; j++)
+@@ -122,5 +124,5 @@
+     }
+
+-    readonly record struct Sample(long Setup, long Execute, long Finish);
++    readonly record struct Sample(long Rows, long Close, long Release, long Project);
+
+     static async Task<Header[]> Replay(NpgsqlCommand cmd, int cursor)
+@@ -136,8 +138,11 @@
+             while (await reader.ReadAsync())
+                 values.Add(new(reader.GetString(0), reader.GetString(2), reader.GetInt32(1)));
++            PageClock.Rows = PageClock.Now;
+         }
++        PageClock.Closed = PageClock.Now;
+         cmd.Parameters[0].Value = cmd.Parameters[1].Value = null;
+         var sql = cmd.CommandText;
+         cmd.CommandText = sql;
++        PageClock.Project = PageClock.Now;
+         return values.ToArray();
+     }

@@ -32,9 +32,12 @@ PROBE_MODES = {
     "page-session": "session",
     "pool-read": "pool-read",
     "page-cost": "page-cost",
+    "page-finish": "page-finish",
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
     "page-cross": "page-cross",
+    "loop-pair": "loop-pair",
+    "finish-cross": "finish-cross",
     "fold-cross": "fold-cross",
     "buffers": "buffers",
     "integers": "integers",
@@ -96,7 +99,13 @@ MERGED = "e2febcd5ad0fa59f95d051dded024c2232255d0f"
 POOLED = "6691cf695cf2dac666708d56cc7e773753c90697"
 # Repeat the final comparison in three more independent client/database pairs.
 CONFIRMATION = ("fourth", "fifth", "sixth")
+FINISH_CONTROLS = {
+    "pooled": POOLED,
+    "folded": "26569643c7ae2c3018256cd8ebea7fe6095f5eb4",
+}
 CROSSOVER_CONTROLS = {
+    "loop-pair": FINISH_CONTROLS,
+    "finish-cross": FINISH_CONTROLS,
     "fold-cross": {
         "pooled": POOLED,
         "terminal": "14984d9d6c4ebc40487fbf8b565749ed23e87e19",
@@ -128,6 +137,31 @@ CROSSOVER_CONTROLS = {
 def collect_page_cost(source, sdk, work, baseline):
     """Time generated and flat statements using the same provider replay."""
     return collect_probe(source, sdk, work, baseline, "page-cost")
+
+
+def collect_finish(source, sdk, work, baseline):
+    """Time the intervals following reader acquisition on each checked page."""
+    return collect_probe(source, sdk, work, baseline, "page-finish")
+
+
+def collect_loop_pair(source, sdk, work, baseline):
+    """Interleave identically timed row loops across three isolated SDK builds."""
+    return collect_probe(source, sdk, work, baseline, "loop-pair")
+
+
+def summarize_loop_pair(folder, source, baseline):
+    """Pair row-loop percentiles across revisions within each round."""
+    return repeated_crossover(folder, source, baseline, "loop-pair")
+
+
+def collect_finish_cross(source, sdk, work, baseline):
+    """Rotate both pooled controls and the new reader against C#."""
+    return collect_probe(source, sdk, work, baseline, "finish-cross")
+
+
+def summarize_finish_cross(folder, source, baseline):
+    """Verify the six independent comparisons before combining paired rounds."""
+    return repeated_crossover(folder, source, baseline, "finish-cross")
 
 
 def collect_fold_cross(source, sdk, work, baseline):
@@ -225,13 +259,15 @@ def collect_crossover(source, sdk, work, baseline):
     return collect_probe(source, sdk, work, baseline, "crossover")
 
 
-def stage_adapters(source, sdk, work, client, revision, controls):
+def stage_adapters(source, sdk, work, client, revision, controls, sdk_patches=()):
     """Stage isolated Cohesive dependencies while requiring one shared Npgsql build."""
     builds = {}
     for label, commit in {**controls, "direct": revision}.items():
         binary = client
         if label in controls:
             export_sdk(sdk, commit, work / label / "sdk")
+            for sdk_patch in sdk_patches:
+                run("git", "apply", sdk_patch, cwd=work / label / "sdk")
             binary = build(source, work / label)
         if sha(binary.parent / "Npgsql.dll") != sha(client.parent / "Npgsql.dll"):
             raise ValueError("Provider builds differ")
@@ -250,9 +286,12 @@ def probe_patches(source, study, revision):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
-    if study == "page-cost":
-        patches["sdkPatch"] = folder / "sdk.patch"
+    if study in ("page-cost", "page-finish"):
+        patches["sdkPatch"] = source.parent / "page-cost/sdk.patch"
         patches["capturePatch"] = source.parent / "pagination/profile.patch"
+        if study == "page-finish":
+            patches["textPatch"] = folder / "sdk.patch"
+            patches["costPatch"] = source.parent / "page-cost/profile.patch"
     if study == "text-pair":
         patches["sdkPatch"] = source.parent / "text-read/optimized.patch"
         patches["textPatch"] = folder / "sdk.patch"
@@ -282,6 +321,9 @@ def probe_patches(source, study, revision):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
     if study in CROSSOVER_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
+    if study == "loop-pair":
+        patches["sdkPatch"] = folder / "sdk.patch"
+        patches["labelsPatch"] = source.parent / "finish-cross/profile.patch"
     if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
@@ -290,7 +332,7 @@ def probe_patches(source, study, revision):
 
 def probe_trials(study):
     """Use a second series for the noisy pooled tail comparison."""
-    return TRIALS + CONFIRMATION if study == "fold-cross" else TRIALS
+    return TRIALS + CONFIRMATION if study in ("fold-cross", "finish-cross") else TRIALS
 
 
 def collect_probe(source, sdk, work, baseline, study):
@@ -300,14 +342,16 @@ def collect_probe(source, sdk, work, baseline, study):
     export_sdk(sdk, revision, work / "sdk")
     patches = probe_patches(source, study, revision)
     instrumentation = {key: sha(path) for key, path in patches.items()}
-    for key in ("sdkPatch", "textPatch"):
-        if sdk_patch := patches.pop(key, None):
-            run("git", "apply", sdk_patch, cwd=work / "sdk")
+    sdk_patches = tuple(
+        patches.pop(key) for key in ("sdkPatch", "textPatch") if key in patches
+    )
+    for sdk_patch in sdk_patches:
+        run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=tuple(patches.values()))
     if study == "crossover" or study in CROSSOVER_CONTROLS:
         controls = CROSSOVER_CONTROLS.get(study, CONTROLS)
         instrumentation["builds"] = stage_adapters(
-            source, sdk, work, client, revision, controls
+            source, sdk, work, client, revision, controls, sdk_patches
         )
     result = work / "results"
     if study in CROSSOVER_CONTROLS or study in (
@@ -316,6 +360,7 @@ def collect_probe(source, sdk, work, baseline, study):
         "text-pair",
         "pool-read",
         "page-cost",
+        "page-finish",
     ):
         result.mkdir()
         for trial in probe_trials(study):
@@ -509,7 +554,7 @@ def repeated_crossover(folder, source, baseline, study):
         },
         "combined": aggregate(trials),
     }
-    if study == "fold-cross":
+    if len(trials) > len(TRIALS):
         result["initial"] = aggregate(TRIALS)
         result["repeat"] = aggregate(CONFIRMATION)
     return result
@@ -541,10 +586,12 @@ def crossover_batches(folder, source, baseline, study, controls):
         )
     ):
         raise ValueError("Unexpected crossover builds")
-    return checked_crossover(data["observations"], controls)
+    return checked_crossover(
+        data["observations"], controls, row_loop=study == "loop-pair"
+    )
 
 
-def checked_crossover(observations, controls):
+def checked_crossover(observations, controls, *, row_loop=False):
     """Reject partial or reordered batches before combining independent trials."""
     labels = (*controls, "direct", "csharp")
     expected = ((r, label) for r in range(3 * ROUNDS) for label in labels)
@@ -556,7 +603,12 @@ def checked_crossover(observations, controls):
             or row["round"] != r
             or row["arm"] != label
             or len(ticks) != COUNT * len(CURSORS)
-            or any(type(v) is not int or v <= 0 for v in ticks)
+            or any(type(v) is not int or v < 0 for v in ticks)
+            # Only an empty page can finish its loop within a single tick.
+            or any(
+                v == 0 and (not row_loop or CURSORS[i % len(CURSORS)] != 1024)
+                for i, v in enumerate(ticks)
+            )
         ):
             raise ValueError("Invalid crossover batch")
         batches[label].append(ticks)
@@ -589,9 +641,10 @@ def compare_crossover(batches, controls):
 
 COST_ARMS = ("sdk", "generated", "flat", "csharp")
 COST_PHASES = ("Setup", "Execute", "Finish")
+FINISH_PHASES = ("Rows", "Close", "Release", "Project")
 
 
-def cost_batches(data):
+def cost_batches(data, phases=COST_PHASES):
     """Require identical SQL for the generated replay and every call in the rotation."""
     statements = data["statements"]
     if (
@@ -612,9 +665,14 @@ def cost_batches(data):
             or batch["label"] != label
             or len(samples) != COUNT * len(CURSORS)
             or any(
-                sample.keys() != set(COST_PHASES)
+                sample.keys() != set(phases)
                 or any(type(t) is not int or t < 0 for t in sample.values())
-                or not sample["Execute"]
+                # The empty-page row loop can take less than one clock tick.
+                or (
+                    not sum(sample.values())
+                    if phases == FINISH_PHASES
+                    else not sample["Execute"]
+                )
                 for sample in samples
             )
         ):
@@ -623,7 +681,7 @@ def cost_batches(data):
     return groups
 
 
-def slow_pages(batches):
+def slow_pages(batches, phases=COST_PHASES):
     """Select the same calls for every stage from each round's whole-page tail."""
     tail = []
     for batch in batches:
@@ -632,12 +690,12 @@ def slow_pages(batches):
     return {
         "calls": len(tail),
         "meanUs": {
-            name: mean(sample[name] for sample in tail) / 1000 for name in COST_PHASES
+            name: mean(sample[name] for sample in tail) / 1000 for name in phases
         },
     }
 
 
-def cost_report(groups):
+def cost_report(groups, phases=COST_PHASES):
     """Compute whole-call and stage distributions separately, pairing within rounds."""
 
     def delta(left, right):
@@ -645,8 +703,10 @@ def cost_report(groups):
         return median(x - y for x, y in zip(left, right, strict=True))
 
     report = {}
-    report["tail"] = {arm: slow_pages(batches) for arm, batches in groups.items()}
-    for phase in (*COST_PHASES, "Total"):
+    report["tail"] = {
+        arm: slow_pages(batches, phases) for arm, batches in groups.items()
+    }
+    for phase in (*phases, "Total"):
         # Add intervals for an individual call before taking its percentile.
         durations = {
             arm: [
@@ -656,31 +716,48 @@ def cost_report(groups):
             for arm, batches in groups.items()
         }
         report[phase] = {}
+        if phase == "Rows":
+            # The empty page separates fixed reader work from per-row decoding.
+            report[phase]["byCursor"] = by_cursor(durations, "sdk", "csharp")
         for metric, stat in (("p50Us", median), ("p99Us", percentile)):
             values = {
                 arm: [stat(batch) / 1000 for batch in batches]
                 for arm, batches in durations.items()
             }
-            if any(v <= 0 for v in values["csharp"]):
+            # The C# release interval contains just adjacent clock reads.
+            positive = all(v > 0 for v in values["csharp"])
+            if not positive and phase != "Release":
                 raise ValueError("Missing positive C# phase baseline")
             report[phase][metric] = {
                 **{arm: median(v) for arm, v in values.items()},
                 "sdkMinusGenerated": delta(values["sdk"], values["generated"]),
                 "generatedMinusFlat": delta(values["generated"], values["flat"]),
                 "sdkMinusCsharp": delta(values["sdk"], values["csharp"]),
-                "sdkVsCsharp": compare(values["sdk"], values["csharp"]),
+                "sdkVsCsharp": compare(values["sdk"], values["csharp"])
+                if phase != "Release"
+                else None,
             }
     return report
 
 
 def summarize_page_cost(folder, source, baseline):
+    """Rebuild whole-page timings for the original three-stage profile."""
+    return summarize_cost(folder, source, baseline, "page-cost", COST_PHASES)
+
+
+def summarize_finish(folder, source, baseline):
+    """Rebuild post-execution timings, excluding command setup and execution."""
+    return summarize_cost(folder, source, baseline, "page-finish", FINISH_PHASES)
+
+
+def summarize_cost(folder, source, baseline, study, phases):
     """Verify the three probes and their prepared execution plans before aggregation."""
     groups = {label: [] for label in COST_ARMS}
     trials = {}
     statements = None
     for name, path in repeated_probe(folder).items():
-        data = read_probe(path, source, baseline, "page-cost")
-        batches = cost_batches(data)
+        data = read_probe(path, source, baseline, study)
+        batches = cost_batches(data, phases)
         if statements is not None and data["statements"] != statements:
             raise ValueError("Page SQL changed across trials")
         statements = data["statements"]
@@ -688,11 +765,15 @@ def summarize_page_cost(folder, source, baseline):
             "plans": plan_summary(
                 data["plans"], ("csharp", "generated", "flat"), include_shape=True
             ),
-            "cost": cost_report(batches),
+            "cost": cost_report(batches, phases),
         }
         for arm, rows in batches.items():
             groups[arm].extend(rows)
-    return {"trials": trials, "combined": cost_report(groups), "statements": statements}
+    return {
+        "trials": trials,
+        "combined": cost_report(groups, phases),
+        "statements": statements,
+    }
 
 
 def summarize_decoder(folder, source, baseline):
@@ -882,8 +963,11 @@ def by_cursor(batches, candidate, control):
         }
         metrics[str(cursor)] = {
             "p50Us": {name: median(times) for name, times in values.items()},
+            # An empty-page loop may finish within one timer tick.
             f"{candidate}Vs{control.title()}": compare(
                 values[candidate], values[control]
-            ),
+            )
+            if all(values[control])
+            else None,
         }
     return metrics

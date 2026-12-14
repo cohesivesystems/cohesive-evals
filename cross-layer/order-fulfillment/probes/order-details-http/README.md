@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Pooled page row decoding
+
+[Deferring row continuations until I/O is needed](page-finish/README.md) at SDK `fff4a042` reduced row-loop p99 by 10.9% across 108 paired rounds. Whole-page p99 was essentially unchanged against `26569643` and 2.1% behind C# in six interleaved trials. Pooled allocation held at 1,763 B/page with normal resets.
+
 ## Pooled page tail latency
 
 [Bounded decoding and ordered page projections](page-cost/README.md) at SDK `26569643` brought pooled p99 within 3.1% of C# across 216 interleaved rounds. P99 fell 1.46% against `6691cf69`, with the improvement concentrated in the repeat. Allocation stayed at 1,763 B/page with normal connection resets.

@@ -36,6 +36,12 @@ def main():
         "retained": (matrix.collect_retained, matrix.retained_summary),
         "retained-untiered": (matrix.collect_untiered, matrix.untiered_summary),
         "socket": (delivery.collect, delivery.summarize),
+        "loop-pair": (pagination.collect_loop_pair, pagination.summarize_loop_pair),
+        "page-finish": (pagination.collect_finish, pagination.summarize_finish),
+        "finish-cross": (
+            pagination.collect_finish_cross,
+            pagination.summarize_finish_cross,
+        ),
         "fold-cross": (pagination.collect_fold_cross, pagination.summarize_fold_cross),
         "page-cross": (pagination.collect_page_cross, pagination.summarize_page_cross),
         "page-cost": (pagination.collect_page_cost, pagination.summarize_page_cost),
