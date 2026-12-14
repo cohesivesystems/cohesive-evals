@@ -119,6 +119,23 @@ def percentile(values):
     return sorted(values)[ceil(len(values) * 0.99) - 1]
 
 
+def bursts(folder, labels):
+    """Count waits over 10 ms per 32-client batch without discarding any requests."""
+    result = {}
+    for trial in TRIALS:
+        with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
+            data = json.load(stream)
+        result[trial] = {
+            label: [
+                sum(ticks * 100 > data["frequency"] for ticks in batch["ticks"])
+                for batch in data["observations"]
+                if batch["label"] == label and batch["concurrency"] == 32
+            ]
+            for label in labels
+        }
+    return result
+
+
 def sensitivity(folder, labels):
     """Compare matched batch p99s to nearest-rank tails of all requests, by trial."""
     result = {}
@@ -365,7 +382,7 @@ def metrics(batch, frequency, load=DEFAULT_LOAD):
     }
 
 
-def concurrent_summary(folder, hosts, load=DEFAULT_LOAD):
+def concurrent_summary(folder, hosts, load=DEFAULT_LOAD, *, candidate=None):
     """Replay the raw timings and compare readers within the same rotated round."""
     labels = tuple(hosts)
     rows = {str(level): {label: [] for label in labels} for level in load.levels}
@@ -384,9 +401,10 @@ def concurrent_summary(folder, hosts, load=DEFAULT_LOAD):
                 metrics(b, data["frequency"], load)
             )
     result = {}
+    if candidate is None:
+        candidate = labels[-1]
     for level, group in rows.items():
         summary = {}
-        candidate = labels[-1]
         for label, batches in group.items():
             summary[label] = {key: median(b[key] for b in batches) for key in METRICS}
             summary[label]["gc"] = [sum(b["gc"][i] for b in batches) for i in range(3)]

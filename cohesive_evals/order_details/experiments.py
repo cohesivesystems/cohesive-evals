@@ -22,6 +22,7 @@ BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
+QUEUED = "a4818ccf6653b967c600a9fcd5bf0a18ae036994"
 PARALLEL = "7319d23869a4feb7fe058b4ba6a6c6a76c3b6059"
 ASYNC_STATE = "51b28dc41cfe16730f31d602d41f10685c02992a"
 ORIGINAL_COMPACT = "dea9eaa72a61d69509cfd70c5756a4bf8bb1b0a8"
@@ -300,6 +301,32 @@ ARCHIVE = replace(
 ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
 
+def lease_comparison(revision, control, candidate, sessions, patches=()):
+    """Compare admission or pooling policies on identical prepared SDK binaries."""
+    return Experiment(
+        MEASURED.extend(patches=("npgsql/direct.patch", "io/parallel.patch", *patches)),
+        replace(
+            ORDER_STUDY,
+            labels=("conventional", control, candidate),
+            lookups={
+                "conventional": CONVENTIONAL,
+                control: INLINE_LOOKUP,
+                candidate: INLINE_LOOKUP,
+            },
+            plans=True,
+            revision=revision,
+            baseline=revision,
+            same_adapter=True,
+            sessions=sessions,
+            ratios=(
+                candidate + "Vs" + control.title(),
+                candidate + "VsConventional",
+                control + "VsConventional",
+            ),
+        ),
+    )
+
+
 def same_lookup(
     control, baseline, candidate, revision, *, lookup=COLUMN_LOOKUP, build=PREPARED
 ):
@@ -435,24 +462,10 @@ REGISTRY = {
     ),
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
-    "parallel": Experiment(
-        MEASURED.extend(patches=("npgsql/direct.patch", "io/parallel.patch")),
-        replace(
-            ORDER_STUDY,
-            labels=("conventional", "pooled", "leased"),
-            lookups={
-                "conventional": CONVENTIONAL,
-                "pooled": INLINE_LOOKUP,
-                "leased": INLINE_LOOKUP,
-            },
-            plans=True,
-            revision=PARALLEL,
-            baseline=PARALLEL,
-            same_adapter=True,
-            sessions=("leased",),
-            ratios=("leasedVsPooled", "leasedVsConventional", "pooledVsConventional"),
-        ),
+    "queued": lease_comparison(
+        QUEUED, "leased", "queued", ("leased", "queued"), ("burst/queued.patch",)
     ),
+    "parallel": lease_comparison(PARALLEL, "pooled", "leased", ("leased",)),
     "async-state": same_lookup(
         "scratch",
         SCRATCH,

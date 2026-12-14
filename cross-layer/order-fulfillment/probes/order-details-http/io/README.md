@@ -1,5 +1,7 @@
 # Order Details socket delivery and concurrent sessions
 
+The [burst follow-up](../burst/README.md) checks simultaneous delays on idle databases and measures the cost of bounding active reads.
+
 **At sustained 32-client load, the opt-in session increased throughput by 12.7% and reduced median latency by 10.8% against ordinary SDK pooling.** The median paired p99 fell 16.7% across 36 rounds. Combining all requests first gives a 1.4% increase in p99. The lease helped typical requests and typical rounds. It did not eliminate bursts.
 
 The socket wait dominated in both applications. We isolated one avoidable cost inside that wait. The reset sent on a reused connection added 176 bytes to each reply and often required a second receive. The SDK now lets a caller reserve multiple connections for one bounded group of independent reads.

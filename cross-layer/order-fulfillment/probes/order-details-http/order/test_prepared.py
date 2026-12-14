@@ -246,6 +246,45 @@ class ArchivedComparison(unittest.TestCase):
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
 
+    def test_simultaneous_idle_probes(self):
+        """Require simultaneous idle delays during the reader wait and exclude probe GC."""
+        probe = runpy.run_path(str(HERE.parent / "profile_bursts.py"))
+        batch = {
+            "label": "leased",
+            "elapsed": 50000,
+            "signals": {
+                "conventional": [[1000, 6000, 0]],
+                "leased": [[1500, 6000, 0]],
+                "limited": [[3000, 8000, 0]],
+            },
+            "ticks": [11000],
+            "stages": [[100, 200, 200, 9000, 100, 200, 0, 4, 1, 0, 0, 0, 0, 0]],
+        }
+        frequency = 1_000_000
+        (sample,) = probe["observations"](batch, frequency)
+        summary = probe["describe"]([sample], frequency)
+        self.assertEqual(3000, summary["meanSharedUs"])
+        self.assertEqual(1, summary["bothIdle"])
+        self.assertEqual(0, summary["shifted"])
+        batch["signals"]["limited"] = [[6000, 9000, 0]]
+        self.assertEqual([], probe["intervals"](batch, frequency)[1])
+        batch["signals"]["limited"] = [[3000, 8000, 1]]
+        self.assertEqual([], probe["intervals"](batch, frequency)[1])
+        batch["signals"]["limited"] = []
+        with self.assertRaisesRegex(ValueError, "signal"):
+            probe["intervals"](batch, frequency)
+
+    def test_burst_groups_and_queued_sessions(self):
+        """Distinguish overlapping requests from independent episodes and verify measured admissions."""
+        root = HERE.parent / "burst"
+        probe = runpy.run_path(str(root.parent / "profile_bursts.py"))
+        events = [(10, start, *([0] * 10), 1) for start in (16, 0, 8, 26)]
+        self.assertEqual([3, 1], [g["requests"] for g in probe["clusters"](events)])
+        hosts = probe["session_hosts"](root / "serial")
+        self.assertEqual(hosts["leased"]["binaries"], hosts["queued"]["binaries"])
+        self.assertEqual(hosts["leased"]["before"], hosts["queued24"]["before"])
+        probe["verify"](root)
+
     def test_socket_correlation(self):
         """Reject duplicate ordinals, time outside a request and lost server phases."""
         probe = runpy.run_path(str(HERE.parent / "profile_io.py"))

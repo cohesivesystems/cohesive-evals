@@ -15,6 +15,7 @@ from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY
 from cohesive_evals.order_details.load import (
     Load,
     build_profile,
+    bursts,
     concurrent,
     concurrent_summary,
     expected_hosts,
@@ -325,23 +326,6 @@ COMPARISONS = {
     "long": Load((32,), 8192, 12, sessions=SESSIONS),
     "mixed": Load(sessions=SESSIONS),
 }
-
-
-def bursts(folder, labels):
-    """Count waits over 10 ms per 32-client batch without discarding any requests."""
-    result = {}
-    for trial in TRIALS:
-        with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
-            data = json.load(stream)
-        result[trial] = {
-            label: [
-                sum(ticks * 100 > data["frequency"] for ticks in batch["ticks"])
-                for batch in data["observations"]
-                if batch["label"] == label and batch["concurrency"] == 32
-            ]
-            for label in labels
-        }
-    return result
 
 
 def compare_sessions(prepared, destination, load):
