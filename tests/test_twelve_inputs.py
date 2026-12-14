@@ -581,6 +581,48 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertGreater(cost["queries"], 0)
                     self.assertGreater(cost["allocated"], 0)
 
+    def test_gin_updates(self):
+        """Check equivalent replacements, pending-list cleanup and every ordered lookup window."""
+        for filename in ("gin-updates.json", "gin-updates-repeat.json"):
+            with self.subTest(filename=filename):
+                self.check_gin_series(read_json(CASE / filename))
+
+    def check_gin_series(self, report):
+        """Check the recorded inputs and all four conditions in each balanced round."""
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "ordered-comparison.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        paths = ("gin_updates.py", "GinProbe.cs", "RebuildCosts.cs", "compare.py", "typescript_compare.py",
+                 "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json", "ordered-comparison.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        block = [(512, "immediate"), (512, "buffered"), (2048, "immediate"), (2048, "buffered")]
+        expected = [(i, roots, arm) for i in range(6)
+                    for roots, arm in (block if i % 2 == 0 else reversed(block))]
+        self.assertEqual([(r["round"], r["roots"], r["arm"]) for r in data["runs"]], expected)
+        for run in data["runs"]:
+            roots = run["roots"]
+            memberships = {512: 5696, 2048: 28736}[roots]
+            self.assertEqual(run["storage"], dict(version=4, rows=roots, memberships=memberships))
+            self.assertGreater(run["ms"], 0)
+            cost = run["dependency"]
+            self.assertEqual((cost["calls"], cost["rows"]), ((roots + 19) // 20, roots))
+            self.assertGreater(cost["walBytes"], 0)
+            gin = run["gin"]
+            self.assertEqual(gin["limit"], "4MB")
+            self.assertEqual(gin["cleaned"], gin["Pages"])
+            self.assertGreater(gin["cleanMs"], 0)
+            if run["arm"] == "buffered":
+                self.assertEqual(gin["Tuples"], roots)
+                self.assertGreater(gin["Pages"], 0)
+                self.assertGreater(gin["cleanWal"], 0)
+            else:
+                self.assertEqual((gin["Pages"], gin["Tuples"], gin["cleanWal"]), (0, 0, 0))
+            for phase in ("dirty", "drained"):
+                self.assertEqual([(p["key"], p["calls"], p["rows"]) for p in gin[phase]],
+                                 [("single", 30, 30), ("group", 30, 600), ("other", 30, 600)])
+                self.assertTrue(all(p["execMs"] > 0 for p in gin[phase]))
+
     def test_optimized_rebuild_profiles(self):
         """Pin the optimized build and check stack samples and independent statement windows."""
         baseline = read_json(CASE / "ordered-comparison.json")["conditions"]

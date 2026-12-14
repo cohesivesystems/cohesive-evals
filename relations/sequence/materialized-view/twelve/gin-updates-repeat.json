@@ -1,0 +1,1899 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "revision": "aec25cab6806347491498113c8ee864c04ef8495",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "inputs": {
+      "gin_updates.py": "02b47e0025a444908257f4d2142b0acaa2a5df899304804e8c4d6ee4af69d6a0",
+      "GinProbe.cs": "3bd13c18ed9df9de934502f189ed060c6cc8a989324fc3ddb48e70e2095e5521",
+      "RebuildCosts.cs": "5a738d8ea5abe2d1eb528e88629b598218c28a5df86103c3768b72c47f9d9588",
+      "compare.py": "8a030dddda14d3f6da036ba19d9cf4cfb5c97fe68deeec8f6cb492cf4c8251bf",
+      "typescript_compare.py": "c1f30f306fb4e310b14cd8e40a091e7f43f7243410830b194b8dcaeb4f938caa",
+      "benchmark/Program.cs": "482199844c3c0608058799f487c313de7e7b4e1c099081c9aae4b2ebea2a1c93",
+      "benchmark/Sustained.cs": "c1ae04dc21aad2db4a8df0d321d84c6013ce44d3b845fe6696e3dd8916343143",
+      "qualified.json": "336b2f4fc5187d958ade6fe63adbba5eff020411921e9dc04107c83c91eed999",
+      "ordered-comparison.json": "79c327ebf572a0f78774f671a3ed81f4d28e5cfecfe63e3aa7e0abd6e853e254"
+    },
+    "queries": {
+      "dependency": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+      "gin": "select root from \"public\".cohesive_root_dependencies\nwhere scope=$1 and root > $2 and keys @> array[length($5)::text || ':' || $5 || $4[1]]\norder by root limit $3"
+    },
+    "runs": [
+      {
+        "arm": "immediate",
+        "round": 0,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 225.7319,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3507,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.297626,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.364667,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.477088,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.21033400000000002,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4727530000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.485584,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.7305419999999998,
+          "execMs": 23.918623,
+          "walBytes": 4833580
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 0,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 297.1354,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 86,
+          "Tuples": 512,
+          "cleaned": 86,
+          "cleanMs": 4.7216,
+          "cleanWal": 379324,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 2.575001,
+              "hits": 4530,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.45220900000000014,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.33216700000000005,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.462123,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.3710420000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.502707,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 2.111998,
+          "execMs": 16.634503999999996,
+          "walBytes": 1366508
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 0,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 668.3165,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3704,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.243628,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5952550000000001,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4477100000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.154208,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5590010000000002,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4434640000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.159999999999999,
+          "execMs": 96.74549200000004,
+          "walBytes": 9097837
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 0,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 835.0695,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 413,
+          "Tuples": 2048,
+          "cleaned": 413,
+          "cleanMs": 34.0767,
+          "cleanWal": 2560139,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 16.219293999999998,
+              "hits": 24630,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.564128,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.575374,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.27125099999999996,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.6897449999999999,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.478378,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.456958000000002,
+          "execMs": 64.86892599999997,
+          "walBytes": 6818454
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 1,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 797.4705,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 413,
+          "Tuples": 2048,
+          "cleaned": 413,
+          "cleanMs": 34.9231,
+          "cleanWal": 2560139,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 16.012044000000003,
+              "hits": 24630,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.456583,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.569584,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.16916600000000004,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.6630389999999998,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.47549800000000003,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.678460999999996,
+          "execMs": 64.87527999999998,
+          "walBytes": 6760334
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 1,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 748.2129,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3174,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.16003900000000004,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.563419,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4372080000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.14220200000000002,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5384589999999998,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.43892100000000017,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.753328999999997,
+          "execMs": 101.28125799999997,
+          "walBytes": 9097837
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 1,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 249.04,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 86,
+          "Tuples": 512,
+          "cleaned": 86,
+          "cleanMs": 5.1762,
+          "cleanWal": 379324,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 3.0997479999999995,
+              "hits": 4530,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.6364179999999999,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.457501,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.32570800000000016,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.380915,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.508043,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.990584,
+          "execMs": 16.496543000000003,
+          "walBytes": 1383596
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 1,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 235.4198,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3465,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.31249600000000005,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.46796000000000015,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.7443319999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.2936260000000001,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.579456,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.730501,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 2.052581,
+          "execMs": 27.212454999999995,
+          "walBytes": 4833580
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 2,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 188.4169,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3449,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.336959,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.44400500000000004,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5039089999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.22266600000000006,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.48033300000000007,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4808670000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.739374,
+          "execMs": 23.421333999999995,
+          "walBytes": 4833580
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 2,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 228.3498,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 86,
+          "Tuples": 512,
+          "cleaned": 86,
+          "cleanMs": 5.5751,
+          "cleanWal": 379324,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 3.008124999999999,
+              "hits": 4530,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.7272469999999999,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5432089999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.48716800000000005,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.429081,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.707334,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 2.123958,
+          "execMs": 15.769374,
+          "walBytes": 1383596
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 2,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 597.9244,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3209,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.15674900000000005,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5562889999999999,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.48475000000000007,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.15012800000000004,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.566124,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.46212300000000006,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.141295999999999,
+          "execMs": 95.09308200000004,
+          "walBytes": 9039717
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 2,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 666.0072,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 413,
+          "Tuples": 2048,
+          "cleaned": 413,
+          "cleanMs": 33.4145,
+          "cleanWal": 2560139,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 14.045829,
+              "hits": 24630,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4108740000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.442083,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.15979400000000002,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.6066670000000001,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.444044,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.213835999999996,
+          "execMs": 56.249462,
+          "walBytes": 6818454
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 3,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 676.5467,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 413,
+          "Tuples": 2048,
+          "cleaned": 413,
+          "cleanMs": 34.9265,
+          "cleanWal": 2560139,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 20.608747,
+              "hits": 24630,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.48458200000000007,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5351220000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.325914,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.662958,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.49778900000000004,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.551710999999998,
+          "execMs": 58.04821300000001,
+          "walBytes": 6760334
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 3,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 704.1246,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3338,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.15621000000000004,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.6965870000000001,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.476038,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.15287000000000006,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5698749999999999,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.47483100000000006,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.462541,
+          "execMs": 97.98349200000003,
+          "walBytes": 9419560
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 3,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 172.5705,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 86,
+          "Tuples": 512,
+          "cleaned": 86,
+          "cleanMs": 4.6175,
+          "cleanWal": 379324,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 2.5940380000000003,
+              "hits": 4530,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.462953,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.3507060000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.273537,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.32787700000000003,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4807519999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.6085019999999999,
+          "execMs": 13.027873999999999,
+          "walBytes": 1366508
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 3,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 190.8826,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3409,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.25437400000000004,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.35666500000000007,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.450836,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.17867300000000003,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4344960000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.47104500000000005,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.6344990000000001,
+          "execMs": 23.217623999999997,
+          "walBytes": 4850668
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 4,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 219.483,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3577,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.28566599999999986,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.38250500000000004,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4763340000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.201414,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4460460000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4796680000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.798291,
+          "execMs": 24.279753000000003,
+          "walBytes": 4850668
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 4,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 167.3192,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 86,
+          "Tuples": 512,
+          "cleaned": 86,
+          "cleanMs": 4.6348,
+          "cleanWal": 379324,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 2.5566660000000003,
+              "hits": 4530,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.47058099999999997,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.35245599999999994,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.289211,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.33458200000000005,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.47170899999999993,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.651209,
+          "execMs": 13.102248999999999,
+          "walBytes": 1366508
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 4,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 751.5421,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.2939,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.16558699999999998,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.702209,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.535668,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.17204000000000003,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.719832,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.9857080000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.9951289999999995,
+          "execMs": 100.68970700000004,
+          "walBytes": 9039717
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 4,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 746.0092,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 413,
+          "Tuples": 2048,
+          "cleaned": 413,
+          "cleanMs": 34.8544,
+          "cleanWal": 2560139,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 15.303247,
+              "hits": 24630,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4308730000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.44395800000000013,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.17375200000000005,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.602249,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.50654,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.0105900000000005,
+          "execMs": 61.23649400000003,
+          "walBytes": 6760334
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 5,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 1030.0541,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 413,
+          "Tuples": 2048,
+          "cleaned": 413,
+          "cleanMs": 34.4442,
+          "cleanWal": 2560139,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 15.562289999999996,
+              "hits": 24630,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.46737300000000004,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4450020000000001,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.142165,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.6513679999999998,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.448381,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.523413999999995,
+          "execMs": 62.181961999999984,
+          "walBytes": 6818454
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 5,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "roots": 2048,
+        "ms": 796.492,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.2962,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.19900199999999996,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.7594179999999999,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.47966900000000007,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.15212400000000004,
+              "hits": 210,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.624832,
+              "hits": 960,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.44670499999999996,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.076958000000003,
+          "execMs": 103.51887999999998,
+          "walBytes": 9097837
+        }
+      },
+      {
+        "arm": "buffered",
+        "round": 5,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 215.7969,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 86,
+          "Tuples": 512,
+          "cleaned": 86,
+          "cleanMs": 4.9553,
+          "cleanWal": 379324,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 3.4367939999999995,
+              "hits": 4530,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.4252890000000002,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5674609999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.348665,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5454530000000001,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5658779999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 1.9401290000000002,
+          "execMs": 14.596167,
+          "walBytes": 1383596
+        }
+      },
+      {
+        "arm": "immediate",
+        "round": 5,
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "roots": 512,
+        "ms": 284.82,
+        "gin": {
+          "limit": "4MB",
+          "Pages": 0,
+          "Tuples": 0,
+          "cleaned": 0,
+          "cleanMs": 0.3626,
+          "cleanWal": 0,
+          "dirty": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.310627,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.39834000000000014,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.501243,
+              "hits": 240,
+              "reads": 0
+            }
+          ],
+          "drained": [
+            {
+              "key": "single",
+              "calls": 30,
+              "rows": 30,
+              "execMs": 0.19620499999999996,
+              "hits": 180,
+              "reads": 0
+            },
+            {
+              "key": "group",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.484372,
+              "hits": 240,
+              "reads": 0
+            },
+            {
+              "key": "other",
+              "calls": 30,
+              "rows": 600,
+              "execMs": 0.5208329999999999,
+              "hits": 240,
+              "reads": 0
+            }
+          ]
+        },
+        "dependency": {
+          "calls": 26,
+          "rows": 512,
+          "planMs": 2.1702500000000002,
+          "execMs": 27.027082,
+          "walBytes": 4850668
+        }
+      }
+    ]
+  }
+}

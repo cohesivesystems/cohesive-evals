@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [buffered GIN comparison](#buffered-gin-maintenance) supports keeping immediate index maintenance.
+
 The [optimized rebuild profile](#rebuild-costs-after-single-key-paging) separates GIN maintenance costs from .NET allocation sites.
 
 The [single-key optimization](#single-key-paging-in-the-sdk) on SDK #764 improved grouped reverse lookup for widely shared keys. On the optimized build grouping won five of six sustained cycles against default storage, up from two of six in the [earlier comparison](#storage-on-the-same-sdk-revision).
@@ -20,6 +22,51 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Buffered GIN maintenance
+
+[First run](gin-updates.json) and [repeat](gin-updates-repeat.json) on [#764 at aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495). Each series used six pairs at each size. Every process started with a fresh database, warmed the same grouped view with immediate maintenance, then set `fastupdate` to `off` or `on` before timing a replacement. Each round reversed the preceding order. All runs checked every document, the exact write set, the number of stored roots and the total memberships.
+
+**Keep `fastupdate=off`.** Buffered upserts were faster in all 24 pairs. After charging cleanup, buffering won 23 of 24 comparisons of dependency execution plus cleanup but only 9 of 24 full replacements. The apparent large-fixture speedup reversed in the repeat. Elapsed times varied substantially on the shared host.
+
+| Loads | Series | Immediate rebuild | Buffered rebuild | Cleanup | Buffered including cleanup | Faster including cleanup |
+|---:|---|---:|---:|---:|---:|---:|
+| 512 | First | 222.2 | 239.6 | 4.9 | 244.6 | 1/6 |
+| 512 | Repeat | 222.6 | 222.1 | 4.8 | 227.3 | 3/6 |
+| 2,048 | First | 726.2 | 598.2 | 33.2 | 631.4 | 5/6 |
+| 2,048 | Repeat | 726.2 | 771.7 | 34.6 | 806.6 | 0/6 |
+
+Times are median client milliseconds. Totals add cleanup to each buffered observation before taking the median. The immediate side needs no cleanup and excludes its diagnostic no-op. Cleanup includes one round trip. The statement comparison below adds that same cleanup cost to PostgreSQL dependency execution. WAL includes dependency upserts and cleanup only.
+
+| Loads | Series | Immediate upserts, ms | Buffered upserts, ms | Buffered including cleanup, ms | Immediate WAL, MiB | Buffered WAL including cleanup, MiB |
+|---:|---|---:|---:|---:|---:|---:|
+| 512 | First | 24.0 | 14.9 | 19.7 | 4.61 | 1.68 |
+| 512 | Repeat | 24.1 | 15.2 | 20.4 | 4.62 | 1.67 |
+| 2,048 | First | 104.8 | 58.1 | 91.3 | 8.68 | 8.89 |
+| 2,048 | Repeat | 99.3 | 61.7 | 96.4 | 8.68 | 8.92 |
+
+The [probe](GinProbe.cs) recorded the SDK's single-key query during warmup. After publication it ran `ANALYZE`, checked one warm first page and measured 30 more first pages for each key. It repeated these reads after `gin_clean_pending_list`. Each page had to return the exact ordered IDs. Lookup times measure PostgreSQL execution only. The first page contains one root for the rare key and 20 for the other two.
+
+| Loads | Owners | Immediate | Buffered before cleanup | Buffered after cleanup |
+|---:|---:|---:|---:|---:|
+| 512 | 1 | 9.2 / 10.1 | 87.7 / 93.4 | 8.5 / 11.2 |
+| 512 | 64 | 13.6 / 13.0 | 15.6 / 15.6 | 12.1 / 12.5 |
+| 512 | 511 | 15.9 / 16.3 | 12.5 / 13.5 | 15.9 / 16.8 |
+| 2,048 | 1 | 5.8 / 5.4 | 430.9 / 526.2 | 5.6 / 5.7 |
+| 2,048 | 64 | 19.9 / 21.5 | 14.7 / 15.4 | 19.4 / 21.9 |
+| 2,048 | 2,047 | 15.3 / 15.9 | 16.0 / 16.3 | 15.0 / 15.9 |
+
+Values are first / repeat in microseconds per lookup, taking the median of the six process means. The single-owner query slowed in all 24 buffered runs before cleanup. At 2,048 loads, shared buffer hits per rare lookup rose from 7 to 821 and returned to 7 after cleanup. Broad first pages stayed close to 16 microseconds.
+
+Autovacuum was disabled on the dependency table for the measurement so background cleanup could not hide pending work. The buffered index held 86 pending pages at 512 loads and 413 at 2,048 loads. Both stayed below the 4 MiB pending-list limit and retained one pending tuple per root until explicit cleanup. The immediate index had no pending pages. Every cleanup emptied the list.
+
+These runs isolate one replacement without concurrent writers. They do not measure automatic cleanup during larger builds. The GIN index is shared across generations. Changing its setting for a rebuild would also affect live updates. Reads ran before the forced cleanup, which may warm pages. Adding the measured cleanup time to the rebuild estimates the cost of paying both, without modeling publication delays or locking.
+
+To reproduce each series from the materialized-view directory, use a fresh output directory and an SDK clone containing `aec25cab`. The PostgreSQL fixture uses `pg_stat_statements` and `pgstattuple`.
+
+```sh
+python3.13 twelve/gin_updates.py /tmp/gin-updates "$sdk"
+```
 
 ## Rebuild costs after single-key paging
 
@@ -45,7 +92,7 @@ The [index replay](rebuild_index.sql) runs after verification. It decodes the 5,
 
 The indexed copy took 38.9 versus 18.5 ms in the first series and 35.8 versus 16.2 ms in the repeat. GIN added a median 20.3 and 18.1 ms within pairs and cost time in all twelve. Statement write-ahead log (WAL) volume was 4.58 MiB indexed and 0.64 MiB without GIN in every pair. The actual grouped dependency statements accounted for about 4.62 MiB of 5.11–5.12 MiB of total statement WAL.
 
-Keep the index for selective changes. The next storage experiment should compare immediate GIN maintenance with buffered updates, charging pending-list cleanup to the rebuild and checking rare-key latency before and after cleanup. The [earlier insert-only test](#fresh-grouped-generations) found little benefit from removing conflict handling.
+Keep the index for selective changes. The [follow-up](#buffered-gin-maintenance) includes pending-list cleanup and checks rare-key latency. The [earlier insert-only test](#fresh-grouped-generations) found little benefit from removing conflict handling.
 
 ### Where managed allocations go
 
