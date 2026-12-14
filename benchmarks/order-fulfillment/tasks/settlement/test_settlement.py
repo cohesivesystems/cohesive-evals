@@ -5,7 +5,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.extend([str(ROOT / "payment"), str(ROOT / "partner-reservation")])
+sys.path.extend([str(ROOT / "driver"), str(ROOT / "payment"), str(ROOT / "partner-reservation")])
 from processor import SCHEMA, authorize
 from audit import REPEAT, RUN, check_tool_change, check_upgrade, verify_decisions
 from cohesive_evals.evidence import read_json

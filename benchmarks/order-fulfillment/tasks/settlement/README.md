@@ -23,7 +23,7 @@ Record each failure at its named assertion. Build or environment failures carry 
 From the repository root, use Python 3.13. The first command set checks lineage, dispatch pins, recorded results and the meter. It does not start a participant.
 
 ```sh
-f=cross-layer/order-fulfillment/full-stack
+f=benchmarks/order-fulfillment/tasks
 d="$f/driver"
 export PYTHONPATH="$PWD:$PWD/$d:$PWD/$f/remainder:$PWD/$f/ranked"
 python3.13 "$f/settlement/audit.py" /tmp/settlement.json
