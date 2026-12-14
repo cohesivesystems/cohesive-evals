@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [interleaved rebuild and update benchmark](#interleaved-rebuilds-and-sustained-updates) measured 20 rebuilds and 336 incremental changes. Dependency WAL fell 98.6%, while the rebuild timing gap varied by distribution.
+
 The [100,000-load SDK comparison](#publication-statistics-and-unchanged-dependency-arrays) eliminated unchanged dependency WAL and sped up the busiest facility rename. Replacement rebuilds took longer.
 
 The [reverse lookup and WAL diagnostics](#reverse-plans-and-unchanged-membership-wal) reproduce slow plans for both sparse and busy origins. Heap locks explain WAL on unchanged memberships.
@@ -38,6 +40,66 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Interleaved rebuilds and sustained updates
+
+**The earlier 6.6–10.1% rebuild penalty did not recur consistently.** The candidate averaged 0.5% faster on flat replacements and 4.1% slower on skewed replacements. The strongest sustained result was lower dependency WAL. Across the same 168 changes per SDK, it fell from 59.27 to 0.83 MiB. Client cycle times varied much more than the database counters.
+
+We compared [parent 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) with [candidate 7db37a74](https://github.com/cohesivesystems/cohesive/commit/7db37a747197dc4debd16597be0543b98386d29a) on the same [100,000-load distributions](#scale-and-key-sharing) with 50-root pages. The [runner](scale_cycles.py) kept two processes on separate databases on the same local servers. One process ran at a time, alternating first position across steps and reversing the starting order for skewed demand. Both used normal tiering and automatic maintenance. [Raw measurements](scale-cycles.json) include client phases, server counters and the schedule.
+
+### Rebuilds
+
+Each process made one initial publication and four consecutive replacements. This separates rebuilds from the subsequent update workload. The [prior comparison](#publication-statistics-and-unchanged-dependency-arrays) used separate servers and interspersed three renames per generation. These runs add phase timers to disposable SDK copies, so compare within each experiment.
+
+| Distribution | First build, parent | First build, candidate | Mean replacement, parent | Mean replacement, candidate | Faster candidate replacements |
+|---|---:|---:|---:|---:|---:|
+| Flat | 20.97 s | 20.22 s | 20.35 s | 20.26 s | 2/4 |
+| Skewed | 20.37 s | 19.55 s | 26.19 s | 27.25 s | 2/4 |
+
+Mean replacement seconds by client phase. Persistence covers write batches, page commits and disposal. Statistics covers the entire post-publication call, including any wait. Other time includes root scans, lifecycle operations, binding, projection and preparing writes.
+
+| Distribution and SDK | Providers | Persistence | Retirement | Statistics | Other |
+|---|---:|---:|---:|---:|---:|
+| Flat parent | 5.58 | 11.47 | 0.83 | — | 2.47 |
+| Flat candidate | 5.18 | 11.28 | 0.85 | 0.18 | 2.78 |
+| Skewed parent | 8.14 | 14.12 | 0.97 | — | 2.95 |
+| Skewed candidate | 8.11 | 14.75 | 1.00 | 0.40 | 2.99 |
+
+Statistics refresh took a median 151 ms across eight replacements, ranging from 116 to 1,148 ms. For skewed demand it accounted for 0.40 s of the 1.06 s mean gap. The persistence phase added 0.63 s. The prefilter runs only on changes and replay. These scans had no concurrent changes, so they used the existing dependency insertion path.
+
+The third skewed replacement took 7.54 s longer on the candidate. Provider reads added 2.75 s, persistence added 2.89 s and statistics added 1.15 s. In the fourth pair the candidate finished 4.46 s sooner, including 3.15 s less provider time. The flat runs also showed variation in unchanged code, including an extra 0.23 s on average projecting documents on the candidate. This experiment measures the direct cost of analysis. It cannot attribute the other differences to a specific SDK change or explain the exact timing of the earlier run.
+
+### Sustained changes
+
+Each [cycle](ScaleCycles.cs) moves one stop from the least-used origin to a middle-ranked origin and renames both facilities. It moves the stop back, renames both again, then renames the busiest origin. The moved load rotates within the original set. The verifier checks the exact write set and every rewritten document after each operation. Moves change the dependency array. Renames change documents while leaving memberships unchanged.
+
+The flat cycle refreshes 1,002 documents, including two single-load moves. The skewed cycle refreshes 4,937, including the 4,451-owner rename. Each process runs 12 cycles against its fifth published generation. Cycle time sums the seven SDK operations. It excludes source mutations, statistics collection and verification. These are sequential service times with verification gaps. They do not measure concurrent throughput.
+
+| Distribution | Parent median | Candidate median | Faster candidate cycles | Total time, parent | Total time, candidate |
+|---|---:|---:|---:|---:|---:|
+| Flat | 167.27 ms | 163.55 ms | 7/12 | 2.047 s | 1.960 s |
+| Skewed | 941.66 ms | 877.82 ms | 6/12 | 11.503 s | 11.244 s |
+
+Total client time fell 4.2% on flat demand and 2.3% on skewed demand. For skewed demand the candidate saved 0.58 s in the first six cycles and lost 0.32 s in the last six. The 4,451-owner rename alone had median client times of 812 and 778 ms. Its reverse lookup and dependency upsert execution times both improved in all 12 pairs. Reverse medians fell from 91.5 to 53.6 ms and dependency upserts from 65.9 to 45.5 ms. Additional provider time across the full skewed workload offset part of those server savings.
+
+### Write volume and interpretation
+
+Statement WAL totals in MiB across the 12 cycles per distribution. These exclude source mutations, transaction records and other database work.
+
+| Distribution | Parent dependencies | Candidate dependencies | Parent documents | Candidate documents |
+|---|---:|---:|---:|---:|
+| Flat | 5.56 | 0.47 | 18.04 | 17.18 |
+| Skewed | 53.71 | 0.36 | 85.99 | 92.87 |
+
+All 120 candidate renames produced zero dependency WAL. All 48 candidate moves changed one dependency row each. Document writes remained necessary. Checkpoint timing affects image volume, so the 98.6% reduction applies to dependency statements in this run.
+
+**Keep the prefilter.** It preserved actual membership changes and consistently reduced work for renames. Statistics maintenance has a visible cost. On skewed demand one average replacement cost an extra 1.06 s, more than the 0.26 s saved across 12 cycles. The observed variability makes a precise break-even estimate unreliable. These histories use one process per SDK per distribution and no concurrent writers. They do not establish a general latency improvement or measure contention on a shared dependency table.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing both pinned revisions.
+
+```sh
+python3.13 twelve/scale_cycles.py /tmp/load-search-cycles "$sdk"
+```
 
 ## Publication statistics and unchanged dependency arrays
 

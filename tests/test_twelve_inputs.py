@@ -116,6 +116,51 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_scale_cycles(self):
+        """Require balanced order, stable generations and exact fan-out after both moves."""
+        report = read_json(CASE / "scale-cycles.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "refresh-scale.json")["conditions"]
+        self.assertEqual(data["revisions"], baseline["revisions"])
+        paths = ("scale_cycles.py", "ScaleCycles.cs", "Scale.cs", "PageLatency.cs", "GenerationProbe.cs",
+                 "RebuildCosts.cs", "refresh-scale.json", "scale.json", "child_latency.py", "persistence.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("parent", "candidate")
+        expected = [(shape, step, arm) for index, shape in enumerate(("flat", "skew")) for step in range(17)
+                    for arm in (arms if (index + step) % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["shape"], r["step"], r["arm"]) for r in data["runs"]], expected)
+        for run in data["runs"]:
+            original = next(r for r in baseline["runs"] if (r["arm"], r["shape"]) == (run["arm"], run["shape"]))
+            low, mid, busy = [original["sizes"][i]["owners"] for i in (0, 250, -1)]
+            if run["step"] < 5:
+                sample, = run["samples"]
+                self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
+                trace = sample["trace"]
+                self.assertEqual(trace["generation"], run["step"] + 1)
+                self.assertEqual(trace["retire"]["rows"], int(run["step"] > 0))
+                self.assertEqual(trace["after"]["digest"], original["samples"][0]["trace"]["after"]["digest"])
+                self.assertEqual(trace["after"]["generations"], 1)
+                self.assertEqual("statistics" in trace, run["arm"] == "candidate")
+                self.assertEqual("statistics" in sample["timing"]["phases"], run["arm"] == "candidate")
+            else:
+                self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]],
+                                 [("move", 1), ("vacated", low - 1), ("joined", mid + 1), ("move", 1),
+                                  ("restored", low), ("middle", mid), ("busy", busy)])
+            for sample in run["samples"]:
+                trace = sample["trace"]
+                pages = (sample["roots"] + 49) // 50
+                self.assertEqual(sample["timing"]["pages"], pages)
+                self.assertEqual(trace["commit"]["calls"], pages + 2 if sample["mode"] == "rebuild" else 1)
+                self.assertEqual(trace["document"]["rows"], sample["roots"])
+                self.assertEqual(trace["dependency"]["calls"], pages)
+                changed = sample["mode"] in ("move", "rebuild")
+                self.assertEqual(trace["dependency"]["rows"], sample["roots"] if changed else 0)
+                if sample["mode"] != "rebuild":
+                    self.assertEqual(trace["reverse"]["rows"], sample["roots"])
+                    if run["arm"] == "candidate" and not changed:
+                        self.assertEqual(trace["dependency"]["walBytes"], 0)
+
     def test_publication_statistics_and_prefilter(self):
         """Verify both qualified SDK builds, matched changes and generation-level evidence."""
         self.check_refresh_scale("refresh", "7db37a747197dc4debd16597be0543b98386d29a")
