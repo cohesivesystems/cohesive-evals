@@ -67,6 +67,37 @@ class TwelveInputTests(unittest.TestCase):
         recorded = read_json(CASE / "qualified.json")["conditions"]["inputs"]
         self.assertEqual(recorded, {str(p.relative_to(ROOT)): sha(p) for p in sources})
 
+    def test_allocation_profile(self):
+        """Require intact inputs, verified layouts and complete, disjoint trace windows."""
+        report = read_json(CASE / "allocations.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        comparison = read_json(CASE / "grouped-comparison.json")["conditions"]
+        self.assertEqual(data["revisions"], comparison["revisions"])
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 "compare.py", "benchmark/Program.cs", "qualified.json", "grouped-comparison.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        order = ["Conventional", "parent", "candidate"]
+        self.assertEqual([r["arm"] for r in data["runs"]], order + order[::-1])
+        for run in data["runs"]:
+            self.assertEqual(run["lost"], 0)
+            for field in ("allocated", "windows"):
+                self.assertEqual(len(run[field]), 10)
+                self.assertGreater(min(run[field]), 0)
+            groups = run["groups"]
+            self.assertEqual(len({g["group"] for g in groups}), len(groups))
+            self.assertEqual(sum(g["bytes"] for g in groups), sum(run["windows"]))
+            for group in groups:
+                self.assertGreater(group["ticks"], 0)
+                for field in ("sites", "types"):
+                    self.assertTrue(group[field])
+                    self.assertLessEqual(sum(item["bytes"] for item in group[field]), group["bytes"])
+            if run["arm"] == "Conventional":
+                self.assertIsNone(run["storage"])
+            else:
+                expected = next(r["storage"] for r in comparison["runs"] if r["arm"] == run["arm"])
+                self.assertEqual(run["storage"], expected)
+
     def test_measurements(self):
         """Require all alternating pairs and complete observations against the qualified inputs."""
         report = read_json(CASE / "benchmark.json")["conditions"]

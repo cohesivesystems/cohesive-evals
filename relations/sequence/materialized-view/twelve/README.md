@@ -87,7 +87,7 @@ One gap remains in the schedule. The conventional Claude code uses the Load's fo
 
 ## Reference runtime
 
-[Phase profile and controlled variations](profile.md) examine the cost of sibling combinations, source round trips and dependency writes separately.
+The [managed allocation profile](#managed-allocation-profile) compares the two current storage layouts with conventional C#. [Phase profile and controlled variations](profile.md) examine the cost of sibling combinations, source round trips and dependency writes separately.
 
 Cohesive took **4.3× as long for a replacement** and **3.7× as long for a 64-owner change** by median. The one-owner medians differed by 3.9 ms. Cohesive allocated about 28× as many managed bytes on rebuild. Both stacks issued the same MongoDB traffic. The conventional reference combines scalar SQL lookups in one join, while the adapter reads the tables separately. These measurements do not isolate how much time is due to SQL, relation execution or maintaining dependencies.
 
@@ -334,6 +334,40 @@ From the materialized-view directory use a fresh path for each invocation. The [
 python3.13 twelve/compare.py /tmp/grouped-scale /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale
 python3.13 twelve/compare.py /tmp/grouped-trace /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale --diagnose
 ```
+
+### Managed allocation profile
+
+**Start with the two projections of each parent and child.** On the 512-load fixture, projecting independent collections and assembling nested results together account for about 5 MiB per SDK rebuild. The two storage layouts have nearly identical managed allocation totals. The [earlier phase profile](profile.md) describes a different SDK revision that still produced a Cartesian product.
+
+| MiB per warmed rebuild | Conventional | #741 v3 | #749 grouped v4 |
+| --- | ---: | ---: | ---: |
+| Mean process allocation counter | 5.06 | 16.48 | 16.52 |
+| Sampled independent collections | — | 2.65 | 2.55 |
+| Sampled nested assembly | — | 2.34 | 2.48 |
+| Sampled input binding | — | 2.69 | 2.81 |
+| Sampled lookup preparation | — | 1.95 | 1.92 |
+| Sampled PostgreSQL adapter | — | 0.88 | 0.75 |
+| Sampled MongoDB, Npgsql and JSON | 3.47 | 3.29 | 3.35 |
+| Sampled application reference | 1.58 | 0.01 | <0.01 |
+| Remaining samples including model conversion and other SDK work | 0.00 | 2.72 | 2.68 |
+
+[IndependentCollections.TryProject](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Authoring/IndependentCollections.cs#L109-L150) creates a dictionary of intermediate slots. [NestedQueryResultAssembler.Project](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Execution/NestedQueryResultAssembler.cs#L126-L138) then copies selected values into a dictionary keyed by output field name. This path handles 512 parents and 4,096 children per rebuild. On #741 the two Project methods account for about 1.54 and 1.08 MiB respectively, **already included** in the first two sampled rows. The first experiment should write output fields directly from bound slots where the mapping permits. Retain missing-field, identity, conflict, ordering and shape checks. The output still needs storage, so these figures do not predict the savings.
+
+The next two areas are [binding source records](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L216-L251) and [preparing reverse dependencies](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Authoring/RootedPage.cs#L190-L214). Samples include observation arrays, hash set entries and the backing arrays for RootDependency. Grouping rows in PostgreSQL leaves the in-memory membership work in place.
+
+#### Reproduce the allocation profile
+
+Run from the materialized-view directory with the comparison prerequisites, .NET 10 and an SDK clone containing both commits from [the grouped comparison](grouped-comparison.json). The [trace reader](allocations/Program.cs) uses TraceEvent 3.2.8. Use a fresh path outside the checkout. Keep raw traces local because they can include process and database details.
+
+```sh
+python3.13 twelve/allocations.py /tmp/new-allocation-run /path/to/cohesive
+```
+
+The [runner](allocations.py) instruments disposable copies of the benchmark. It runs conventional, #741 and #749 in fresh processes, then reverses the order. Each process warms up with a rebuild and two refreshes, then repeats ten rebuilds of 512 loads with two stops per load and 20 loads per page. Every rebuild checks the exact written roots and all documents outside the allocation window. Each SDK database finishes with 5,696 memberships. This diagnostic excludes migration and model calls.
+
+[Recorded results](allocations.json) retain each process-wide GC.GetTotalAllocatedBytes delta, the sampled bytes per window and the top three methods and types per group. Means use 20 rebuilds per arm. Repeated rebuilds allocate slightly less than the first measured one, which explains why the means differ from the single-rebuild timing runs. The counter measures allocation volume. Retained memory was outside the scope of this run.
+
+Each EventPipe GC allocation tick assigns the bytes since the previous sampling point to the first recognized stack frame from the leaf outward. The sampled type is the allocation that triggered the tick. Framework helpers, inlining and boundary effects make individual estimates approximate. A dash means the conventional arm has no matching SDK frame. No events were reported lost. In each process the sum of sampled bytes was within 0.3% of the counter total. This measures coverage. Attribution to individual frames remains approximate. Use the separate untraced runs for latency.
 
 ## Reproduce
 
