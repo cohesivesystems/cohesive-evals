@@ -1,0 +1,103 @@
+"""Exercise discovery staging, controller evidence and scoring without model credentials."""
+
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+from benchmark import ARMS, MARKERS, ROOT, TASKS, inspect_source, stage
+from cohesive_evals.evidence import dump, sha
+from prepare import verify_packages
+from report import summarize
+from trial import activity, schedule
+
+
+class DiscoveryTests(unittest.TestCase):
+    """Guard fixture isolation and prevent optimistic scoring of incomplete evidence."""
+
+    def setUp(self):
+        """Use one fresh filesystem tree per test."""
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_blocks(self):
+        """Every task and model receives three independently ordered exposure triples."""
+        models = ["codex", "claude", "gemini", "neon"]
+        rows = list(schedule(models, 246))
+        self.assertEqual(rows, list(schedule(models, 246)))
+        self.assertNotEqual(rows, list(schedule(models, 247)))
+        self.assertEqual(len(set(r["id"] for r in rows)), 216)
+        self.assertEqual(Counter(r["model"] for r in rows), dict.fromkeys(models, 54))
+        for start in range(0, len(rows), 3):
+            block = rows[start:start+3]
+            self.assertEqual({r["arm"] for r in block}, set(ARMS))
+            self.assertEqual(len({(r["task"], r["model"], r["repeat"]) for r in block}), 1)
+
+    def test_isolation(self):
+        """Check every task and arm for leaked answers and accidental hints."""
+        for group in ("baseline", "guides"):
+            (self.root / group).mkdir()
+        for task in MARKERS:
+            for arm in ARMS:
+                work = self.root / task / arm
+                packet = stage(self.root, work, task, arm)
+                self.assertLessEqual({p.name for p in work.iterdir()}, {"Domain.cs", "task.md"})
+                self.assertNotIn(MARKERS[task], packet)
+                self.assertEqual("MCP" in packet, arm == "combined")
+                self.assertTrue((TASKS / task / "Check.cs").is_file())
+                self.assertTrue((TASKS / task / "Reference.cs").is_file())
+
+    def test_package_guard(self):
+        """Allow changed guides but reject runtime drift."""
+        for group in ("baseline", "guides"):
+            folder = self.root / group / "packages"
+            folder.mkdir(parents=True)
+            with ZipFile(folder / "a.nupkg", "w") as package:
+                package.writestr("README.md", group)
+                package.writestr("lib/a.dll", "same")
+        verify_packages(self.root)
+        with ZipFile(folder / "a.nupkg", "w") as package:
+            package.writestr("lib/a.dll", "changed")
+        with self.assertRaises(ValueError):
+            verify_packages(self.root)
+
+    def test_source_bound_review(self):
+        """A symbol in a comment earns no credit. Stale reviews and duplicate IDs fail."""
+        work = self.root / "work"
+        (work / "tests/obj").mkdir(parents=True)
+        (work / "tests/Test.cs").write_text("one\n\ntwo")
+        (work / "tests/obj/auto.cs").write_text("generated")
+        source = work / "Solution.cs"
+        source.write_text("// Requires\n" + (ROOT / "Manual.cs").read_text())
+        measures = inspect_source(work, "reservation")
+        self.assertEqual(measures["reviewLines"], [1])
+        self.assertEqual(measures["testLoc"], 2)
+        dump(self.root / "result.json", dict(model="m", arm="guides", id="trial", inputs="fixed",
+             status="passed", session=dict(usage=dict(totalTokens=99)), **measures))
+        row, = summarize([self.root])
+        self.assertIsNone(row["correctNativeRate"])
+        self.assertEqual(row["medianGrossTokens"], 99)
+        dump(self.root / "review.json", dict(native=False, evidence="Manual arithmetic", reviewer="r",
+                                             sourceSha256=sha(source)))
+        self.assertEqual(summarize([self.root])[0]["correctNativeRate"], 0)
+        with self.assertRaises(ValueError):
+            summarize([self.root, self.root])
+        source.write_text("new solution")
+        with self.assertRaises(ValueError):
+            summarize([self.root])
+
+    def test_exclusions(self):
+        """An unavailable provider has no behavioral denominator."""
+        dump(self.root / "result.json", dict(model="neon", arm="baseline", status="unsupported", id="trial"))
+        row, = summarize([self.root])
+        self.assertEqual(row["eligible"], 0)
+        self.assertIsNone(row["correctNativeRate"])
+
+    def test_activity(self):
+        """Both controllers report analogous shell and catalog signals."""
+        log = self.root / "events.jsonl"
+        log.write_text('{"method":"item/completed","params":{"item":{"type":"commandExecution","command":"cohesive find stock"}}}\n'
+                       '{"method":"item/completed","params":{"item":{"type":"mcpToolCall","tool":"learn"}}}\n')
+        self.assertEqual(activity(log), {"catalog": 1, "mcp.learn": 1})

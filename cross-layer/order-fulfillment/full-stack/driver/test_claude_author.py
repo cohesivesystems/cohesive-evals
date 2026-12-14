@@ -35,13 +35,28 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
         self.log = io.StringIO()
         self.meter = Meter(CALIBRATION)
 
-    async def replay(self):
+    async def replay(self, discovery=None):
         """Feed complete JSON notifications into the actual controller reader."""
         pipe = asyncio.StreamReader()
         for event in self.events:
             pipe.feed_data((json.dumps(event) + "\n").encode())
         pipe.feed_eof()
-        return await stream(SimpleNamespace(stdout=pipe), self.meter, self.log)
+        return await stream(SimpleNamespace(stdout=pipe), self.meter, self.log, discovery)
+
+    async def test_opt_in_catalog(self):
+        """Permit exactly the expected MCP names and record catalog calls without payloads."""
+        discovery = dict(server=dict(command="docker", args=["run"]), tools=["learn"])
+        self.init["tools"].append("mcp__cohesive__learn")
+        self.init["mcp_servers"].append(dict(name="cohesive", status="connected"))
+        with self.assertRaises(RuntimeError):
+            admit(self.init)
+        self.events.insert(5, dict(type="assistant", message=dict(content=[
+            dict(type="tool_use", id="sdk", name="mcp__cohesive__learn", input=dict(query="private"))])))
+        self.events.insert(6, dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id="sdk")]),
+                                   tool_use_result=dict(structuredContent=dict(content="private"))))
+        await self.replay(discovery)
+        self.assertIn("mcpToolCall", self.log.getvalue())
+        self.assertNotIn("private", self.log.getvalue())
 
     def test_isolation(self):
         """Only the declared model and one connected participant shell can be admitted."""

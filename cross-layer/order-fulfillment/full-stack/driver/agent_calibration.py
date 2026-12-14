@@ -86,7 +86,7 @@ def participant_command(container, work, image, writable, extra_args):
 
 
 @asynccontextmanager
-async def controller(work, binary, model, mcp, *, writable=False, extra_args=(), image=SDK):
+async def controller(work, binary, model, mcp, *, writable=False, extra_args=(), image=SDK, mcp_tools=None):
     """Yield a capability-checked controller bound exclusively to the participant container."""
     container = "order-author-" + secrets.token_hex(6)
     token = secrets.token_urlsafe(32)
@@ -117,6 +117,8 @@ async def controller(work, binary, model, mcp, *, writable=False, extra_args=(),
                    if s["tools"] or s.get("resources") or s.get("resourceTemplates")}
         expected = {"cohesive": ["check", "compare", "compatibility", "impact", "inspect", "learn",
                                  "references", "resolve", "workspace"]} if mcp else {}
+        if mcp and mcp_tools is not None:
+            expected = {"cohesive": sorted(mcp_tools)}
         if exposed != expected or status.get("nextCursor"):
             raise RuntimeError("Controller capability inventory did not match the arm")
         yield app, container, thread, env, exposed

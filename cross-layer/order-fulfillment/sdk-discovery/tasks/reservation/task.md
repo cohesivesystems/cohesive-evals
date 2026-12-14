@@ -1,0 +1,2 @@
+Implement public static (string Result, int Remaining) Solution.Reserve(int available, int requested).
+A warehouse may reserve a positive quantity up to and including its available stock. A successful reservation returns "reserved" and deducts the requested quantity. Otherwise return "invalid" for nonpositive requests or "short" for insufficient stock, preserving the original quantity. Stock starts nonnegative.

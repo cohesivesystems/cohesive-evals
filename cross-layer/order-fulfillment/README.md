@@ -7,6 +7,7 @@ How well can a coding agent extend an existing fulfillment system while preservi
 | [Domain guide](DOMAIN.md) | What happens to a held order when a customer receives only part of it? |
 | [Task graph](TASK-GRAPH.md) | Which request comes next, and where does the application branch? |
 | [Obligation graph](OBLIGATION-GRAPH.md) | Which behaviors can the evaluator verify independently? |
+| [SDK discovery](sdk-discovery/README.md) | Can an author find and use a native SDK capability for one fulfillment requirement? |
 | [Scoring guide](scoring/README.md) | How do observed results become scores for new and preserved behavior? |
 
 The [development pilot](full-stack/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.

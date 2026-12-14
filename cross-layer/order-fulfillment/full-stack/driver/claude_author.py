@@ -17,17 +17,22 @@ VERSION = "2.1.346 (Claude Code)"
 TOOL = "mcp__participant__shell"
 
 
-def invocation(container, *, bounded=False):
+def invocation(container, *, bounded=False, discovery=None):
     """Disable inherited tools, commands and settings and explicitly admit the participant shell."""
     server = dict(command=shutil.which("uv"), args=[
         "run", "--offline", "--no-project", "--python", "python3.13", "--with", "mcp==1.30.0",
         "python", "-I", str(Path(__file__).with_name("claude_shell.py").resolve()), container])
     if bounded:
         server["args"].append("--bounded")
-    config = json.dumps(dict(mcpServers=dict(participant=server)))
+    servers = dict(participant=server)
+    allowed = [TOOL]
+    if discovery:
+        servers["cohesive"] = discovery["server"]
+        allowed.extend("mcp__cohesive__" + tool for tool in discovery["tools"])
+    config = json.dumps(dict(mcpServers=servers))
     return ["claude", "-p", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", config,
             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-            "--model", MODEL, "--allowedTools", TOOL, "--output-format", "stream-json", "--verbose",
+            "--model", MODEL, "--allowedTools", *allowed, "--output-format", "stream-json", "--verbose",
             "--include-partial-messages"]
 
 
@@ -56,27 +61,33 @@ def counts(raw):
                 outputTokens=output, totalTokens=inputs + output)
 
 
-def admit(event):
+def admit(event, discovery=None):
     """Reject unexpected host tools, servers or model selection before accepting a trial."""
     servers = [(s["name"], s["status"]) for s in event["mcp_servers"]]
-    if (event["tools"] != [TOOL] or servers != [("participant", "connected")]
+    expected = [TOOL]
+    connections = [("participant", "connected")]
+    if discovery:
+        expected.extend("mcp__cohesive__" + tool for tool in discovery["tools"])
+        connections.append(("cohesive", "connected"))
+    if (sorted(event["tools"]) != sorted(expected) or sorted(servers) != sorted(connections)
             or event["model"] != MODEL):
         raise RuntimeError("Unexpected Claude capabilities or model")
 
 
-async def stream(process, meter, log):
+async def stream(process, meter, log, discovery=None):
     """Meter each completed API response once, excluding streamed text and private content."""
     ready = False
     pending = None
     calls = 0
     labels = {}
+    sdk_calls = {}
     reset = None
     limited = False
     async for line in process.stdout:
         item = json.loads(line)
         kind = item["type"]
         if kind == "system" and item.get("subtype") == "init":
-            admit(item)
+            admit(item, discovery)
             ready = True
         elif kind == "rate_limit_event":
             info = item.get("rate_limit_info") or {}
@@ -89,6 +100,11 @@ async def stream(process, meter, log):
             for block in item["message"].get("content", []):
                 if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == TOOL:
                     labels[block["id"]] = category(block["input"].get("command"))
+                elif discovery and isinstance(block, dict) and block.get("type") == "tool_use":
+                    name = block["name"].removeprefix("mcp__cohesive__")
+                    if name not in discovery["tools"]:
+                        raise RuntimeError("Unexpected SDK call")
+                    sdk_calls[block["id"]] = name
         elif kind == "stream_event":
             event = item["event"]
             if event["type"] == "message_start":
@@ -108,13 +124,18 @@ async def stream(process, meter, log):
                     return "token-budget"
         elif kind == "user" and "tool_use_result" in item:
             result = item["tool_use_result"]
+            # Parallel tools may return out of order. Never infer identity from proximity.
+            ids = [block["tool_use_id"] for block in item.get("message", {}).get("content", [])
+                   if isinstance(block, dict) and block.get("type") == "tool_result"]
+            if len(ids) == 1 and ids[0] in sdk_calls:
+                tool = sdk_calls.pop(ids[0])
+                log.write(json.dumps(dict(method="item/completed", params=dict(item=dict(
+                    type="mcpToolCall", server="cohesive", tool=tool)))) + "\n")
+                continue
             if not isinstance(result, dict) or "structuredContent" not in result:
                 raise RuntimeError("Claude shell transport failed")
             header, _, output = result["structuredContent"]["result"].partition("\n")
             code = int(header.removeprefix("Exit "))
-            # Parallel tools may return out of order. Never infer identity from proximity.
-            ids = [block["tool_use_id"] for block in item.get("message", {}).get("content", [])
-                   if isinstance(block, dict) and block.get("type") == "tool_result"]
             label = labels.pop(ids[0], "unknown") if len(ids) == 1 else "unknown"
             calls += 1
             log.write(json.dumps(dict(method="item/completed", params=dict(item=dict(
@@ -135,18 +156,18 @@ async def stream(process, meter, log):
     raise RuntimeError("Claude exited without a result")
 
 
-async def run(container, packet, output, policy, seconds, *, bounded=False):
+async def run(container, packet, output, policy, seconds, *, bounded=False, discovery=None):
     """Bound one nonpersistent turn and persist only usage and command outcomes."""
     meter = Meter(policy)
     clock = asyncio.get_running_loop().time
     start = clock()
     with tempfile.TemporaryDirectory() as tmp, (output / "events.jsonl").open("x", buffering=1) as log:
         process = await asyncio.create_subprocess_exec(
-            *invocation(container, bounded=bounded), "--", packet, cwd=tmp, stdin=subprocess.DEVNULL,
+            *invocation(container, bounded=bounded, discovery=discovery), "--", packet, cwd=tmp, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, limit=16777216)
         try:
             async with asyncio.timeout_at(start + seconds):
-                stop = await stream(process, meter, log)
+                stop = await stream(process, meter, log, discovery)
         except TimeoutError:
             stop = "wall-budget"
         finally:

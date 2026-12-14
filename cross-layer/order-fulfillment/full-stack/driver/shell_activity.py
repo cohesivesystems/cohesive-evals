@@ -3,6 +3,7 @@ import re
 
 # Coarse signals, not a shell parser. Mixed commands keep their own bucket.
 SIGNALS = {
+    "catalog": r"\bcohesive\s+(?:find|learn|examples?|lookup|capabilities)\b",
     "example": r"durable-example",
     "sdk": r"\b(?:docs|packages)/|\.nupkg\b|\.nuget/|\bunzip\b|\bCohesive[.\w-]+\.xml\b",
     "build": r"\bdotnet\s+(?:restore|build|publish)\b",
