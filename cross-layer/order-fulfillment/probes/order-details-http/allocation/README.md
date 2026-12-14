@@ -1,5 +1,9 @@
 # Native Order Details allocations and concurrency
 
+## Client placement and scheduling
+
+**At 32 clients, the final reader’s paired p99 was 3.8% worse than the scoped control on Linux loopback.** All 154 final-reader requests over 10 ms fell in two batches and overlapped gaps in an independent Linux sampler. Moving the client to macOS on the same machine reversed the paired result (5.5% better) but more than halved throughput. These instrumented runs show no reliable p99 improvement. See the [six trials and scheduling evidence](principal/stalls/scheduler/README.md).
+
 ## Tail latency at 32 clients
 
 **The 51 ms stall did not recur in three fresh trials.** At 32 clients, pooled p99 was 1.216 ms for the scoped control and 1.130 ms for the final reader. Across all five earlier attempts, including two with invalid allocation counters, pooled p99 went the other way, from 2.918 to 3.502 ms. The tail is sensitive to bursts. The allocation result is more consistent. See the [counter exclusions, repeat and shared stalls](principal/stalls/README.md).

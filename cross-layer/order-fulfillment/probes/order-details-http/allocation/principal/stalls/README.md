@@ -1,5 +1,11 @@
 # Investigating simultaneous stalls at 32 clients
 
+## Client placement and scheduling
+
+**At 32 clients, the final reader’s paired p99 was 3.8% worse than the scoped control on Linux loopback.** All 154 final-reader requests over 10 ms fell in two batches and overlapped gaps in an independent Linux sampler. Moving the client to macOS on the same machine reversed the paired result (5.5% better) but more than halved throughput. These instrumented runs show no reliable p99 improvement. See the [six trials and scheduling evidence](scheduler/README.md).
+
+## Earlier repeat
+
 **The 51 ms stall did not recur in three fresh trials.** At 32 clients, pooled p99 was 1.216 ms for the scoped control and 1.130 ms for the final reader. Across all five earlier attempts, including two with invalid allocation counters, pooled p99 went the other way, from 2.918 to 3.502 ms. The tail is sensitive to bursts. The allocation result is more consistent.
 
 ## What changed in the comparison
@@ -45,7 +51,7 @@ The [per-batch report](heartbeat.json) uses the [first](ingress/first.json.gz), 
 
 The [instrumented summary](ingress-summary.json) flags batch 19 of the second trial. The final reader’s allocation counter fell from 748,077,272 to 724,850,976 bytes. All timing records remain in the report and allocation ratios are withheld. The three fresh uninstrumented trials had valid counters throughout.
 
-The 5 ms threshold was chosen during investigation. Timing hooks add work and allocations. Slow requests cluster, so individual matches are correlated. The last two instrumented trials were especially noisy, and these timings are excluded from the clean performance comparison. Delayed independent threads suggest a disturbance affecting multiple processes. They cannot separate VM scheduling, CPU contention and timer delays. The next discriminating measurement would pair guest and host scheduler traces with an independent machine driving the load.
+The 5 ms threshold was chosen during investigation. Timing hooks add work and allocations. Slow requests cluster, so individual matches are correlated. The last two instrumented trials were especially noisy, and these timings are excluded from the clean performance comparison. Delayed independent threads suggest a disturbance affecting multiple processes. They cannot separate VM scheduling, CPU contention and timer delays. The follow-up above samples both systems. An independent load machine remains untested.
 
 ## Reproduction
 

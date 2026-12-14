@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts as stalls
-from cohesive_evals.order_details import dispatch, tails
+from cohesive_evals.order_details import dispatch, scheduler, tails
 from cohesive_evals.order_details.build import (
     ASP_NET,
     CORE,
@@ -448,8 +448,8 @@ class Profiles:
             work, hosts, Comparison.PRINCIPAL, work if prepared else None
         )
 
-    def stalls(self, work, prepared=None):
-        """Record client and service heartbeat gaps on the verified principal hosts."""
+    def monitored_hosts(self, work, prepared=None):
+        """Build or verify the same heartbeat services for either client placement."""
         study = concurrent_studies(Comparison.STALLS)["ingress"]
         path = self.app / "allocation/principal"
         overlay = path / "stalls"
@@ -506,6 +506,12 @@ class Profiles:
             }
             for label in study.labels
         }
+        return study, hosts, baseline, inputs
+
+    def stalls(self, work, prepared=None):
+        """Record client and service heartbeat gaps on the verified principal hosts."""
+        study, hosts, baseline, inputs = self.monitored_hosts(work, prepared)
+        client = work / "Client/bin/Release/net10.0/Client.dll"
         target = work / study.name
         if prepared:
             self.collect(work, work, hosts, study, {"direct": target}, client=client)
@@ -544,6 +550,84 @@ class Profiles:
                 dump(path, value)
             elif read_json(path) != value:
                 raise ValueError(f"Stale {name} report")
+
+    def placement(self, work, prepared=None):
+        """Alternate client location while keeping the server and SQL binaries fixed."""
+        source = self.app / "allocation/principal/stalls/scheduler"
+        if prepared:
+            for name in ("inputs.json", "monitor.json"):
+                shutil.copy2(prepared / name, work / name)
+        study, hosts, _, inputs = self.monitored_hosts(work)
+        locations = ("mac", "linux")
+        files = {
+            name: sha(source / name)
+            for name in ("Host.c", "Guest/Guest.csproj", "Guest/Program.cs")
+        }
+        if prepared:
+            guest = build(source / "Guest", work)
+            host = work / "vm-usage"
+            run("cc", "-O2", source / "Host.c", "-o", host)
+            client = prepared / "Client/bin/Release/net10.0/Client.dll"
+            if sha(client) != inputs["client"]:
+                raise ValueError("Expected original heartbeat client")
+            dump(
+                work / "samplers.json",
+                {
+                    "host": sha(host),
+                    "guest": sha(guest),
+                    "sources": files,
+                },
+            )
+            for location in locations:
+                (work / location).mkdir()
+            reference = {}
+            for i, trial in enumerate(TRIALS):
+                for location in locations if i % 2 == 0 else locations[::-1]:
+                    print(location, trial, flush=True)
+                    with runner("direct", hosts) as linux:
+                        concurrent_trial(
+                            prepared,
+                            work / location,
+                            trial,
+                            hosts,
+                            client,
+                            study.load,
+                            reference,
+                            placement=scheduler.Split(linux, location, host, guest),
+                        )
+
+        if read_json(work / "samplers.json")["sources"] != files:
+            raise ValueError("Changed scheduler monitor sources")
+        for location in locations:
+            self.placement_reports(
+                work / location,
+                location,
+                hosts,
+                study,
+                inputs["client"],
+                collecting=bool(prepared),
+            )
+
+    def placement_reports(self, folder, location, hosts, study, client, *, collecting):
+        """Verify every measured service and correlate raw timestamps once per trial."""
+        trials = read_trials(folder)
+        summary = verified_summary(trials, folder, hosts, study, "direct", {client})
+        latency = tails.latency(trials, study)
+        cutoffs = {label: latency[label]["pooledUs"]["99"] for label in study.labels}
+        observations = {
+            name: scheduler.analyze(data, location, cutoffs)
+            for name, data in trials.items()
+        }
+        for name, value in (
+            ("summary", summary),
+            ("latency", latency),
+            ("scheduling", observations),
+        ):
+            path = folder / f"{name}.json"
+            if collecting:
+                dump(path, value)
+            elif read_json(path) != value:
+                raise ValueError(f"Stale {location} {name} report")
 
     def repeat_native(self, work, prepared):
         """Run the original unmodified binaries for a fixed three trials, with no retries."""

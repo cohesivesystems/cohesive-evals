@@ -9,7 +9,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details import bursts, dispatch, load, profiles, tails
+from cohesive_evals.order_details import (
+    bursts,
+    dispatch,
+    load,
+    profiles,
+    scheduler,
+    tails,
+)
 from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
 from cohesive_evals.order_details.experiments import (
     COLLATIONS,
@@ -775,6 +782,60 @@ class ArchivedComparison(unittest.TestCase):
         load.validate(data, hosts, bursts.PROFILE)
         check_route("direct", data["placement"], hosts, load.POOL + 1)
         self.assert_bad_counter(data, bursts.PROFILE, 30, "limited")
+
+    def test_scheduler_clocks(self):
+        """Bound clock offset in both directions and reject nonoverlapping probes."""
+        probes = [{"before": 100, "after": 114, "guest": 200} for _ in range(16)]
+        probes[0] = {"before": 200, "after": 208, "guest": 296}
+        self.assertEqual((88, 96), scheduler.clock_bounds({"probes": probes}))
+        probes[-1]["guest"] = 160
+        with self.assertRaisesRegex(ValueError, "clocks"):
+            scheduler.clock_bounds({"probes": probes})
+
+    def test_scheduler_crossover(self):
+        """Correct cross-machine wire time without adjusting end-to-end duration."""
+        batch = {
+            "elapsed": 20,
+            "concurrency": 1,
+            "ticks": [14],
+            "stages": [[1, 2, 104, 1, 1, 4, 0, 0, 0, 0, 1]],
+        }
+        self.assertEqual((98, 104), scheduler.request_bounds(batch))
+        (point,) = dispatch.samples(batch, clock_offset=100)
+        self.assertEqual(
+            (14, 4, 2), (point.total, point.stage.write_to_pipe, point.delivery)
+        )
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            list(dispatch.samples(batch, clock_offset=105))
+
+    def test_scheduler_uncertainty(self):
+        """Discard ambiguous intervals, monitor work and observer GC pauses."""
+        gaps = [
+            {"at": 0, "pause": 0},
+            {"at": 8_000_000, "begin": 5_100_000, "pause": 0},
+        ]
+        self.assertEqual([], list(scheduler.pauses(gaps, 0, 100_000, guest=True)))
+        self.assertEqual(
+            [(0, 5_100_000)], list(scheduler.pauses(gaps, 0, 0, guest=True))
+        )
+        gaps[1]["pause"] = 1
+        self.assertEqual([], list(scheduler.pauses(gaps, 0, 0, guest=True)))
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            scheduler.during(gaps, [0, 8_000_000], 0, 9_000_000)
+
+    def test_scheduler_evidence(self):
+        """Recompute every placement comparison and reject a changed observer."""
+        folder = HERE.parent / "allocation/principal/stalls/scheduler"
+        PROFILES.placement(folder)
+        with TemporaryDirectory() as destination:
+            root = Path(destination)
+            for name in ("inputs.json", "monitor.json", "samplers.json"):
+                dump(root / name, read_json(folder / name))
+            samplers = read_json(root / "samplers.json")
+            samplers["sources"]["Host.c"] = "changed"
+            dump(root / "samplers.json", samplers)
+            with self.assertRaisesRegex(ValueError, "monitor sources"):
+                PROFILES.placement(root)
 
     def test_stall_evidence(self):
         """Verify the legacy sensitivity, fresh trial clocks and heartbeat controls."""

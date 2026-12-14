@@ -25,12 +25,13 @@ def main():
         "scope": Profiles.scope,
         "principal": Profiles.principal,
         "stalls": Profiles.stalls,
+        "placement": Profiles.placement,
     }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls, --allocation otherwise)",
+        help="Archive or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls, stalls workspace for placement, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
@@ -47,9 +48,11 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     if args.study in profiles:
-        if args.study in ("stalls", "rebind") and args.sdk:
+        if args.study in ("stalls", "rebind", "placement") and args.sdk:
             parser.error("Use the prepared workspace without --sdk")
-        if args.study not in ("stalls", "rebind") and bool(args.work) != bool(args.sdk):
+        if args.study not in ("stalls", "rebind", "placement") and bool(
+            args.work
+        ) != bool(args.sdk):
             parser.error(
                 f"Collect {args.study} with both --work and --sdk, or omit both to replay"
             )
