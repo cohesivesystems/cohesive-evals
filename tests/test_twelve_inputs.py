@@ -15,6 +15,12 @@ CHECKS = list(import_module("relations.sequence.materialized-view.twelve.qualify
 HISTORY = read_json(CASE / "history.json")
 
 
+def fixed_baseline_inputs(paths):
+    """Resolve the archived comparison runner used before the grouped storage flag."""
+    runner = HISTORY["comparisonRunners"]["fixedBaseline"]["sha256"]
+    return {path: runner if path == "compare.py" else sha(CASE / path) for path in paths}
+
+
 class TwelveInputTests(unittest.TestCase):
     """Guard reference and control coverage independently of reported pass flags."""
 
@@ -40,7 +46,7 @@ class TwelveInputTests(unittest.TestCase):
         result = report["conditions"]
         self.assertEqual(result["revision"], "90250be98e70a41890aa8053db746890a80e493c")
         files = ("bindings.py", "bindings.cs", "compare.py", "qualified.json")
-        self.assertEqual(result["inputs"], {name: sha(CASE / name) for name in files})
+        self.assertEqual(result["inputs"], fixed_baseline_inputs(files))
         cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
         self.assertEqual(result["cases"], {k: v for k, v in cases.items() if k.startswith("cohesive_")})
 
@@ -154,6 +160,45 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(series["joins-review"]["candidate"], "46e8753d5294ffc56c329d2c2b9c71a996d73b87")
         self.assertEqual(series["fresh-repeat"], series["fresh-comparison"])
 
+    def test_grouped_storage(self):
+        """Pin the opt-in edit, storage cardinalities and the complete timed and diagnostic schedules."""
+        original = (CASE / "references/Cohesive.cs").read_text()
+        self.assertEqual(original.count(".Open(name, Plan,"), 1)
+        grouped = original.replace(".Open(name, Plan,", ".GroupDependenciesByRoot().Open(name, Plan,")
+        baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
+        inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json")
+        traffic = {}
+        drivers = {}
+        for series, traced in (("grouped-comparison", False), ("grouped-repeat", False),
+                               ("grouped-diagnostics", True)):
+            report = read_json(CASE / f"{series}.json")
+            self.assertTrue(report["passed"])
+            data = report["conditions"]
+            self.assertIs(data["diagnostics"], traced)
+            self.assertEqual(data["revisions"], dict(parent=baseline,
+                                                      candidate="f9d7669f83774873e34fd7e3f35ce84686ce9110"))
+            self.assertEqual(data["groupedSource"], sha256(grouped.encode()).hexdigest())
+            self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in inputs})
+            self.check_schedule(data, ("parent", "candidate") if traced else ("conventional", "parent", "candidate"))
+            for run in data["runs"]:
+                if run["arm"] == "conventional":
+                    self.assertNotIn("storage", run)
+                    continue
+                version, rows = (4, 512) if run["arm"] == "candidate" else (3, 5696)
+                self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
+                for sample in run["samples"]:
+                    mode = sample["mode"]
+                    source = sample["source"] if traced else sample
+                    counts = source["selects"], source["rows"]
+                    self.assertEqual(counts, traffic.setdefault(mode, counts))
+                    if traced:
+                        self.assertEqual(sample["driver"], drivers.setdefault(mode, sample["driver"]))
+                        self.assertGreater(sample["dependency"]["execMs"], 0)
+                        self.assertEqual(sample["dependency"]["inserted"], rows if mode == "rebuild" else 0)
+                    else:
+                        self.assertGreater(sample["ms"], 0)
+                        self.assertGreater(sample["allocated"], 0)
+
     def test_dependency_layouts(self):
         """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
         report = read_json(CASE / "dependencies.json")
@@ -162,7 +207,7 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["revision"], read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"])
         paths = ("dependencies.py", "dependencies.sql", "compare.py", "benchmark/Program.cs",
                  "qualified.json", "scan-comparison.json")
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertEqual(data["inputs"], fixed_baseline_inputs(paths))
         checks = {"fixture", "selectivity", "reverse", "distinct-pairs", "cascade", "rollback", "orphan"}
         checks.update(f"{name}-{i}" for name in ("all-keys", "changed") for i in range(7))
         self.assertEqual(data["checks"], dict.fromkeys(checks, True))
@@ -195,8 +240,9 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(timed["revisions"], traced["revisions"])
             self.check_schedule(traced, ("parent", "candidate"))
             for path, digest in traced["inputs"].items():
-                if path == "compare.py" and not fixed:
-                    self.assertEqual(HISTORY["comparisonRunners"]["diagnostics"]["sha256"], digest)
+                if path == "compare.py":
+                    runner = "fixedBaseline" if fixed else "diagnostics"
+                    self.assertEqual(HISTORY["comparisonRunners"][runner]["sha256"], digest)
                 else:
                     self.assertEqual(sha(CASE / path), digest)
             expected = {(run["arm"], sample["mode"]): (sample["selects"], sample["rows"])

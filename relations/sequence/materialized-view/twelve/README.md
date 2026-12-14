@@ -26,7 +26,7 @@ Run from the materialized-view directory with a fresh output path and a trusted 
 
 - [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
 - [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
-- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. Compare diagnostic counts separately from end-to-end timing.
+- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. The [opt-in SDK prototype](#opt-in-grouped-sdk-storage) then tests it end to end. Compare diagnostic counts separately from end-to-end timing.
 
 ## Graph and contract
 
@@ -248,6 +248,31 @@ The table gives medians of [per-round totals](dependencies.json) from EXPLAIN AN
 These are server timings within one transaction. They exclude client work, network traffic, page commits and document writes. They do not estimate total backfill latency. The test has one generation and every root has dependencies. The owner upsert would need explicit handling for roots that lose their last dependency. Before adopting a new schema, test that case, high fan-out, multiple generations, migration and restart recovery in the SDK. Keep #741 as the baseline.
 
 To reproduce, run `python3.13 twelve/dependencies.py /tmp/new-dependency-run /path/to/cohesive` from the materialized-view directory with the same prerequisites as the comparison. The [runner](dependencies.py) builds #741 from its pinned revision and verifies the original workload before measuring storage.
+
+### Opt-in grouped SDK storage
+
+[SDK #749](https://github.com/cohesivesystems/cohesive/pull/749) tests the [per-root layout](#dependency-persistence-per-root) end to end. Both [the first run](grouped-comparison.json) and [the repeat](grouped-repeat.json) cover all six orderings of conventional C#, [#741](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) and [the grouped SDK](https://github.com/cohesivesystems/cohesive/commit/f9d7669f83774873e34fd7e3f35ce84686ce9110). Each SDK passed all eleven obligations and failed the missing-type and stale-owner controls at the intended checks. Only the candidate adds `.GroupDependenciesByRoot()` to the frozen binding. The comparison excludes scalar joins and the fresh-generation shortcut.
+
+**The grouped SDK rebuilt faster in all twelve paired rounds.** Median rebuild latency fell 17.3% and 19.9%. Conventional C# remained faster. Single-owner latency rose about 2% in both series. The 64-owner improvement shrank from 10.6% to 0.7% on repeat, with the grouped version faster in only three of the six repeat rounds. These local results support a rebuild benefit. They do not establish a general refresh benefit. Compare within each series because host timings varied.
+
+| Series | Median latency, ms | Conventional | #741 v3 | #749 v4 |
+| --- | --- | ---: | ---: | ---: |
+| First | Rebuild 512 | 147.76 | 223.42 | 184.66 |
+| Repeat | Rebuild 512 | 123.52 | 218.37 | 174.86 |
+| First | Refresh 1 | 4.87 | 5.52 | 5.63 |
+| Repeat | Refresh 1 | 4.53 | 5.08 | 5.19 |
+| First | Refresh 64 | 18.33 | 25.20 | 22.53 |
+| Repeat | Refresh 64 | 17.40 | 21.97 | 21.81 |
+
+After timing, each SDK database showed 5,696 memberships. The v3 baseline stored 5,696 dependency rows. The v4 candidate stored 512. Both use a document foreign key and the same source reads. The [separate diagnostic](grouped-diagnostics.json) counted 115 driver calls per rebuild for both. PostgreSQL execution of dependency writes fell from 55.8–57.5 ms to 22.8–23.1 ms. Neither layout rewrote dependency rows during the measured refreshes. For 64 owners, the dependency reconciliation statement took 2.41–2.43 ms on v3 and 0.89–0.91 ms on v4. This work is separate from finding owners, which was slower for that group in the SQL-only probe.
+
+The SDK [integration tests](https://github.com/cohesivesystems/cohesive/blob/f9d7669f83774873e34fd7e3f35ce84686ce9110/src/Cohesive.Tests/Storage/Conformance/PostgresRootedGroupedTests.cs) cover a failed migration with v3 recovery, a pending generation and receipt across a successful migration and reconnect, loss of the last key, deletion, and a 512-owner lookup. The timing series uses fresh stores and excludes migration. The layout is schema-wide. The [offline migration](https://github.com/cohesivesystems/cohesive/blob/f9d7669f83774873e34fd7e3f35ce84686ce9110/eng/examples/load-search/README.md#experimental-dependency-storage) requires stopping all workers and has no in-place downgrade. V3 remains the default.
+
+To reproduce the timed series, use the following command from the materialized-view directory. Repeat with a fresh output directory. For the separate diagnostic, append `--diagnose` and use another fresh directory.
+
+```sh
+python3.13 twelve/compare.py /tmp/grouped-run /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped
+```
 
 ## Reproduce
 

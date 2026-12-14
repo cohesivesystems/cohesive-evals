@@ -29,7 +29,31 @@ def compile_sdk(folder, template, adapter):
             cwd=folder, stdout=log, stderr=subprocess.STDOUT)
 
 
-def compare(output, sdk, revision, baseline=None, *, diagnose=False):
+def group_dependencies(template):
+    """Opt a disposable candidate template into v4 without changing the frozen reference."""
+    source = template / "references/Cohesive.cs"
+    original = source.read_text()
+    if original.count(".Open(name, Plan,") != 1 or sha(source) != sha(HERE / "references/Cohesive.cs"):
+        raise ValueError("Expected the original typed Load Search binding")
+    source.write_text(original.replace(".Open(name, Plan,", ".GroupDependenciesByRoot().Open(name, Plan,"))
+    return sha(source)
+
+
+def storage_counts(session, database, arm):
+    """Verify the physical layout and total memberships after the measured process exits."""
+    grouped = arm == "candidate"
+    keys = "sum(cardinality(keys))" if grouped else "count(*)"
+    query = f"""select (select version from cohesive_root_schema), count(*), {keys}
+                from cohesive_root_dependencies"""
+    result = capture("docker", "exec", session.container, "psql", "-XAt", "-U", "postgres",
+                     "-d", database, "-c", query)
+    version, rows, memberships = map(int, result.split("|"))
+    if (version, rows, memberships) != ((4, 512, 5696) if grouped else (3, 5696, 5696)):
+        raise pilot.VerdictError("dependency layout", result)
+    return dict(version=version, rows=rows, memberships=memberships)
+
+
+def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False):
     """Gate all timings on matching the qualified reference and both negative controls."""
     previous = read_json(HERE / "qualified.json")["conditions"]
     for path, digest in previous["inputs"].items():
@@ -57,6 +81,7 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False):
         build(output / "workload", "Cohesive", benchmark=True)
         build(output / "scorer", "Cohesive")
         cases = {}
+        configuration = {}
         for arm, commit in revisions.items():
             session.condition = arm
             archive = output / f"{arm}.tar"
@@ -66,6 +91,12 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False):
             run("tar", "-xf", archive, cwd=source)
             adapter = source / "src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj"
             grade = output / f"{arm}-grade"
+            if grouped and arm == "candidate":
+                # The baseline has already been compiled into independent copies.
+                source = group_dependencies(output / "scorer")
+                if group_dependencies(output / "workload") != source:
+                    raise ValueError("Candidate scorer and benchmark bindings differ")
+                configuration["groupedSource"] = source
             compile_sdk(grade, output / "scorer", adapter)
             compile_sdk(output / arm, output / "workload", adapter)
             for mode in ("reference", "drop-type", "drop-move"):
@@ -94,13 +125,15 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False):
                     data = dict(samples=read_json(log))
                 else:
                     data = sample(output / arm, session.port, port, database)
+                if grouped and arm != "conventional":
+                    data["storage"] = storage_counts(session, database, arm)
                 observations.append(dict(arm=arm, round=index, **data))
                 print(database, flush=True)
         session.report(dict(mongoImageId=image, dotnet=capture("dotnet", "--version"), revisions=revisions,
                             host=[platform.system(), platform.release(), platform.machine()], cases=cases,
                             inputs={path: sha(HERE / path) for path in
                                     ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json")},
-                            diagnostics=diagnose, runs=observations))
+                            diagnostics=diagnose, runs=observations, **configuration))
 
 
 if __name__ == "__main__":
@@ -110,5 +143,6 @@ if __name__ == "__main__":
     parser.add_argument("revision")
     parser.add_argument("--baseline", help="Explicit comparison revision (defaults to the candidate parent)")
     parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
+    parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage")
     args = parser.parse_args()
-    compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose)
+    compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose, grouped=args.grouped)
