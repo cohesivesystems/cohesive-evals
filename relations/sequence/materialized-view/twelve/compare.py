@@ -39,9 +39,8 @@ def group_dependencies(template):
     return sha(source)
 
 
-def storage_counts(session, database, arm, loads=512, stops=2):
+def storage_counts(session, database, *, grouped, loads=512, stops=2):
     """Verify the physical layout and total memberships after the measured process exits."""
-    grouped = arm == "candidate"
     keys = "sum(cardinality(keys))" if grouped else "count(*)"
     query = f"""select (select version from cohesive_root_schema), count(*), {keys}
                 from cohesive_root_dependencies"""
@@ -141,6 +140,7 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
                 if analyze:
                     database += "_analyze"
             create(database)
+            grouped_store = grouped and arm == "candidate"
             if sustained:
                 loads, stops = 2048, 5
                 log = output / f"{database}.log"
@@ -151,7 +151,7 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
                 for phase in ("initial", "final"):
                     snapshot = data[phase]
                     if arm != "conventional":
-                        rows = loads if arm == "candidate" else 28736
+                        rows = loads if grouped_store else 28736
                         if (snapshot["rows"], snapshot["memberships"]) != (rows, 28736):
                             raise pilot.VerdictError(f"{phase} dependency counts", database)
                 data.update(loads=loads, stops=stops)
@@ -167,8 +167,9 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
                     data.update(loads=loads, stops=stops)
             if diagnose and scale:
                 data.update(loads=loads, stops=stops, analyze=analyze)
-            if grouped and arm != "conventional":
-                data["storage"] = storage_counts(session, database, arm, loads, stops)
+            if (grouped or sustained) and arm != "conventional":
+                data["storage"] = storage_counts(session, database, grouped=grouped_store,
+                                                 loads=loads, stops=stops)
             observations.append(dict(arm=arm, round=index, **data))
             print(database, flush=True)
         inputs = ["compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs"]
@@ -189,8 +190,8 @@ if __name__ == "__main__":
     parser.add_argument("--scale", action="store_true", help="measure four load and stop counts with --grouped")
     parser.add_argument("--sustained", action="store_true", help="reuse analyzed databases across update cycles")
     args = parser.parse_args()
-    if args.sustained and (not args.grouped or args.scale or args.diagnose):
-        parser.error("--sustained requires --grouped and excludes --scale and --diagnose")
+    if args.sustained and (args.scale or args.diagnose):
+        parser.error("--sustained excludes --scale and --diagnose")
     if args.scale and not args.grouped:
         parser.error("--scale requires --grouped")
     compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose,

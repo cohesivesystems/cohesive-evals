@@ -85,10 +85,23 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_direct_projection(self):
         """Compare identical reads and v3 storage under the pinned direct projection change."""
+        self.check_v3_comparison("projection", "461605371e3a97efc01042bb33986a7349f94876", repeat=True)
+
+    def test_input_snapshots(self):
+        """Require unchanged traffic and v3 storage in both arms when binding inputs."""
+        self.check_v3_comparison("inputs", "6127d9aae3c9fdc4b24c6292e08aef74d29f36a4")
+
+    def check_v3_comparison(self, experiment, candidate, *, repeat=False):
+        """Match qualification, traffic and allocation windows to one pinned v3 comparison."""
         baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
-        revisions = dict(parent=baseline, candidate="461605371e3a97efc01042bb33986a7349f94876")
+        revisions = dict(parent=baseline, candidate=candidate)
+        archived = HISTORY["directProjection"]["inputs"] if experiment == "projection" else {}
+        comparison = f"{experiment}-comparison.json"
+        series = [comparison]
+        if repeat:
+            series.append(f"{experiment}-repeat.json")
         reads = {}
-        for name in ("projection-comparison.json", "projection-repeat.json"):
+        for name in series:
             report = read_json(CASE / name)
             self.assertTrue(report["passed"])
             timed = report["conditions"]
@@ -97,7 +110,7 @@ class TwelveInputTests(unittest.TestCase):
             self.check_schedule(timed, ("conventional", "parent", "candidate"))
             self.assertEqual(timed["revisions"], revisions)
             inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs")
-            self.assertEqual(timed["inputs"], {path: sha(CASE / path) for path in inputs})
+            self.assertEqual(timed["inputs"], {path: archived.get(path, sha(CASE / path)) for path in inputs})
             for run in timed["runs"]:
                 for sample in run["samples"]:
                     self.assertGreater(sample["allocated"], 0)
@@ -106,14 +119,14 @@ class TwelveInputTests(unittest.TestCase):
                         counts = tuple(sample[key] for key in ("selects", "rows", "finds", "returned"))
                         self.assertEqual(counts, reads.setdefault(sample["mode"], counts))
 
-        profile = read_json(CASE / "projection-allocations.json")
+        profile = read_json(CASE / f"{experiment}-allocations.json")
         self.assertTrue(profile["passed"])
         traced = profile["conditions"]
         self.assertEqual(traced["revisions"], revisions)
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
-                 "projection-comparison.json")
-        self.assertEqual(traced["inputs"], {path: sha(CASE / path) for path in paths})
+                 comparison)
+        self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
         self.check_allocation_windows(traced, grouped=False)
 
     def check_allocation_windows(self, data, *, grouped):
@@ -360,14 +373,25 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_sustained_updates(self):
         """Require all balanced orders, populated statistics and exact writes across both move directions."""
-        report = read_json(CASE / "grouped-sustained.json")
+        self.check_sustained("grouped", grouped=True)
+        self.check_sustained("projection", grouped=False)
+
+    def check_sustained(self, experiment, *, grouped):
+        """Check repeated change verdicts and layout counts against the corresponding SDK pair."""
+        report = read_json(CASE / f"{experiment}-sustained.json")
         self.assertTrue(report["passed"])
         data = report["conditions"]
-        prior = read_json(CASE / "grouped-comparison.json")["conditions"]
-        for key in ("cases", "revisions", "groupedSource"):
+        prior = read_json(CASE / f"{experiment}-comparison.json")["conditions"]
+        for key in ("cases", "revisions"):
             self.assertEqual(data[key], prior[key])
         paths = ("compare.py", "benchmark.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json")
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        expected = {path: sha(CASE / path) for path in paths}
+        if grouped:
+            self.assertEqual(data["groupedSource"], prior["groupedSource"])
+            expected["compare.py"] = HISTORY["directProjection"]["inputs"]["compare.py"]
+        else:
+            self.assertNotIn("groupedSource", data)
+        self.assertEqual(data["inputs"], expected)
         self.assertFalse(data["diagnostics"])
         orders = permutations(("conventional", "parent", "candidate"))
         expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
@@ -380,7 +404,7 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(tables["loads"]["estimate"], 2048)
             self.assertEqual(tables["stops"]["estimate"], 10240)
             if row["arm"] != "conventional":
-                version, count = (3, 28736) if row["arm"] == "parent" else (4, 2048)
+                version, count = (4, 2048) if grouped and row["arm"] == "candidate" else (3, 28736)
                 self.assertEqual(tables["cohesive_root_dependencies"]["estimate"], count)
                 for phase in ("initial", "final"):
                     self.assertEqual((row[phase]["rows"], row[phase]["memberships"]), (count, 28736))
@@ -412,7 +436,9 @@ class TwelveInputTests(unittest.TestCase):
                 cases.update(previous["cases"])
                 for key in ("revisions", "groupedSource"):
                     self.assertEqual(data[key], previous[key])
-                inputs.update({path: sha(CASE / path) for path in ("compare.py", "grouped-sustained.json")})
+                inputs["grouped-sustained.json"] = sha(CASE / "grouped-sustained.json")
+                inputs["compare.py"] = HISTORY["directProjection"]["inputs"]["compare.py"]
+                inputs["typescript_compare.py"] = HISTORY["typescriptSdk"]["runner"]
             else:
                 inputs["typescript_compare.py"] = HISTORY["typescript"]["runner"]
             self.assertEqual(data["inputs"], inputs)

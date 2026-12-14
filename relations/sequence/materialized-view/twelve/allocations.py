@@ -38,9 +38,11 @@ sealed class Window : System.Diagnostics.Tracing.EventSource
 """)
 
 
-def profile(output, sdk, *, projection=False):
-    """Profile the pinned SDK pair, keeping both arms on v3 for direct projection."""
-    comparison = "projection-comparison.json" if projection else "grouped-comparison.json"
+def profile(output, sdk, experiment):
+    """Read the qualified pair and storage choice from its checked-in comparison."""
+    comparison = f"{experiment}-comparison.json"
+    pair = read_json(HERE / comparison)["conditions"]
+    grouped = "groupedSource" in pair
     inputs = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
               "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json", comparison)
     for path, digest in read_json(HERE / "qualified.json")["conditions"]["inputs"].items():
@@ -57,14 +59,14 @@ def profile(output, sdk, *, projection=False):
             instrument(folder, REBUILDS)
             if arm == "Conventional":
                 capture("dotnet", "build", "-c", "Release", "--no-restore", "-p:Variant=Conventional", cwd=folder)
-        revisions = read_json(HERE / comparison)["conditions"]["revisions"]
+        revisions = pair["revisions"]
         for arm, commit in revisions.items():
             source = output / (arm + "-sdk")
             source.mkdir()
             archive = output / "sdk.tar"
             run("git", "archive", "-o", archive, commit, "Directory.Build.props", "src", cwd=sdk)
             run("tar", "-xf", archive, cwd=source)
-            if arm == "candidate" and not projection:
+            if arm == "candidate" and grouped:
                 group_dependencies(output / "Cohesive")
             compile_sdk(output / arm, output / "Cohesive",
                         source / "src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj")
@@ -82,9 +84,9 @@ def profile(output, sdk, *, projection=False):
             samples = json.loads(result)
             if len(samples) != REBUILDS or any(s["mode"] != "rebuild" or s["roots"] != 512 for s in samples):
                 raise pilot.VerdictError(database, "Incomplete rebuild schedule")
-            # The comparison helper names layouts after the two grouped-storage arms.
-            layout_arm = "parent" if projection else arm
-            layout = None if arm == "Conventional" else storage_counts(session, database, layout_arm)
+            layout = None
+            if arm != "Conventional":
+                layout = storage_counts(session, database, grouped=grouped and arm == "candidate")
             profile = json.loads(capture("dotnet", analyzer, trace))
             if len(profile["windows"]) != REBUILDS:
                 raise ValueError("Missing allocation markers")
@@ -98,6 +100,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("sdk", type=Path)
-    parser.add_argument("--projection", action="store_true", help="compare direct projection on unchanged v3 stores")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--projection", dest="experiment", action="store_const", const="projection")
+    choice.add_argument("--inputs", dest="experiment", action="store_const", const="inputs")
+    parser.set_defaults(experiment="grouped")
     args = parser.parse_args()
-    profile(args.output.resolve(), args.sdk.resolve(), projection=args.projection)
+    profile(args.output.resolve(), args.sdk.resolve(), args.experiment)

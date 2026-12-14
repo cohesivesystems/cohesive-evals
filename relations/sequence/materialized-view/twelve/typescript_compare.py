@@ -180,7 +180,7 @@ def compare(output, sdk):
             if not data["peakBytes"] or any(cost["allocated"] <= 0 for cost in costs):
                 raise AdapterError("unsupported", f"Missing memory counters for {session.condition}")
             if arm not in ARMS:
-                layout = storage_counts(session, session.condition, arm, 2048, 5)
+                layout = storage_counts(session, session.condition, grouped=arm == "candidate", loads=2048, stops=5)
                 for phase in ("initial", "final"):
                     if any(data[phase][key] != layout[key] for key in ("rows", "memberships")):
                         raise pilot.VerdictError(f"{phase} dependency counts", session.condition)
