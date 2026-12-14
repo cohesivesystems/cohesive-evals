@@ -44,6 +44,21 @@ Two negative controls skip delivery after a committed type change or shipment mo
 
 Each author started from the qualified stage 6 source for its stack and received the [extension](task.md) after the [six earlier requirements](../pilot/tasks.md). The supplied contract already had the twelve input types. Both Cohesive workspaces used the [package-only guide](../pilot/package-only/README.md). The authors could compile offline. They had no database, private fixture, scorer or feedback. Each had a fresh context, 45 minutes and 60,000 uncached input plus output tokens, stopped at the first reported crossing. The isolated grader exercised the submitted Search.cs once against the eleven checks above. A pass covers only those checks. In particular, we sample changes along the graph and do not exercise every operation on every entity.
 
+**Three of four submissions passed all eleven checks.** Both authors changed fewer lines on the Cohesive stack. GPT used more charged tokens on Cohesive and Claude used fewer. With one graded attempt per cell we cannot estimate success rates or rank models.
+
+| Submission | Result | Uncached input | Output | Charged | Commands | Seconds | Lines + / − |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [GPT conventional](results/7-gpt-Conventional.cs) | Pass | 15,577 | 21,059 | 36,636 | 14 | 443 | 221 / 97 |
+| [GPT Cohesive](results/7-gpt-Cohesive.cs) | Pass at limit | 54,137 | 9,021 | 63,158 | 33 | 216 | 39 / 4 |
+| [Claude conventional](results/7-claude-Conventional.cs) | Failed shared | 16,523 | 9,339 | 25,862 | 2 | 62 | 130 / 50 |
+| [Claude Cohesive](results/7-claude-Cohesive.cs) | Pass | 10,822 | 4,382 | 15,204 | 10 | 39 | 32 / 2 |
+
+[Run evidence](results/results.json) includes input and submission hashes. Line changes use Git against each supplied starting file. Commands are completed shell calls and differ by controller. GPT's Cohesive file passed as frozen at the first budget crossing. The other three graded sessions finished normally. Anthropic interrupted an earlier conventional attempt at its provider limit after 7,111 uncached input and 12,081 output tokens. We excluded those 19,192 tokens from the table and retried after reset in a fresh context with a byte-identical dispatch. No partial solution or feedback carried over.
+
+Claude's conventional reverse query grouped Stop owners without checking whether their Loads existed. The shared rename wrote the correct set of keys but fetched an extra root for an orphan Stop. This repeats the [earlier fan-out failure](../pilot/README.md#what-failed). Only the first two checks passed before the failure. Eight were unobserved. Adding `join loads on loads.id=stops.load_id` after `from stops` in that one query made a diagnostic copy pass all eleven. The recorded grade and source remain unchanged.
+
+One gap remains in the schedule. The conventional Claude code uses the Load's foreign keys for Profile and Preferences even when the corresponding Carrier or Customer is missing. A fixture with a dangling foreign key and a matching MongoDB row would distinguish that behavior from traversing through the matched SQL row. This was outside the scored observations.
+
 ## Reference runtime
 
 Cohesive took **4.3× as long for a replacement** and **3.7× as long for a 64-owner change** by median. The one-owner medians differed by 3.9 ms. Cohesive allocated about 28× as many managed bytes on rebuild. Both stacks issued the same MongoDB traffic. The conventional reference combines scalar SQL lookups in one join, while the adapter reads the tables separately. These measurements do not isolate how much time is due to SQL, relation execution or maintaining dependencies.

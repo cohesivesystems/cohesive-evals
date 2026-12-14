@@ -1,4 +1,6 @@
 """Validate the checked-in mixed-store reference schedule and its inputs without Docker."""
+from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 import unittest
 
@@ -54,3 +56,31 @@ class TwelveInputTests(unittest.TestCase):
             for sample in samples:
                 for field in ("ms", "allocated", "selects", "rows", "finds", "returned"):
                     self.assertGreater(sample[field], 0)
+
+    def test_submissions(self):
+        """Match each provider pair to stage six and verify the fail-fast grade and source."""
+        author = import_module("relations.sequence.materialized-view.pilot.author")
+        results = CASE / "results"
+        report = read_json(results / "results.json")
+        self.assertEqual(report["package"], sha(author.PACKAGE))
+        checks = "page collections shared late chain reassign move retry recovery overflow rebuild".split()
+        self.assertEqual(len(report["runs"]), 4)
+        for arm in author.ARMS:
+            start = author.materialize(ROOT / "references" / f"{arm}.cs", 6)
+            pair = [r for r in report["runs"] if r["arm"] == arm]
+            self.assertCountEqual([r["provider"] for r in pair], ["gpt", "claude"])
+            for field in ("prompt", "inputs"):
+                self.assertEqual(pair[0][field], pair[1][field])
+            for r in pair:
+                self.assertEqual(r["stage"], 7)
+                self.assertEqual(r["initial"], sha256(start.encode()).hexdigest())
+                self.assertEqual(r["charged"], r["uncached"] + r["output"])
+                self.assertEqual(r["stop"] == "token-budget", r["charged"] >= 60_000)
+                self.assertEqual(r["source"], sha(results / f"7-{r['provider']}-{arm}.cs"))
+                verdict = r["verdicts"]
+                if r["kind"] == "passed":
+                    self.assertEqual(verdict, {"passed": checks, "failed": None})
+                elif r["kind"] == "behavior":
+                    self.assertEqual(verdict["passed"], checks[:checks.index(verdict["failed"])])
+                else:
+                    self.assertIsNone(verdict)
