@@ -87,22 +87,33 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertIsNone(verdict)
 
     def test_qualification_archive(self):
-        """Only the driver observer changed between the two locked qualifications."""
+        """Require unchanged outcomes and inputs apart from the documented scorer edits."""
         old = read_json(CASE / "qualified-original.json")
+        batches = read_json(CASE / "qualified-batches.json")
         new = read_json(CASE / "qualified.json")
         probe = "scorer/Probe.cs"
-        old["conditions"]["inputs"][probe] = new["conditions"]["inputs"][probe]
-        self.assertEqual(old, new)
+        old["conditions"]["inputs"][probe] = batches["conditions"]["inputs"][probe]
+        self.assertEqual(old, batches)
+        for path in (probe, "twelve/scorer/Program.cs"):
+            batches["conditions"]["inputs"][path] = new["conditions"]["inputs"][path]
+        self.assertEqual(batches, new)
 
     def test_sdk_comparison(self):
-        """Keep the two balanced series connected at the same SDK revision."""
+        """Check the three balanced series and the example-only intervening commit."""
         siblings = read_json(CASE / "comparison.json")["conditions"]
         postgres = read_json(CASE / "postgres-comparison.json")["conditions"]
         self.assertEqual(siblings["revisions"]["candidate"], postgres["revisions"]["parent"])
         self.check_comparison(siblings, "qualified-original.json")
-        self.check_comparison(postgres, "qualified.json")
+        self.check_comparison(postgres, "qualified-batches.json")
+        scan = read_json(CASE / "scan-comparison.json")["conditions"]
+        # The recovery example changed after the batching run. The SDK tree stayed identical.
+        self.assertEqual(scan["revisions"]["parent"], "ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6")
+        self.check_comparison(scan, "qualified.json", combined_scan=True)
+        overlap = read_json(CASE / "scan-overlap.json")["conditions"]
+        self.assertEqual(scan["revisions"], overlap["revisions"])
+        self.check_comparison(overlap, "qualified.json", combined_scan=True)
 
-    def check_comparison(self, report, qualification):
+    def check_comparison(self, report, qualification, *, combined_scan=False):
         """Check a series against its own qualification, schedule and source traffic."""
         for path, digest in report["inputs"].items():
             source = qualification if path == "qualified.json" else path
@@ -125,4 +136,8 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertGreater(sample["ms"], 0)
                 key = (run["arm"] == "conventional", sample["mode"])
                 values = tuple(sample[k] for k in ("selects", "rows", "finds", "returned"))
+                if combined_scan and run["arm"] == "candidate" and sample["mode"] == "rebuild":
+                    # A single ordered read replaces 26 point queries returning 512 roots.
+                    selects, rows, finds, returned = values
+                    values = (selects + 26, rows + 512, finds, returned)
                 self.assertEqual(values, traffic.setdefault(key, values))

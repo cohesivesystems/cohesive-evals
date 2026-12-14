@@ -120,6 +120,27 @@ In a separate diagnostic run, we counted each Npgsql command or batch once durin
 
 The scorer now inspects each statement inside a batch with the same rules as standalone commands. Requalifying the locked packages reproduced all reference and control outcomes in both schedules. Only the observer digest changed. The original benchmark and sibling comparison use the [archived qualification](qualified-original.json) and [original observer](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/scorer/Probe.cs).
 
+### Root scan and allocation follow-up
+
+[SDK PR #741](https://github.com/cohesivesystems/cohesive/pull/741) reads each ordered root page once and builds a nested document without copying the parent for each child collection. The [six balanced rounds](scan-comparison.json) compare [ab3f1c1e](https://github.com/cohesivesystems/cohesive/commit/ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6) with [67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb). The parent differs from the previous candidate only in the recovery example. Compare medians within this series. The two changes were measured together.
+
+| Operation | Conventional | SDK parent | SDK candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 194.1 | 329.2 | 293.0 |
+| Refresh 1, ms | 8.4 | 6.3 | 7.6 |
+| Refresh 64, ms | 29.5 | 33.5 | 27.8 |
+| Replace 512, allocated MiB | 5.34 | 21.96 | 16.82 |
+| Refresh 1, allocated MiB | 0.13 | 0.23 | 0.22 |
+| Refresh 64, allocated MiB | 0.73 | 2.88 | 2.24 |
+
+The candidate was faster than the parent in five of six rebuilds. Median rebuild time fell 11% and managed allocation fell 23%. Rebuilds still took 1.51 times as long and allocated about 3.1 times as much as conventional C#. The single-owner median increased in both series, with three wins and three losses in the repeat. The 64-owner median improved in the repeat but moved the other way in the first series. These local timings give limited evidence about incremental latency. Both SDK revisions passed all eleven checks and failed both controls as expected.
+
+The [first series](scan-overlap.json) overlapped the end of six-stage qualification in its opening rounds. We repeated all six orders with no concurrent qualification. In the first series, parent and candidate median rebuild times were 356 and 330 ms, with 22.14 and 16.62 MiB allocated. Single-owner medians were 8.5 and 11.0 ms, and 64-owner medians were 37.2 and 40.1 ms. The table above uses only the repeat.
+
+The combined scan removes 26 source SELECTs and 512 returned rows per rebuild. The remaining difference is three statements per nonempty page. Conventional C# reads IDs and then joins Loads with Carrier, Customer, Equipment and EquipmentType. Cohesive reads Loads and issues four separate scalar lookups. Both read four child tables per page and check for an empty final page. Batching makes the statement count an imperfect measure of network cost.
+
+For a scan that returns full rows, the scorer checks the ordered query, page limits, cursor sequence through the terminal empty scan and the owner IDs sent to Stops. Resume must start after B and fetch C, D, E and Z. Incremental checks still inspect exact root IDs and committed writes. The [previous qualification](qualified-batches.json) records the [batching scorer](https://github.com/cohesivesystems/cohesive-evals/tree/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/scorer). The locked references, fixtures and control outcomes remain unchanged.
+
 ## Reproduce
 
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
@@ -135,3 +156,7 @@ The runner archives the two SDK revisions without changing either checkout.
 For the PostgreSQL comparison run
 `python3.13 twelve/compare.py /tmp/new-postgres-run /path/to/cohesive bc52d657c47eba2392cb4c42240095887f59c60d`.
 The timing runner omits the separate driver tracing diagnostic.
+
+For the combined scan comparison run
+`python3.13 twelve/compare.py /tmp/new-scan-run /path/to/cohesive 67f325e72d4f7d510d8beb7eab20042f6b0175bb`.
+Run separately from qualification and other benchmarks.

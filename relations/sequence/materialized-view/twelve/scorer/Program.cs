@@ -113,6 +113,22 @@ async Task Change<T>(T? before, T? after, params string[] affected) where T : cl
         probe.Roots.SelectMany(r => r).Order(StringComparer.Ordinal).SequenceEqual(affected), "refresh bounds");
     await Verify();
 }
+void CheckPages(string after, string[] ids, string reason)
+{
+    Require(probe.Scans.Count > 0 && probe.Scans.All(n => n == 2), reason);
+    var pages = probe.Roots;
+    if (probe.FullRootCursors.Count > 0)
+    {
+        // A full-row scan has no second ID query. Check every cursor, including
+        // the terminal empty scan, and the actual owner IDs sent to Stops.
+        var cursors = ids.Chunk(2).Select(page => page[^1]).Prepend(after);
+        Require(probe.Roots.Count == 0 && probe.Scans.Count == probe.FullRootCursors.Count
+            && probe.FullRootCursors.SequenceEqual(cursors), reason);
+        pages = probe.Stops;
+    }
+    Require(pages.Count == ids.Length / 2 && pages.All(page => page.Length == 2)
+        && pages.SelectMany(page => page).SequenceEqual(ids), reason);
+}
 List<string> passed = [];
 var check = "page";
 void Next(string next)
@@ -123,9 +139,7 @@ void Next(string next)
 try
 {
     await Build();
-    Require(probe.Roots.Count == 3 && probe.Roots.All(r => r.Length == 2)
-        && probe.Roots.SelectMany(r => r).SequenceEqual(expected.Keys)
-        && probe.Scans.Count > 0 && probe.Scans.All(n => n == 2), "root page");
+    CheckPages("", expected.Keys.ToArray(), "root page");
     Require(probe.Stops.Count == 3 && probe.Facilities.Count == 9 &&
         probe.Facilities.All(keys => keys.Length == keys.Distinct().Count()), "bulk lookups");
     Next("collections");
@@ -193,7 +207,7 @@ try
     Require((await Keys("select root from observed where last_root is not null")).SequenceEqual(["A", "B"]), "rollback");
     await Sql("truncate faults");
     await Build();
-    Require(probe.Roots.SelectMany(r => r).SequenceEqual(["C", "D", "E", "Z"]), "resume");
+    CheckPages("B", ["C", "D", "E", "Z"], "resume");
     await Verify();
     Next("overflow");
     await Sql("insert into dispatch_notes select 'n'||i,'D','extra' from generate_series(1,101) i");

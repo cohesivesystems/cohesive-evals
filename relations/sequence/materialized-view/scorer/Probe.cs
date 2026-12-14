@@ -14,6 +14,7 @@ sealed class Probe : IDisposable
     };
     public readonly List<string[]> Roots = [], Stops = [], Facilities = [];
     public readonly List<int> Scans = [];
+    public readonly List<string> FullRootCursors = [];
     public int Writes { get; private set; }
     public bool UnfinishedPage { get; private set; }
 
@@ -25,6 +26,7 @@ sealed class Probe : IDisposable
         Roots.Clear();
         Stops.Clear();
         Scans.Clear();
+        FullRootCursors.Clear();
         ReverseLimits.Clear();
         Unknown.Clear();
         Facilities.Clear();
@@ -89,7 +91,12 @@ sealed class Probe : IDisposable
                 if (Roots.Count > Writes)
                     UnfinishedPage = true;
                 if (values.Length == 2)
+                {
                     Scans.Add(limit);
+                    if (values[0] is string cursor &&
+                        text == "select * from loads where id collate c > $1 order by id collate c limit $2")
+                        FullRootCursors.Add(cursor);
+                }
                 else if (values.Length == 3)
                     ReverseLimits.Add(limit);
                 else
