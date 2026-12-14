@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Repeated text in pooled pages
+
+[Sharing adjacent text within a page](page-fields/README.md) at SDK `4d008731` cut pooled allocation to 1,638 B/page (36.0% below C#) and reduced row-loop p99 by 3.2%. Whole-page p99 was effectively unchanged against `36bad54a` (+0.10%) and 1.65% above C# across six interleaved trials with normal resets.
+
 ## Returning pooled pages
 
 [Single-consumer reads](return-path/README.md) at SDK `644ae72c` reduced whole-page p99 by 1.9% against `ReadAsync` with equivalent wrappers, leaving a 1.5% gap to C#. Direct ValueTask forwarding allocated 1,473 B/page (42.5% below C#), but p99 rose 1.1% against direct Task forwarding.

@@ -1,0 +1,1596 @@
+{
+  "trials": {
+    "first": {
+      "plans": {
+        "csharp": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        },
+        "generated": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        },
+        "flat": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        }
+      },
+      "cost": {
+        "tail": {
+          "sdk": {
+            "calls": 219,
+            "meanUs": {
+              "Rows": 7.461205479452055,
+              "Close": 2.9649771689497717,
+              "Release": 1.807082191780822,
+              "Project": 7.6716347031963465
+            }
+          },
+          "generated": {
+            "calls": 217,
+            "meanUs": {
+              "Rows": 9.395912442396313,
+              "Close": 2.502875576036866,
+              "Release": 0.5777649769585254,
+              "Project": 0.9779493087557604
+            }
+          },
+          "flat": {
+            "calls": 217,
+            "meanUs": {
+              "Rows": 5.03363133640553,
+              "Close": 2.5574055299539173,
+              "Release": 0.6802857142857144,
+              "Project": 1.4183778801843319
+            }
+          },
+          "csharp": {
+            "calls": 219,
+            "meanUs": {
+              "Rows": 3.173077625570776,
+              "Close": 2.582283105022831,
+              "Release": 0.06316438356164383,
+              "Project": 1.6704748858447487
+            }
+          }
+        },
+        "Rows": {
+          "byCursor": {
+            "512": {
+              "p50Us": {
+                "sdk": 1.9165,
+                "generated": 0.85425,
+                "flat": 0.75,
+                "csharp": 0.69775
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.771435028248588,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "1021": {
+              "p50Us": {
+                "sdk": 1.0835,
+                "generated": 0.5,
+                "flat": 0.41625,
+                "csharp": 0.375
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.788613908872902,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "1024": {
+              "p50Us": {
+                "sdk": 0.083,
+                "generated": 0.083,
+                "flat": 0.083,
+                "csharp": 0.083
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 1.0,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "0": {
+              "p50Us": {
+                "sdk": 1.95875,
+                "generated": 0.8955,
+                "flat": 0.75,
+                "csharp": 0.708
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.7603514531480635,
+                "faster": 0,
+                "pairs": 36
+              }
+            }
+          },
+          "p50Us": {
+            "sdk": 1.6045,
+            "generated": 0.708,
+            "flat": 0.583,
+            "csharp": 0.542,
+            "sdkMinusGenerated": 0.9375,
+            "generatedMinusFlat": 0.08400000000000007,
+            "sdkMinusCsharp": 1.0625,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.8737818590704647,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 3.5629999999999997,
+            "generated": 1.896,
+            "flat": 1.8125,
+            "csharp": 1.708,
+            "sdkMinusGenerated": 1.6460000000000001,
+            "generatedMinusFlat": 0.125,
+            "sdkMinusCsharp": 1.8335,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.093211352765996,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        },
+        "Close": {
+          "p50Us": {
+            "sdk": 0.458,
+            "generated": 0.3335,
+            "flat": 0.34425,
+            "csharp": 0.35450000000000004,
+            "sdkMinusGenerated": 0.125,
+            "generatedMinusFlat": -0.0005000000000000004,
+            "sdkMinusCsharp": 0.08400000000000002,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.3174423076923079,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 1.375,
+            "generated": 1.125,
+            "flat": 1.2085,
+            "csharp": 1.084,
+            "sdkMinusGenerated": 0.25,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.33299999999999996,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.2598107109879964,
+              "faster": 1,
+              "pairs": 36
+            }
+          }
+        },
+        "Release": {
+          "p50Us": {
+            "sdk": 0.25,
+            "generated": 0.083,
+            "flat": 0.083,
+            "csharp": 0.0,
+            "sdkMinusGenerated": 0.16699999999999998,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.25,
+            "sdkVsCsharp": null
+          },
+          "p99Us": {
+            "sdk": 0.75,
+            "generated": 0.291,
+            "flat": 0.3125,
+            "csharp": 0.042,
+            "sdkMinusGenerated": 0.479,
+            "generatedMinusFlat": -0.04199999999999998,
+            "sdkMinusCsharp": 0.708,
+            "sdkVsCsharp": null
+          }
+        },
+        "Project": {
+          "p50Us": {
+            "sdk": 0.5834999999999999,
+            "generated": 0.125,
+            "flat": 0.125,
+            "csharp": 0.209,
+            "sdkMinusGenerated": 0.45849999999999996,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.375,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.745508982035928,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 1.854,
+            "generated": 0.6045,
+            "flat": 0.6045,
+            "csharp": 0.7705,
+            "sdkMinusGenerated": 1.3955,
+            "generatedMinusFlat": -0.0615,
+            "sdkMinusCsharp": 1.104,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.352496135440478,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        },
+        "Total": {
+          "p50Us": {
+            "sdk": 2.791,
+            "generated": 1.19825,
+            "flat": 1.125,
+            "csharp": 1.0835,
+            "sdkMinusGenerated": 1.5725,
+            "generatedMinusFlat": 0.08400000000000007,
+            "sdkMinusCsharp": 1.6672500000000001,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.527423740068629,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 6.813,
+            "generated": 3.229,
+            "flat": 3.25,
+            "csharp": 3.042,
+            "sdkMinusGenerated": 3.5410000000000004,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 3.854,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.114344473007712,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        }
+      }
+    },
+    "second": {
+      "plans": {
+        "csharp": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        },
+        "generated": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        },
+        "flat": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        }
+      },
+      "cost": {
+        "tail": {
+          "sdk": {
+            "calls": 217,
+            "meanUs": {
+              "Rows": 7.930170506912443,
+              "Close": 2.4475391705069125,
+              "Release": 1.2054608294930877,
+              "Project": 4.056115207373272
+            }
+          },
+          "generated": {
+            "calls": 222,
+            "meanUs": {
+              "Rows": 4.04786036036036,
+              "Close": 2.427585585585586,
+              "Release": 0.3576936936936937,
+              "Project": 0.6849054054054055
+            }
+          },
+          "flat": {
+            "calls": 222,
+            "meanUs": {
+              "Rows": 3.8872207207207206,
+              "Close": 1.746018018018018,
+              "Release": 0.5075135135135135,
+              "Project": 0.7100405405405406
+            }
+          },
+          "csharp": {
+            "calls": 221,
+            "meanUs": {
+              "Rows": 3.9832533936651586,
+              "Close": 1.6968190045248868,
+              "Release": 0.0345158371040724,
+              "Project": 1.2232307692307693
+            }
+          }
+        },
+        "Rows": {
+          "byCursor": {
+            "512": {
+              "p50Us": {
+                "sdk": 1.9795,
+                "generated": 0.875,
+                "flat": 0.791,
+                "csharp": 0.709
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.703808180535966,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "1021": {
+              "p50Us": {
+                "sdk": 1.084,
+                "generated": 0.5,
+                "flat": 0.417,
+                "csharp": 0.375
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.838916982722292,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "1024": {
+              "p50Us": {
+                "sdk": 0.083,
+                "generated": 0.083,
+                "flat": 0.083,
+                "csharp": 0.083
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 1.0,
+                "faster": 9,
+                "pairs": 36
+              }
+            },
+            "0": {
+              "p50Us": {
+                "sdk": 2.0,
+                "generated": 0.916,
+                "flat": 0.792,
+                "csharp": 0.75
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.76163610719323,
+                "faster": 0,
+                "pairs": 36
+              }
+            }
+          },
+          "p50Us": {
+            "sdk": 1.63525,
+            "generated": 0.7084999999999999,
+            "flat": 0.625,
+            "csharp": 0.583,
+            "sdkMinusGenerated": 0.92725,
+            "generatedMinusFlat": 0.08350000000000002,
+            "sdkMinusCsharp": 1.0625,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.7873070325900517,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 3.271,
+            "generated": 1.833,
+            "flat": 1.708,
+            "csharp": 1.6665,
+            "sdkMinusGenerated": 1.4175,
+            "generatedMinusFlat": 0.125,
+            "sdkMinusCsharp": 1.6039999999999999,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.934645629599758,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        },
+        "Close": {
+          "p50Us": {
+            "sdk": 0.417,
+            "generated": 0.333,
+            "flat": 0.34425,
+            "csharp": 0.334,
+            "sdkMinusGenerated": 0.125,
+            "generatedMinusFlat": -0.04099999999999998,
+            "sdkMinusCsharp": 0.08399999999999996,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.2522522522522521,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 1.292,
+            "generated": 1.1455,
+            "flat": 1.083,
+            "csharp": 1.042,
+            "sdkMinusGenerated": 0.2074999999999999,
+            "generatedMinusFlat": 0.04200000000000004,
+            "sdkMinusCsharp": 0.271,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.2400384614675466,
+              "faster": 1,
+              "pairs": 36
+            }
+          }
+        },
+        "Release": {
+          "p50Us": {
+            "sdk": 0.23975000000000002,
+            "generated": 0.083,
+            "flat": 0.083,
+            "csharp": 0.0,
+            "sdkMinusGenerated": 0.15675,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.23975000000000002,
+            "sdkVsCsharp": null
+          },
+          "p99Us": {
+            "sdk": 0.6455,
+            "generated": 0.209,
+            "flat": 0.292,
+            "csharp": 0.042,
+            "sdkMinusGenerated": 0.41700000000000004,
+            "generatedMinusFlat": -0.08249999999999998,
+            "sdkMinusCsharp": 0.6034999999999999,
+            "sdkVsCsharp": null
+          }
+        },
+        "Project": {
+          "p50Us": {
+            "sdk": 0.625,
+            "generated": 0.125,
+            "flat": 0.125,
+            "csharp": 0.208,
+            "sdkMinusGenerated": 0.5,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.41700000000000004,
+            "sdkVsCsharp": {
+              "pairedRatio": 3.0048076923076925,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 1.6875,
+            "generated": 0.5,
+            "flat": 0.5,
+            "csharp": 0.709,
+            "sdkMinusGenerated": 1.2085,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.9785,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.325069574700109,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        },
+        "Total": {
+          "p50Us": {
+            "sdk": 2.83325,
+            "generated": 1.20875,
+            "flat": 1.125,
+            "csharp": 1.0942500000000002,
+            "sdkMinusGenerated": 1.62525,
+            "generatedMinusFlat": 0.08400000000000007,
+            "sdkMinusCsharp": 1.75,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.577100646352724,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 6.459,
+            "generated": 3.2915,
+            "flat": 3.0415,
+            "csharp": 2.9585,
+            "sdkMinusGenerated": 3.2705,
+            "generatedMinusFlat": -0.0004999999999999449,
+            "sdkMinusCsharp": 3.521,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.165244248208496,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        }
+      }
+    },
+    "third": {
+      "plans": {
+        "csharp": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        },
+        "generated": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        },
+        "flat": {
+          "512": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1021": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 3,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "1024": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 0,
+            "filtered": 1,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          },
+          "0": {
+            "scan": "Index Scan",
+            "index": "orders_number_key",
+            "rows": 8,
+            "filtered": 0,
+            "sort": false,
+            "nodes": [
+              {
+                "operation": "Limit",
+                "width": 14
+              },
+              {
+                "operation": "Index Scan",
+                "width": 14
+              }
+            ]
+          }
+        }
+      },
+      "cost": {
+        "tail": {
+          "sdk": {
+            "calls": 217,
+            "meanUs": {
+              "Rows": 6.612147465437788,
+              "Close": 2.3206405529953917,
+              "Release": 1.2346451612903226,
+              "Project": 2.668967741935484
+            }
+          },
+          "generated": {
+            "calls": 223,
+            "meanUs": {
+              "Rows": 7.84132735426009,
+              "Close": 1.9118385650224217,
+              "Release": 0.5358565022421525,
+              "Project": 0.898340807174888
+            }
+          },
+          "flat": {
+            "calls": 219,
+            "meanUs": {
+              "Rows": 6.310502283105023,
+              "Close": 2.0079680365296806,
+              "Release": 0.47907762557077627,
+              "Project": 0.6145479452054794
+            }
+          },
+          "csharp": {
+            "calls": 220,
+            "meanUs": {
+              "Rows": 4.399649999999999,
+              "Close": 1.9452545454545453,
+              "Release": 0.01779090909090909,
+              "Project": 1.2142
+            }
+          }
+        },
+        "Rows": {
+          "byCursor": {
+            "512": {
+              "p50Us": {
+                "sdk": 1.875,
+                "generated": 0.875,
+                "flat": 0.792,
+                "csharp": 0.71925
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.5903954802259888,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "1021": {
+              "p50Us": {
+                "sdk": 1.042,
+                "generated": 0.5,
+                "flat": 0.458,
+                "csharp": 0.416
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.6666666666666665,
+                "faster": 0,
+                "pairs": 36
+              }
+            },
+            "1024": {
+              "p50Us": {
+                "sdk": 0.083,
+                "generated": 0.083,
+                "flat": 0.083,
+                "csharp": 0.083
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 1.0,
+                "faster": 2,
+                "pairs": 36
+              }
+            },
+            "0": {
+              "p50Us": {
+                "sdk": 1.916,
+                "generated": 0.916,
+                "flat": 0.82275,
+                "csharp": 0.75
+              },
+              "sdkVsCsharp": {
+                "pairedRatio": 2.556,
+                "faster": 0,
+                "pairs": 36
+              }
+            }
+          },
+          "p50Us": {
+            "sdk": 1.583,
+            "generated": 0.7084999999999999,
+            "flat": 0.625,
+            "csharp": 0.583,
+            "sdkMinusGenerated": 0.8745,
+            "generatedMinusFlat": 0.08324999999999999,
+            "sdkMinusCsharp": 1.0,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.702812840250171,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 3.1875,
+            "generated": 1.9375,
+            "flat": 1.8744999999999998,
+            "csharp": 1.6875,
+            "sdkMinusGenerated": 1.2080000000000002,
+            "generatedMinusFlat": 0.12550000000000006,
+            "sdkMinusCsharp": 1.521,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.835352449583918,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        },
+        "Close": {
+          "p50Us": {
+            "sdk": 0.458,
+            "generated": 0.375,
+            "flat": 0.375,
+            "csharp": 0.334,
+            "sdkMinusGenerated": 0.08400000000000002,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.12449999999999997,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.3333333333333333,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 1.292,
+            "generated": 1.125,
+            "flat": 1.166,
+            "csharp": 1.0835,
+            "sdkMinusGenerated": 0.20900000000000007,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.2489999999999999,
+            "sdkVsCsharp": {
+              "pairedRatio": 1.2085,
+              "faster": 3,
+              "pairs": 36
+            }
+          }
+        },
+        "Release": {
+          "p50Us": {
+            "sdk": 0.25,
+            "generated": 0.084,
+            "flat": 0.084,
+            "csharp": 0.0,
+            "sdkMinusGenerated": 0.16599999999999998,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.25,
+            "sdkVsCsharp": null
+          },
+          "p99Us": {
+            "sdk": 0.667,
+            "generated": 0.2915,
+            "flat": 0.2915,
+            "csharp": 0.042,
+            "sdkMinusGenerated": 0.41600000000000004,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.625,
+            "sdkVsCsharp": null
+          }
+        },
+        "Project": {
+          "p50Us": {
+            "sdk": 0.584,
+            "generated": 0.125,
+            "flat": 0.125,
+            "csharp": 0.23975000000000002,
+            "sdkMinusGenerated": 0.45899999999999996,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.375,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.695655773420479,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 1.771,
+            "generated": 0.4585,
+            "flat": 0.4585,
+            "csharp": 0.75,
+            "sdkMinusGenerated": 1.2495,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 0.9795,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.4,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        },
+        "Total": {
+          "p50Us": {
+            "sdk": 2.75,
+            "generated": 1.25,
+            "flat": 1.167,
+            "csharp": 1.13525,
+            "sdkMinusGenerated": 1.5110000000000001,
+            "generatedMinusFlat": 0.08400000000000007,
+            "sdkMinusCsharp": 1.666,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.4452299343044843,
+              "faster": 0,
+              "pairs": 36
+            }
+          },
+          "p99Us": {
+            "sdk": 5.875,
+            "generated": 3.1875,
+            "flat": 3.2495000000000003,
+            "csharp": 3.0625,
+            "sdkMinusGenerated": 2.7915,
+            "generatedMinusFlat": 0.0,
+            "sdkMinusCsharp": 2.9585,
+            "sdkVsCsharp": {
+              "pairedRatio": 2.0184972096919056,
+              "faster": 0,
+              "pairs": 36
+            }
+          }
+        }
+      }
+    }
+  },
+  "combined": {
+    "tail": {
+      "sdk": {
+        "calls": 653,
+        "meanUs": {
+          "Rows": 7.334895865237366,
+          "Close": 2.578905053598775,
+          "Release": 1.416928024502297,
+          "Project": 4.807704441041348
+        }
+      },
+      "generated": {
+        "calls": 662,
+        "meanUs": {
+          "Rows": 7.07878247734139,
+          "Close": 2.278531722054381,
+          "Release": 0.48984743202416914,
+          "Project": 0.8528610271903324
+        }
+      },
+      "flat": {
+        "calls": 658,
+        "meanUs": {
+          "Rows": 5.071825227963526,
+          "Close": 2.1007872340425533,
+          "Release": 0.5550273556231003,
+          "Project": 0.9118586626139817
+        }
+      },
+      "csharp": {
+        "calls": 660,
+        "meanUs": {
+          "Rows": 3.8532212121212117,
+          "Close": 2.0734439393939392,
+          "Release": 0.038446969696969695,
+          "Project": 1.3686242424242423
+        }
+      }
+    },
+    "Rows": {
+      "byCursor": {
+        "512": {
+          "p50Us": {
+            "sdk": 1.917,
+            "generated": 0.875,
+            "flat": 0.791,
+            "csharp": 0.709
+          },
+          "sdkVsCsharp": {
+            "pairedRatio": 2.681208654147502,
+            "faster": 0,
+            "pairs": 108
+          }
+        },
+        "1021": {
+          "p50Us": {
+            "sdk": 1.083,
+            "generated": 0.5,
+            "flat": 0.417,
+            "csharp": 0.375
+          },
+          "sdkVsCsharp": {
+            "pairedRatio": 2.7786666666666666,
+            "faster": 0,
+            "pairs": 108
+          }
+        },
+        "1024": {
+          "p50Us": {
+            "sdk": 0.083,
+            "generated": 0.083,
+            "flat": 0.083,
+            "csharp": 0.083
+          },
+          "sdkVsCsharp": {
+            "pairedRatio": 1.0,
+            "faster": 11,
+            "pairs": 108
+          }
+        },
+        "0": {
+          "p50Us": {
+            "sdk": 1.95825,
+            "generated": 0.916,
+            "flat": 0.792,
+            "csharp": 0.75
+          },
+          "sdkVsCsharp": {
+            "pairedRatio": 2.697873549419768,
+            "faster": 0,
+            "pairs": 108
+          }
+        }
+      },
+      "p50Us": {
+        "sdk": 1.625,
+        "generated": 0.708,
+        "flat": 0.625,
+        "csharp": 0.583,
+        "sdkMinusGenerated": 0.917,
+        "generatedMinusFlat": 0.08399999999999996,
+        "sdkMinusCsharp": 1.042,
+        "sdkVsCsharp": {
+          "pairedRatio": 2.7873070325900517,
+          "faster": 0,
+          "pairs": 108
+        }
+      },
+      "p99Us": {
+        "sdk": 3.354,
+        "generated": 1.875,
+        "flat": 1.792,
+        "csharp": 1.6875,
+        "sdkMinusGenerated": 1.4169999999999998,
+        "generatedMinusFlat": 0.125,
+        "sdkMinusCsharp": 1.6455,
+        "sdkVsCsharp": {
+          "pairedRatio": 1.9625625000000002,
+          "faster": 0,
+          "pairs": 108
+        }
+      }
+    },
+    "Close": {
+      "p50Us": {
+        "sdk": 0.458,
+        "generated": 0.334,
+        "flat": 0.375,
+        "csharp": 0.334,
+        "sdkMinusGenerated": 0.125,
+        "generatedMinusFlat": -0.0010000000000000009,
+        "sdkMinusCsharp": 0.10400000000000001,
+        "sdkVsCsharp": {
+          "pairedRatio": 1.299760191846523,
+          "faster": 0,
+          "pairs": 108
+        }
+      },
+      "p99Us": {
+        "sdk": 1.3125,
+        "generated": 1.125,
+        "flat": 1.1455,
+        "csharp": 1.083,
+        "sdkMinusGenerated": 0.20799999999999996,
+        "generatedMinusFlat": 0.02100000000000002,
+        "sdkMinusCsharp": 0.2510000000000001,
+        "sdkVsCsharp": {
+          "pairedRatio": 1.23862462297779,
+          "faster": 5,
+          "pairs": 108
+        }
+      }
+    },
+    "Release": {
+      "p50Us": {
+        "sdk": 0.25,
+        "generated": 0.083,
+        "flat": 0.083,
+        "csharp": 0.0,
+        "sdkMinusGenerated": 0.16599999999999998,
+        "generatedMinusFlat": 0.0,
+        "sdkMinusCsharp": 0.25,
+        "sdkVsCsharp": null
+      },
+      "p99Us": {
+        "sdk": 0.667,
+        "generated": 0.25,
+        "flat": 0.292,
+        "csharp": 0.042,
+        "sdkMinusGenerated": 0.41700000000000004,
+        "generatedMinusFlat": -0.04150000000000001,
+        "sdkMinusCsharp": 0.625,
+        "sdkVsCsharp": null
+      }
+    },
+    "Project": {
+      "p50Us": {
+        "sdk": 0.625,
+        "generated": 0.125,
+        "flat": 0.125,
+        "csharp": 0.209,
+        "sdkMinusGenerated": 0.5,
+        "generatedMinusFlat": 0.0,
+        "sdkMinusCsharp": 0.41600000000000004,
+        "sdkVsCsharp": {
+          "pairedRatio": 2.793062200956938,
+          "faster": 0,
+          "pairs": 108
+        }
+      },
+      "p99Us": {
+        "sdk": 1.7705,
+        "generated": 0.5,
+        "flat": 0.5,
+        "csharp": 0.75,
+        "sdkMinusGenerated": 1.25,
+        "generatedMinusFlat": 0.0,
+        "sdkMinusCsharp": 1.0,
+        "sdkVsCsharp": {
+          "pairedRatio": 2.350869543868323,
+          "faster": 0,
+          "pairs": 108
+        }
+      }
+    },
+    "Total": {
+      "p50Us": {
+        "sdk": 2.792,
+        "generated": 1.25,
+        "flat": 1.1455,
+        "csharp": 1.125,
+        "sdkMinusGenerated": 1.584,
+        "generatedMinusFlat": 0.08400000000000007,
+        "sdkMinusCsharp": 1.708,
+        "sdkVsCsharp": {
+          "pairedRatio": 2.527078220676181,
+          "faster": 0,
+          "pairs": 108
+        }
+      },
+      "p99Us": {
+        "sdk": 6.459,
+        "generated": 3.25,
+        "flat": 3.1875,
+        "csharp": 3.0,
+        "sdkMinusGenerated": 3.1870000000000003,
+        "generatedMinusFlat": 0.0,
+        "sdkMinusCsharp": 3.521,
+        "sdkVsCsharp": {
+          "pairedRatio": 2.0980543290431495,
+          "faster": 0,
+          "pairs": 108
+        }
+      }
+    }
+  },
+  "statements": {
+    "sdk": "SELECT \"ordered_rows\".\"Header__Header__Id__2\" AS \"Id\", \"ordered_rows\".\"Header__Header__Number__2\" AS \"Number\", \"ordered_rows\".\"Header__Header__Tenant__2\" AS \"Tenant\" FROM (SELECT \"Header_input\".\"Header__Header__Id\" AS \"Header__Header__Id__2\", \"Header_input\".\"Header__Header__Tenant\" AS \"Header__Header__Tenant__2\", \"Header_input\".\"Header__Header__Number\" AS \"Header__Header__Number__2\" FROM (SELECT \"filtered_rows\".\"Header__Header__Id\" AS \"Header__Header__Id\", \"filtered_rows\".\"Header__Header__Number\" AS \"Header__Header__Number\", \"filtered_rows\".\"Header__Header__Tenant\" AS \"Header__Header__Tenant\" FROM (SELECT \"orders\".\"id\" AS \"Header__Header__Id\", \"orders\".\"number\" AS \"Header__Header__Number\", \"orders\".\"tenant\" AS \"Header__Header__Tenant\" FROM \"public\".\"orders\" AS \"orders\") AS \"filtered_rows\" WHERE (((\"filtered_rows\".\"Header__Header__Tenant\" COLLATE \"C\") = ($1 COLLATE \"C\")) AND (\"filtered_rows\".\"Header__Header__Number\" > $2))) AS \"Header_input\") AS \"ordered_rows\" ORDER BY \"ordered_rows\".\"Header__Header__Number__2\" ASC NULLS LAST LIMIT 8 OFFSET 0",
+    "generated": "SELECT \"ordered_rows\".\"Header__Header__Id__2\" AS \"Id\", \"ordered_rows\".\"Header__Header__Number__2\" AS \"Number\", \"ordered_rows\".\"Header__Header__Tenant__2\" AS \"Tenant\" FROM (SELECT \"Header_input\".\"Header__Header__Id\" AS \"Header__Header__Id__2\", \"Header_input\".\"Header__Header__Tenant\" AS \"Header__Header__Tenant__2\", \"Header_input\".\"Header__Header__Number\" AS \"Header__Header__Number__2\" FROM (SELECT \"filtered_rows\".\"Header__Header__Id\" AS \"Header__Header__Id\", \"filtered_rows\".\"Header__Header__Number\" AS \"Header__Header__Number\", \"filtered_rows\".\"Header__Header__Tenant\" AS \"Header__Header__Tenant\" FROM (SELECT \"orders\".\"id\" AS \"Header__Header__Id\", \"orders\".\"number\" AS \"Header__Header__Number\", \"orders\".\"tenant\" AS \"Header__Header__Tenant\" FROM \"public\".\"orders\" AS \"orders\") AS \"filtered_rows\" WHERE (((\"filtered_rows\".\"Header__Header__Tenant\" COLLATE \"C\") = ($1 COLLATE \"C\")) AND (\"filtered_rows\".\"Header__Header__Number\" > $2))) AS \"Header_input\") AS \"ordered_rows\" ORDER BY \"ordered_rows\".\"Header__Header__Number__2\" ASC NULLS LAST LIMIT 8 OFFSET 0",
+    "flat": "SELECT id,number,tenant FROM public.orders\nWHERE tenant COLLATE \"C\" = $1 COLLATE \"C\" AND number > $2\nORDER BY number ASC NULLS LAST LIMIT 8 OFFSET 0",
+    "csharp": "SELECT id,tenant,number FROM orders WHERE tenant='local' AND number>$1 ORDER BY number LIMIT 8"
+  }
+}
