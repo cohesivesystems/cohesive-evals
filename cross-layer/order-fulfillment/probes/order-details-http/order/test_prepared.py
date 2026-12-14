@@ -13,6 +13,7 @@ from cohesive_evals.order_details import (
     bursts,
     dispatch,
     load,
+    matrix,
     profiles,
     scheduler,
     tails,
@@ -533,6 +534,59 @@ class ArchivedComparison(unittest.TestCase):
             },
             load.operation_types(rows, 2),
         )
+
+    def test_pooling_evidence(self):
+        """Verify the same SDK on two connection lifetimes and preserve the counter failure."""
+        root = HERE.parent / "pooling"
+        PROFILES.pooling(root)
+        study = concurrent_studies(Comparison.POOLING)["pooling"]
+        self.assertEqual(("leased",), study.load.sessions)
+        with self.assertRaisesRegex(ValueError, "pooled"):
+            replace(study, pooled=("unknown",))
+        result = read_json(root / "native/summary.json")["32"]
+        self.assertEqual(
+            [{"trial": "second", "batch": 36, "label": "pooled"}],
+            result["invalidAllocationCounters"],
+        )
+        self.assertNotIn("bytesPerRequest", result["pooledVsConventional"])
+
+    def test_native_matrix(self):
+        """Recompute every normalized cost and reject missing or swapped measurements."""
+        root = HERE.parent / "matrix-results"
+        matrix.replay(root, HERE.parent / "matrix")
+        trial = load.read_trials(root)["first"]
+        row = trial["observations"][0]
+        for key, value in (("reader", "csharp"), ("ticks", [1]), ("allocated", 0)):
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(ValueError, "native operation"),
+            ):
+                list(
+                    matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
+                )
+
+    def test_relative_regressions(self):
+        """Only repeated relative slowdowns trip the gate, including lower throughput."""
+        from copy import deepcopy
+
+        native = read_json(HERE.parent / "matrix-results/summary.json")
+        changed = deepcopy(native)
+        for metric in ("bytes", "p50Us", "p99Us"):
+            item = changed["cases"]["transaction"][metric]
+            item["trials"] = [item["pairedRatio"] * factor for factor in (1, 2, 2)]
+            matrix.regression_checks(native, changed)
+            item["trials"][0] *= 2
+            with self.assertRaisesRegex(SystemExit, f"transaction {metric}"):
+                matrix.regression_checks(native, changed)
+            item["trials"] = [item["pairedRatio"]] * 3
+
+        http = read_json(HERE.parent / "pooling/native/summary.json")
+        changed = deepcopy(http)
+        changed["32"]["leasedVsConventional"]["requestsPerSecond"]["trials"] = [0.5] * 3
+        with self.assertRaisesRegex(
+            SystemExit, "leasedVsConventional requestsPerSecond"
+        ):
+            matrix.regression_checks(http, changed, http=True)
 
     def test_principal_allocation_evidence(self):
         """Reject control drift or identical SDK builds before comparing allocations."""

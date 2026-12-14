@@ -255,6 +255,7 @@ class Comparison(Enum):
     SCOPE = "scope"
     PRINCIPAL = "principal"
     STALLS = "stalls"
+    POOLING = "pooling"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -270,6 +271,7 @@ class ConcurrentStudy:
     intervention: Intervention | None = None
     trace_allocations: bool = False
     extra_connections: int = 0
+    pooled: tuple[str, ...] = ()
     extra_pairs: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
@@ -277,6 +279,8 @@ class ConcurrentStudy:
         readers = set(self.labels)
         if len(readers) != len(self.labels) or self.candidate not in readers:
             raise ValueError("Invalid concurrent readers or candidate")
+        if not set(self.pooled).issubset(readers - {"conventional"}):
+            raise ValueError("Invalid pooled SDK reader")
         if self.workload.sessions or any(
             a == b or a not in readers or b not in readers for a, b in self.extra_pairs
         ):
@@ -284,10 +288,14 @@ class ConcurrentStudy:
 
     @property
     def load(self):
-        """Track session calls on every SDK reader, independent of control position."""
+        """Count only readers that open explicit sessions."""
         return replace(
             self.workload,
-            sessions=tuple(label for label in self.labels if label != "conventional"),
+            sessions=tuple(
+                label
+                for label in self.labels
+                if label != "conventional" and label not in self.pooled
+            ),
         )
 
     @property
@@ -611,6 +619,14 @@ REGISTRY = {
         baseline=FIXED_IDENTITY,
         concurrent=(
             *allocation_studies(Comparison.REBIND, "rebound"),
+            ConcurrentStudy(
+                name="pooling",
+                comparison=Comparison.POOLING,
+                labels=("conventional", "pooled", "leased"),
+                pooled=("pooled",),
+                candidate="leased",
+                extra_pairs=(("pooled", "conventional"),),
+            ),
             ConcurrentStudy(
                 name="ingress",
                 comparison=Comparison.STALLS,

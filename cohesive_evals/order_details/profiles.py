@@ -448,6 +448,40 @@ class Profiles:
             work, hosts, Comparison.PRINCIPAL, work if prepared else None
         )
 
+    def pooling(self, work, prepared=None):
+        """Compare ordinary pooling and parallel sessions with identical SDK binaries."""
+        study = concurrent_studies(Comparison.POOLING)["pooling"]
+        if prepared:
+            shutil.copy2(prepared / "inputs.json", work / "inputs.json")
+        baseline = self.principal_hosts(work)
+        hosts = {
+            label: baseline["conventional" if label == "conventional" else "flow"]
+            for label in study.labels
+        }
+        folder = work / "native"
+        if prepared:
+            for script in ("native.mjs", "layout.mjs", "fixture.mjs"):
+                shutil.copy2(prepared / script, work / script)
+            for label in hosts:
+                source = "conventional" if label == "conventional" else "flow"
+                shutil.copytree(
+                    prepared / "conditions" / source / BIN,
+                    work / "conditions" / label / BIN,
+                )
+            self.collect(work, work, hosts, study, {"direct": folder})
+            dump(
+                work / "client.json",
+                {"sha256": sha(work / "Client/bin/Release/net10.0/Client.dll")},
+            )
+        check_reports(
+            folder,
+            hosts,
+            study,
+            "direct",
+            {read_json(work / "client.json")["sha256"]},
+            collecting=bool(prepared),
+        )
+
     def monitored_hosts(self, work, prepared=None):
         """Build or verify the same heartbeat services for either client placement."""
         study = concurrent_studies(Comparison.STALLS)["ingress"]

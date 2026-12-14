@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -27,29 +28,60 @@ def main():
         "stalls": Profiles.stalls,
         "placement": Profiles.placement,
         "paced": Profiles.paced,
+        "pooling": Profiles.pooling,
     }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, SDK checkout for matrix, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
     parser.add_argument(
         "--study",
-        choices=("traces", "concurrent", *profiles),
+        choices=("traces", "concurrent", "matrix", *profiles),
     )
     parser.add_argument(
         "--sdk",
         type=Path,
         help="SDK checkout for a fresh context, scope or principal run",
     )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Verified matrix or pooling archive for performance checks",
+    )
     args = parser.parse_args()
     root = args.root.resolve()
+    if args.baseline and args.study not in ("matrix", "pooling"):
+        parser.error("--baseline requires --study matrix or pooling")
+    if args.study == "matrix":
+        source = HERE / "matrix"
+        if args.work:
+            if args.sdk or args.work.resolve().is_relative_to(HERE.parents[3]):
+                parser.error(
+                    "Use the SDK checkout as root and an external --work directory"
+                )
+            work = args.work.resolve()
+            work.mkdir()
+            root = matrix.collect(source, root, work)
+        elif args.sdk:
+            parser.error("Replay needs only the matrix archive")
+        result = matrix.replay(root, source)
+        if args.baseline:
+            matrix.regression_checks(matrix.replay(args.baseline, source), result)
+        print("Verified matrix study")
+        return
     if args.study in profiles:
-        uses_prepared = args.study in ("stalls", "rebind", "placement", "paced")
+        uses_prepared = args.study in (
+            "stalls",
+            "rebind",
+            "placement",
+            "paced",
+            "pooling",
+        )
         if uses_prepared and args.sdk:
             parser.error("Use the prepared workspace without --sdk")
         if not uses_prepared and bool(args.work) != bool(args.sdk):
@@ -69,6 +101,13 @@ def main():
             compare(runner, work, root)
         else:
             compare(runner, root)
+        if args.baseline:
+            runner.pooling(args.baseline)
+            matrix.regression_checks(
+                read_json(args.baseline / "native/summary.json"),
+                read_json((work if args.work else root) / "native/summary.json"),
+                http=True,
+            )
         print(f"Verified {args.study} study")
         return
     if args.sdk:
