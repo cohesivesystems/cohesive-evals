@@ -997,6 +997,103 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_cost_evidence(self):
+        """Check the unchanged decoder SQL and isolate the final query change."""
+        root = HERE.parent / "page-cost"
+        source = HERE.parent / "matrix"
+        prior = HERE.parent / "pool-read/native"
+        original = pagination.summarize_page_cost(root / "before", source, prior)
+        self.assertEqual(original, read_json(root / "before/summary.json"))
+        for folder, replay in (
+            (root / "decoder", pagination.summarize_decode_cross),
+            (root / "terminal", pagination.summarize_page_cross),
+            (root, pagination.summarize_fold_cross),
+        ):
+            candidate = folder / "native"
+            profile = pagination.summarize_page_cost(
+                folder / "after", source, candidate
+            )
+            self.assertEqual(profile, read_json(folder / "after/summary.json"))
+            self.check_page_trials(folder / "sessions", source, candidate)
+            self.assertEqual(
+                replay(folder / "crossover", source, candidate),
+                read_json(folder / "crossover/summary.json"),
+            )
+            for label in ("csharp", "flat"):
+                self.assertEqual(
+                    original["statements"][label], profile["statements"][label]
+                )
+            if folder == root / "decoder":
+                self.assertEqual(original["statements"], profile["statements"])
+                continue
+            self.assertNotEqual(
+                original["statements"]["sdk"], profile["statements"]["sdk"]
+            )
+            for trial in profile["trials"].values():
+                for plan in trial["plans"]["generated"].values():
+                    operations = [node["operation"] for node in plan["nodes"]]
+                    self.assertEqual(operations[0], "Limit")
+                    self.assertEqual(
+                        "Subquery Scan" in operations, folder == root / "terminal"
+                    )
+                    self.assertFalse(plan["sort"])
+
+    def test_fold_confirmation_requires_independent_trials(self):
+        """A repeated capture or a different build cannot stand in for confirmation."""
+        names = pagination.probe_trials("fold-cross")
+        self.assertEqual(len(names), 6)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in names:
+                folder = root / name
+                folder.mkdir()
+                dump(
+                    folder / "inputs.json",
+                    {"client": "c", "adapter": "a", "trial": name},
+                )
+            self.assertEqual(tuple(pagination.repeated_probe(root, names)), names)
+            for mismatch in ({"trial": names[0]}, {"adapter": "changed"}):
+                dump(
+                    folder / "inputs.json",
+                    {"client": "c", "adapter": "a", "trial": name} | mismatch,
+                )
+                with self.assertRaisesRegex(ValueError, "independent trials"):
+                    pagination.repeated_probe(root, names)
+
+    def test_page_cost_rejects_invalid_comparisons(self):
+        """Reject substituted SQL, reordered arms and malformed call intervals."""
+        root = HERE.parent
+        data = pagination.read_probe(
+            root / "page-cost/before/first",
+            root / "matrix",
+            root / "pool-read/native",
+            "page-cost",
+        )
+        statements = data["statements"]
+        with self.assertRaisesRegex(ValueError, "statements"):
+            pagination.cost_batches(
+                data | {"statements": statements | {"generated": statements["flat"]}}
+            )
+        first = data["observations"][0]
+        sample, *rest = first["samples"]
+        for batch in (
+            first | {"label": "generated"},
+            first | {"samples": rest},
+            first | {"samples": [sample | {"Execute": 0}, *rest]},
+            first | {"samples": [sample | {"Finish": -1}, *rest]},
+            first | {"samples": [sample | {"Other": 1}, *rest]},
+        ):
+            with self.assertRaisesRegex(ValueError, "page cost batch"):
+                pagination.cost_batches(data | {"observations": [batch]})
+
+    def test_page_cost_tail_follows_whole_calls(self):
+        """The slowest finish alone need not be in the whole-page tail."""
+        slow = {"Setup": 1000, "Execute": 10000, "Finish": 1000}
+        fast = {"Setup": 1000, "Execute": 1000, "Finish": 5000}
+        result = pagination.slow_pages([[fast, slow]])
+        self.assertEqual(result["calls"], 1)
+        self.assertEqual(result["meanUs"], {"Setup": 1, "Execute": 10, "Finish": 1})
+
     def test_pool_read_evidence(self):
         """Replay phase, reset, native and crossover evidence against the exact SDK."""
         root = HERE.parent / "pool-read"

@@ -4,7 +4,7 @@ import gzip
 import json
 import re
 import shutil
-from statistics import median
+from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.build import export_sdk
@@ -31,7 +31,11 @@ PROBE_MODES = {
     "decoder": "decoder",
     "page-session": "session",
     "pool-read": "pool-read",
+    "page-cost": "page-cost",
     "pool-cross": "pool-cross",
+    "decode-cross": "decode-cross",
+    "page-cross": "page-cross",
+    "fold-cross": "fold-cross",
     "buffers": "buffers",
     "integers": "integers",
     "command": "command",
@@ -88,10 +92,26 @@ COMMAND_CONTROLS = {
 }
 
 
+MERGED = "e2febcd5ad0fa59f95d051dded024c2232255d0f"
+POOLED = "6691cf695cf2dac666708d56cc7e773753c90697"
+# Repeat the final comparison in three more independent client/database pairs.
+CONFIRMATION = ("fourth", "fifth", "sixth")
 CROSSOVER_CONTROLS = {
+    "fold-cross": {
+        "pooled": POOLED,
+        "terminal": "14984d9d6c4ebc40487fbf8b565749ed23e87e19",
+    },
+    "page-cross": {
+        "pooled": POOLED,
+        "decoder": "dd59f5259f1fa564433e51cb29ddb581f3844271",
+    },
+    "decode-cross": {
+        "merged": MERGED,
+        "pooled": POOLED,
+    },
     "pool-cross": {
         "inline": "94685fae69e5cbacb9cf94d46ea70996927483bd",
-        "merged": "e2febcd5ad0fa59f95d051dded024c2232255d0f",
+        "merged": MERGED,
     },
     "command-cross": COMMAND_CONTROLS,
     "row-cross": {
@@ -103,6 +123,41 @@ CROSSOVER_CONTROLS = {
         "inline": "94685fae69e5cbacb9cf94d46ea70996927483bd",
     },
 }
+
+
+def collect_page_cost(source, sdk, work, baseline):
+    """Time generated and flat statements using the same provider replay."""
+    return collect_probe(source, sdk, work, baseline, "page-cost")
+
+
+def collect_fold_cross(source, sdk, work, baseline):
+    """Compare the two projection folds with command reuse and hand-written C#."""
+    return collect_probe(source, sdk, work, baseline, "fold-cross")
+
+
+def summarize_fold_cross(folder, source, baseline):
+    """Report the two independent series and pool their within-round comparisons."""
+    return repeated_crossover(folder, source, baseline, "fold-cross")
+
+
+def collect_page_cross(source, sdk, work, baseline):
+    """Rotate the original, decoder-only and folded page readers against C#."""
+    return collect_probe(source, sdk, work, baseline, "page-cross")
+
+
+def summarize_page_cross(folder, source, baseline):
+    """Compare both changes and the combined effect under identical pooling."""
+    return repeated_crossover(folder, source, baseline, "page-cross")
+
+
+def collect_decode_cross(source, sdk, work, baseline):
+    """Interleave the decoder revision with the previous pooled readers."""
+    return collect_probe(source, sdk, work, baseline, "decode-cross")
+
+
+def summarize_decode_cross(folder, source, baseline):
+    """Verify the decoder crossover and compare pooled latency within each round."""
+    return repeated_crossover(folder, source, baseline, "decode-cross")
 
 
 def collect_pool_read(source, sdk, work, baseline):
@@ -195,6 +250,9 @@ def probe_patches(source, study, revision):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
+    if study == "page-cost":
+        patches["sdkPatch"] = folder / "sdk.patch"
+        patches["capturePatch"] = source.parent / "pagination/profile.patch"
     if study == "text-pair":
         patches["sdkPatch"] = source.parent / "text-read/optimized.patch"
         patches["textPatch"] = folder / "sdk.patch"
@@ -230,6 +288,11 @@ def probe_patches(source, study, revision):
     return patches
 
 
+def probe_trials(study):
+    """Use a second series for the noisy pooled tail comparison."""
+    return TRIALS + CONFIRMATION if study == "fold-cross" else TRIALS
+
+
 def collect_probe(source, sdk, work, baseline, study):
     """Run a diagnostic against the exact revision and environment of a verified matrix."""
     replay(baseline, source)
@@ -252,9 +315,10 @@ def collect_probe(source, sdk, work, baseline, study):
         "text-read",
         "text-pair",
         "pool-read",
+        "page-cost",
     ):
         result.mkdir()
-        for trial in TRIALS:
+        for trial in probe_trials(study):
             measure_probe(
                 source,
                 work / trial,
@@ -302,9 +366,9 @@ def measure_probe(source, work, result, client, revision, instrumentation, study
     )
 
 
-def plan_summary(plans):
+def plan_summary(plans, labels=("csharp", "first", "last"), *, include_shape=False):
     """Extract actual scan cardinalities and sorts from every prepared EXPLAIN."""
-    summary = {label: {} for label in ("csharp", "first", "last")}
+    summary = {label: {} for label in labels}
 
     def nodes(node):
         """Walk subqueries so projection wrappers do not change plan attribution."""
@@ -338,6 +402,11 @@ def plan_summary(plans):
             "filtered": scan.get("Rows Removed by Filter", 0),
             "sort": any("Sort" in node["Node Type"] for node in tree),
         }
+        if include_shape:
+            summary[label][str(cursor)]["nodes"] = [
+                {"operation": node["Node Type"], "width": node["Plan Width"]}
+                for node in tree
+            ]
     if any(len(group) != len(CURSORS) for group in summary.values()):
         raise ValueError("Incomplete page plans")
     return summary
@@ -404,17 +473,17 @@ def summarize_row_cross(folder, source, baseline):
     return repeated_crossover(folder, source, baseline, "row-cross")
 
 
-def repeated_probe(folder):
-    """Require identical builds and three independent captures before combining rounds."""
+def repeated_probe(folder, names=TRIALS):
+    """Require identical builds and independent captures before combining rounds."""
     binaries = []
     captures = set()
-    for trial in TRIALS:
+    for trial in names:
         inputs = read_json(folder / trial / "inputs.json")
         binaries.append((inputs["client"], inputs["adapter"], inputs.get("builds")))
         captures.add(inputs["trial"])
-    if len(captures) != len(TRIALS) or any(pair != binaries[0] for pair in binaries):
+    if len(captures) != len(names) or any(pair != binaries[0] for pair in binaries):
         raise ValueError("Expected independent trials with identical probe binaries")
-    return {trial: folder / trial for trial in TRIALS}
+    return {trial: folder / trial for trial in names}
 
 
 def repeated_crossover(folder, source, baseline, study):
@@ -422,19 +491,28 @@ def repeated_crossover(folder, source, baseline, study):
     controls = CROSSOVER_CONTROLS[study]
     trials = {
         name: crossover_batches(path, source, baseline, study, controls)
-        for name, path in repeated_probe(folder).items()
+        for name, path in repeated_probe(folder, probe_trials(study)).items()
     }
-    combined = {
-        label: [batch for groups in trials.values() for batch in groups[label]]
-        for label in (*controls, "direct", "csharp")
-    }
-    return {
+
+    def aggregate(names):
+        """Keep raw rounds equally weighted across selected processes."""
+        combined = {
+            label: [batch for name in names for batch in trials[name][label]]
+            for label in (*controls, "direct", "csharp")
+        }
+        return compare_crossover(combined, controls)
+
+    result = {
         "trials": {
             trial: compare_crossover(groups, controls)
             for trial, groups in trials.items()
         },
-        "combined": compare_crossover(combined, controls),
+        "combined": aggregate(trials),
     }
+    if study == "fold-cross":
+        result["initial"] = aggregate(TRIALS)
+        result["repeat"] = aggregate(CONFIRMATION)
+    return result
 
 
 def summarize_crossover(folder, source, baseline):
@@ -507,6 +585,114 @@ def compare_crossover(batches, controls):
         }
         results[key]["csharp"] = {"median": median(samples["csharp"])}
     return results
+
+
+COST_ARMS = ("sdk", "generated", "flat", "csharp")
+COST_PHASES = ("Setup", "Execute", "Finish")
+
+
+def cost_batches(data):
+    """Require identical SQL for the generated replay and every call in the rotation."""
+    statements = data["statements"]
+    if (
+        data["frequency"] != 1_000_000_000
+        or set(statements) != set(COST_ARMS)
+        or any(not isinstance(sql, str) or not sql for sql in statements.values())
+        or statements["sdk"] != statements["generated"]
+        or len(set(statements.values())) != 3
+    ):
+        raise ValueError("Unexpected page replay statements or clock")
+    groups = {label: [] for label in COST_ARMS}
+    order = ((r, label) for r in range(3 * ROUNDS) for label in COST_ARMS)
+    for (r, label), batch in zip(order, data["observations"], strict=True):
+        samples = batch["samples"]
+        if (
+            type(batch["round"]) is not int
+            or batch["round"] != r
+            or batch["label"] != label
+            or len(samples) != COUNT * len(CURSORS)
+            or any(
+                sample.keys() != set(COST_PHASES)
+                or any(type(t) is not int or t < 0 for t in sample.values())
+                or not sample["Execute"]
+                for sample in samples
+            )
+        ):
+            raise ValueError("Invalid page cost batch")
+        groups[label].append(samples)
+    return groups
+
+
+def slow_pages(batches):
+    """Select the same calls for every stage from each round's whole-page tail."""
+    tail = []
+    for batch in batches:
+        cutoff = percentile([sum(sample.values()) for sample in batch])
+        tail.extend(sample for sample in batch if sum(sample.values()) >= cutoff)
+    return {
+        "calls": len(tail),
+        "meanUs": {
+            name: mean(sample[name] for sample in tail) / 1000 for name in COST_PHASES
+        },
+    }
+
+
+def cost_report(groups):
+    """Compute whole-call and stage distributions separately, pairing within rounds."""
+
+    def delta(left, right):
+        """Compare signed microsecond differences within matched rounds."""
+        return median(x - y for x, y in zip(left, right, strict=True))
+
+    report = {}
+    report["tail"] = {arm: slow_pages(batches) for arm, batches in groups.items()}
+    for phase in (*COST_PHASES, "Total"):
+        # Add intervals for an individual call before taking its percentile.
+        durations = {
+            arm: [
+                [sum(s.values()) if phase == "Total" else s[phase] for s in batch]
+                for batch in batches
+            ]
+            for arm, batches in groups.items()
+        }
+        report[phase] = {}
+        for metric, stat in (("p50Us", median), ("p99Us", percentile)):
+            values = {
+                arm: [stat(batch) / 1000 for batch in batches]
+                for arm, batches in durations.items()
+            }
+            if any(v <= 0 for v in values["csharp"]):
+                raise ValueError("Missing positive C# phase baseline")
+            report[phase][metric] = {
+                **{arm: median(v) for arm, v in values.items()},
+                "sdkMinusGenerated": delta(values["sdk"], values["generated"]),
+                "generatedMinusFlat": delta(values["generated"], values["flat"]),
+                "sdkMinusCsharp": delta(values["sdk"], values["csharp"]),
+                "sdkVsCsharp": compare(values["sdk"], values["csharp"]),
+            }
+    return report
+
+
+def summarize_page_cost(folder, source, baseline):
+    """Verify the three probes and their prepared execution plans before aggregation."""
+    groups = {label: [] for label in COST_ARMS}
+    trials = {}
+    statements = None
+    for name, path in repeated_probe(folder).items():
+        data = read_probe(path, source, baseline, "page-cost")
+        batches = cost_batches(data)
+        if statements is not None and data["statements"] != statements:
+            raise ValueError("Page SQL changed across trials")
+        statements = data["statements"]
+        trials[name] = {
+            "plans": plan_summary(
+                data["plans"], ("csharp", "generated", "flat"), include_shape=True
+            ),
+            "cost": cost_report(batches),
+        }
+        for arm, rows in batches.items():
+            groups[arm].extend(rows)
+    return {"trials": trials, "combined": cost_report(groups), "statements": statements}
 
 
 def summarize_decoder(folder, source, baseline):

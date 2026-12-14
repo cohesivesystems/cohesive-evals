@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Pooled page tail latency
+
+[Bounded decoding and ordered page projections](page-cost/README.md) at SDK `26569643` brought pooled p99 within 3.1% of C# across 216 interleaved rounds. P99 fell 1.46% against `6691cf69`, with the improvement concentrated in the repeat. Allocation stayed at 1,763 B/page with normal connection resets.
+
 ## Pooled page reads
 
 [Reusing one idle command](pool-read/README.md) at SDK `6691cf69` reduced pooled allocation 38.4% to 1,763 B/page. Interleaving SDKs on the same pool improved p99 by 2.7%, leaving a 4.3% gap to C#. Reset traffic added latency for both readers. Separate-process p99 comparisons varied.
