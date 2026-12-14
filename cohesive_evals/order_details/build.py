@@ -15,8 +15,10 @@ from cohesive_evals.order_details.experiments import (
     LEASED,
     QUEUED,
     REGISTRY,
+    REQUEST_SCOPE,
 )
 from cohesive_evals.order_details.fixture import (
+    APP,
     BACKGROUND_ORDERS,
     BIN,
     CHUNK_COUNT,
@@ -199,7 +201,7 @@ class Builder:
         )
         (work / "ReadGuard.cs").write_text(source)
 
-    def build_service(self, work, name, label, sdk):
+    def build_service(self, work, name, label, sdk, *, extra_patches=()):
         """Verify the frozen fixture before patching and compiling its selected reader."""
         kind = "conventional" if label == "conventional" else "cohesive"
         folder = work / "conditions" / label
@@ -213,7 +215,7 @@ class Builder:
                 if sha(folder / "packages" / item["file"]) != item["sha256"]:
                     raise ValueError(f"Package mismatch {item['file']}")
         build = REGISTRY[name].build
-        for patch in build.service_patches(label):
+        for patch in (*build.service_patches(label), *extra_patches):
             run("git", "apply", self.app / patch, cwd=folder)
         lookup = build.lookup
         if lookup:
@@ -238,6 +240,35 @@ class Builder:
         else:
             run("dotnet", "restore", "--locked-mode", "-p:NuGetAudit=false", cwd=folder)
             run("dotnet", "build", "--no-restore", *BUILD, cwd=folder)
+
+    def scope_services(self, work, prepared, sdk, patch):
+        """Install just the opted-in entry point and ASP.NET adapter over the verified lease."""
+        source = work / "sdk"
+        export_sdk(sdk, REQUEST_SCOPE, source)
+        self.build_service(work, "rebind", "scoped", source, extra_patches=(patch,))
+        for name in ("native.mjs", "layout.mjs", "fixture.mjs"):
+            shutil.copy2(prepared / name, work / name)
+        conditions = work / "conditions"
+        for label in ("conventional", "rebound"):
+            shutil.copytree(
+                prepared / "conditions" / label / BIN, conditions / label / BIN
+            )
+        # The same service runs both treatments. The registration patch changes
+        # startup only. Preserve the original provider and application dependencies.
+        selected = conditions / "scoped" / BIN
+        control = conditions / "rebound" / BIN
+        changes = {name: sha(selected / name) for name in (ASP_NET, APP)}
+        for file in control.glob("*.dll"):
+            if file.name not in changes:
+                shutil.copy2(file, selected / file.name)
+        for name in (
+            PROJECT.with_suffix(".runtimeconfig.json").name,
+            PROJECT.with_suffix(".deps.json").name,
+        ):
+            if sha(control / name) != sha(selected / name):
+                raise ValueError(f"Changed request host runtime inputs: {name}")
+        shutil.copytree(selected, conditions / "accessor" / BIN)
+        return changes
 
     def adapters(self, work, sdk, spec, *, instrument=None):
         """Swap only the PostgreSQL DLL. Diagnostic hosts can instrument the exported control too."""

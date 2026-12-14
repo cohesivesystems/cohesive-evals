@@ -21,6 +21,8 @@ from cohesive_evals.order_details.experiments import (
     CONTEXT_BUILDS,
     LEASED,
     QUEUED,
+    REBOUND,
+    REQUEST_SCOPE,
     Comparison,
     Timing,
     concurrent_studies,
@@ -359,6 +361,36 @@ class Profiles:
         elif read_json(work / "inputs.json") != sources:
             raise ValueError("Changed allocation sources")
         self.allocation_pair(work, hosts, Comparison.REBIND, prepared)
+
+    def scope(self, work, prepared=None):
+        """Isolate ambient HTTP access with a matched add-back on the scoped host."""
+        serial = (
+            prepared / "results" if prepared else self.app / "allocation/rebind/serial"
+        )
+        hosts = expected_hosts(serial, "rebind")
+        patch = "allocation/scope/registration.patch"
+        inputs = {
+            "baseline": REBOUND,
+            "revision": REQUEST_SCOPE,
+            "sources": {**self.allocation_sources(), patch: sha(self.app / patch)},
+        }
+        path = work / "inputs.json"
+        if prepared:
+            files = self.builder.scope_services(work, prepared, self.sdk, patch)
+            dump(path, {**inputs, "changed": files})
+        manifest = read_json(path)
+        changes = manifest["changed"]
+        original = hosts["rebound"]
+        if (
+            manifest != {**inputs, "changed": changes}
+            or set(changes) != {ASP_NET, APP}
+            or any(original["binaries"][k] == v for k, v in changes.items())
+        ):
+            raise ValueError("Unexpected request scope build")
+        updated = {**original, "binaries": {**original["binaries"], **changes}}
+        del hosts["leased"]
+        hosts.update(accessor=updated, scoped=updated)
+        self.allocation_pair(work, hosts, Comparison.SCOPE, work if prepared else None)
 
     def allocation_pair(self, work, hosts, comparison, prepared):
         """Hold client and service binaries fixed across separate native and traced runs."""

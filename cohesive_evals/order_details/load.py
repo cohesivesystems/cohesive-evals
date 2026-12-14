@@ -11,7 +11,7 @@ from math import ceil
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import BUILD, LEVELS, Load
+from cohesive_evals.order_details.experiments import BUILD, LEVELS, Comparison, Load
 from cohesive_evals.order_details.fixture import COUNTS, fixture
 from cohesive_evals.order_details.placement import HOST
 from cohesive_evals.order_details.prepared import report
@@ -230,6 +230,68 @@ def sampled_types(rows, count):
     return {key: weight / count for key, weight in weights.items()}
 
 
+HTTP_CONTEXT_TYPES = frozenset(
+    {
+        "Microsoft.AspNetCore.Http.DefaultHttpContext",
+        "Microsoft.AspNetCore.Http.DefaultHttpRequest",
+        "Microsoft.AspNetCore.Http.DefaultHttpResponse",
+    }
+)
+
+
+def request_allocations(rows, count):
+    """Split request setup ticks by exact type or nearest frame, counting each tick once."""
+    weights = dict.fromkeys(
+        (
+            "httpObjects",
+            "httpAccessor",
+            "operation",
+            "scopedBinding",
+            "principal",
+            "ambientPush",
+            "requestServices",
+            "middleware",
+        ),
+        0,
+    )
+    for row in rows:
+        site = row["site"]
+        if row["type"] in HTTP_CONTEXT_TYPES:
+            group = "httpObjects"
+        elif row["type"] == "Cohesive.Prelude.OperationContext":
+            group = "operation"
+        elif site.startswith(
+            "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions"
+        ) and row["type"] in (
+            "RequestBinding",
+            "Entry[Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceCacheKey,System.Object][]",
+        ):
+            group = "scopedBinding"
+        elif site.startswith(
+            "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext("
+        ):
+            group = "httpAccessor"
+        elif site.startswith("Microsoft.AspNetCore.Http.DefaultHttpContext.get_User("):
+            group = "principal"
+        elif site.startswith("Cohesive.Prelude.AmbientOperationContextAccessor.Push("):
+            group = "ambientPush"
+        elif site.startswith(
+            (
+                "Microsoft.AspNetCore.Http.Features.RequestServicesFeature.",
+                "Microsoft.AspNetCore.Builder.UseMiddlewareExtensions+",
+            )
+        ):
+            group = "requestServices"
+        elif site.startswith(
+            "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions"
+        ):
+            group = "middleware"
+        else:
+            continue
+        weights[group] += row["weight"]
+    return {group: total / count for group, total in weights.items()}
+
+
 def allocation_groups(folder, trials, study):
     """Compare process totals with sampled stacks from one marked batch per service."""
     result = {}
@@ -278,6 +340,8 @@ def allocation_groups(folder, trials, study):
                 "sampledByType": sampled_types(rows, count),
                 "sampledBySite": {k: v / count for k, v in by_group.items()},
             }
+            if study.comparison is Comparison.SCOPE:
+                result[trial][label]["requestSetup"] = request_allocations(rows, count)
     return result
 
 

@@ -23,31 +23,35 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive or prepared workspace (--queued for context, --rebind for rebind, --allocation otherwise)",
+        help="Archive or prepared workspace (--queued for context, --rebind for rebind or scope, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
     parser.add_argument(
-        "--study", choices=("traces", "concurrent", "context", "rebind")
+        "--study", choices=("traces", "concurrent", "context", "rebind", "scope")
     )
     parser.add_argument(
-        "--sdk", type=Path, help="SDK checkout for a fresh --study context run"
+        "--sdk", type=Path, help="SDK checkout for a fresh context or scope run"
     )
     args = parser.parse_args()
     root = args.root.resolve()
-    if args.study in ("context", "rebind"):
+    if args.study in ("context", "rebind", "scope"):
         if args.study == "rebind" and args.sdk:
             parser.error("Use the prepared --rebind workspace without --sdk")
-        if args.study == "context" and bool(args.work) != bool(args.sdk):
+        if args.study != "rebind" and bool(args.work) != bool(args.sdk):
             parser.error(
-                "Collect context with both --work and --sdk, or omit both to replay"
+                f"Collect {args.study} with both --work and --sdk, or omit both to replay"
             )
         profiles = Profiles(
             Builder(HERE, HERE.parents[1] / "conditions"),
             args.sdk.resolve() if args.sdk else None,
         )
-        compare = profiles.context if args.study == "context" else profiles.rebind
+        compare = {
+            "context": profiles.context,
+            "rebind": profiles.rebind,
+            "scope": profiles.scope,
+        }[args.study]
         if args.work:
             work = args.work.resolve()
             if work.is_relative_to(HERE.parents[3]):
@@ -59,7 +63,7 @@ def main():
         print(f"Verified {args.study} allocations")
         return
     if args.sdk:
-        parser.error("--sdk requires --study context")
+        parser.error("--sdk requires --study context or scope")
     if bool(args.work) != bool(args.study):
         parser.error("Use --work with --study for fresh collections")
     if args.work:

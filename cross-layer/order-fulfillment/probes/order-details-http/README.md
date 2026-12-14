@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Request-scoped operation context at 32 clients
+
+**Direct request-scope binding cut allocations 3.2%** against the previous leased reader, winning 34 of 36 paired rounds. The allocation gap to C# narrowed from 9.9% to 6.5% in this run. Throughput rose 3.9%. Paired p99 was essentially flat (+0.4%, 18 of 36 wins). See the [registration control and allocation profiles](allocation/scope/README.md).
+
 ## Reusing commands at 32 clients
 
 Reusing the command cut allocated bytes per request by **11.1%** in the paired comparison and used fewer bytes in 36 of 36 rounds. The allocation gap to C# fell from **24.9% to 11.2%** in this rerun. Paired throughput was 2.2% lower (16/36 wins) and p99 was 6.3% lower (23/36 wins) against fresh commands. See the [native comparison, allocation profiles and controls](allocation/rebind/README.md).

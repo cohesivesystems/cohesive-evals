@@ -2,6 +2,8 @@
 
 Reusing the command cut allocated bytes per request by **11.1%** in the paired comparison and used fewer bytes in 36 of 36 rounds. The allocation gap to C# fell from **24.9% to 11.2%** in this rerun.
 
+The [follow-up comparison](../scope/README.md) separates the cost of ambient HTTP access from creating and binding the operation context.
+
 ## Where the bytes went
 
 The [prior comparison](../context/README.md) measured a 25.2% allocation gap to conventional C# after fixed-identity setup was simplified. Three [new allocation captures of those binaries](../context/fixed/traces/allocations.json) showed that both readers allocated short-lived Npgsql objects. Each read created a command, its batch and two typed parameters on a connection already held exclusively for one prepared statement. The three profiles checked another 589,824 responses.

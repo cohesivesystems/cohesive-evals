@@ -442,6 +442,57 @@ class ArchivedComparison(unittest.TestCase):
                         original["before"]["types"], host["before"]["types"]
                     )
 
+    def test_request_allocation_groups(self):
+        """Do not attribute a wrapper or operation object to the frame that created it twice."""
+        rows = [
+            {
+                "type": "Microsoft.AspNetCore.Http.DefaultHttpRequest",
+                "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext()",
+                "weight": 10,
+            },
+            {
+                "type": "Cohesive.Prelude.OperationContext",
+                "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions.Create()",
+                "weight": 6,
+            },
+            {
+                "type": "HttpContextHolder",
+                "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext()",
+                "weight": 20,
+            },
+            {
+                "type": "Scope",
+                "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push()",
+                "weight": 4,
+            },
+            {"type": "Other.OperationContext", "site": "Other.Create()", "weight": 40},
+        ]
+        rows.append(
+            {
+                "type": "RequestBinding",
+                "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions.Invoke()",
+                "weight": 8,
+            }
+        )
+        traffic = load.request_allocations(rows, 2)
+        self.assertEqual(4, traffic["scopedBinding"])
+        self.assertEqual(5, traffic["httpObjects"])
+        self.assertEqual(10, traffic["httpAccessor"])
+        self.assertEqual(3, traffic["operation"])
+        self.assertEqual(2, traffic["ambientPush"])
+        self.assertEqual(24, sum(traffic.values()))
+
+    def test_scope_allocation_evidence(self):
+        """Replay actual 32-client controls and reject an unrelated assembly substitution."""
+        folder = HERE.parent / "allocation/scope"
+        PROFILES.scope(folder)
+        with TemporaryDirectory() as temp:
+            changed = read_json(folder / "inputs.json")
+            changed["changed"]["Npgsql.dll"] = "different"
+            dump(Path(temp) / "inputs.json", changed)
+            with self.assertRaisesRegex(ValueError, "scope build"):
+                PROFILES.scope(Path(temp))
+
     def test_rebound_allocation_evidence(self):
         """Replay native timings and tracing against the same verified SDK pair."""
         folder = HERE.parent / "allocation/rebind"

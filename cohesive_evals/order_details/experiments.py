@@ -23,6 +23,7 @@ TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
 FIXED_IDENTITY = "19d674595ae3987117adf1ffece4ca2a798706a7"
+REQUEST_SCOPE = "d8af7db6378d1f466500226b82cc7f814557af73"
 REBOUND = "d5321f3541d78002f1ee310830c09af0447666d9"
 QUEUED = "a4818ccf6653b967c600a9fcd5bf0a18ae036994"
 PARALLEL = "7319d23869a4feb7fe058b4ba6a6c6a76c3b6059"
@@ -244,6 +245,7 @@ class Comparison(Enum):
     DISPATCH = "dispatch"
     ALLOCATION = "allocation"
     REBIND = "rebind"
+    SCOPE = "scope"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -453,16 +455,19 @@ def same_lookup(
     )
 
 
-def allocation_studies(comparison, candidate):
+def allocation_studies(comparison, candidate, *, control="leased", additional=()):
     """Measure native counters separately from marked allocation stacks."""
-    labels = (*LEASED, candidate)
+    labels = ("conventional", control, *additional, candidate)
     return (
         ConcurrentStudy(
             name="native",
             comparison=comparison,
             labels=labels,
             candidate=candidate,
-            extra_pairs=(("leased", "conventional"),),
+            extra_pairs=(
+                (control, "conventional"),
+                *((label, control) for label in additional),
+            ),
         ),
         ConcurrentStudy(
             name="traces",
@@ -595,7 +600,12 @@ REGISTRY = {
         "rebound",
         ("leased", "rebound"),
         baseline=FIXED_IDENTITY,
-        concurrent=allocation_studies(Comparison.REBIND, "rebound"),
+        concurrent=(
+            *allocation_studies(Comparison.REBIND, "rebound"),
+            *allocation_studies(
+                Comparison.SCOPE, "scoped", control="rebound", additional=("accessor",)
+            ),
+        ),
     ),
     "queued": lease_comparison(
         QUEUED,
