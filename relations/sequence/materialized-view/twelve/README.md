@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [100,000-load SDK comparison](#publication-statistics-and-unchanged-dependency-arrays) eliminated unchanged dependency WAL and sped up the busiest facility rename. Replacement rebuilds took longer.
+
 The [reverse lookup and WAL diagnostics](#reverse-plans-and-unchanged-membership-wal) reproduce slow plans for both sparse and busy origins. Heap locks explain WAL on unchanged memberships.
 
 The [scale study](#scale-and-key-sharing) compares synthetic flat and skewed demand at 10,000 and 100,000 loads. The busiest origin at 100,000 loads affected 4,451 documents.
@@ -36,6 +38,54 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Publication statistics and unchanged dependency arrays
+
+**The 4,451-owner rename took 20.2% less time, and unchanged dependency upserts produced zero WAL in all 18 candidate renames.** The rebuild tradeoff matters. The two replacement rebuilds per distribution averaged 6.6–10.1% longer with the changes. The statistics statement accounts for only part of that difference.
+
+[SDK 7db37a74](https://github.com/cohesivesystems/cohesive/commit/7db37a747197dc4debd16597be0543b98386d29a) adds two changes to grouped storage relative to [2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789).
+
+- The operator runs `ANALYZE` on the shared dependency table after publication commits and releases the write gate. Backfill awaits the attempt with a two-second limit per lock acquisition or a shorter existing lock timeout. This does not cap the execution time of the analysis itself. Permissions or contention may prevent statistics refresh. Statistics apply to every view sharing the table.
+- Live changes and replay compare each incoming array with the existing row by generation and root. Identical arrays bypass the conflict path and its tuple locks. Missing rows and changed arrays still reach the upsert. The initial scan skips the extra read.
+
+### Results at 100,000 loads
+
+| Distribution | First rebuild, parent | First rebuild, candidate | Replacement mean, parent | Replacement mean, candidate |
+|---|---:|---:|---:|---:|
+| Flat | 23.10 s | 26.26 s | 23.19 s | 25.52 s |
+| Skewed | 22.74 s | 24.54 s | 23.17 s | 24.69 s |
+
+All six candidate publications had the current generation in the statistics snapshot. None of the six parent snapshots did. The median analysis statement took 161 ms, with five at 126–216 ms and one at 1,165 ms. The replacement means include that cost. The largest statement time was on the final skewed rebuild. The measurements do not isolate lock wait time.
+
+| Origin | Owners | Parent client ms | Candidate client ms | Parent reverse ms | Candidate reverse ms |
+|---|---:|---:|---:|---:|---:|
+| Flat, all three keys | 200 | 53.48 | 52.38 | 10.12 | 1.83 |
+| Skewed, least used | 100 | 30.93 | 23.16 | 6.14 | 0.68 |
+| Skewed, middle | 142 | 40.54 | 40.56 | 7.35 | 1.09 |
+| Skewed, busiest | 4,451 | 1,001.63 | 799.51 | 313.69 | 60.29 |
+
+Values are medians of nine flat changes or three per skewed key. Reverse time is the sum of PostgreSQL reverse queries per change, inside the client timer. The three busiest candidate changes took 801, 695 and 800 ms, compared with 1,002, 1,142 and 1,002 ms on the parent. Small changes showed mixed client latency despite lower reverse times.
+
+### Write-ahead logging
+
+Across the 18 renames per build, dependency upserts generated 81.44 MiB on the parent and zero bytes on the candidate. This is the statement-level WAL counter for unchanged arrays. The documents still changed. Document upserts generated 107.18 MiB on the parent and 108.28 MiB on the candidate. Checkpoint timing affects image volume, and these counters exclude other statements and transaction records.
+
+### Why the operator waits briefly
+
+The [first implementation](https://github.com/cohesivesystems/cohesive/commit/4a80306fa11b8546fab80d0a1e7fdcb8a9d7a47a) used `SKIP_LOCKED`. It passed [qualification](refresh-skip-qualification.json), but the [initial run](refresh-skip-scale.json) caught a missed refresh on the third flat publication. The statement returned in 0.07 ms and the new UUID was absent from the most-common-values statistics. Reverse lookup for three 200-owner keys took 43–53 ms each. A completed statement alone cannot verify the statistics are current. The first run overlapped other development builds and is retained for this diagnostic, outside the final comparison.
+
+### Verification and reproduction
+
+Both SDKs passed all eleven [qualification checks](refresh-qualification.json) and detected both seeded omissions. The [comparison runner](refresh_scale.py) used fresh local PostgreSQL and MongoDB servers for each SDK and distribution. It ran the parent first for flat and the candidate first for skew. Each process ran three rebuilds and nine verified renames using the [same inputs and 50-root pages](#scale-and-key-sharing). The [raw samples](refresh-scale.json) include statement counters, timings and an extra check of the published scope in PostgreSQL's most-common-values statistics outside the timer.
+
+These are two combined changes. The paired histories cannot isolate the latency contribution of each change. One process per arm and two replacement rebuilds per process limit timing precision. The workload uses one view with no competing writers. The cost of analyzing a larger shared table remains unmeasured.
+
+Use a trusted SDK checkout and fresh output paths from the materialized-view directory.
+
+```sh
+python3.13 twelve/compare.py /tmp/refresh-qualification "$sdk" 7db37a747197dc4debd16597be0543b98386d29a --baseline 2b6b6696488c655adba93a7ed1782a7b8065c789 --diagnose --grouped --grouped-baseline
+python3.13 twelve/refresh_scale.py /tmp/refresh-scale /tmp/refresh-qualification
+```
 
 ## Reverse plans and unchanged membership WAL
 
@@ -94,7 +144,7 @@ The SQL uses `ON CONFLICT DO UPDATE … WHERE stored.keys IS DISTINCT FROM exclu
 
 The busiest rename logged 54 bytes per lock on the immediate repeat. On the first rename after a checkpoint, images accounted for 99.1% of dependency WAL. Checkpoint timing explains why zero changed memberships can produce very different amounts of WAL.
 
-**Next SDK experiments.** Evaluate refreshing planner statistics after publication, measuring its cost and effect on other views sharing the table. For unchanged memberships, compare the incoming page to existing arrays before attempting the upsert. Keep the conflict check for changed rows. Verify the write-gate and generation-lease assumptions, including concurrent changes, missing roots, removals and recovery, before relying on that prefilter. No production maintenance setting or SDK behavior changed in these diagnostics.
+The [SDK comparison](#publication-statistics-and-unchanged-dependency-arrays) tests publication-time analysis and a prefilter for unchanged arrays. These earlier diagnostics left the SDK unchanged.
 
 Reproduce from the materialized-view directory with a trusted SDK clone containing `2b6b6696`. The runner uses only local disposable servers.
 

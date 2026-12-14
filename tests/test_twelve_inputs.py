@@ -116,6 +116,58 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_publication_statistics_and_prefilter(self):
+        """Verify both qualified SDK builds, matched changes and generation-level evidence."""
+        self.check_refresh_scale("refresh", "7db37a747197dc4debd16597be0543b98386d29a")
+        self.check_refresh_scale("refresh-skip", "4a80306fa11b8546fab80d0a1e7fdcb8a9d7a47a")
+
+    def check_refresh_scale(self, prefix, revision):
+        """Validate the initial skip-locked run and bounded-wait rerun against their own pins."""
+        qualification = read_json(CASE / f"{prefix}-qualification.json")
+        self.assertTrue(qualification["passed"])
+        pair = qualification["conditions"]
+        self.assertTrue(pair["groupedBaseline"])
+        self.assertTrue(pair["diagnostics"])
+        self.assertEqual(pair["inputs"], {path: sha(CASE / path) for path in pair["inputs"]})
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        for arm in ("parent", "candidate"):
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(pair["cases"][f"{arm}_{mode}"], cases[f"cohesive_{mode}"])
+        report = read_json(CASE / f"{prefix}-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        source = read_json(CASE / "scale.json")["conditions"]
+        self.assertEqual(data["revisions"], pair["revisions"])
+        self.assertEqual(data["revisions"]["parent"], source["revision"])
+        self.assertEqual(data["revisions"]["candidate"], revision)
+        paths = ("refresh_scale.py", "refresh-qualification.json", "scale.json", "scale.py")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["refresh-qualification.json"] = sha(CASE / f"{prefix}-qualification.json")
+        self.assertEqual(data["inputs"], inputs)
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "parent"), ("flat", "candidate"), ("skew", "candidate"), ("skew", "parent")])
+        for run in data["runs"]:
+            original = next(r for r in source["runs"] if r["shape"] == run["shape"] and r["count"] == 100000)
+            self.assertEqual(run["count"], original["count"])
+            self.assertEqual(run["sizes"], original["sizes"])
+            for s, expected in zip(run["samples"], original["samples"], strict=True):
+                for key in ("mode", "key", "roots"):
+                    self.assertEqual(s[key], expected[key])
+                self.check_scale_sql(s, data["statements"])
+                if s["mode"] == "rebuild":
+                    result = s["trace"]["after"]
+                    for key in ("digest", "roots", "memberships", "generations", "documents"):
+                        self.assertEqual(result[key], expected["trace"]["after"][key])
+                    analyses = [c for c in s["trace"]["costs"]
+                                if data["statements"][c["statement"]].lower().startswith("analyze")]
+                    self.assertEqual(sum(c["calls"] for c in analyses), int(run["arm"] == "candidate"))
+                    if run["arm"] == "candidate" and prefix == "refresh":
+                        self.assertTrue(s["currentScope"])
+                elif run["arm"] == "candidate":
+                    write, = [c for c in s["trace"]["costs"]
+                              if "with packed" in data["statements"][c["statement"]]]
+                    self.assertEqual(write["walBytes"], 0)
+
     def test_lookup_probe(self):
         """Verify the real refresh schedule, ordered cursor coverage and per-statement WAL."""
         report = read_json(CASE / "lookup-probe.json")
