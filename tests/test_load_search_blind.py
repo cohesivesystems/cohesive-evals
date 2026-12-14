@@ -174,3 +174,49 @@ class BlindEvidenceTests(unittest.TestCase):
                 self.assertIn(row["kind"], ("typescript", "build", "runtime", "unsupported", "restore"))
                 self.assertIsNone(row["verdicts"])
         self.assertEqual(len(pairs), 18)
+
+
+class NeonEvidenceTests(unittest.TestCase):
+    """Verify the added reader against the original paired cases without API access."""
+
+    def test_frozen_comparison(self):
+        """Require the original order, unchanged files, valid measurements and reproducible scoring."""
+        folder = AUTHORS / "neon"
+        prior = read_json(BLIND / "results.json")
+        report = read_json(folder / "results.json")
+        self.assertEqual(report["prior"], sha(BLIND / "results.json"))
+        self.assertEqual(report["model"], "gemini-4-neon")
+        self.assertEqual(report["cloc"], prior["cloc"])
+        for name, digest in report["controller"].items():
+            self.assertEqual(sha(AUTHORS / name), digest)
+        rows = [r for r in prior["runs"] if r["provider"] == "gpt"]
+        self.assertEqual(report["order"], [r["clean"] for r in rows])
+        self.assertEqual(len({r["version"] for r in report["runs"]}), 1)
+        for row, baseline in zip(report["runs"], rows, strict=True):
+            self.assertEqual(row["provider"], "gemini")
+            self.assertEqual(row["model"], report["model"])
+            for key in ("arm", "trial", "writer", "prompt", "initial", "clean", "inputs", "image",
+                        "gradeImages", "before"):
+                self.assertEqual(row[key], baseline[key])
+            case = prior["cases"][row["clean"]]
+            source = folder / row["filename"]
+            self.assertEqual(row["source"], sha(source))
+            lines = source.read_text().splitlines()
+            self.assertEqual(len(lines), row["after"]["physical"])
+            self.assertEqual(sum(bool(line.strip()) for line in lines), row["after"]["nonblank"])
+            self.assertEqual(row["added"] - row["removed"], len(lines) - row["before"]["physical"])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertTrue(0 <= row["thinking"] <= row["output"])
+            self.assertEqual(row["stop"] == "token-budget", row["charged"] >= prior["limit"])
+            answer = row["answer"] if isinstance(row["answer"], dict) else {}
+            supplied = snapshot(case["input"])
+            changed = row["initial"] != row["source"]
+            self.assertEqual(row["diagnosis"], DESIGN.diagnose(answer, case["sites"], supplied, changed))
+            singles = {key: snapshot(value) for key, value in case["singles"].items()}
+            self.assertEqual(row["regression"], DESIGN.assertions(
+                answer.get("tests"), snapshot(case["clean"]), supplied, snapshot(row), singles))
+            if row["kind"] == "passed":
+                self.assertEqual(row["verdicts"]["passed"], CHECKS)
+                self.assertEqual(snapshot(row), snapshot(case["clean"]))
+            elif row["kind"] == "behavior":
+                self.assertEqual(row["verdicts"]["passed"], CHECKS[:CHECKS.index(row["verdicts"]["failed"])])
