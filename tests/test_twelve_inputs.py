@@ -116,6 +116,71 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_scale_histories(self):
+        """Verify matched populations, coverage, publication and changed-root counts at scale."""
+        report = read_json(CASE / "scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], read_json(CASE / "generations.json")["conditions"]["revision"])
+        paths = ("scale.py", "Scale.cs", "GenerationProbe.cs", "RebuildCosts.cs", "persistence.py", "child_latency.py",
+                 "benchmark/Program.cs", "benchmark/Sustained.cs", "compare.py", "typescript_compare.py",
+                 "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertCountEqual([(r["count"], r["shape"]) for r in data["runs"]],
+                              [(n, shape) for n in (10000, 100000) for shape in ("flat", "skew")])
+        for run in data["runs"]:
+            count = run["count"]
+            sizes = run["sizes"]
+            self.assertEqual({x["id"] for x in sizes}, {f"o{i}" for i in range(500)})
+            self.assertEqual(sum(x["owners"] for x in sizes), count)
+            self.assertEqual([x["owners"] for x in sizes], sorted(x["owners"] for x in sizes))
+            if run["shape"] == "flat":
+                self.assertEqual(sizes[0]["owners"], sizes[-1]["owners"])
+            else:
+                self.assertLess(sizes[0]["owners"], sizes[250]["owners"])
+                self.assertGreater(sizes[-1]["owners"], count // 25)
+            builds = 6 if count == 10000 else 3
+            self.assertEqual(len(run["samples"]), builds * 4)
+            publications = set()
+            digests = set()
+            previous = None
+            for generation in range(builds):
+                rebuild, *changes = run["samples"][4 * generation:4 * generation + 4]
+                self.assertEqual((rebuild["mode"], rebuild["roots"]), ("rebuild", count))
+                self.check_scale_sql(rebuild, data["statements"])
+                trace = rebuild["trace"]
+                self.assertEqual(trace["before"]["published"], previous)
+                after = trace["after"]
+                self.assertEqual((after["generations"], after["roots"], after["memberships"], after["documents"]),
+                                 (1, count, 12 * count, count))
+                previous = after["published"]
+                publications.add(previous)
+                digests.add(after["digest"])
+                for change, mode, key in zip(changes, ("rare", "median", "hot"), (sizes[0], sizes[250], sizes[-1]),
+                                             strict=True):
+                    self.assertEqual((change["mode"], change["key"], change["roots"]),
+                                     (mode, key["id"], key["owners"]))
+                    self.check_scale_sql(change, data["statements"])
+            self.assertEqual(len(publications), builds)
+            self.assertNotIn(None, publications)
+            self.assertEqual(len(digests), 1)
+            self.assertNotIn(None, digests)
+
+    def check_scale_sql(self, sample, statements):
+        """Check driver-independent row and transaction counters for rebuilds and paged lookups."""
+        costs = [(statements[c["statement"]], c) for c in sample["trace"]["costs"]]
+        pages = (sample["roots"] + 49) // 50
+        rebuild = sample["mode"] == "rebuild"
+        commits, = [c for sql, c in costs if sql == "COMMIT"]
+        self.assertEqual(commits["calls"], pages + 2 if rebuild else 1)
+        docs, = [c for sql, c in costs if "cohesive_root_documents" in sql]
+        self.assertEqual((docs["calls"], docs["rows"]), (pages, sample["roots"]))
+        writes, = [c for sql, c in costs if "cohesive_root_dependencies" in sql and "insert into" in sql]
+        self.assertEqual((writes["calls"], writes["rows"]), (pages, sample["roots"] if rebuild else 0))
+        if not rebuild:
+            lookup, = [c for sql, c in costs if "cohesive_root_dependencies" in sql and "insert into" not in sql]
+            self.assertEqual((lookup["calls"], lookup["rows"]), (pages + 1, sample["roots"]))
+
     def test_committed_generations(self):
         """Require distinct publications, stable memberships and committed page writes in both arms."""
         report = read_json(CASE / "generations.json")

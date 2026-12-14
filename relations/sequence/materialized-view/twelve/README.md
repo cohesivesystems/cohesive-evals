@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [scale study](#scale-and-key-sharing) compares synthetic flat and skewed demand at 10,000 and 100,000 loads. The busiest origin at 100,000 loads affected 4,451 documents.
+
 The [committed rebuilds](#committed-rebuilds-across-generations) show why dependency costs changed across generations. After GIN posting trees appeared, median dependency writes settled near 18 ms.
 
 The [dependency replay](#dependency-packing-and-gin-maintenance) measured 6.5–11.8 ms for GIN maintenance and 2.9–3.6 ms for SQL packing with the index present, depending on generation history.
@@ -32,6 +34,56 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Scale and key sharing
+
+**Rebuild time grew about elevenfold for ten times as many loads.** Skew mattered most for individual updates. At 100,000 loads, renaming the middle-ranked origin took 33 ms in the skewed fixture. Renaming the busiest took 1.01 seconds and rewrote 4,451 documents in one transaction.
+
+The [fixture](Scale.cs) uses synthetic demand, without production telemetry. Both distributions have 200 carriers, 1,000 customers, 5,000 equipment units, ten equipment types and 500 facilities in each of two separate pools for origin and destination. All keys occur at least once. The flat case distributes the remaining loads evenly. The skewed case squares the normalized rank before assigning a key, concentrating demand on a few hubs. Each dimension is shuffled separately with a fixed seed. Equipment types follow the unit number modulo ten. Carrier profiles and customer preferences follow their owners.
+
+The busiest 10% of origins serve 10% of loads with flat demand and about 31% with skew. Two stops and two rows in each other child collection keep the 50-root pages within the same 100-row limit. Distinct origin and destination keys yield exactly 12 memberships per load. These choices hold cardinalities and child counts fixed between distributions. They omit geographic correlations, sparse joins, changing fan-out per load and concurrent writes.
+
+### Rebuilds
+
+The first column of timings includes initial publication. Remaining timing and WAL columns are medians across subsequent rebuilds. Dependency execution and retirement are PostgreSQL statement times within elapsed time. WAL covers only dependency upserts.
+
+| Loads | Sharing | First rebuild s | Later rebuild s | Dependencies s | Retirement s | Dependency WAL MiB |
+|---:|---|---:|---:|---:|---:|---:|
+| 10,000 | Flat | 2.50 | 1.91 | 0.46 | 0.07 | 49 |
+| 10,000 | Skew | 2.93 | 2.04 | 0.49 | 0.07 | 57 |
+| 100,000 | Flat | 19.74 | 21.11 | 6.03 | 0.88 | 882 |
+| 100,000 | Skew | 19.93 | 23.55 | 6.24 | 1.00 | 827 |
+
+Later rebuilds allocated 20.2–20.5 kB per load across all four histories. These counters measure cumulative managed allocations. Peak memory was not recorded. At 100,000 loads the dependency statement took about 27–29% of elapsed time. The two skewed replacements took 20.30 and 26.80 seconds. The flat replacements took 22.42 and 19.80 seconds.
+
+The [small fixture's transition](#committed-rebuilds-across-generations) did not generalize to a fixed generation number. At 100,000 loads, GIN already had 40 data pages after the first flat build and 87 after the first skewed build. After three builds those counts were 500 and 638. Index sizes were both about 102 MiB. One automatic dependency-table vacuum was recorded in the flat history and none in the skewed history. These runs do not establish steady state.
+
+### Facility renames
+
+Medians across one rename per generation for each selected origin. The three flat origins are separate keys with equal owner counts.
+
+| Loads | Sharing | Owners, low / middle / high | Refresh ms, low / middle / high |
+|---:|---|---:|---:|
+| 10,000 | Flat | 20 / 20 / 20 | 7.6 / 7.2 / 6.9 |
+| 10,000 | Skew | 10 / 14 / 426 | 8.9 / 6.9 / 66.0 |
+| 100,000 | Flat | 200 / 200 / 200 | 79.8 / 81.4 / 71.1 |
+| 100,000 | Skew | 100 / 142 / 4,451 | 27.8 / 32.6 / 1,008.3 |
+
+The busiest origin at 100,000 loads needed 90 nonempty pages and one final empty lookup. Reverse lookup alone took a median 296 ms of server execution. Its dependency upserts reported zero changed rows yet generated a median 21.95 MiB of WAL. The counters do not identify the underlying WAL records.
+
+Even fixed fan-out exposed a change. For flat origin `o0`, five reverse queries returned the same 200 owners each generation, but total server execution went from 1.85 to 42.79 to 43.17 ms. Client time went from 52.6 to 79.8 to 84.0 ms. Capture actual plans and buffer usage by cursor position and generation before choosing a new index or paging strategy. This observation alone cannot distinguish plan selection, index history and caching.
+
+### Method and limitations
+
+The [runner](scale.py) used [SDK 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) with grouped storage, immediate GIN maintenance and normal autovacuum. One fresh database and process per size and distribution ran six generations at 10,000 loads and three at 100,000. Flat ran first at 10,000 and skew ran first at 100,000. Each generation included a full rebuild followed by three separate atomic renames of the least-used, middle-ranked and most-used origins. Ties use ordinal ID order. MongoDB changes, inspection and verification occur outside the timer.
+
+The [evidence](scale.json) includes the origin histogram, server statements, WAL, managed allocation counters and GIN page counts. A trigger records the exact write set. The scorer compares every rebuilt document and each refreshed document with expectations derived from the generated inputs. It reads persisted JSON in bulk to keep verification practical. The smaller qualification covers the public read API. These are successive observations in a shared local environment. Only two subsequent rebuilds contribute to each 100,000-load median. Small differences between distributions need replication.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned revision.
+
+```sh
+python3.13 twelve/scale.py /tmp/load-search-scale "$sdk"
+```
 
 ## Committed rebuilds across generations
 
