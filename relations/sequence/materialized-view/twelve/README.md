@@ -165,6 +165,31 @@ The observer recognizes a joined scan only when the ordered root query retains i
 
 A separate diagnostic ran parent, candidate, candidate, parent with Npgsql command and batch callbacks and PostgreSQL planning statistics enabled. Counting each batch once, a rebuild used 115 driver calls on the parent and 89 on the candidate. The difference was only one call per page because the parent already batches ready lookups. Source planning took 2.3–3.7 ms on the parent and 5.5–5.8 ms on the candidate. Across all four rebuilds, executing source SELECTs took 5.3–7.4 ms while the dependency reconciliation statement took 55–64 ms. These are server execution times, excluding client and network costs. This diagnostic suggests profiling dependency writes on fresh generations next. Results may differ with more network latency.
 
+### Fresh generation follow-up
+
+[SDK PR #745](https://github.com/cohesivesystems/cohesive/pull/745) branches directly from [#741](https://github.com/cohesivesystems/cohesive/pull/741), excluding the scalar joins. During the first scan of a new generation, documents and dependency rows are inserted directly. A resumed build can have replayed rows beyond its cursor. It still reconciles dependencies, as do live refreshes and replay. Each page commits with its checkpoint. Storage, foreign keys and indexes are unchanged.
+
+The [first series](fresh-comparison.json) and [repeat](fresh-repeat.json) each ran all six orders of conventional C#, [67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) and [fcef247e](https://github.com/cohesivesystems/cohesive/commit/fcef247e6e2afed8cb34667eaf56c820d9a13d97). The small first difference prompted the repeat. Compare medians within each series. Both SDK revisions passed all eleven obligations and rejected both controls in both series. Source traffic matched across revisions.
+
+| Series | Operation | Conventional | SDK parent | Fresh inserts |
+| --- | --- | ---: | ---: | ---: |
+| First | Replace 512, ms | 164.1 | 263.0 | 258.7 |
+| Repeat | Replace 512, ms | 230.8 | 289.2 | 279.5 |
+| First | Replace 512, allocated MiB | 5.40 | 16.71 | 16.67 |
+| Repeat | Replace 512, allocated MiB | 5.24 | 16.82 | 16.78 |
+| First | Refresh 1, ms | 6.5 | 7.3 | 8.2 |
+| Repeat | Refresh 1, ms | 8.4 | 7.9 | 8.2 |
+| First | Refresh 64, ms | 24.0 | 34.7 | 32.1 |
+| Repeat | Refresh 64, ms | 31.0 | 30.3 | 33.9 |
+
+The candidate rebuilt faster in four of six rounds in each series. Median rebuild time fell 1.6% and 3.4%. The differences are small relative to local timing variation. Single-owner medians rose in both series and the 64-owner comparison changed direction. Incremental operations use the same reconciliation statements on both revisions. These samples do not establish a reliable end-to-end speedup.
+
+#### Where dependency insert time goes
+
+In separate instrumented rebuilds on the same workload, the dependency statement inserted 5,696 rows on each revision. Across two runs per revision in parent, candidate, candidate, parent order, PostgreSQL reported 3.5–4.3 ms planning and 64–74 ms executing reconciliation. Direct insertion took 0.5–0.6 ms planning and 56–61 ms executing. These measurements include server-side work on the dependency statement only.
+
+A separate [EXPLAIN ANALYZE diagnostic](dependency-insert-plan.txt) copied the 5,696 dependencies of one completed candidate build into a temporary source table. Each trial inserted that set into an empty destination in one transaction and rolled it back. With the normal persistent table, PostgreSQL recorded 5,696 foreign-key trigger calls taking 33.6 of 46.8 ms and 33.3 of 45.7 ms. Temporary destinations took about 1 ms without indexes, 8 ms with the primary key and 10 ms with both indexes. Temporary and persistent tables differ in logging and buffer usage. The trigger timings come directly from the persistent table's plans. This single-statement diagnostic excludes page boundaries and does not measure an entire backfill.
+
 ## Reproduce
 
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
@@ -188,3 +213,7 @@ Run separately from qualification and other benchmarks.
 For the scalar join comparison run
 `python3.13 twelve/compare.py /tmp/new-join-run /path/to/cohesive 684ed4e0407e5be23debcfd42ede8332c2639f6b`.
 The additional driver and planning diagnostics are separate from the timed comparison.
+
+For the fresh generation comparison run
+`python3.13 twelve/compare.py /tmp/new-fresh-run /path/to/cohesive fcef247e6e2afed8cb34667eaf56c820d9a13d97`.
+Use a second fresh output directory for the repeat. The SQL diagnostics are separate from these timings.

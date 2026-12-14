@@ -1,0 +1,60 @@
+heap
+Insert on heap  (cost=0.00..202.24 rows=0 width=0) (actual time=1.109..1.109 rows=0 loops=1)
+  Buffers: local hit=6018 dirtied=100 written=102
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.002..0.221 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning:
+  Buffers: shared hit=10
+Planning Time: 0.041 ms
+Execution Time: 1.113 ms
+primary_only
+Insert on primary_only  (cost=0.00..202.24 rows=0 width=0) (actual time=8.119..8.119 rows=0 loops=1)
+  Buffers: shared hit=2, local hit=20474 read=1 dirtied=269 written=270
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.001..0.202 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.011 ms
+Execution Time: 8.122 ms
+indexed
+Insert on indexed  (cost=0.00..202.24 rows=0 width=0) (actual time=10.448..10.449 rows=0 loops=1)
+  Buffers: shared hit=2, local hit=31020 read=2 dirtied=279 written=279
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.001..0.211 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.010 ms
+Execution Time: 10.454 ms
+cohesive_root_dependencies
+Insert on cohesive_root_dependencies  (cost=0.00..202.24 rows=0 width=0) (actual time=13.005..13.005 rows=0 loops=1)
+  Buffers: shared hit=30894 read=2 dirtied=279 written=279, local hit=128
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.002..0.247 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.012 ms
+Trigger for constraint cohesive_root_dependencies_scope_root_fkey: time=33.599 calls=5696
+Execution Time: 46.766 ms
+cohesive_root_dependencies
+Insert on cohesive_root_dependencies  (cost=0.00..202.24 rows=0 width=0) (actual time=12.216..12.217 rows=0 loops=1)
+  Buffers: shared hit=30894 read=2 dirtied=279 written=279, local hit=128
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.002..0.251 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.014 ms
+Trigger for constraint cohesive_root_dependencies_scope_root_fkey: time=33.293 calls=5696
+Execution Time: 45.713 ms
+indexed
+Insert on indexed  (cost=0.00..202.24 rows=0 width=0) (actual time=10.462..10.463 rows=0 loops=1)
+  Buffers: shared hit=2, local hit=31020 read=2 dirtied=279 written=279
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.003..0.238 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.022 ms
+Execution Time: 10.471 ms
+primary_only
+Insert on primary_only  (cost=0.00..202.24 rows=0 width=0) (actual time=7.745..7.746 rows=0 loops=1)
+  Buffers: shared hit=2, local hit=20474 read=1 dirtied=269 written=270
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.002..0.214 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.015 ms
+Execution Time: 7.750 ms
+heap
+Insert on heap  (cost=0.00..202.24 rows=0 width=0) (actual time=0.967..0.967 rows=0 loops=1)
+  Buffers: local hit=6018 dirtied=100 written=102
+  ->  Seq Scan on original  (cost=0.00..202.24 rows=7424 width=112) (actual time=0.002..0.196 rows=5696 loops=1)
+        Buffers: local hit=128
+Planning Time: 0.012 ms
+Execution Time: 0.971 ms

@@ -124,6 +124,13 @@ class TwelveInputTests(unittest.TestCase):
             "rebuild": (104, 104), "single": (4, 4), "group": (16, 16)
         })
 
+        fresh = read_json(CASE / "fresh-comparison.json")["conditions"]
+        self.assertEqual(scan["revisions"]["candidate"], fresh["revisions"]["parent"])
+        self.check_comparison(fresh, "qualified.json")
+        repeat = read_json(CASE / "fresh-repeat.json")["conditions"]
+        self.assertEqual(fresh["revisions"], repeat["revisions"])
+        self.check_comparison(repeat, "qualified.json")
+
     def check_comparison(self, report, qualification, savings=None):
         """Check a series against its own qualification, schedule and source traffic."""
         for path, digest in report["inputs"].items():
