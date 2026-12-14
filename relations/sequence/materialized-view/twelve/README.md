@@ -82,6 +82,23 @@ The [six pairs](benchmark.json) alternate which stack runs first. Each process h
 
 PostgreSQL counts come from pg_stat_statements for SELECTs from source tables, including key scans and reverse lookups on those tables. They exclude SDK dependency reads and other storage work. A joined SQL result counts as one row regardless of its column count. MongoDB counts come from completed finds and their returned documents. A nonzero cursor fails the measurement. These figures describe traffic for these queries, not a general measure of database cost.
 
+### Independent collection follow-up
+
+[SDK PR #728](https://github.com/cohesivesystems/cohesive/pull/728) avoids the sibling product on eligible pages. In [six balanced rounds](comparison.json), the candidate reduced median time by 49% for both replacement and the 64-owner refresh. Both operations were faster than the parent in every round. Rebuild allocations fell 84%. The candidate still took about twice as long as conventional C# on replacement. Single-owner times varied widely and show no clear benefit.
+
+| Operation | Conventional | SDK parent | SDK candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 193.7 | 753.1 | 383.1 |
+| Refresh 1, ms | 6.9 | 9.4 | 9.7 |
+| Refresh 64, ms | 25.2 | 91.0 | 46.3 |
+| Replace 512, allocated MiB | 5.41 | 145.64 | 23.84 |
+| Refresh 1, allocated MiB | 0.14 | 0.64 | 0.24 |
+| Refresh 64, allocated MiB | 0.75 | 18.48 | 3.12 |
+
+These medians come from a separate series using each ordering of the three implementations once. Compare within this table. The [runner](compare.py) builds the same application source against [40ce9a2d](https://github.com/cohesivesystems/cohesive/commit/40ce9a2d1fe76987f0d0c68c001a3c277e226d59) and its [direct successor af089011](https://github.com/cohesivesystems/cohesive/commit/af08901184508ffac1f8fae18b85442777a84bcc) using project references. Conventional C# retains its package lock. The original packages, agent evidence and benchmark above remain unchanged.
+
+Both SDK revisions passed all eleven checks and failed both negative controls as expected. Source calls and returned row counts matched across revisions. The timed data have complete lookups. A missing forward target can send the entire page through general evaluation, so the measured gains may shrink on sparse data. The scorer exercises missing targets separately. The candidate leaves SQL batching and dependency writes unchanged.
+
 ## Reproduce
 
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
@@ -89,3 +106,7 @@ From the materialized-view directory, with the [original prerequisites](../READM
 For the reference measurements run `python3.13 twelve/benchmark.py /tmp/new-twelve-bench` from the same directory after qualification. Use a fresh path and macOS or GNU `/usr/bin/time` for peak RSS.
 
 For agent trials follow the [pilot setup](../pilot/README.md#reproduce) from the pilot directory. Use stage `7` with `--package-only` for both arms. Grade each frozen submission with `grade.py` at stage 7 into its own `grade` directory. Reconcile with `python3.13 collect.py "$out" "$out/results" --twelve`. Use the isolated grader for submitted code. The benchmark runs trusted references only.
+
+To reproduce the follow-up with a trusted local Cohesive clone containing both commits, run
+`python3.13 twelve/compare.py /tmp/new-sibling-run /path/to/cohesive af08901184508ffac1f8fae18b85442777a84bcc`.
+The runner archives the two SDK revisions without changing either checkout.

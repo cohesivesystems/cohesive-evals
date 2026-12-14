@@ -1,6 +1,7 @@
 """Validate the checked-in mixed-store reference schedule and its inputs without Docker."""
 from hashlib import sha256
 from importlib import import_module
+from itertools import permutations
 from pathlib import Path
 import unittest
 
@@ -84,3 +85,28 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertEqual(verdict["passed"], checks[:checks.index(verdict["failed"])])
                 else:
                     self.assertIsNone(verdict)
+
+    def test_sdk_comparison(self):
+        """Require qualified revisions, balanced execution and unchanged source traffic."""
+        report = read_json(CASE / "comparison.json")["conditions"]
+        for path, digest in report["inputs"].items():
+            self.assertEqual(sha(CASE / path), digest)
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        self.assertEqual(set(report["revisions"]), {"parent", "candidate"})
+        self.assertNotEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
+        for arm in report["revisions"]:
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(report["cases"][f"{arm}_{mode}"], cases[f"cohesive_{mode}"])
+        orders = permutations(("conventional", "parent", "candidate"))
+        expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
+        self.assertEqual([(r["round"], r["arm"]) for r in report["runs"]], expected)
+        traffic = {}
+        for run in report["runs"]:
+            self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]],
+                             [("rebuild", 512), ("single", 1), ("group", 64)])
+            for sample in run["samples"]:
+                self.assertGreater(sample["allocated"], 0)
+                self.assertGreater(sample["ms"], 0)
+                key = (run["arm"] == "conventional", sample["mode"])
+                values = tuple(sample[k] for k in ("selects", "rows", "finds", "returned"))
+                self.assertEqual(values, traffic.setdefault(key, values))
