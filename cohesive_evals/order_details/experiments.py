@@ -24,6 +24,13 @@ EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
 FIXED_IDENTITY = "19d674595ae3987117adf1ffece4ca2a798706a7"
 REQUEST_SCOPE = "d8af7db6378d1f466500226b82cc7f814557af73"
+PRINCIPAL_BUILDS = MappingProxyType(
+    {
+        "scoped": REQUEST_SCOPE,
+        "deferred": "5dd18acd9deec136ddb1db3208b1cf9999a8d4b6",
+        "flow": "02fa7e101f09b225831c0f3c2981f85d1b910620",
+    }
+)
 REBOUND = "d5321f3541d78002f1ee310830c09af0447666d9"
 QUEUED = "a4818ccf6653b967c600a9fcd5bf0a18ae036994"
 PARALLEL = "7319d23869a4feb7fe058b4ba6a6c6a76c3b6059"
@@ -246,6 +253,7 @@ class Comparison(Enum):
     ALLOCATION = "allocation"
     REBIND = "rebind"
     SCOPE = "scope"
+    PRINCIPAL = "principal"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -602,6 +610,9 @@ REGISTRY = {
         baseline=FIXED_IDENTITY,
         concurrent=(
             *allocation_studies(Comparison.REBIND, "rebound"),
+            *allocation_studies(
+                Comparison.PRINCIPAL, "flow", control="scoped", additional=("deferred",)
+            ),
             *allocation_studies(
                 Comparison.SCOPE, "scoped", control="rebound", additional=("accessor",)
             ),

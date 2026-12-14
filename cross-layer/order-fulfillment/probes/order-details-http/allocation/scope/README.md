@@ -2,6 +2,8 @@
 
 **Direct request-scope binding cut allocations 3.2%** against the previous leased reader, winning 34 of 36 paired rounds. The allocation gap to C# narrowed from 9.9% to 6.5% in this run. Throughput rose 3.9%. Paired p99 was essentially flat (+0.4%, 18 of 36 wins).
 
+The [follow-up comparison](../principal/README.md) isolates anonymous user creation and ambient flow against a fresh scoped control.
+
 ## What changed
 
 The [previous reader](../rebind/README.md) reused Npgsql commands and measured an 11.2% allocation gap. Its [allocation stacks](../rebind/traces/allocations.json) pointed to HTTP request handling. The previous SDK was rerun alongside each treatment here. The C# control runs a different middleware chain, so its gap alone cannot tell us what the accessor costs.

@@ -94,6 +94,13 @@ def link_sdk(folder, sdk):
 
 
 ASP_NET = "Cohesive.Adapters.AspNet.dll"
+CORE = "Cohesive.dll"
+OPERATION_FILES = (
+    "src/Cohesive/Properties/AssemblyInfo.cs",
+    "src/Cohesive/Prelude/OperationContext.cs",
+    "src/Cohesive/Prelude/OperationContextAccessors.cs",
+    "src/adapters/Cohesive.Adapters.AspNet/OperationContextApplicationBuilderExtensions.cs",
+)
 
 
 def context_services(work, prepared, sdk, revision):
@@ -241,7 +248,7 @@ class Builder:
             run("dotnet", "restore", "--locked-mode", "-p:NuGetAudit=false", cwd=folder)
             run("dotnet", "build", "--no-restore", *BUILD, cwd=folder)
 
-    def scope_services(self, work, prepared, sdk, patch):
+    def scope_services(self, work, prepared, sdk, patch, *, copies=("accessor",)):
         """Install just the opted-in entry point and ASP.NET adapter over the verified lease."""
         source = work / "sdk"
         export_sdk(sdk, REQUEST_SCOPE, source)
@@ -267,8 +274,36 @@ class Builder:
         ):
             if sha(control / name) != sha(selected / name):
                 raise ValueError(f"Changed request host runtime inputs: {name}")
-        shutil.copytree(selected, conditions / "accessor" / BIN)
+        for label in copies:
+            shutil.copytree(selected, conditions / label / BIN)
         return changes
+
+    def principal_services(self, work, prepared, sdk, patch, revisions):
+        """Rebuild only the two operation assemblies on a constant SDK graph."""
+        self.scope_services(work, prepared, sdk, patch, copies=())
+        source = work / "sdk"
+        project = source / "src/adapters/Cohesive.Adapters.AspNet"
+        conditions = work / "conditions"
+        baseline = conditions / "scoped" / BIN
+        files = {}
+        for label, revision in revisions.items():
+            target = conditions / label / BIN
+            if label != "scoped":
+                shutil.copytree(baseline, target)
+                for path in OPERATION_FILES:
+                    content = run(
+                        "git",
+                        "show",
+                        f"{revision}:{path}",
+                        cwd=sdk,
+                        capture_output=True,
+                    ).stdout
+                    (source / path).write_bytes(content)
+                run("dotnet", "build", project, *BUILD, cwd=source, timeout=300)
+            for name in (CORE, ASP_NET):
+                shutil.copy2(project / "bin/Release/net10.0" / name, target / name)
+            files[label] = {name: sha(target / name) for name in (APP, CORE, ASP_NET)}
+        return files
 
     def adapters(self, work, sdk, spec, *, instrument=None):
         """Swap only the PostgreSQL DLL. Diagnostic hosts can instrument the exported control too."""

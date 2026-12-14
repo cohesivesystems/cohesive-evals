@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts, dispatch, load, profiles
-from cohesive_evals.order_details.build import ASP_NET, Builder
+from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
 from cohesive_evals.order_details.experiments import (
     COLLATIONS,
     CONTEXT_BUILDS,
@@ -19,7 +19,7 @@ from cohesive_evals.order_details.experiments import (
     Comparison,
     concurrent_studies,
 )
-from cohesive_evals.order_details.fixture import BIN, Database, expanded_counts
+from cohesive_evals.order_details.fixture import APP, BIN, Database, expanded_counts
 from cohesive_evals.order_details.placement import IMAGE, Linux, check_route, runner
 from cohesive_evals.order_details.prepared import (
     SERVER_VERSION,
@@ -493,6 +493,56 @@ class ArchivedComparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "scope build"):
                 PROFILES.scope(Path(temp))
 
+    def test_operation_allocation_types(self):
+        """Find inlined allocations and distinguish the middleware frame from its token."""
+        rows = [
+            {"type": "System.Security.Claims.ClaimsIdentity[]", "weight": 10},
+            {"type": "AnonymousPrincipal", "weight": 2},
+            {"type": "AnonymousFeature", "weight": 4},
+            {"type": "OperationContextScope", "weight": 8},
+            {"type": "Other.OperationContextScope", "weight": 20},
+            {
+                "type": "System.Threading.ExecutionContext",
+                "site": "Other.Create()",
+                "weight": 50,
+            },
+            {
+                "type": "ThreeElementAsyncLocalValueMap",
+                "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2.MoveNext()",
+                "weight": 14,
+            },
+            {
+                "type": "Box[RequestOperationContextMiddleware+<InvokeAsync>d__2]",
+                "weight": 12,
+            },
+        ]
+        self.assertEqual(
+            {
+                "claims": 5,
+                "snapshot": 3,
+                "token": 4,
+                "middlewareFrame": 6,
+                "asyncState": 7,
+            },
+            load.operation_types(rows, 2),
+        )
+
+    def test_principal_allocation_evidence(self):
+        """Reject control drift or identical SDK builds before comparing allocations."""
+        folder = HERE.parent / "allocation/principal"
+        PROFILES.principal(folder)
+        with TemporaryDirectory() as temp:
+            for name in (APP, CORE, ASP_NET):
+                with self.subTest(name=name):
+                    inputs = read_json(folder / "inputs.json")
+                    files = inputs["changed"]
+                    files["flow"][name] = (
+                        "changed" if name == APP else files["deferred"][name]
+                    )
+                    dump(Path(temp) / "inputs.json", inputs)
+                    with self.assertRaisesRegex(ValueError, "principal build"):
+                        PROFILES.principal(Path(temp))
+
     def test_rebound_allocation_evidence(self):
         """Replay native timings and tracing against the same verified SDK pair."""
         folder = HERE.parent / "allocation/rebind"
@@ -653,6 +703,34 @@ class ArchivedComparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timeline"):
             list(dispatch.samples(batch))
 
+    def assert_bad_counter(self, data, workload, position, label):
+        """Require exactly one invalid counter at the recorded one-based batch position."""
+        rejected = []
+        for number, batch in enumerate(data["observations"], 1):
+            try:
+                load.metrics(batch, data["frequency"], workload)
+            except ValueError as error:
+                rejected.append((number, str(error)))
+        self.assertEqual(
+            [(position, f"Non-increasing allocation counter for {label}")], rejected
+        )
+
+    def test_rejected_principal_trial(self):
+        """Reproduce the invalid counter for each excluded principal trial."""
+        import gzip
+        import json
+
+        root = HERE.parent / "allocation/principal/rejected"
+        study = concurrent_studies(Comparison.PRINCIPAL)["native"]
+        failures = {
+            "second.json.gz": (46, "scoped"),
+            "second-2.json.gz": (30, "conventional"),
+        }
+        self.assertEqual(set(failures), {path.name for path in root.glob("*.json.gz")})
+        for name, (number, label) in failures.items():
+            with self.subTest(name=name), gzip.open(root / name, "rt") as stream:
+                self.assert_bad_counter(json.load(stream), study.load, number, label)
+
     def test_rejected_dispatch_trials(self):
         """Keep the nonmonotonic C# counters reproducible on the original samples."""
         import gzip
@@ -661,16 +739,9 @@ class ArchivedComparison(unittest.TestCase):
         root = HERE.parent / "dispatch"
         for study in (DISPATCH["native"], DISPATCH["pause"]):
             with gzip.open(root / "excluded" / f"{study.name}.json.gz", "rt") as stream:
-                data = json.load(stream)
-            rejected = []
-            for number, batch in enumerate(data["observations"], 1):
-                try:
-                    load.metrics(batch, data["frequency"], study.load)
-                except ValueError as error:
-                    rejected.append((number, str(error)))
-            self.assertEqual(
-                [(35, "Non-increasing allocation counter for conventional")], rejected
-            )
+                self.assert_bad_counter(
+                    json.load(stream), study.load, 35, "conventional"
+                )
 
     def test_dispatch_controls(self):
         """Detect ineffective Kestrel configuration and collections in the no-GC arm."""
@@ -703,15 +774,7 @@ class ArchivedComparison(unittest.TestCase):
             data = json.load(stream)
         load.validate(data, hosts, bursts.PROFILE)
         check_route("direct", data["placement"], hosts, load.POOL + 1)
-        rejected = []
-        for number, batch in enumerate(data["observations"], 1):
-            try:
-                load.metrics(batch, data["frequency"], bursts.PROFILE)
-            except ValueError as error:
-                rejected.append((number, str(error)))
-        self.assertEqual(
-            [(30, "Non-increasing allocation counter for limited")], rejected
-        )
+        self.assert_bad_counter(data, bursts.PROFILE, 30, "limited")
 
     def test_nonmonotonic_allocations(self):
         """Fail the entire batch even when timing and collection counters look valid."""

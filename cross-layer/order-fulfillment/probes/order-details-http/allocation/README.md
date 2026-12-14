@@ -1,5 +1,9 @@
 # Native Order Details allocations and concurrency
 
+## Anonymous claims and ambient flow at 32 clients
+
+**The allocation gap to C# narrowed from 7.2% to 3.4% in this rerun.** Deferring unused anonymous claims saved 2.5% against the scoped reader in 36 of 36 paired rounds. Keeping the built-in ambient token in the async frame saved another 0.9% against deferred claims alone in 29 of 36 rounds. Together they cut allocations 3.6% and won all 36 rounds. See the [four-host comparison](principal/README.md) for timing variability, two excluded counter reversals and the allocation profiles. The benefit applies to a fixed-identity request that leaves its anonymous user unread.
+
 ## Request-scoped operation context at 32 clients
 
 **Direct request-scope binding cut allocations 3.2%** against the previous leased reader, winning 34 of 36 paired rounds. The allocation gap to C# narrowed from 9.9% to 6.5% in this run. Throughput rose 3.9%. Paired p99 was essentially flat (+0.4%, 18 of 36 wins). See the [registration control and allocation profiles](scope/README.md).

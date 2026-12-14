@@ -239,6 +239,39 @@ HTTP_CONTEXT_TYPES = frozenset(
 )
 
 
+def operation_types(rows, count):
+    """Count principal and token types even when the allocating frame is inlined."""
+    weights = dict.fromkeys(
+        ("claims", "snapshot", "token", "middlewareFrame", "asyncState"), 0
+    )
+    for row in rows:
+        kind = row["type"]
+        if "System.Security.Claims." in kind:
+            key = "claims"
+        elif kind in ("AnonymousFeature", "AnonymousPrincipal"):
+            key = "snapshot"
+        elif kind == "OperationContextScope":
+            key = "token"
+        elif "RequestOperationContextMiddleware+<InvokeAsync>" in kind:
+            key = "middlewareFrame"
+        elif (
+            kind == "System.Threading.ExecutionContext"
+            or kind.endswith("AsyncLocalValueMap")
+        ) and row["site"].startswith(
+            (
+                "Cohesive.Prelude.AmbientOperationContextAccessor.",
+                "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+",
+            )
+        ):
+            # The struct entry point can inline into the middleware. Ignore
+            # unrelated execution contexts from hosting, tracing and disposal.
+            key = "asyncState"
+        else:
+            continue
+        weights[key] += row["weight"]
+    return {key: total / count for key, total in weights.items()}
+
+
 def request_allocations(rows, count):
     """Split request setup ticks by exact type or nearest frame, counting each tick once."""
     weights = dict.fromkeys(
@@ -273,7 +306,12 @@ def request_allocations(rows, count):
             group = "httpAccessor"
         elif site.startswith("Microsoft.AspNetCore.Http.DefaultHttpContext.get_User("):
             group = "principal"
-        elif site.startswith("Cohesive.Prelude.AmbientOperationContextAccessor.Push("):
+        elif site.startswith(
+            (
+                "Cohesive.Prelude.AmbientOperationContextAccessor.Push(",
+                "Cohesive.Prelude.AmbientOperationContextAccessor.Enter(",
+            )
+        ):
             group = "ambientPush"
         elif site.startswith(
             (
@@ -340,8 +378,10 @@ def allocation_groups(folder, trials, study):
                 "sampledByType": sampled_types(rows, count),
                 "sampledBySite": {k: v / count for k, v in by_group.items()},
             }
-            if study.comparison is Comparison.SCOPE:
+            if study.comparison in (Comparison.SCOPE, Comparison.PRINCIPAL):
                 result[trial][label]["requestSetup"] = request_allocations(rows, count)
+            if study.comparison is Comparison.PRINCIPAL:
+                result[trial][label]["operationTypes"] = operation_types(rows, count)
     return result
 
 

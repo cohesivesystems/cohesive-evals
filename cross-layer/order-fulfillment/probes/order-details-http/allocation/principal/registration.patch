@@ -1,0 +1,7 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -146,3 +146,3 @@
+         services.AddAuthorization();
+-        services.AddRequestOperationContext();
++        services.AddRequestOperationContext(registerHttpContextAccessor: false);
+         services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);

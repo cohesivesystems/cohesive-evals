@@ -11,6 +11,8 @@ from cohesive_evals.order_details import bursts as stalls
 from cohesive_evals.order_details import dispatch
 from cohesive_evals.order_details.build import (
     ASP_NET,
+    CORE,
+    OPERATION_FILES,
     Builder,
     context_services,
     matched_hosts,
@@ -20,6 +22,7 @@ from cohesive_evals.order_details.experiments import (
     BUILD,
     CONTEXT_BUILDS,
     LEASED,
+    PRINCIPAL_BUILDS,
     QUEUED,
     REBOUND,
     REQUEST_SCOPE,
@@ -391,6 +394,49 @@ class Profiles:
         del hosts["leased"]
         hosts.update(accessor=updated, scoped=updated)
         self.allocation_pair(work, hosts, Comparison.SCOPE, work if prepared else None)
+
+    def principal(self, work, prepared=None):
+        """Check staged changes to the principal and ambient scope with one application."""
+        serial = (
+            prepared / "results" if prepared else self.app / "allocation/rebind/serial"
+        )
+        baseline = expected_hosts(serial, "rebind")
+        patch = "allocation/principal/registration.patch"
+        inputs = {
+            "baseline": REBOUND,
+            "revisions": dict(PRINCIPAL_BUILDS),
+            "overlay": list(OPERATION_FILES),
+            "sources": {**self.allocation_sources(), patch: sha(self.app / patch)},
+        }
+        path = work / "inputs.json"
+        if prepared:
+            files = self.builder.principal_services(
+                work, prepared, self.sdk, patch, PRINCIPAL_BUILDS
+            )
+            dump(path, {**inputs, "changed": files})
+        manifest = read_json(path)
+        changes = manifest["changed"]
+        if (
+            manifest != {**inputs, "changed": changes}
+            or set(changes) != set(PRINCIPAL_BUILDS)
+            or any(set(files) != {APP, CORE, ASP_NET} for files in changes.values())
+            or len({files[APP] for files in changes.values()}) != 1
+            or any(
+                len({files[name] for files in changes.values()}) != len(changes)
+                for name in (CORE, ASP_NET)
+            )
+        ):
+            raise ValueError("Unexpected principal build")
+        original = baseline["rebound"]
+        hosts = {"conventional": baseline["conventional"]}
+        for label in PRINCIPAL_BUILDS:
+            hosts[label] = {
+                **original,
+                "binaries": {**original["binaries"], **changes[label]},
+            }
+        self.allocation_pair(
+            work, hosts, Comparison.PRINCIPAL, work if prepared else None
+        )
 
     def allocation_pair(self, work, hosts, comparison, prepared):
         """Hold client and service binaries fixed across separate native and traced runs."""
