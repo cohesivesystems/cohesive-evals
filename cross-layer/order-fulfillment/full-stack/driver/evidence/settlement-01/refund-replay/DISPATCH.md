@@ -10,7 +10,7 @@ The [delivery replay](dispatch.patch) starts from the [atomic admission replay](
 | Receipt recording | The worker applies a prepared transition inside a short local transaction and checks the exact receipt. |
 | Application SQL | Table constraints, capture creation from an approved authorization, and selection of due work. |
 
-[PostgresRequest](https://github.com/cohesivesystems/cohesive/blob/40ce9a2d1fe76987f0d0c68c001a3c277e226d59/src/adapters/Cohesive.Adapters.Postgres.Integrations/PostgresRequest.cs) creates a fresh key in its own intent table. It cannot safely take over a payment with an outstanding key. A useful SDK extension would deliver from an existing mapped entity and record the receipt through a transition.
+[PostgresRequest](https://github.com/cohesivesystems/cohesive/blob/40ce9a2d1fe76987f0d0c68c001a3c277e226d59/src/adapters/Cohesive.Adapters.Postgres.Integrations/PostgresRequest.cs) creates a fresh key in its own intent table. It cannot safely take over a payment with an outstanding key. The [next replay](ENTITY-DELIVERY.md) uses a newer SDK to deliver from the same entity and record the receipt through a transition.
 
 ## Tradeoff
 

@@ -4,7 +4,7 @@ A processor can issue the refund and lose the reply. Staff see **RefundPending**
 
 The [additional check](../../../../settlement/verify_settlement.py) restores the original settlement input and follows the two-crash exercise. After the second crash it holds the processor offline, sends four concurrent refunds, checks four empty 202s, the pending state and the ledger, then kills the app a third time. Recovery must preserve both original processor rows including the keys, source references and receipts.
 
-See the [worker and repository replay](DISPATCH.md) for upgrades with payments in flight.
+See the [entity-backed delivery replay](ENTITY-DELIVERY.md) for upgrades from both the original store and the [SQL worker](DISPATCH.md) with payments in flight.
 
 ## Results
 
