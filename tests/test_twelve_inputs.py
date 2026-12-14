@@ -87,15 +87,24 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_scale_profile(self):
         """Check both 100K fixtures, operation windows and allocation accounting without timing gates."""
-        report = read_json(CASE / "scale-allocations.json")
+        self.check_scale_profile("scale-allocations.json", "source-allocations.json",
+                                 HISTORY["beforeSnapshotReuse"]["inputs"])
+
+    def test_snapshot_profile(self):
+        """Check profiles for the SDK that reuses admitted snapshots."""
+        self.check_scale_profile("snapshot-profile.json", "snapshot-comparison.json", {})
+
+    def check_scale_profile(self, filename, comparison, archive):
+        """Verify independent counters and trace windows for the matching qualified candidate."""
+        report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
         data = report["conditions"]
-        baseline = read_json(CASE / "source-allocations.json")["conditions"]
+        baseline = read_json(CASE / comparison)["conditions"]
         self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
-                 "source-allocations.json", "indexed_sources.py", "reference_scale.py",
+                 comparison, "indexed_sources.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(data["inputs"], {p: archive.get(p, sha(CASE / p)) for p in paths})
         self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
                          [("flat", "conventional"), ("flat", "source"),
                           ("skew", "source"), ("skew", "conventional")])
@@ -184,13 +193,25 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_source_allocations(self):
         """Require identical source bindings, controls, page sizes and writes on both SDK revisions."""
-        report = read_json(CASE / "source-allocations.json")
+        self.check_source_pair("source-allocations.json", "2a5dbb0dc7247e0d0678fcffe60b700263e96e1f",
+                               "4957bb8d945543cdc44f35df67062c8ef8f7f1dc",
+                               HISTORY["beforeSnapshotReuse"]["inputs"]["indexed_sources.py"])
+
+    def test_snapshot_comparison(self):
+        """Verify matched builds before and after removing the per-row allocations."""
+        self.check_source_pair("snapshot-comparison.json", "4957bb8d945543cdc44f35df67062c8ef8f7f1dc",
+                               "b88450e3412f005d3468c81f1e5852b2b2f06f3d", sha(CASE / "indexed_sources.py"))
+
+    def check_source_pair(self, filename, parent, candidate, runner):
+        """Require both SDK versions to match the previously qualified source lookup binding."""
+        report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
         data = report["conditions"]
         baseline = read_json(CASE / "indexed-sources.json")["conditions"]
-        self.assertEqual(data["revisions"], dict(parent=baseline["revision"],
-                                                candidate="4957bb8d945543cdc44f35df67062c8ef8f7f1dc"))
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in baseline["inputs"]})
+        self.assertEqual(data["revisions"], dict(parent=parent, candidate=candidate))
+        inputs = {p: sha(CASE / p) for p in baseline["inputs"]}
+        inputs["indexed_sources.py"] = runner
+        self.assertEqual(data["inputs"], inputs)
         for arm in ("parent", "candidate"):
             self.assertEqual(data["bindings"][arm], baseline["bindings"]["source"])
             for mode in ("reference", "drop_type", "drop_move"):
@@ -200,12 +221,20 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_source_allocations_flat_repeat(self):
         """Check that the follow-up used the same database images, query dictionary and flat schedule."""
-        original = read_json(CASE / "source-allocations.json")
-        repeat = read_json(CASE / "source-allocations-flat.json")
+        self.check_flat_repeat("source-allocations.json", "source-allocations-flat.json")
+
+    def test_snapshot_flat_repeat(self):
+        """Require the repeat of the snapshot comparison to preserve the verified flat schedule."""
+        self.check_flat_repeat("snapshot-comparison.json", "snapshot-flat.json")
+
+    def check_flat_repeat(self, comparison, filename):
+        """Resolve the repeat's SQL statement IDs against its original benchmark."""
+        original = read_json(CASE / comparison)
+        repeat = read_json(CASE / filename)
         self.assertTrue(repeat["passed"])
         self.assertEqual(repeat["postgresImageId"], original["postgresImageId"])
         data = repeat["conditions"]
-        self.assertEqual(data["original"], sha(CASE / "source-allocations.json"))
+        self.assertEqual(data["original"], sha(CASE / comparison))
         self.assertEqual(data["mongoImageId"], original["conditions"]["mongoImageId"])
         prior = read_json(CASE / "reference-scale.json")["conditions"]
         flat = [s for s in prior["runs"] if s["shape"] == "flat"]

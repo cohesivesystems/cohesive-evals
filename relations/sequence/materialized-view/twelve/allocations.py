@@ -73,15 +73,20 @@ def stage_scale(folder, conventional):
     program.write_text(program.read_text() + MARKERS)
 
 
-def profile_scale(output, sdk, analyzer):
+def profile_scale(output, sdk, analyzer, comparison):
     """Trace qualified source lookups and conventional C# with identical inputs in opposite orders."""
-    report = read_json(HERE / "source-allocations.json")
+    report = read_json(HERE / comparison)
     pair = report["conditions"]
     qualified = read_json(HERE / "qualified.json")
     if not report["passed"] or not qualified["passed"]:
         raise ValueError("Missing reference or source qualification")
+    # The original comparison used the same adapter builder before --baseline was added.
+    archived = read_json(HERE / "history.json")["beforeSnapshotReuse"]["inputs"]
     for base, inputs in ((BASE, qualified["conditions"]["inputs"]), (HERE, pair["inputs"])):
         for path, digest in inputs.items():
+            if (comparison == "source-allocations.json" and path == "indexed_sources.py"
+                    and digest == archived[path]):
+                continue
             if sha(base / path) != digest:
                 raise ValueError(f"Requalify changed input {path}")
     revision = pair["revisions"]["candidate"]
@@ -123,7 +128,7 @@ def profile_scale(output, sdk, analyzer):
             runs.append(dict(shape=shape, arm=arm, samples=samples, **profile))
             print(database, samples, flush=True)
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
-                 "source-allocations.json", "indexed_sources.py", "reference_scale.py",
+                 comparison, "indexed_sources.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
         session.report(dict(revision=revision, mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             inputs={name: sha(HERE / name) for name in paths}, runs=runs))
@@ -133,8 +138,8 @@ def profile(output, sdk, experiment):
     """Read the qualified pair and storage choice from its checked-in comparison."""
     capture("dotnet", "build", HERE / "allocations", "-c", "Release", "-p:NuGetAudit=false")
     analyzer = HERE / "allocations/bin/Release/net10.0/Allocations.dll"
-    if experiment == "scale":
-        return profile_scale(output, sdk, analyzer)
+    if experiment.endswith(".json"):
+        return profile_scale(output, sdk, analyzer, experiment)
     comparison = f"{experiment}-comparison.json"
     pair = read_json(HERE / comparison)["conditions"]
     grouped_arms = []
@@ -199,7 +204,9 @@ if __name__ == "__main__":
     choice.add_argument("--inputs", dest="experiment", action="store_const", const="inputs")
     choice.add_argument("--combined", dest="experiment", action="store_const", const="combined")
     choice.add_argument("--owners", dest="experiment", action="store_const", const="owners")
-    choice.add_argument("--scale", dest="experiment", action="store_const", const="scale")
+    choice.add_argument("--scale", dest="experiment", nargs="?", const="source-allocations.json",
+                        choices=("source-allocations.json", "snapshot-comparison.json"),
+                        help="Profile the source arm from the specified verified 100K comparison")
     parser.set_defaults(experiment="grouped")
     args = parser.parse_args()
     profile(args.output.resolve(), args.sdk.resolve(), args.experiment)

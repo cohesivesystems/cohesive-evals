@@ -71,14 +71,15 @@ def prepare(session, port, output, sdk, revisions):
     return cases, bindings
 
 
-def measure(output, sdk, candidate):
+def measure(output, sdk, candidate, baseline=REVISION):
     """Alternate verified rebuilds and cycles and retain SQL counters with deduplicated text."""
-    revisions = {"grouped": REVISION, "source": REVISION}
+    parent = capture("git", "rev-parse", "--verify", "--end-of-options", baseline + "^{commit}", cwd=sdk)
+    revisions = {"grouped": parent, "source": parent}
     if candidate:
         commit = capture("git", "rev-parse", "--verify", "--end-of-options", candidate + "^{commit}", cwd=sdk)
-        if commit == REVISION:
+        if commit == parent:
             raise ValueError("Choose a distinct candidate revision")
-        revisions = {"parent": REVISION, "candidate": commit}
+        revisions = {"parent": parent, "candidate": commit}
     options = ("-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_planning=on")
     with verification_run(output, "indexed", pilot.VerdictError, server_args=options) as session, \
             pilot.mongo(session) as (port, image):
@@ -103,6 +104,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("sdk", type=Path)
+    parser.add_argument("--baseline", default=REVISION, help="SDK commit for the baseline arm")
     parser.add_argument("--candidate", help="Compare source lookups on both the baseline and this SDK commit")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.sdk.resolve(), args.candidate)
+    measure(args.output.resolve(), args.sdk.resolve(), args.candidate, args.baseline)

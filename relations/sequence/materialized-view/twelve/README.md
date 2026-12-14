@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [snapshot reuse benchmark](#reusing-validated-input-snapshots) reduced managed allocations by about 12% per replacement and 11% per mixed update cycle.
+
 The [100K allocation profile](#allocation-profile-at-100k) measured 2.43× the conventional allocation volume on replacements. Input binding accounts for 402–432 MiB per SDK replacement.
 
 The [dependency allocation rerun](#allocations-with-source-lookups) saved about 110 MiB per 100K replacement. Elapsed time varied across runs.
@@ -50,6 +52,47 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Reusing validated input snapshots
+
+**Managed allocations fell by 208–211 MiB per 100K replacement.** The [matched run](snapshot-comparison.json) used the same source lookup binding on [4957bb8d](https://github.com/cohesivesystems/cohesive/commit/4957bb8d945543cdc44f35df67062c8ef8f7f1dc) and [b88450e3](https://github.com/cohesivesystems/cohesive/commit/b88450e3412f005d3468c81f1e5852b2b2f06f3d). The new SDK returns validated scalar values directly when callers only consume the value. It keeps the existing wrapper for callers needing the full observation and retains the general validation path for unsupported inputs. Projection now indexes rows in the immutable input snapshot and associates traversal owners by position, instead of allocating a PageRow object per input.
+
+| Median operation | Before MiB | After MiB | Before time | After time |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,801.5 | 1,590.8 | 13.48 s | 12.61 s |
+| Skewed replacement | 1,781.9 | 1,574.3 | 13.79 s | 12.74 s |
+| Flat cycle | 17.98 | 16.00 | 136 ms | 145 ms |
+| Skewed cycle | 86.00 | 76.36 | 635 ms | 641 ms |
+| Busiest skewed rename | 77.22 | 68.52 | 537 ms | 537 ms |
+
+All eight replacement pairs and all 24 cycle pairs allocated less. Total replacement allocations fell 11.7% flat and 11.6% skewed. Mixed cycles saved 11.0% and 11.2%. One-root moves saved less than 1%. These measurements capture the two code changes together.
+
+**Elapsed time varied.** The candidate finished seven of eight replacements faster and reduced summed replacement time by about 6% on each distribution. It won only four flat and five skewed cycle pairs. Summed cycle time rose 18.8% flat and 2.2% skewed. Two flat cycles took 321 and 390 ms for the candidate versus 134 and 128 ms for the parent.
+
+The [flat repeat](snapshot-flat.json) used the same binaries in fresh processes and databases. It retained all five builds, twelve cycles and the original order per arm. Statement IDs refer to the main report's SQL dictionary. This added 10 builds and 168 verified changes. Replacement allocations again fell 11.7% and cycle allocations fell 11.0%. Total replacement time fell 1.8% and cycle time fell 1.9%. Median cycle time went from 152 to 145 ms. The first run's flat slowdown did not reproduce. These runs establish an allocation reduction, with no consistent incremental latency effect.
+
+### Where the savings appeared
+
+The [new EventPipe profile](snapshot-profile.json) repeated the [previous profile](#allocation-profile-at-100k) on fresh databases. Process counters measured 1,590 versus 742 MiB for a flat replacement and 1,575 versus 734 MiB for a skewed replacement. Cohesive now allocates 2.14× conventional C# on each distribution, down from 2.43×. For a rename affecting 4,451 loads the new mean was 68.50 MiB versus 31.49 MiB.
+
+| Estimated MiB per replacement | Flat before | Flat after | Skewed before | Skewed after |
+|---|---:|---:|---:|---:|
+| Input binding | 432 | 362 | 402 | 347 |
+| Attaching rows to the page | 156 | 39 | 159 | 36 |
+| Independent collections and nested assembly | 260 | 264 | 276 | 287 |
+
+The old Observation and PageRow objects no longer appear among the top sampled types for the optimized paths. Input binding remains the largest SDK category. Its field arrays account for about 148–172 MiB per replacement. The new owner arrays account for roughly 31–35 MiB in rooted page execution. The profiler recorded no lost events. For every replacement the sampled total was within 0.2% of the managed allocation counter. Individual stack estimates can shift with inlining and sampling. They cannot establish the exact saving from either change in isolation.
+
+The [benchmark](indexed_sources.py) reran all 11 checks and both dropped-change controls for each SDK. Each passed the reference schedule and failed at the expected chain and move checks. The main comparison verified 20 builds and 336 changes using the [matched 100K workload](#comparing-the-two-references-at-100k). Each arm and distribution has one initial publication, four replacements and twelve seven-operation cycles. The table excludes the initial publications. The [allocation profiler](allocations.py) independently verified eight builds and 112 changes. Trace timings are excluded.
+
+Reproduce from the materialized-view directory with both revisions in a trusted SDK clone. The profiler uses the checked-in verified comparison.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/snapshots "$sdk" \
+  --baseline 4957bb8d945543cdc44f35df67062c8ef8f7f1dc \
+  --candidate b88450e3412f005d3468c81f1e5852b2b2f06f3d
+python3.13 twelve/allocations.py /tmp/snapshot-profile "$sdk" --scale snapshot-comparison.json
+```
 
 ## Allocation profile at 100K
 
