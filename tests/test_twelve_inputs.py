@@ -85,17 +85,23 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_direct_projection(self):
         """Compare identical reads and v3 storage under the pinned direct projection change."""
-        self.check_v3_comparison("projection", "461605371e3a97efc01042bb33986a7349f94876", repeat=True)
+        self.check_sdk_pair("projection", "461605371e3a97efc01042bb33986a7349f94876", repeat=True)
 
     def test_input_snapshots(self):
         """Require unchanged traffic and v3 storage in both arms when binding inputs."""
-        self.check_v3_comparison("inputs", "6127d9aae3c9fdc4b24c6292e08aef74d29f36a4")
+        self.check_sdk_pair("inputs", "6127d9aae3c9fdc4b24c6292e08aef74d29f36a4")
 
-    def check_v3_comparison(self, experiment, candidate, *, repeat=False):
-        """Match qualification, traffic and allocation windows to one pinned v3 comparison."""
+    def test_combined_sdk(self):
+        """Verify the integrated revision, grouping opt-in and both workload sizes."""
+        self.check_sdk_pair("combined", "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177", grouped=True, repeat=True)
+        self.check_sustained("combined", grouped=True)
+
+    def check_sdk_pair(self, experiment, candidate, *, repeat=False, grouped=False):
+        """Match qualification, traffic and allocation windows to one pinned comparison."""
         baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
         revisions = dict(parent=baseline, candidate=candidate)
-        archived = HISTORY["directProjection"]["inputs"] if experiment == "projection" else {}
+        history = {"projection": "directProjection", "inputs": "inputs"}
+        archived = HISTORY[history[experiment]]["inputs"] if experiment in history else {}
         comparison = f"{experiment}-comparison.json"
         series = [comparison]
         if repeat:
@@ -106,12 +112,19 @@ class TwelveInputTests(unittest.TestCase):
             self.assertTrue(report["passed"])
             timed = report["conditions"]
             self.assertFalse(timed["diagnostics"])
-            self.assertNotIn("groupedSource", timed)
+            if grouped:
+                original = read_json(CASE / "grouped-comparison.json")["conditions"]
+                self.assertEqual(timed["groupedSource"], original["groupedSource"])
+            else:
+                self.assertNotIn("groupedSource", timed)
             self.check_schedule(timed, ("conventional", "parent", "candidate"))
             self.assertEqual(timed["revisions"], revisions)
             inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs")
             self.assertEqual(timed["inputs"], {path: archived.get(path, sha(CASE / path)) for path in inputs})
             for run in timed["runs"]:
+                if grouped and run["arm"] != "conventional":
+                    version, rows = (4, 512) if run["arm"] == "candidate" else (3, 5696)
+                    self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
                 for sample in run["samples"]:
                     self.assertGreater(sample["allocated"], 0)
                     self.assertGreater(sample["ms"], 0)
@@ -127,7 +140,7 @@ class TwelveInputTests(unittest.TestCase):
                  "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
                  comparison)
         self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
-        self.check_allocation_windows(traced, grouped=False)
+        self.check_allocation_windows(traced, grouped=grouped)
 
     def check_allocation_windows(self, data, *, grouped):
         """Check all marked rebuild windows and the expected storage layout of each SDK arm."""
@@ -388,7 +401,8 @@ class TwelveInputTests(unittest.TestCase):
         expected = {path: sha(CASE / path) for path in paths}
         if grouped:
             self.assertEqual(data["groupedSource"], prior["groupedSource"])
-            expected["compare.py"] = HISTORY["directProjection"]["inputs"]["compare.py"]
+            if experiment == "grouped":
+                expected["compare.py"] = HISTORY["directProjection"]["inputs"]["compare.py"]
         else:
             self.assertNotIn("groupedSource", data)
         self.assertEqual(data["inputs"], expected)

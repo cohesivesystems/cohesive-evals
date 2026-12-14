@@ -4,7 +4,7 @@ How much application code does it take to keep four ordered child collections an
 
 The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Effect and Alchemy Domain. Grouped Cohesive and conventional TypeScript each won three of six incremental cycles. Conventional TypeScript rebuilt faster in five of six rounds.
 
-See the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
+See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 ## Inferred source bindings
 
@@ -470,6 +470,62 @@ Each entry is the median of six process means. Each process verified 504 changes
 The [separate trace](inputs-allocations.json) covered 60 verified rebuilds. Mean process allocations were 5.07 MiB conventional, 16.35 MiB on #741 and 14.84 MiB on #759. Samples attributed to input binding fell from 2.60 to 1.33 MiB per rebuild. Within that category, the Bind method fell from about 1.74 to 0.68 MiB. Both SDKs retained 5,696 dependency memberships and the reader reported no lost events. The [sampling limitations](#reproduce-the-allocation-profile) apply to individual methods.
 
 Use the [baseline command](#sdk-comparison-baseline) with candidate `6127d9aae3c9fdc4b24c6292e08aef74d29f36a4` and no flags. Then run `python3.13 twelve/allocations.py /tmp/new-inputs-profile /path/to/cohesive --inputs` in a fresh directory. The profile uses the two SDK commits pinned in the timing report. These runs do not measure #759 combined with direct projection or grouped storage.
+
+## Combined SDK results
+
+[SDK #764](https://github.com/cohesivesystems/cohesive/pull/764) combines [grouped storage](#opt-in-grouped-sdk-storage), [direct projection](#direct-projection-of-independent-collections) and [input snapshot sizing](#input-binding-and-root-evidence) on [#741](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb). The only application edit is calling `.GroupDependenciesByRoot()` before `.Open(...)` in the candidate. Both SDKs passed all eleven checks. Skipping the equipment type update failed at `chain` and skipping the owner move failed at `move`. The new runs compare the three changes together. They cannot isolate each change's contribution.
+
+**Keep #741 as the baseline and grouping opt-in.** #764 reduced median rebuild allocations 17.9% in both series and rebuilt faster in 10 of 12 pairs against #741. Conventional C# still rebuilt faster than #764 in 11 of 12 pairs. Short refresh timings varied across series. The sustained update cycle was 12.6% slower at the median on #764 and slower in every pair against #741.
+
+### Short runs with 512 loads
+
+The [first series](combined-comparison.json) and [repeat](combined-repeat.json) each used all six orders of conventional C#, #741 and [the combined revision](https://github.com/cohesivesystems/cohesive/commit/bdad3ebdb23c3c612f9a26e6e828d73c7ef90177). Each fresh process measured a warmed rebuild and two facility refreshes. The SDKs returned the same source row counts with the same query counts and retained 5,696 memberships, stored in 5,696 rows on #741 and 512 on #764. The table shows medians. The final columns count rounds where #764 had the lower value.
+
+| Operation | Conventional | #741 | #764 | Change vs #741 | Lower than #741 | Lower than conventional |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First · Rebuild 512, ms | 209.40 | 293.27 | 262.51 | -10.5% | 4/6 | 0/6 |
+| First · Rebuild 512, MiB | 5.245 | 16.817 | 13.808 | -17.9% | 6/6 | 0/6 |
+| First · Refresh 1, ms | 7.65 | 6.46 | 8.30 | +28.5% | 1/6 | 2/6 |
+| First · Refresh 1, MiB | 0.133 | 0.218 | 0.212 | -3.0% | 6/6 | 0/6 |
+| First · Refresh 64, ms | 24.28 | 27.60 | 32.28 | +16.9% | 2/6 | 2/6 |
+| First · Refresh 64, MiB | 0.727 | 2.224 | 1.863 | -16.2% | 6/6 | 0/6 |
+| Repeat · Rebuild 512, ms | 191.63 | 267.16 | 211.95 | -20.7% | 6/6 | 1/6 |
+| Repeat · Rebuild 512, MiB | 5.404 | 16.817 | 13.808 | -17.9% | 6/6 | 0/6 |
+| Repeat · Refresh 1, ms | 7.39 | 6.57 | 6.52 | -0.9% | 3/6 | 5/6 |
+| Repeat · Refresh 1, MiB | 0.135 | 0.219 | 0.212 | -3.4% | 6/6 | 0/6 |
+| Repeat · Refresh 64, ms | 23.60 | 27.37 | 28.08 | +2.6% | 3/6 | 1/6 |
+| Repeat · Refresh 64, MiB | 0.732 | 2.253 | 1.879 | -16.6% | 6/6 | 0/6 |
+
+The [separate allocation trace](combined-allocations.json) confirmed the reduction across 60 verified rebuilds. Mean process allocations were 5.14 MiB conventional, 16.37 MiB on #741 and 13.35 MiB on #764. Samples attributed to independent projection and nested assembly fell from 5.01 to 3.33 MiB per rebuild. Input binding fell from 2.46 to 1.22 MiB. The trace reader reported no lost events. See the [sampling method](#reproduce-the-allocation-profile) for attribution limits.
+
+### Sustained changes with 2,048 loads
+
+The [sustained run](combined-sustained.json) reused an analyzed database for [eight cycles per process](#sustained-updates-after-analyze) with five stops per load. Each of 18 processes checked 504 changes, exactly 17,216 writes and all documents before and after a final rebuild. Both SDKs retained 28,736 memberships throughout. Times are milliseconds per operation, calculated as the median of six process means. A full cycle includes all 63 changes.
+
+| Operation | Conventional | #741 | #764 | Change vs #741 | Faster than #741 | Faster than conventional |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reassign stop | 6.01 | 5.74 | 6.63 | +15.5% | 0/6 | 1/6 |
+| Vacated facility | 1.35 | 1.41 | 1.71 | +21.1% | 0/6 | 0/6 |
+| New facility | 7.31 | 5.81 | 6.47 | +11.4% | 1/6 | 3/6 |
+| Fixed single owner | 7.35 | 5.56 | 5.97 | +7.4% | 1/6 | 4/6 |
+| 64 owners | 27.88 | 23.41 | 27.35 | +16.9% | 1/6 | 3/6 |
+| 2,047 owners | 685.90 | 626.15 | 689.22 | +10.1% | 0/6 | 3/6 |
+| Full cycle | 1016.59 | 904.48 | 1018.65 | +12.6% | 0/6 | 2/6 |
+
+The dependency table including indexes occupied 11.27–11.28 MiB after churn on #741 and 6.69–6.75 MiB on #764. Both retained 28,736 memberships. The 2,047-owner refresh accounted for most of the cycle. Even the vacated-facility path with zero document writes slowed down in all six pairs, so the slowdown also appears on a path that skips document projection. The earlier grouped-only series ran separately. To isolate the effect of the storage choice, compare this same integrated revision with grouping enabled and disabled under the same schedule.
+
+### Reproduction
+
+Run from the materialized-view directory with a trusted SDK clone containing both commits. Use a fresh output path for each command. The grouped layout requires [explicit offline migration](#opt-in-grouped-sdk-storage) for existing stores. All measured databases started empty.
+
+```sh
+candidate=bdad3ebdb23c3c612f9a26e6e828d73c7ef90177
+baseline=67f325e72d4f7d510d8beb7eab20042f6b0175bb
+python3.13 twelve/compare.py /tmp/combined-first "$sdk" "$candidate" --baseline "$baseline" --grouped
+python3.13 twelve/compare.py /tmp/combined-repeat "$sdk" "$candidate" --baseline "$baseline" --grouped
+python3.13 twelve/compare.py /tmp/combined-long "$sdk" "$candidate" --baseline "$baseline" --grouped --sustained
+python3.13 twelve/allocations.py /tmp/combined-trace "$sdk" --combined
+```
 
 ## Reproduce
 

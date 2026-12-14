@@ -103,6 +103,7 @@ if __name__ == "__main__":
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--projection", dest="experiment", action="store_const", const="projection")
     choice.add_argument("--inputs", dest="experiment", action="store_const", const="inputs")
+    choice.add_argument("--combined", dest="experiment", action="store_const", const="combined")
     parser.set_defaults(experiment="grouped")
     args = parser.parse_args()
     profile(args.output.resolve(), args.sdk.resolve(), args.experiment)
