@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
++++ b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
+@@ -98,8 +98,6 @@
+             {
+                 routes.Bind(transitions.CaptureEffect,
+                     transitions.Processor.Capture.BindIdempotentJson(client, "captures", "captures/by-key"));
+-                routes.Bind(transitions.RefundEffect,
+-                    transitions.Processor.Refund.BindIdempotentJson(client, "refunds", "refunds/by-key"));
+             },
+             new()
+             {

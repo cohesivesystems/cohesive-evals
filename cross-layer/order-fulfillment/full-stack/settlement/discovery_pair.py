@@ -28,6 +28,7 @@ RECEIPT = PAIR.parent / "settlement-05"
 IDEMPOTENT = PAIR.parent / "settlement-06"
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
+CREATION = IDEMPOTENT / "transactional-creation"
 RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
 RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT}
@@ -206,12 +207,12 @@ def upgrade_submission(submission, feed, destination, pin, trees):
         raise ValueError("Expected the frozen submission before any SDK changes")
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     if read_json(manifest)["sourceRevision"] != pin["sourceRevision"]:
-        raise ValueError("Unexpected receipt guard SDK revision")
+        raise ValueError("Unexpected SDK revision for the replay")
     destination.mkdir(parents=True)
     upgraded = shutil.copytree(submission, destination / "pin-only")
     upgrade(upgraded, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
     if tool_digest(upgraded) != trees["pin-only"]:
-        raise ValueError("Unexpected package or lock changes before registration")
+        raise ValueError("Unexpected package or lock changes in the SDK-only copy")
     return upgraded
 
 
@@ -321,18 +322,19 @@ def qualify_delivery(submission, destination):
     check_delivery(results)
 
 
-def build_receipt_replay(arm, submission, feed, destination):
-    """Verify a frozen submission and its receipt guards before swapping delivery machinery."""
-    pin = read_json(REPLAY / "release.json")
+def build_receipt_replay(arm, submission, feed, destination, *, artifacts=REPLAY):
+    """Upgrade one frozen arm and reject changes outside its pinned replay and control."""
+    pin = read_json(artifacts / "release.json")
     trees = pin["trees"][arm]
     upgraded = upgrade_submission(submission, feed, destination, pin, trees)
-    # The old CLI success output is now expected from BOTH models.
-    check_receipt_registration(upgraded, arm, expected_arm="cohesive")
     worker = shutil.copytree(upgraded, destination / "delivery")
-    apply(worker, REPLAY / "shared.patch")
-    apply(worker, REPLAY / f"{arm}.patch")
+    if artifacts == REPLAY:
+        # Only the earlier trial replaces a handwritten worker after probing both models.
+        check_receipt_registration(upgraded, arm, expected_arm="cohesive")
+        apply(worker, artifacts / "shared.patch")
+    apply(worker, artifacts / f"{arm}.patch")
     control = shutil.copytree(worker, destination / "without-refund")
-    apply(control, REPLAY / "without-refund.patch")
+    apply(control, artifacts / "without-refund.patch")
     if tool_digest(worker) != trees["delivery"] or tool_digest(control) != trees["control"]:
         raise ValueError("Unexpected worker or control patch")
 
@@ -344,20 +346,20 @@ def check_receipt_registration(work, arm, *, expected_arm):
     check_registration(work, probe, probe / f"{expected_arm}.txt", defines=defines)
 
 
-def check_receipt_replay(arm, results):
+def check_receipt_replay(arm, results, *, baseline=RECEIPT):
     """Require all outcomes and distinguish a disconnected refund route from a setup failure."""
-    check_recovery(results, RECEIPT / arm)
+    check_recovery(results, baseline / arm)
     check_control(read_json(results / "without-refund.json"), read_json(results / "without-refund.attempts.json"))
 
 
-def qualify_receipt_replay(arm, submission, destination):
+def qualify_receipt_replay(arm, submission, destination, *, baseline=RECEIPT):
     """Exercise the SDK worker, two replacements and a copy with only refund delivery disabled."""
     from refund_replay import grade
     from warehouse_grade import SettlementMode
 
     results = grade_recovery(submission, destination)
     grade(destination / "without-refund", results / "without-refund.json", SettlementMode.PENDING)
-    check_receipt_replay(arm, results)
+    check_receipt_replay(arm, results, baseline=baseline)
 
 
 def input_growth(rows):
@@ -491,6 +493,7 @@ if __name__ == "__main__":
     replay_sdk.add_argument("submission", type=Path)
     replay_sdk.add_argument("feed", type=Path)
     replay_sdk.add_argument("destination", type=Path)
+    replay_sdk.add_argument("--creation", action="store_true", help="Replay atomic admission on the settlement-06 MCP arm")
     replay_sdk.add_argument("--qualify", action="store_true", help="Run fresh worker checks")
     args = parser.parse_args()
     selected = INDEXED if args.indexed else PAIR
@@ -502,9 +505,12 @@ if __name__ == "__main__":
         if args.rebuild:
             apply_pair(args.destination.resolve(), pair)
     elif args.action == "replay":
-        build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve())
+        if args.creation and args.arm != PARENT:
+            parser.error("The atomic creation replay requires the settlement-06 MCP submission")
+        target = CREATION if args.creation else REPLAY
+        build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve(), artifacts=target)
         if args.qualify:
-            qualify_receipt_replay(args.arm, args.submission.resolve(), args.destination.resolve())
+            qualify_receipt_replay(args.arm, args.submission.resolve(), args.destination.resolve(), baseline=target.parent)
     elif args.action == "delivery":
         build_delivery(args.submission.resolve(), args.feed.resolve(), args.destination.resolve())
         if args.qualify:
@@ -529,6 +535,7 @@ if __name__ == "__main__":
                 check_retained(REPLAY / arm, RECEIPT / arm)
         if args.idempotent:
             # Separate post-session check. No retroactive changes to either author's grade.
+            check_receipt_replay(PARENT, CREATION / "results", baseline=IDEMPOTENT)
             prior = IDEMPOTENT / "prior-sdk"
             pending = read_json(prior / "pending.json")
             if pending["kind"] != "passed" or pending != read_json(IDEMPOTENT / PARENT / "pending.json"):

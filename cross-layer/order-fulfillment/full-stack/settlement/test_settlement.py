@@ -193,6 +193,17 @@ class ReceiptControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             require_wrong_source(self.result, dict(self.calls, committed=3))
 
+    def test_creation_replay_rejects_a_different_submission_before_relocking(self):
+        """The creation patch applies only to the frozen settlement-06 MCP tree."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import CREATION, PARENT, build_receipt_replay
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(ValueError, "frozen submission"):
+                build_receipt_replay(PARENT, root, root / "feed", root / "work", artifacts=CREATION)
+            self.assertFalse((root / "work").exists())
+
     def test_capture_upgrade_requires_a_new_capture_lookup(self):
         """A refund lookup or a lookup before the crash cannot recover a lost capture reply."""
         from discovery_pair import check_movements

@@ -32,3 +32,7 @@ Two [diagnostic restores](cohesive-mcp/read-diagnostic.json) left the grade unch
 [Protocol](PROTOCOL.md) · [Report](report.json) · [Reproduction](../../../settlement/README.md#idempotent-receipt-discovery)
 
 The task, guide, checkpoint, model, tool executables and limits match #243 within each arm. Updates cover the SDK, analyzer, locks and lookup manifests. The guide retains the original two package versions. Its example passed separately with the installed references. Before inference we restored missing host-only exporter dependencies and dropped an incompatible legacy lookup flag. The MCP session exposed the same ten tools as #243. The setup errors occurred before inference.
+
+## Post-session prototype
+
+[Transactional capture](transactional-creation/README.md) applies the later PostgreSQL creation support to a copy of the MCP submission. The authored code and grades above remain frozen.

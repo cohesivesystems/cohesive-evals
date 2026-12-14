@@ -244,3 +244,18 @@ python3.13 "$d/warehouse_grade.py" settlement "$rebuilt/prior-sdk" \
   "$d/evidence/settlement-01/settlement/cohesive-mcp/input" "$rebuilt/prior.json" \
   --migration-arg=--migrate-only --settlement-mode pending
 ```
+
+### Transactional capture replay
+
+Use the frozen MCP submission under `rebuilt` from the [idempotent receipt trial](#idempotent-receipt-discovery).
+The [replay](../driver/evidence/settlement-06/transactional-creation/README.md) verifies the original tree, pin-only upgrade, application patch and disabled-refund control before grading.
+
+```sh
+creation_feed=$(mktemp -d)
+gh release download eval-atomic-creation-d24f14f0 -R cohesivesystems/cohesive -D "$creation_feed"
+python3.13 "$f/settlement/discovery_pair.py" replay cohesive-mcp \
+  "$rebuilt/submitted/cohesive-mcp" "$creation_feed" "$rebuilt/creation" --creation --qualify
+```
+
+Omit `--qualify` for a reconstruction only. The full run restores the original checkpoint for each schedule.
+Both upgrades start the original submission and swap binaries on the same stores after a lost processor reply.
