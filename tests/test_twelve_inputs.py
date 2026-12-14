@@ -116,6 +116,35 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_interleaved_child_latency(self):
+        """Check all paired cycles, phase coverage and matching source traffic without timing gates."""
+        report = read_json(CASE / "child-latency.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        comparison = read_json(CASE / "children-comparison.json")["conditions"]
+        self.assertEqual(data["revisions"], comparison["revisions"])
+        paths = ("child_latency.py", "PageLatency.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
+                 "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        expected = [(i, tiered, arm) for i in range(6) for tiered in (True, False)
+                    for arm in ("parent", "candidate")]
+        self.assertCountEqual([(r["round"], r["tiered"], r["arm"]) for r in data["runs"]], expected)
+        source = next(r for r in comparison["runs"] if r["arm"] == "parent")
+        for run in data["runs"]:
+            self.assertEqual(run["storage"], source["storage"])
+            for sample, original in zip(run["samples"], source["samples"] * 6, strict=True):
+                for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
+                    self.assertEqual(sample[key], original[key])
+                timing = sample["timing"]
+                self.assertEqual(timing["pages"], (sample["roots"] + 19) // 20)
+                self.assertEqual(set(timing["phases"]),
+                                 {"control", "binding", "providers", "projection", "dto", "pack", "persist"})
+                self.assertGreater(min(timing["phases"].values()), 0)
+                self.assertGreater(sample["dependencyMs"], 0)
+                self.assertGreater(sample["sourceMs"], 0)
+                self.assertGreaterEqual(timing["pauseMs"], 0)
+                self.assertGreaterEqual(timing["jitMs"], 0)
+
     def test_in_memory_child_pages(self):
         """Verify that the database-free control uses the same pair, page shapes and plan."""
         data = read_json(CASE / "child-pages.json")
