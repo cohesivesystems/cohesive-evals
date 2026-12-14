@@ -165,6 +165,18 @@ The observer checks the bounded root scan inside a join independently of the out
 
 A separate diagnostic ran parent, candidate, candidate, parent with Npgsql command and batch callbacks and PostgreSQL planning statistics enabled. Counting each batch once, a rebuild used 115 driver calls on the parent and 89 on the candidate. The difference was only one call per page because the parent already batches ready lookups. Source planning took 2.3–3.7 ms on the parent and 5.5–5.8 ms on the candidate. Across all four rebuilds, executing source SELECTs took 5.3–7.4 ms while the dependency reconciliation statement took 55–64 ms. These are server execution times, excluding client and network costs. This diagnostic suggests profiling dependency writes on fresh generations next. Results may differ with more network latency.
 
+### Scalar join review rerun
+
+The [review revision](https://github.com/cohesivesystems/cohesive/commit/46e8753d5294ffc56c329d2c2b9c71a996d73b87) skips ambiguous scalar bindings during join planning and falls back to table reads when admission requests differ from the captured keys or exceed the available budget. The [new six-round series](joins-review.json) uses the same #741 baseline as the original comparison. Both SDK revisions passed all eleven checks and rejected the missing-type and stale-owner controls at the expected checks.
+
+| Operation | Conventional median ms | #741 median ms | Revised #742 median ms | Source SELECTs, #741 → #742 |
+| --- | ---: | ---: | ---: | ---: |
+| Replace 512 | 206.97 | 271.84 | 281.48 | 235 → 131 |
+| Refresh 1 | 6.85 | 7.76 | 8.75 | 9 → 5 |
+| Refresh 64 | 21.62 | 33.45 | 34.15 | 36 → 20 |
+
+Keep #741 as the baseline. The revised joins took longer in four of six rebuilds, four of six single-owner refreshes and three of six group refreshes. Timings varied considerably across rounds, especially for group refreshes. All three arms ran slower than in the original series, so compare revisions within each series. The reduction in SQL statements replicated. A latency benefit remains unproven.
+
 ### Fresh generation follow-up
 
 [SDK PR #745](https://github.com/cohesivesystems/cohesive/pull/745) branches directly from [#741](https://github.com/cohesivesystems/cohesive/pull/741), excluding the scalar joins. During the first scan of a new generation, documents and dependency rows are inserted directly. A resumed build can have replayed rows beyond its cursor. It still reconciles dependencies, as do live refreshes and replay. Each page commits with its checkpoint. Storage, foreign keys and indexes are unchanged.
@@ -220,6 +232,10 @@ For the fresh generation comparison run
 `python3.13 twelve/compare.py /tmp/new-fresh-run /path/to/cohesive fcef247e6e2afed8cb34667eaf56c820d9a13d97`.
 Use a second fresh output directory for the repeat. The SQL diagnostics are separate from these timings.
 
+To repeat the review series with #741 as the fixed baseline, run
+`python3.13 twelve/compare.py /tmp/new-join-review /path/to/cohesive 46e8753d5294ffc56c329d2c2b9c71a996d73b87 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb`.
+The [earlier runner](https://github.com/cohesivesystems/cohesive-evals/blob/075eb5d7b7e25230b5fef4330943c2c698e45e0a/relations/sequence/materialized-view/twelve/compare.py) always selected the immediate parent.
+
 ### Driver and server diagnostics
 
 Run the same comparison with `--diagnose` and a fresh directory. Both SDK revisions must pass qualification and reject both controls. This mode runs parent, candidate, candidate, parent. It omits conventional C# and reports no client timings. For example, to reproduce the scalar join investigation, run
@@ -228,12 +244,13 @@ Run the same comparison with `--diagnose` and a fresh directory. Both SDK revisi
 python3.13 twelve/compare.py /tmp/trace-joins /path/to/cohesive 684ed4e0407e5be23debcfd42ede8332c2639f6b --diagnose
 ```
 
-Use the PostgreSQL or fresh generation revision above to repeat the other diagnostics. The following results come from new runs of the committed diagnostic. Earlier timing observations above are retained separately.
+For revised joins, add `--diagnose` to the fixed baseline command above and use a new output directory. Use the PostgreSQL or fresh generation revision above to repeat the other diagnostics. The following results come from new runs of the committed diagnostic. Earlier timing observations above are retained separately.
 
 | Rebuild experiment | Driver calls, parent → candidate | Source execution, ms across both arms | Dependency execution, ms across both arms |
 | --- | ---: | ---: | ---: |
 | [Batching](postgres-diagnostics.json) | 375 → 141 | 5.6–5.8 | 48.2–55.6 |
 | [Scalar joins](joins-diagnostics.json) | 115 → 89 | 5.3–7.2 | 55.7–57.1 |
+| [Revised joins](joins-review-diagnostics.json) | 115 → 89 | 5.0–6.8 | 54.3–56.0 |
 | [Fresh generation](fresh-diagnostics.json) | 115 → 115 | 5.0–5.1 | 47.8–54.9 |
 
 In `report.json`, each sample counts an Npgsql command or batch once under `driver.calls` and counts individual statements under `driver.statements`. Both counts cover the operation only. They exclude transaction control and do not count network packets. The disposable server enables planning statistics. After each reset the runner sums top-level pg_stat_statements entries for source SELECTs and for statements inserting dependencies, including reconciliation CTEs. Each group reports planning and execution separately. Dependency `inserted` counts the outer INSERT rows, excluding deletes. The historical numbers vary with server load. The reproduced scalar join runs again spent substantially more server time writing dependencies than executing source SELECTs.

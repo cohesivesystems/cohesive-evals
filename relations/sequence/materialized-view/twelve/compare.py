@@ -29,14 +29,19 @@ def compile_sdk(folder, template, adapter):
             cwd=folder, stdout=log, stderr=subprocess.STDOUT)
 
 
-def compare(output, sdk, revision, *, diagnose=False):
+def compare(output, sdk, revision, baseline=None, *, diagnose=False):
     """Gate all timings on matching the qualified reference and both negative controls."""
     previous = read_json(HERE / "qualified.json")["conditions"]
     for path, digest in previous["inputs"].items():
         if sha(BASE / path) != digest:
             raise ValueError(f"Requalify changed input {path}")
     head = capture("git", "rev-parse", "--verify", "--end-of-options", revision + "^{commit}", cwd=sdk)
-    revisions = {"parent": capture("git", "rev-parse", head + "^", cwd=sdk), "candidate": head}
+    # A review fix can be several commits above the original comparison base.
+    base = baseline + "^{commit}" if baseline else head + "^"
+    parent = capture("git", "rev-parse", "--verify", "--end-of-options", base, cwd=sdk)
+    if parent == head:
+        raise ValueError("The candidate and baseline must differ")
+    revisions = {"parent": parent, "candidate": head}
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
     if diagnose:
         options += ("-c", "pg_stat_statements.track_planning=on")
@@ -103,6 +108,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("sdk", type=Path)
     parser.add_argument("revision")
+    parser.add_argument("--baseline", help="Explicit comparison revision (defaults to the candidate parent)")
     parser.add_argument("--diagnose", action="store_true", help="collect driver calls and PostgreSQL costs separately")
     args = parser.parse_args()
-    compare(args.output.resolve(), args.sdk.resolve(), args.revision, diagnose=args.diagnose)
+    compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose)

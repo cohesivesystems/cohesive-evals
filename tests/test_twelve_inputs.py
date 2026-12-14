@@ -108,14 +108,16 @@ class TwelveInputTests(unittest.TestCase):
         traffic = {}
         mongo = {}
         for name in ("comparison", "postgres-comparison", "scan-comparison", "scan-overlap",
-                     "joins-comparison", "fresh-comparison", "fresh-repeat"):
+                     "joins-comparison", "joins-review", "fresh-comparison", "fresh-repeat"):
             with self.subTest(series=name):
                 report = read_json(CASE / f"{name}.json")["conditions"]
                 revisions = report["revisions"]
                 series[name] = revisions
                 self.assertIn(report["inputs"]["qualified.json"], HISTORY["qualifications"])
+                runner = HISTORY["comparisonRunners"].get(name)
                 for path in ("compare.py", "benchmark.py", "benchmark/Program.cs"):
-                    self.assertEqual(report["inputs"][path], HISTORY["runners"][path])
+                    expected = runner["sha256"] if runner and path == "compare.py" else HISTORY["runners"][path]
+                    self.assertEqual(report["inputs"][path], expected)
                 self.check_schedule(report, ("conventional", "parent", "candidate"))
                 for run in report["runs"]:
                     revision = revisions.get(run["arm"], "conventional")
@@ -134,20 +136,26 @@ class TwelveInputTests(unittest.TestCase):
         # Only the recovery example changed after the batching run.
         self.assertEqual(scan["parent"], "ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6")
         self.assertEqual(scan, series["scan-overlap"])
-        for name in ("joins-comparison", "fresh-comparison"):
+        for name in ("joins-comparison", "joins-review", "fresh-comparison"):
             self.assertEqual(scan["candidate"], series[name]["parent"])
+        self.assertEqual(series["joins-review"]["candidate"], "46e8753d5294ffc56c329d2c2b9c71a996d73b87")
         self.assertEqual(series["fresh-repeat"], series["fresh-comparison"])
 
     def test_diagnostics(self):
         """Cross-check traced SQL counts against the original untraced workloads."""
-        for experiment in ("postgres", "joins", "fresh"):
-            timed = read_json(CASE / f"{experiment}-comparison.json")["conditions"]
+        for experiment in ("postgres", "joins", "fresh", "joins-review"):
+            fixed = experiment == "joins-review"
+            series = experiment if fixed else f"{experiment}-comparison"
+            timed = read_json(CASE / f"{series}.json")["conditions"]
             traced = read_json(CASE / f"{experiment}-diagnostics.json")["conditions"]
             self.assertTrue(traced["diagnostics"])
             self.assertEqual(timed["revisions"], traced["revisions"])
             self.check_schedule(traced, ("parent", "candidate"))
             for path, digest in traced["inputs"].items():
-                self.assertEqual(sha(CASE / path), digest)
+                if path == "compare.py" and not fixed:
+                    self.assertEqual(HISTORY["comparisonRunners"]["diagnostics"]["sha256"], digest)
+                else:
+                    self.assertEqual(sha(CASE / path), digest)
             expected = {(run["arm"], sample["mode"]): (sample["selects"], sample["rows"])
                         for run in timed["runs"] for sample in run["samples"]}
             counts = {}
