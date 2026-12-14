@@ -2,6 +2,8 @@
 
 **Cohesive allocated 20.7% less per typed page when both readers retained a connection and command.** SDK allocation fell from 2,968 to 2,354 B/page. Hand-written C# stayed at 1,364 B/page. This closed 38.3% of the excess allocation and moved the ratio from 2.18× to 1.73×. The remaining difference is about 990 B/page.
 
+The [row storage follow-up](../buffers/README.md) measures each temporary allocation site and reruns this comparison at SDK `bfffabf0`.
+
 ## Where the bytes went
 
 The [original session study](../socket/README.md) measured 2.18× C# allocation with both readers retaining a command on a dedicated connection. The [fresh control](before/sessions.json) reproduced it. Both readers have to await PostgreSQL, but the SDK also suspended four intermediate operations on the way back to the session. Each allocated an object to hold its state until the read completed.

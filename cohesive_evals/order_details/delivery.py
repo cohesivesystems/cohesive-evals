@@ -287,9 +287,8 @@ def summarize_sessions(folder, source, baseline):
     return session_report(data["observations"])
 
 
-def session_report(observations):
-    """Reduce the four rotated blocks to one paired observation per reader per round."""
-    groups = {arm: [[] for _ in range(matrix.ROUNDS)] for arm in SESSION_ARMS}
+def session_batches(observations):
+    """Require complete rotated batches and positive process allocation deltas."""
     order = (
         (r, cycle, SESSION_ARMS[(offset + cycle + r) % len(SESSION_ARMS)])
         for r in range(matrix.ROUNDS)
@@ -303,8 +302,53 @@ def session_report(observations):
             or row["label"] != label
             or type(row["allocated"]) is not int
             or row["allocated"] <= 0
-            or len(row["ticks"]) != matrix.COUNT
-            or any(type(v) is not int or v <= 0 for v in row["ticks"])
+        ):
+            raise ValueError("Invalid session comparison batch")
+        yield label, r, row
+
+
+def summarize_buffers(folder, source, baseline):
+    """Verify instrumented buffer counts against independent page sizes and counters."""
+    data = pagination.read_probe(folder, source, baseline, "buffers")
+    if data["strategies"] != read_json(baseline / "summary.json")["strategies"]:
+        raise ValueError("Changed page strategies")
+    return buffer_report(data["observations"])
+
+
+def buffer_report(observations):
+    """Separate row storage from builder growth and the final immutable copy."""
+    fields = ("Arrays", "Builders", "Growth", "Copies")
+    totals = {arm: dict.fromkeys(fields, 0) for arm in SESSION_ARMS}
+    rows = sum(min(8, 1024 - cursor) for cursor in pagination.CURSORS)
+    expected = rows * matrix.COUNT // len(pagination.CURSORS)
+    for label, _, row in session_batches(observations):
+        sample = row["storage"]
+        sdk = label in ("sdk", "sdkSession")
+        if (
+            set(sample) != {"Rows", "Pages", *fields}
+            or any(type(v) is not int or v < 0 for v in sample.values())
+            or sample["Rows"] != (expected if sdk else 0)
+            or sample["Pages"] != (matrix.COUNT if sdk else 0)
+            or (not sdk and any(sample.values()))
+            or (sdk and min(sample["Arrays"], sample["Builders"]) == 0)
+            or sum(sample[key] for key in fields) > row["allocated"]
+        ):
+            raise ValueError("Invalid row storage accounting")
+        for key in fields:
+            totals[label][key] += sample[key]
+    pages = matrix.ROUNDS * len(SESSION_ARMS) * matrix.COUNT
+    return {
+        arm: {key: amount / pages for key, amount in values.items()}
+        for arm, values in totals.items()
+    }
+
+
+def session_report(observations):
+    """Reduce the four rotated blocks to one paired observation per reader per round."""
+    groups = {arm: [[] for _ in range(matrix.ROUNDS)] for arm in SESSION_ARMS}
+    for label, r, row in session_batches(observations):
+        if len(row["ticks"]) != matrix.COUNT or any(
+            type(v) is not int or v <= 0 for v in row["ticks"]
         ):
             raise ValueError("Invalid session comparison batch")
         groups[label][r].append(row)

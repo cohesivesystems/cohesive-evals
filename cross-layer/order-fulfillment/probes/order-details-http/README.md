@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Compiled page storage
+
+[Reusing cleared scratch rows](buffers/README.md) at SDK `bfffabf0` reduced allocation by 18.2%, from 1.73× to 1.41× C# with both readers retaining a connection and command. The paired p50 gap narrowed from 6.8% to 6.1% and the p99 gap widened from 4.2% to 8.0%.
+
 ## Retained page allocation
 
 [Reusing internal async state](retained/README.md) at SDK `d79bf897` reduced managed allocation by 20.7%, from 2.18× to 1.73× hand-written C# with both readers retaining a connection and command. The matched p50 and p99 gaps were 7.1% and 9.5%. Repeat runs of the control varied substantially at p99.

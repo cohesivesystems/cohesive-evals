@@ -705,7 +705,42 @@ class ArchivedComparison(unittest.TestCase):
 
     def test_retained_evidence(self):
         """Rebuild each allocation profile and all six paired session trials offline."""
-        root = HERE.parent / "retained"
+        self.check_session_evidence(HERE.parent / "retained")
+
+    def test_buffer_evidence(self):
+        """Reconcile row counters with the fresh matched sessions and both profiles."""
+        root = HERE.parent / "buffers"
+        self.check_session_evidence(root)
+        source = HERE.parent / "matrix"
+        summary = delivery.summarize_buffers(root / "sites", source, root / "control")
+        self.assertEqual(summary, read_json(root / "sites/summary.json"))
+        with self.assertRaisesRegex(ValueError, "pagination inputs"):
+            delivery.summarize_buffers(root / "sites", source, root / "native")
+
+    def test_buffer_counter_boundaries(self):
+        """Reject missing rows, counter leakage to C# and totals beyond the process delta."""
+        root = HERE.parent / "buffers"
+        data = pagination.read_probe(
+            root / "sites", HERE.parent / "matrix", root / "control", "buffers"
+        )
+        for arm, key, value in (
+            ("sdkSession", "Rows", 0),
+            ("sdk", "Pages", 1),
+            ("csharpSession", "Growth", 1),
+            ("sdkSession", "Copies", 10**9),
+        ):
+            with self.subTest(arm=arm, key=key):
+                observations = data["observations"].copy()
+                index = next(
+                    i for i, row in enumerate(observations) if row["label"] == arm
+                )
+                row = observations[index]
+                observations[index] = {**row, "storage": {**row["storage"], key: value}}
+                with self.assertRaisesRegex(ValueError, "storage accounting"):
+                    delivery.buffer_report(observations)
+
+    def check_session_evidence(self, root):
+        """Replay both revisions under one study and reject a mismatched SDK."""
         source = HERE.parent / "matrix"
         for arm, baseline in (("before", "control"), ("after", "native")):
             folder = root / arm

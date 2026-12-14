@@ -30,6 +30,7 @@ PROBE_MODES = {
     "scalars": "scalars",
     "decoder": "decoder",
     "page-session": "session",
+    "buffers": "buffers",
     "crossover": "crossover",
 }
 
@@ -47,6 +48,11 @@ def collect_scalars(source, sdk, work, baseline):
 def collect_sessions(source, sdk, work, baseline):
     """Compare independent typed statements with and without retained commands."""
     return collect_probe(source, sdk, work, baseline, "page-session")
+
+
+def collect_buffers(source, sdk, work, baseline):
+    """Count synchronous storage allocations on the matched page readers."""
+    return collect_probe(source, sdk, work, baseline, "buffers")
 
 
 def collect_decoder(source, sdk, work, baseline):
@@ -87,19 +93,29 @@ def stage_adapters(source, sdk, work, client, revision):
     return builds
 
 
+def probe_patches(source, study):
+    """List each diagnostic input once, in client application order after any SDK patch."""
+    folder = source.parent / study
+    patches = {}
+    if study in ("decoder", "buffers"):
+        patches["sdkPatch"] = folder / "sdk.patch"
+    if study == "buffers":
+        patches["sessionPatch"] = source.parent / "page-session/profile.patch"
+    patches["patch"] = folder / "profile.patch"
+    return patches
+
+
 def collect_probe(source, sdk, work, baseline, study):
     """Run a diagnostic against the exact revision and environment of a verified matrix."""
     mode = PROBE_MODES[study]
     replay(baseline, source)
     revision = read_json(baseline / "inputs.json")["sdk"]
     export_sdk(sdk, revision, work / "sdk")
-    patch = source.parent / study / "profile.patch"
-    instrumentation = {}
-    if study == "decoder":
-        sdk_patch = patch.with_name("sdk.patch")
+    patches = probe_patches(source, study)
+    instrumentation = {key: sha(path) for key, path in patches.items()}
+    if sdk_patch := patches.pop("sdkPatch", None):
         run("git", "apply", sdk_patch, cwd=work / "sdk")
-        instrumentation["sdkPatch"] = sha(sdk_patch)
-    client = build(source, work, patch=patch)
+    client = build(source, work, patch=tuple(patches.values()))
     if study == "crossover":
         instrumentation["builds"] = stage_adapters(source, sdk, work, client, revision)
     with (
@@ -121,7 +137,6 @@ def collect_probe(source, sdk, work, baseline, study):
         result / "inputs.json",
         {
             "sdk": revision,
-            "patch": sha(patch),
             **instrumentation,
             "sources": sources(source),
             "client": sha(client),
@@ -201,10 +216,9 @@ def read_probe(folder, source, baseline, study):
         or manifest["trial"] != sha(path)
         or manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
         or manifest["sources"] != sources(source)
-        or manifest["patch"] != sha(source.parent / study / "profile.patch")
-        or (
-            study == "decoder"
-            and manifest.get("sdkPatch") != sha(source.parent / study / "sdk.patch")
+        or any(
+            manifest.get(key) != sha(diff)
+            for key, diff in probe_patches(source, study).items()
         )
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES

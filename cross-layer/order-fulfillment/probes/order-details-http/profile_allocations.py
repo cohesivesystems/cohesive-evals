@@ -31,6 +31,7 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
         "retained": (matrix.collect_retained, matrix.retained_summary),
         "socket": (delivery.collect, delivery.summarize),
         "page-session": (pagination.collect_sessions, delivery.summarize_sessions),

@@ -1,0 +1,54 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -32,4 +32,17 @@
+     CancellationToken cancellationToken);
+
++// One caller in this disposable driver. Never measure across a suspension.
++public static class RowStorage
++{
++    internal static long Rows, Pages, Arrays, Builders, Growth, Copies;
++
++    public static object Take()
++    {
++        var sample = new { Rows, Pages, Arrays, Builders, Growth, Copies };
++        Rows = Pages = Arrays = Builders = Growth = Copies = 0;
++        return sample;
++    }
++}
++
+ internal static class PostgresNpgsqlExecution
+ {
+@@ -93,5 +106,8 @@
+         ImmutableArray<PostgresRelationQueryScalarType> types, PostgresNpgsqlResultBudget budget, CancellationToken token)
+     {
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         var values = new object?[types.Length];
++        RowStorage.Arrays += GC.GetAllocatedBytesForCurrentThread() - start;
++        RowStorage.Rows++;
+         await DecodeValuesAsync(reader, types, budget, values, token).ConfigureAwait(false);
+         return System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(values);
+@@ -142,9 +158,20 @@
+         CancellationToken cancellationToken)
+     {
++        var start = GC.GetAllocatedBytesForCurrentThread();
+         var rows = ImmutableArray.CreateBuilder<T>();
++        RowStorage.Builders += GC.GetAllocatedBytesForCurrentThread() - start;
++        RowStorage.Pages++;
+         await ConsumeRowsAsync(command, sourceCommand, Collect, cancellationToken).ConfigureAwait(false);
+-        return rows.ToImmutable();
+-
+-        async ValueTask Collect(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken token) =>
+-            rows.Add(await decode(reader, budget, token).ConfigureAwait(false));
++        start = GC.GetAllocatedBytesForCurrentThread();
++        var result = rows.ToImmutable();
++        RowStorage.Copies += GC.GetAllocatedBytesForCurrentThread() - start;
++        return result;
++
++        async ValueTask Collect(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken token)
++        {
++            var row = await decode(reader, budget, token).ConfigureAwait(false);
++            var before = GC.GetAllocatedBytesForCurrentThread();
++            rows.Add(row);
++            RowStorage.Growth += GC.GetAllocatedBytesForCurrentThread() - before;
++        }
+     }
