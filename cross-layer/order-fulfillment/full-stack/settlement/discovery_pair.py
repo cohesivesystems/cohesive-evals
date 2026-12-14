@@ -31,6 +31,8 @@ ATOMIC = PAIR.parent / "settlement-08"
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
 CREATION = IDEMPOTENT / "transactional-creation"
+ADMISSION = ATOMIC / "admission"
+DENIED_BY_GRANT = {"read": ("capture", "refund"), "write": ("settlement",)}
 RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
 RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT, ATOMIC: INTEGRATED}
@@ -424,7 +426,7 @@ def qualify_grants(destination):
     archive = RUN / PARENT / "input"
     seed = read_json(archive / "checkpoint.json")
     approved = read_json(archive / "payment-ledger.json")[0][1]
-    for grant, denied in (("read", ("capture", "refund")), ("write", ("settlement",))):
+    for grant, denied in DENIED_BY_GRANT.items():
         work = destination / f"{grant}-only"
         restricted_identity(destination / "delivery", work, grant)
         observed = {}
@@ -442,6 +444,46 @@ def qualify_grants(destination):
                             equal(f"{grant}-only-{case}-{action}", (403, None), reply)
                             observed[f"{case}/{action}"] = reply[0]
         dump(destination / "results" / f"{grant}-only.json", observed)
+
+
+def check_admission(results):
+    """Check recovery and access decisions independently of the participant's recorded grades."""
+    check_recovery(results, ATOMIC / PARENT)
+    for grant, denied in DENIED_BY_GRANT.items():
+        expected = {f"{case}/{action}": 403 for case in ("authorized", "unknown") for action in denied}
+        if read_json(results / f"{grant}-only.json") != expected:
+            raise ValueError(f"Unexpected decisions for {grant}-only identity")
+    check_ownership_denial(read_json(results / "mixed-fields.json"), read_json(results / "mixed-fields.attempts.json"))
+
+
+def check_ownership_denial(control, calls):
+    """Only credit an early 403 with a complete, empty processor history."""
+    if control != dict(kind="behavioral", assertion="refund-before-capture", expected=409, observed=403):
+        raise ValueError("Expected an ownership denial on the mixed-field control")
+    expected = {f"{method} {route}": 0 for method in ("GET", "POST") for route in ("captures", "refunds")}
+    if calls["committed"] != 0 or calls["total"] != expected:
+        raise ValueError("Unexpected processor traffic before the ownership denial")
+
+
+def replay_admission(submission, destination, *, qualify):
+    """Patch copies of the frozen settlement-08 MCP host on its existing SDK and optionally grade them."""
+    from refund_replay import grade
+    from warehouse_grade import SettlementMode
+
+    trees = read_json(ADMISSION / "trees.json")
+    if tool_digest(submission) != trees["submission"]:
+        raise ValueError("Expected the frozen settlement-08 MCP application")
+    worker = shutil.copytree(submission, destination / "delivery")
+    apply(worker, ADMISSION / "cohesive-mcp.patch")
+    control = shutil.copytree(worker, destination / "control")
+    apply(control, ADMISSION / "mixed-fields.patch")
+    if tool_digest(worker) != trees["delivery"] or tool_digest(control) != trees["control"]:
+        raise ValueError("Unexpected admission replay or mixed-field control")
+    if qualify:
+        results = grade_recovery(submission, destination)
+        qualify_grants(destination)
+        grade(control, results / "mixed-fields.json", SettlementMode.PENDING)
+        check_admission(results)
 
 
 def input_growth(rows):
@@ -576,6 +618,10 @@ if __name__ == "__main__":
                             help="Original integrated application with the atomic-service discovery tools")
         choice.add_argument("--integrated", dest="pair", action="store_const", const=INTEGRATED,
                             help="Integrated settlement SDK and matching discovery tools")
+    admission = commands.add_parser("admission", help="Replay atomic binding on the existing settlement-08 host")
+    admission.add_argument("submission", type=Path)
+    admission.add_argument("destination", type=Path)
+    admission.add_argument("--qualify", action="store_true", help="Run recovery, grants and ownership checks")
     replay_sdk = commands.add_parser("replay", help="Verify SDK delivery on a frozen receipt trial")
     replay_sdk.add_argument("arm", choices=ARMS)
     replay_sdk.add_argument("submission", type=Path)
@@ -592,6 +638,8 @@ if __name__ == "__main__":
         receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve(), pair=pair)
         if args.rebuild:
             apply_pair(args.destination.resolve(), pair)
+    elif args.action == "admission":
+        replay_admission(args.submission.resolve(), args.destination.resolve(), qualify=args.qualify)
     elif args.action == "replay":
         if args.creation and args.arm != PARENT:
             parser.error("The atomic creation replay requires the settlement-06 MCP submission")
@@ -628,4 +676,7 @@ if __name__ == "__main__":
             if pending["kind"] != "passed" or pending != read_json(IDEMPOTENT / PARENT / "pending.json"):
                 raise ValueError("Prior SDK did not reproduce the pending refund scenario")
             check_movements(read_json(prior / "pending.attempts.json"), 1, 1)
+        if selected == ATOMIC:
+            check_admission(ADMISSION / "results")
+            check_retained(ADMISSION / "results", ATOMIC / PARENT)
         dump(args.report, report)

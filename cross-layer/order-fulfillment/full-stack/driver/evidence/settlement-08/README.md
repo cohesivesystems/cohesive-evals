@@ -16,6 +16,8 @@ Lines refer to decompressed JSONL. The fixed participant guide predates `atomic-
 
 The CLI provided the example before the MCP calls. There is no recorded attempt to compile an atomic service. The hosted worker uses an existing API which the [#245 MCP author](../settlement-06/README.md) also used. These observations cannot explain either choice or isolate an MCP effect. The task leaves architecture open.
 
+[Post-session replay](admission/README.md) binds all three routes on the existing host. It also reproduces an ownership-field mismatch that returns 403 before the business rule runs.
+
 ## Qualification
 
 Both passed two- and three-crash recovery, pending retries, 64 seeded wire replays, retained payment and 3,452 lifecycle observations per arm. Each crash schedule recorded one capture POST and one refund POST. Removing only [refund selection](cohesive/control/without-refund-delivery.patch) or [the refund binding](cohesive-mcp/control/without-refund-delivery.patch) left one capture, no refund traffic and a failure at `commit-refunds`.

@@ -300,6 +300,14 @@ python3.13 "$f/settlement/discovery_pair.py" audit --atomic "$trial/report.json"
 diff -u "$pair/report.json" "$trial/report.json"
 ```
 
+## Existing host admission replay
+
+After rebuilding settlement-08 above, apply the [post-session substitution](../driver/evidence/settlement-08/admission/README.md) to a copy. Omit `--qualify` to verify just the submission and both patched trees. The live run uses isolated restores for each scenario.
+
+```sh
+python3.13 "$f/settlement/discovery_pair.py" admission "$trial/submitted/cohesive-mcp" "$trial/admission" --qualify
+```
+
 ## Live checks for either repeat
 
 The audit checks recorded evidence. To run the live schedules again on isolated restores, use each submission’s own migration argument.

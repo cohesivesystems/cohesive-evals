@@ -82,6 +82,25 @@ class DeliveryRepeatTests(unittest.TestCase):
             with self.subTest(grade=grade, calls=calls), self.assertRaises(ValueError):
                 check_control(grade, calls)
 
+    def test_mixed_fields_require_a_specific_denial_without_processor_traffic(self):
+        """Exclude unrelated host failures, redacted ledgers and denials after payment work."""
+        from discovery_pair import check_ownership_denial
+
+        result = dict(kind="behavioral", assertion="refund-before-capture", expected=409, observed=403)
+        counts = {"GET captures": 0, "POST captures": 0, "GET refunds": 0, "POST refunds": 0}
+        calls = dict(committed=0, total=counts)
+        check_ownership_denial(result, calls)
+        for grade, attempts in [
+            (dict(result, kind="setup"), calls),
+            (dict(result, observed=500), calls),
+            (dict(result, assertion="capture"), calls),
+            (result, dict(calls, committed=1)),
+            (result, dict(calls, total={})),
+            (result, dict(calls, total={**counts, "GET captures": 1})),
+        ]:
+            with self.subTest(grade=grade, attempts=attempts), self.assertRaises(ValueError):
+                check_ownership_denial(grade, attempts)
+
     def test_restricted_identity_removes_only_the_other_grant(self):
         """Reject drift in the demo fixture before running a grant control on a copied host."""
         from tempfile import TemporaryDirectory
