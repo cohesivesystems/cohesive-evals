@@ -37,6 +37,9 @@ PROBE_MODES = {
     "pool-read": "pool-read",
     "page-cost": "page-cost",
     "page-finish": "page-finish",
+    "page-fields": "page-fields",
+    "field-cross": "field-cross",
+    "field-pair": "field-pair",
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
     "page-cross": "page-cross",
@@ -115,7 +118,13 @@ PROJECT_CONTROLS = {
     "folded": FINISH_CONTROLS["folded"],
 }
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
+FIELD_CONTROLS = {
+    "pooled": "36bad54a5189828a7d5fee1747c1835b56d7b740",
+    "folded": FINISH_CONTROLS["folded"],
+}
 CROSSOVER_CONTROLS = {
+    "field-cross": FIELD_CONTROLS,
+    "field-pair": FIELD_CONTROLS,
     "project-base": FINISH_CONTROLS,
     "project-pair": PROJECT_CONTROLS,
     "project-cross": PROJECT_CONTROLS,
@@ -313,10 +322,10 @@ def probe_patches(source, study, revision):
             patches["sdkPatch"] = folder / "sdk.patch"
             if revision == "fe4ddf3423c0597e2cbb2f57b4215e942f9047bd":
                 patches["textPatch"] = folder / "preview.patch"
-    if study in ("page-cost", "page-finish"):
+    if study in ("page-cost", "page-finish", "page-fields"):
         patches["sdkPatch"] = source.parent / "page-cost/sdk.patch"
         patches["capturePatch"] = source.parent / "pagination/profile.patch"
-        if study == "page-finish":
+        if study in ("page-finish", "page-fields"):
             patches["textPatch"] = folder / "sdk.patch"
             patches["costPatch"] = source.parent / "page-cost/profile.patch"
     if study == "text-pair":
@@ -354,7 +363,10 @@ def probe_patches(source, study, revision):
         patches["labelsPatch"] = (
             source.parent / PROJECTION_PROBES[study] / "profile.patch"
         )
-    if study == "loop-pair":
+    if study == "field-cross":
+        folder = source.parent / "finish-cross"
+    if study in ("loop-pair", "field-pair"):
+        folder = source.parent / "loop-pair"
         patches["sdkPatch"] = folder / "sdk.patch"
         patches["labelsPatch"] = source.parent / "finish-cross/profile.patch"
     if study in ("row-cross", "text-cross"):
@@ -367,7 +379,14 @@ def probe_trials(study):
     """Use a second series for the noisy pooled tail comparison."""
     return (
         TRIALS + CONFIRMATION
-        if study in ("fold-cross", "finish-cross", "project-cross", *RETURN_CROSSOVERS)
+        if study
+        in (
+            "fold-cross",
+            "finish-cross",
+            "project-cross",
+            "field-cross",
+            *RETURN_CROSSOVERS,
+        )
         else TRIALS
     )
 
@@ -398,6 +417,7 @@ def collect_probe(source, sdk, work, baseline, study):
         "pool-read",
         "page-cost",
         "page-finish",
+        "page-fields",
         *RETURN_STUDIES,
     ):
         result.mkdir()
@@ -515,10 +535,8 @@ def read_probe(folder, source, baseline, study):
     path = folder / f"{mode}.json.gz"
     patches = probe_patches(source, study, manifest["sdk"])
     # A diagnostic SDK build must never be counted as an uninstrumented run.
-    if study in RETURN_STUDIES and {
-        key for key in manifest if key.lower().endswith("patch")
-    } != set(patches):
-        raise ValueError("Unexpected return probe patches")
+    if {key for key in manifest if key.lower().endswith("patch")} != set(patches):
+        raise ValueError("Unexpected pagination probe patches")
     if (
         any(
             not re.fullmatch("[0-9a-f]{64}", manifest[key])
@@ -639,7 +657,9 @@ def crossover_observations(folder, source, baseline, study, controls):
 def crossover_batches(folder, source, baseline, study, controls):
     """Check adapter identity and the full rotation before pairing elapsed times."""
     observations = crossover_observations(folder, source, baseline, study, controls)
-    return checked_crossover(observations, controls, row_loop=study == "loop-pair")
+    return checked_crossover(
+        observations, controls, row_loop=study in ("loop-pair", "field-pair")
+    )
 
 
 def checked_crossover(observations, controls, *, row_loop=False, candidate="direct"):
@@ -785,6 +805,37 @@ def summarize_projection(folder, source, baseline, study):
     return {"trials": trials, "combined": projection_report(groups)}
 
 
+FIELD_COUNTERS = (
+    "Id",
+    "Number",
+    "Tenant",
+    "IdBytes",
+    "NumberBytes",
+    "TenantBytes",
+    "Pending",
+    "Shared",
+)
+
+
+def valid_cost_sample(sample, phases, page):
+    """Validate clocks and bound counters by the independent cursor schedule."""
+    if (
+        not isinstance(sample, dict)
+        or sample.keys() != set(phases)
+        or any(type(value) is not int or value < 0 for value in sample.values())
+    ):
+        return False
+    if phases == FIELD_COUNTERS:
+        rows = min(8, 1024 - CURSORS[page % len(CURSORS)])
+        if rows == 0:
+            return not any(sample.values())
+        return sample["Pending"] <= 3 * rows and sample["Shared"] < rows
+    # The empty-page row loop can take less than one clock tick.
+    return (
+        sum(sample.values()) > 0 if phases == FINISH_PHASES else sample["Execute"] > 0
+    )
+
+
 def cost_batches(data, phases=COST_PHASES):
     """Require identical SQL for the generated replay and every call in the rotation."""
     statements = data["statements"]
@@ -806,15 +857,8 @@ def cost_batches(data, phases=COST_PHASES):
             or batch["label"] != label
             or len(samples) != COUNT * len(CURSORS)
             or any(
-                sample.keys() != set(phases)
-                or any(type(t) is not int or t < 0 for t in sample.values())
-                # The empty-page row loop can take less than one clock tick.
-                or (
-                    not sum(sample.values())
-                    if phases == FINISH_PHASES
-                    else not sample["Execute"]
-                )
-                for sample in samples
+                not valid_cost_sample(sample, phases, page)
+                for page, sample in enumerate(samples)
             )
         ):
             raise ValueError("Invalid page cost batch")
@@ -880,8 +924,32 @@ def summarize_finish(folder, source, baseline):
     return summarize_cost(folder, source, baseline, "page-finish", FINISH_PHASES)
 
 
+def field_report(groups, phases):
+    """Normalize per-round counters by returned rows, keeping suspensions explicit."""
+    rows = COUNT * sum(min(8, 1024 - cursor) for cursor in CURSORS)
+    report = {}
+    for arm, batches in groups.items():
+        totals = {
+            k: [sum(sample[k] for sample in batch) for batch in batches] for k in phases
+        }
+        report[arm] = {
+            "rows": rows * len(batches),
+            "pending": sum(totals["Pending"]),
+            "shared": sum(totals["Shared"]),
+            "nsPerRow": {
+                key: median(totals[key]) / rows for key in ("Id", "Number", "Tenant")
+            },
+            "syncBytesPerRow": {
+                key: median(totals[key + "Bytes"]) / rows
+                for key in ("Id", "Number", "Tenant")
+            },
+        }
+    return report
+
+
 def summarize_cost(folder, source, baseline, study, phases):
     """Verify the three probes and their prepared execution plans before aggregation."""
+    report = field_report if phases == FIELD_COUNTERS else cost_report
     groups = {label: [] for label in COST_ARMS}
     trials = {}
     statements = None
@@ -895,13 +963,13 @@ def summarize_cost(folder, source, baseline, study, phases):
             "plans": plan_summary(
                 data["plans"], ("csharp", "generated", "flat"), include_shape=True
             ),
-            "cost": cost_report(batches, phases),
+            "cost": report(batches, phases),
         }
         for arm, rows in batches.items():
             groups[arm].extend(rows)
     return {
         "trials": trials,
-        "combined": cost_report(groups, phases),
+        "combined": report(groups, phases),
         "statements": statements,
     }
 

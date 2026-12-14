@@ -1,0 +1,58 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -237,8 +237,10 @@
+             for (var i = 0; i < row.Length; i++)
+             {
++                FieldClock.Start();
+                 var cell = ReadCell(reader, budget, cancellation, i);
+                 if (!cell.IsCompletedSuccessfully)
+                     return FinishRowAsync(reader, budget, cancellation, row, i, cell);
+                 row[i] = cell.Result;
++                FieldClock.End(i);
+             }
+             return ValueTask.CompletedTask;
+@@ -249,6 +251,13 @@
+         {
+             row[i] = await pending.ConfigureAwait(false);
++            FieldClock.End(i, pending: true);
+             for (i++; i < row.Length; i++)
+-                row[i] = await ReadCell(reader, budget, cancellation, i).ConfigureAwait(false);
++            {
++                FieldClock.Start();
++                var cell = ReadCell(reader, budget, cancellation, i);
++                bool pendingCell = !cell.IsCompletedSuccessfully;
++                row[i] = await cell.ConfigureAwait(false);
++                FieldClock.End(i, pendingCell);
++            }
+         }
+
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/FieldClock.cs
+@@ -0,0 +1,27 @@
++namespace Cohesive.Adapters.Postgres;
++
++// One serial client. Ordinals follow the captured id,number,tenant SQL.
++public static class FieldClock
++{
++    public static readonly long[] Ticks = new long[3], Bytes = new long[3];
++    public static int Pending, Count;
++    static long start, allocated;
++    public static void Reset()
++    {
++        Array.Clear(Ticks);
++        Array.Clear(Bytes);
++        Pending = Count = 0;
++    }
++    public static void Start()
++    {
++        allocated = GC.GetAllocatedBytesForCurrentThread();
++        start = System.Diagnostics.Stopwatch.GetTimestamp();
++    }
++    public static void End(int ordinal, bool pending = false)
++    {
++        Ticks[ordinal] += System.Diagnostics.Stopwatch.GetTimestamp() - start;
++        if (pending) Pending++;
++        else Bytes[ordinal] += GC.GetAllocatedBytesForCurrentThread() - allocated;
++        Count++;
++    }
++}

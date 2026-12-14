@@ -997,6 +997,63 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_fields_evidence(self):
+        """Check unchanged SQL and replay whole-page, row, field and allocation evidence."""
+        root = HERE.parent / "page-fields"
+        source = HERE.parent / "matrix"
+        prior = root / "control"
+        candidate = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(candidate, source)
+        )
+        statements = None
+        for side, baseline in (("before", prior), ("after", candidate)):
+            for phase, counters in (
+                ("cost", pagination.COST_PHASES),
+                ("finish", pagination.FINISH_PHASES),
+                ("fields", pagination.FIELD_COUNTERS),
+            ):
+                folder = root / side / phase
+                result = pagination.summarize_cost(
+                    folder, source, baseline, "page-" + phase, counters
+                )
+                self.assertEqual(result, read_json(folder / "summary.json"))
+                if statements is None:
+                    statements = result["statements"]
+                self.assertEqual(statements, result["statements"])
+        self.check_page_trials(root / "sessions", source, candidate)
+        for folder, study in (("loops", "field-pair"), ("crossover", "field-cross")):
+            self.assertEqual(
+                pagination.repeated_crossover(root / folder, source, candidate, study),
+                read_json(root / folder / "summary.json"),
+            )
+
+    def test_page_fields_rejects_impossible_counts(self):
+        """Empty pages have no work, and the first row cannot reuse a prior tenant."""
+        root = HERE.parent / "page-fields"
+        data = pagination.read_probe(
+            root / "after/fields/first",
+            HERE.parent / "matrix",
+            root / "native",
+            "page-fields",
+        )
+        batch = data["observations"][0]
+        for cursor, bad in (
+            (1024, {"Id": 1}),
+            (512, {"Shared": 8}),
+            (1021, {"Pending": 10}),
+            (0, {"IdBytes": -1}),
+            (0, {"Tenant": True}),
+        ):
+            samples = batch["samples"].copy()
+            index = pagination.CURSORS.index(cursor)
+            samples[index] = samples[index] | bad
+            with self.assertRaisesRegex(ValueError, "page cost batch"):
+                pagination.cost_batches(
+                    data | {"observations": [batch | {"samples": samples}]},
+                    pagination.FIELD_COUNTERS,
+                )
+
     def test_page_return_evidence(self):
         """Replay preview and published return paths, allocation and timing on pinned builds."""
         root = HERE.parent / "return-path"
@@ -1020,20 +1077,24 @@ class ArchivedComparison(unittest.TestCase):
             )
         self.check_page_trials(root / "sessions", source, candidate)
 
-    def test_page_return_rejects_instrumented_control(self):
+    def test_page_return_and_page_fields_reject_instrumented_controls(self):
         """A valid client patch cannot hide an extra SDK timing patch."""
         root = HERE.parent
-        archive = root / "return-path/allocation/first"
-        with TemporaryDirectory() as temporary:
-            folder = Path(temporary)
-            dump(
-                folder / "inputs.json",
-                read_json(archive / "inputs.json") | {"sdkPatch": "a" * 64},
-            )
-            with self.assertRaisesRegex(ValueError, "return probe patches"):
-                pagination.read_probe(
-                    folder, root / "matrix", root / "return-path/native", "return-alloc"
+        for study, report_dir, group in (
+            ("return-alloc", "return-path", "allocation"),
+            ("field-cross", "page-fields", "crossover"),
+        ):
+            archive = root / report_dir / group / "first"
+            with self.subTest(study=study), TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                dump(
+                    folder / "inputs.json",
+                    read_json(archive / "inputs.json") | {"sdkPatch": "a" * 64},
                 )
+                with self.assertRaisesRegex(ValueError, "pagination probe patches"):
+                    pagination.read_probe(
+                        folder, root / "matrix", root / report_dir / "native", study
+                    )
 
     def test_page_return_rejects_missing_or_impossible_intervals(self):
         """Markers must match the wrapper and fit inside the corresponding call."""
