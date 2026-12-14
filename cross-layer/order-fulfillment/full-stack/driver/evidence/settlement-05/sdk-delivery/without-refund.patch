@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/SettlementProcessor.cs
++++ b/src/Fulfillment.Application/SettlementProcessor.cs
+@@ -35,6 +35,5 @@
+             reference: receipt => receipt.Reference);
+ 
+         routes.Bind(collect, capture.BindIdempotentJson(client, "captures", "captures/by-key"));
+-        routes.Bind(reimburse, refund.BindIdempotentJson(client, "refunds", "refunds/by-key"));
+     }
+ }

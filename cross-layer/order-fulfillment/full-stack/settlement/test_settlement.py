@@ -191,3 +191,17 @@ class ReceiptControlTests(unittest.TestCase):
                 require_wrong_source(self.result, dict(self.calls, total=total))
         with self.assertRaises(ValueError):
             require_wrong_source(self.result, dict(self.calls, committed=3))
+
+    def test_capture_upgrade_requires_a_new_capture_lookup(self):
+        """A refund lookup or a lookup before the crash cannot recover a lost capture reply."""
+        from discovery_pair import check_movements
+
+        before = {"POST captures": 1, "GET captures": 1, "POST refunds": 0, "GET refunds": 0}
+        total = {"POST captures": 1, "GET captures": 2, "POST refunds": 1, "GET refunds": 1}
+        calls = dict(committed=2, beforeUpgrade=before, total=total)
+        check_movements(calls, 1, 1, "capture")
+        for field, value in (("GET captures", 1), ("POST captures", 2)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_movements(dict(calls, total={**total, field: value}), 1, 1, "capture")
+        with self.assertRaises(ValueError):
+            check_movements(calls, 1, 1, "refund")

@@ -196,3 +196,5 @@ python3.13 "$f/settlement/discovery_pair.py" receipt --rebuild \
 ```
 
 The rebuild checks the dispatches and registered effects in disposable containers. It also reconstructs both refund-disabled copies. Use `rebuilt="$fresh"` in the [grading loop](#shared-sdk-discovery) starting at `input=`. Each run restores the original MCP payment checkpoint. Check the submitted commands separately in disposable author containers. The archived `report.json` records observed results. The registration check is a post-session diagnostic and contributes no credit to either author.
+
+[Replay SDK delivery on the two frozen submissions](../driver/evidence/settlement-05/sdk-delivery/README.md#reproduce) using the same `fresh` directory and a separate SDK feed.

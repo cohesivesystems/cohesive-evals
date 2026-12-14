@@ -12,9 +12,11 @@
 Neither author tried. After freezing, we ran [one probe](compatibility/Program.cs) against both unmodified applications in disposable test projects. This checks registration only.
 
 - **CLI only** [registered both effects](compatibility/cohesive.txt). Its [refund guard](cohesive/submission.patch#L89-L94) checks three state prerequisites and a nonempty receipt. It passes the stored capture reference as the refund input.
-- **CLI + MCP** [failed registration for both effects](compatibility/cohesive-mcp.txt). The [transitions](cohesive-mcp/submission.patch#L151-L170) accept either an empty stored reference or a repeat of the same receipt. For example, `settlement.RefundReference == "" || settlement.RefundReference == receipt.Reference`. This mixes state and input inside a disjunction. The SDK still rejects that form.
+- **CLI + MCP** [failed registration for both effects](compatibility/cohesive-mcp.txt). The [transitions](cohesive-mcp/submission.patch#L151-L170) accept either an empty stored reference or a repeat of the same receipt. For example, `settlement.RefundReference == "" || settlement.RefundReference == receipt.Reference`. This mixes state and input inside a disjunction. The authoring SDK (`00c46d9c`) rejected that form.
 
-The [earlier replay](../settlement-04/sdk-delivery/README.md) demonstrated a direct comparison between the stored capture and the source on the refund receipt. Neither fresh model used that comparison. A possible follow-up is to recognize the narrow same-receipt replay pattern while still requiring an empty target for dispatch. The traces cannot establish why either author chose its worker.
+The [earlier replay](../settlement-04/sdk-delivery/README.md) demonstrated a direct comparison between the stored capture and the source on the refund receipt. Neither fresh model used that comparison. The traces cannot establish why either author chose its worker.
+
+**After freezing**, [the same probe and a separate SDK worker replay](sdk-delivery/README.md) succeeded on both models with `8ffeb203`. The original observations and grades still describe the authored workers.
 
 ## Qualification
 

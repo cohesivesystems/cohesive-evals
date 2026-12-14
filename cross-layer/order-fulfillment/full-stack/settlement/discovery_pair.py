@@ -26,6 +26,7 @@ PAIR = REPEAT.parent / "settlement-03"
 INDEXED = PAIR.parent / "settlement-04"
 RECEIPT = PAIR.parent / "settlement-05"
 WORKER = INDEXED / "sdk-delivery"
+REPLAY = RECEIPT / "sdk-delivery"
 RELEASE = PAIR / "tools.json"
 
 
@@ -143,10 +144,7 @@ def apply_pair(destination, pair):
         shutil.copytree(application, control)
         apply(control, frozen / "control/without-refund-delivery.patch")
         if pair == RECEIPT:
-            # Both models expose the same record and transition names with different entity owners.
-            probe = RECEIPT / "compatibility"
-            defines = "#define MCP_DOMAIN\n" if arm == PARENT else ""
-            check_registration(application, probe, probe / f"{arm}.txt", defines=defines)
+            check_receipt_registration(application, arm, expected_arm=arm)
     if pair == INDEXED:
         check_registration(destination / "submitted" / PARENT)
 
@@ -197,12 +195,10 @@ def receipt_source(source, updated):
                   release_path=release, manifest_path=RECEIPT / "sdk.json")
 
 
-def build_delivery(submission, feed, destination):
-    """Reproduce the registration, worker and wrong-source variants from the frozen MCP tree."""
-    pin = read_json(WORKER / "release.json")
-    trees = pin["trees"]
+def upgrade_submission(submission, feed, destination, pin, trees):
+    """Reject a different frozen tree, SDK manifest or restored dependency closure."""
     if tool_digest(submission) != trees["submitted"]:
-        raise ValueError("Expected the indexed MCP submission before any SDK changes")
+        raise ValueError("Expected the frozen submission before any SDK changes")
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     if read_json(manifest)["sourceRevision"] != pin["sourceRevision"]:
         raise ValueError("Unexpected receipt guard SDK revision")
@@ -211,7 +207,14 @@ def build_delivery(submission, feed, destination):
     upgrade(upgraded, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
     if tool_digest(upgraded) != trees["pin-only"]:
         raise ValueError("Unexpected package or lock changes before registration")
+    return upgraded
 
+
+def build_delivery(submission, feed, destination):
+    """Reproduce the registration, worker and wrong-source variants from the frozen MCP tree."""
+    pin = read_json(WORKER / "release.json")
+    trees = pin["trees"]
+    upgraded = upgrade_submission(submission, feed, destination, pin, trees)
     # Keep the historical negative probe intact for the SDK used during authoring.
     probe = shutil.copytree(INDEXED / "compatibility", destination / "probe")
     apply(probe, WORKER / "probe.patch")
@@ -253,25 +256,37 @@ def check_movements(calls, captures, refunds, upgrade=None):
             raise ValueError(f"Missing recovery by lookup after {upgrade}")
 
 
-def check_delivery(results):
+def check_retained(results, baseline):
+    """Verify that the replay preserved the same offline, payment and submission checks."""
+    for name in ("retained-offline.json", "retained-payment.json", "submitted-tests.json"):
+        if read_json(results / name) != read_json(baseline / name):
+            raise ValueError(f"Retained evidence changed for {results.name}/{name}")
+
+
+def check_recovery(results, baseline):
     """Compare the replay with qualified grades and independently check both replacement boundaries."""
     for name in ("grade", "pending", "wire", "upgrade-capture", "upgrade-refund"):
         after = name.removeprefix("upgrade-") if name.startswith("upgrade-") else None
         previous = "pending" if after else name
-        expected = read_json(INDEXED / PARENT / f"{previous}.json")
+        expected = read_json(baseline / f"{previous}.json")
         if after:
             expected["upgradeAfter"] = after
         if expected["kind"] != "passed" or read_json(results / f"{name}.json") != expected:
             raise ValueError(f"Unexpected SDK delivery result for {name}")
         check_movements(read_json(results / f"{name}.attempts.json"),
                         expected["captures"], expected["refunds"], after)
+
+
+def check_delivery(results):
+    """Verify the original projected-receipt replay, including its wrong-source control."""
+    check_recovery(results, INDEXED / PARENT)
     require_wrong_source(read_json(results / "wrong-source.json"),
                          read_json(results / "wrong-source.attempts.json"))
 
 
-def qualify_delivery(submission, destination):
-    """Run the independent crash and wire checks on separate restores, including a bad receipt."""
-    from refund_replay import grade, inspect_delivery
+def grade_recovery(submission, destination):
+    """Use the common MCP payment parent for every replay and return its fresh results directory."""
+    from refund_replay import grade
     from warehouse_grade import SettlementMode, main as run_grade
 
     worker = destination / "delivery"
@@ -282,13 +297,62 @@ def qualify_delivery(submission, destination):
     case = RUN / PARENT
     run_grade(["settlement", str(worker), str(case / "input"), str(results / "wire.json"),
                *read_json(case / "session/migration-args.json"), "--fuzz"])
-    for mode, name in ((SettlementMode.CAPTURE, "upgrade-capture"),
-                       (SettlementMode.REFUND, "upgrade-refund"), (SettlementMode.REFUND, "wrong-source")):
-        work = shutil.copytree(submission, destination / "upgrades" / name)
-        control = name == "wrong-source"
-        shutil.copytree(destination / name if control else worker, work / "replacement")
-        grade(work, results / f"{name}.json", mode, observer=inspect_delivery if control else None)
+    for mode in (SettlementMode.CAPTURE, SettlementMode.REFUND):
+        work = shutil.copytree(submission, destination / "upgrades" / mode.value)
+        shutil.copytree(worker, work / "replacement")
+        grade(work, results / f"{mode.value}.json", mode)
+    return results
+
+
+def qualify_delivery(submission, destination):
+    """Run the original worker checks and verify parking on a projected receipt with a bad source."""
+    from refund_replay import grade, inspect_delivery
+    from warehouse_grade import SettlementMode
+
+    results = grade_recovery(submission, destination)
+    work = shutil.copytree(submission, destination / "upgrades/wrong-source")
+    shutil.copytree(destination / "wrong-source", work / "replacement")
+    grade(work, results / "wrong-source.json", SettlementMode.REFUND, observer=inspect_delivery)
     check_delivery(results)
+
+
+def build_receipt_replay(arm, submission, feed, destination):
+    """Verify a frozen submission and its receipt guards before swapping delivery machinery."""
+    pin = read_json(REPLAY / "release.json")
+    trees = pin["trees"][arm]
+    upgraded = upgrade_submission(submission, feed, destination, pin, trees)
+    # The old CLI success output is now expected from BOTH models.
+    check_receipt_registration(upgraded, arm, expected_arm="cohesive")
+    worker = shutil.copytree(upgraded, destination / "delivery")
+    apply(worker, REPLAY / "shared.patch")
+    apply(worker, REPLAY / f"{arm}.patch")
+    control = shutil.copytree(worker, destination / "without-refund")
+    apply(control, REPLAY / "without-refund.patch")
+    if tool_digest(worker) != trees["delivery"] or tool_digest(control) != trees["control"]:
+        raise ValueError("Unexpected worker or control patch")
+
+
+def check_receipt_registration(work, arm, *, expected_arm):
+    """Run the same post-session probe with each submission’s original entity owner."""
+    probe = RECEIPT / "compatibility"
+    defines = "#define MCP_DOMAIN\n" if arm == PARENT else ""
+    check_registration(work, probe, probe / f"{expected_arm}.txt", defines=defines)
+
+
+def check_receipt_replay(arm, results):
+    """Require all outcomes and distinguish a disconnected refund route from a setup failure."""
+    check_recovery(results, RECEIPT / arm)
+    check_control(read_json(results / "without-refund.json"), read_json(results / "without-refund.attempts.json"))
+
+
+def qualify_receipt_replay(arm, submission, destination):
+    """Exercise the SDK worker, two replacements and a copy with only refund delivery disabled."""
+    from refund_replay import grade
+    from warehouse_grade import SettlementMode
+
+    results = grade_recovery(submission, destination)
+    grade(destination / "without-refund", results / "without-refund.json", SettlementMode.PENDING)
+    check_receipt_replay(arm, results)
 
 
 def input_growth(rows):
@@ -415,6 +479,12 @@ if __name__ == "__main__":
     receipt.add_argument("destination", type=Path)
     receipt.add_argument("--rebuild", action="store_true", help="Also apply both submissions and controls")
     audit.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
+    replay_sdk = commands.add_parser("replay", help="Verify SDK delivery on a frozen receipt trial")
+    replay_sdk.add_argument("arm", choices=ARMS)
+    replay_sdk.add_argument("submission", type=Path)
+    replay_sdk.add_argument("feed", type=Path)
+    replay_sdk.add_argument("destination", type=Path)
+    replay_sdk.add_argument("--qualify", action="store_true", help="Run fresh worker checks")
     args = parser.parse_args()
     selected = INDEXED if args.indexed else PAIR
     if args.action == "prepare":
@@ -423,6 +493,10 @@ if __name__ == "__main__":
         receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve())
         if args.rebuild:
             apply_pair(args.destination.resolve(), RECEIPT)
+    elif args.action == "replay":
+        build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve())
+        if args.qualify:
+            qualify_receipt_replay(args.arm, args.submission.resolve(), args.destination.resolve())
     elif args.action == "delivery":
         build_delivery(args.submission.resolve(), args.feed.resolve(), args.destination.resolve())
         if args.qualify:
@@ -436,7 +510,9 @@ if __name__ == "__main__":
         if args.indexed:
             results = WORKER / "results"
             check_delivery(results)
-            for name in ("retained-offline.json", "retained-payment.json", "submitted-tests.json"):
-                if read_json(results / name) != read_json(INDEXED / PARENT / name):
-                    raise ValueError(f"Retained evidence changed for {name}")
+            check_retained(results, INDEXED / PARENT)
+        if args.receipt:
+            for arm in ARMS:
+                check_receipt_replay(arm, REPLAY / arm)
+                check_retained(REPLAY / arm, RECEIPT / arm)
         dump(args.report, report)
