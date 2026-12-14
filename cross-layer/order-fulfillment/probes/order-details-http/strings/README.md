@@ -2,6 +2,8 @@
 
 **Page allocation fell from 1.897× to 1.779× hand-written Npgsql.** The two runs saved 303 and 304 bytes per page, or 6.3% of SDK allocation and about 13% of the excess over C#. The paired page p50 and p99 gaps widened in both runs.
 
+The [latency follow-up](../decoder/README.md) separates command time from decoding and compares three SDK revisions within each round.
+
 ## Why two strings were allocated
 
 The [scalar study](../scalars/README.md) removed a task from each text field. The [probe](../scalars/probe/summary.json) still measured 304 bytes of string copies per page. At 4.75 rows per call with two short text fields each, that predicted a saving of 9.5 × 32 bytes.

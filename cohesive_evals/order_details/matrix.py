@@ -335,6 +335,8 @@ def page_traffic(captures, source, reference, revision):
                 (
                     "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadAsync>",
                     "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadPositionedAsync>",
+                    "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog.ReadPositionedAsync(",
+                    "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadScalarAsync>",
                     "Cohesive.Adapters.Postgres.PostgresNpgsqlBoundedResult+<ReadTextAsync>",
                     "Npgsql.Internal.PgReader+<GetTextReader>",
                 )

@@ -3,11 +3,12 @@
 import gzip
 import json
 import re
+import shutil
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.build import export_sdk
-from cohesive_evals.order_details.load import build, read_trials
+from cohesive_evals.order_details.load import build, percentile, read_trials
 from cohesive_evals.order_details.matrix import (
     COUNT,
     ROUNDS,
@@ -20,11 +21,16 @@ from cohesive_evals.order_details.placement import IMAGE, runner
 from cohesive_evals.paired import compare
 from cohesive_evals.postgres import IMAGE as POSTGRES
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture
+from cohesive_evals.runtime import capture, run
 
 CURSORS = [512, 1021, 1024, 0]
 # Archive filenames and command modes must agree with the instrumented client.
-PROBE_MODES = {"pagination": "page", "scalars": "scalars"}
+PROBE_MODES = {
+    "pagination": "page",
+    "scalars": "scalars",
+    "decoder": "decoder",
+    "crossover": "crossover",
+}
 
 
 def collect(source, sdk, work, baseline):
@@ -37,6 +43,44 @@ def collect_scalars(source, sdk, work, baseline):
     return collect_probe(source, sdk, work, baseline, "scalars")
 
 
+def collect_decoder(source, sdk, work, baseline):
+    """Time decoder variants on one connection using a disposable instrumented SDK."""
+    return collect_probe(source, sdk, work, baseline, "decoder")
+
+
+# Historical builds for the balanced comparison with the selected matrix revision.
+CONTROLS = {
+    "copy": "d5f1783e0b215b7223118178a38bef31f9efd793",
+    "reuse": "565be2522cd24995009c639c678e6a5bc50bd26f",
+}
+
+
+def collect_crossover(source, sdk, work, baseline):
+    """Compare the published adapters on the same provider without internal probes."""
+    return collect_probe(source, sdk, work, baseline, "crossover")
+
+
+def stage_adapters(source, sdk, work, client, revision):
+    """Stage isolated Cohesive dependencies while requiring one shared Npgsql build."""
+    builds = {}
+    for label, commit in {**CONTROLS, "direct": revision}.items():
+        binary = client
+        if label in CONTROLS:
+            export_sdk(sdk, commit, work / label / "sdk")
+            binary = build(source, work / label)
+        if sha(binary.parent / "Npgsql.dll") != sha(client.parent / "Npgsql.dll"):
+            raise ValueError("Provider builds differ")
+        folder = client.parent / label
+        folder.mkdir()
+        for path in binary.parent.glob("Cohesive*.dll"):
+            shutil.copy2(path, folder)
+        builds[label] = {
+            "sdk": commit,
+            "adapter": sha(folder / "Cohesive.Adapters.Postgres.dll"),
+        }
+    return builds
+
+
 def collect_probe(source, sdk, work, baseline, study):
     """Run a diagnostic against the exact revision and environment of a verified matrix."""
     mode = PROBE_MODES[study]
@@ -44,7 +88,14 @@ def collect_probe(source, sdk, work, baseline, study):
     revision = read_json(baseline / "inputs.json")["sdk"]
     export_sdk(sdk, revision, work / "sdk")
     patch = source.parent / study / "profile.patch"
+    instrumentation = {}
+    if study == "decoder":
+        sdk_patch = patch.with_name("sdk.patch")
+        run("git", "apply", sdk_patch, cwd=work / "sdk")
+        instrumentation["sdkPatch"] = sha(sdk_patch)
     client = build(source, work, patch=patch)
+    if study == "crossover":
+        instrumentation["builds"] = stage_adapters(source, sdk, work, client, revision)
     with (
         runner("direct", []) as linux,
         verification_run(work / "db", "page-profile", WrongResult) as database,
@@ -65,6 +116,7 @@ def collect_probe(source, sdk, work, baseline, study):
         {
             "sdk": revision,
             "patch": sha(patch),
+            **instrumentation,
             "sources": sources(source),
             "client": sha(client),
             "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
@@ -144,6 +196,10 @@ def read_probe(folder, source, baseline, study):
         or manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
         or manifest["sources"] != sources(source)
         or manifest["patch"] != sha(source.parent / study / "profile.patch")
+        or (
+            study == "decoder"
+            and manifest.get("sdkPatch") != sha(source.parent / study / "sdk.patch")
+        )
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
     ):
@@ -160,6 +216,144 @@ def read_probe(folder, source, baseline, study):
     ):
         raise ValueError("Unexpected page workload")
     return data
+
+
+DECODERS = ("Copy", "Reuse", "NoLength", "OneCount", "Both", "Direct", "Csharp")
+
+
+def summarize_crossover(folder, source, baseline):
+    """Verify the loaded adapters against their staged binaries before comparing timings."""
+    data = read_probe(folder, source, baseline, "crossover")
+    inputs = read_json(folder / "inputs.json")
+    if (
+        data["frequency"] != 1_000_000_000
+        or len(set(data["adapters"].values())) != 3
+        or data["adapters"].get("direct") != inputs["adapter"]
+        or inputs["builds"]
+        != {
+            name: {"sdk": revision, "adapter": data["adapters"][name]}
+            for name, revision in {**CONTROLS, "direct": inputs["sdk"]}.items()
+        }
+        or any(
+            not re.fullmatch("[0-9a-f]{64}", digest)
+            for digest in data["adapters"].values()
+        )
+    ):
+        raise ValueError("Unexpected crossover builds")
+    return crossover_report(data["observations"])
+
+
+def crossover_report(observations):
+    """Compare unmodified builds by paired round and reject partial or reordered batches."""
+    labels = (*CONTROLS, "direct", "csharp")
+    expected = ((r, label) for r in range(3 * ROUNDS) for label in labels)
+    batches = {label: [] for label in labels}
+    for (r, label), row in zip(expected, observations, strict=True):
+        ticks = row["ticks"]
+        if (
+            type(row["round"]) is not int
+            or row["round"] != r
+            or row["arm"] != label
+            or len(ticks) != COUNT * len(CURSORS)
+            or any(type(v) is not int or v <= 0 for v in ticks)
+        ):
+            raise ValueError("Invalid crossover batch")
+        batches[label].append(ticks)
+    results = {}
+    for key, statistic in (("p50Us", median), ("p99Us", percentile)):
+        samples = {
+            label: [statistic(batch) / 1000 for batch in rounds]
+            for label, rounds in batches.items()
+        }
+        results[key] = {
+            label: {
+                "median": median(values),
+                "vsCsharp": compare(values, samples["csharp"]),
+                "vsReuse": compare(values, samples["reuse"]),
+                "vsCopy": compare(values, samples["copy"]),
+            }
+            for label, values in samples.items()
+            if label != "csharp"
+        }
+        results[key]["csharp"] = {"median": median(samples["csharp"])}
+    return results
+
+
+def summarize_decoder(folder, source, baseline):
+    """Verify one serial, rotated page study and compare costs within each round."""
+    data = read_probe(folder, source, baseline, "decoder")
+    if data["frequency"] != 1_000_000_000:
+        raise ValueError("Unexpected decoder clock")
+    return decoder_report(data["observations"])
+
+
+def decoder_report(observations):
+    """Check every page and nonoverlapping timing window before computing ratios."""
+    groups = {arm: [[] for _ in range(ROUNDS)] for arm in DECODERS}
+    expected = (
+        (r, page, DECODERS[(offset + page + r) % len(DECODERS)])
+        for r in range(ROUNDS)
+        for page in range(COUNT * len(CURSORS))
+        for offset in range(len(DECODERS))
+    )
+    for (r, page, arm), row in zip(expected, observations, strict=True):
+        if (
+            row["round"] != r
+            or row["page"] != page
+            or row["arm"] != arm
+            or any(
+                type(row[k]) is not int
+                for k in ("round", "page", "execute", "decode", "total")
+            )
+            or row["execute"] <= 0
+            or row["decode"] < 0
+            or (row["decode"] == 0) != (CURSORS[page % len(CURSORS)] == 1024)
+            or row["execute"] + row["decode"] > row["total"]
+        ):
+            raise ValueError("Invalid decoder sample")
+        groups[arm][r].append(row)
+
+    def metrics(batch):
+        """Separate command waits and decoding on the same calls in the slowest percentile."""
+        total = [row["total"] for row in batch]
+        p99 = percentile(total)
+        tail = [row for row in batch if row["total"] >= p99]
+        full = [
+            row["decode"]
+            for row in batch
+            if CURSORS[row["page"] % len(CURSORS)] in (0, 512)
+        ]
+        return {
+            "p50Us": median(total) / 1000,
+            "p99Us": p99 / 1000,
+            "executeP50Us": median(row["execute"] for row in batch) / 1000,
+            "executeP99Us": percentile([row["execute"] for row in batch]) / 1000,
+            "outsideExecuteP50Us": median(
+                row["total"] - row["execute"] for row in batch
+            )
+            / 1000,
+            "outsideExecuteP99Us": percentile(
+                [row["total"] - row["execute"] for row in batch]
+            )
+            / 1000,
+            "fullDecodeP50Us": median(full) / 1000,
+            "fullDecodeP99Us": percentile(full) / 1000,
+            "tailExecuteShare": median(row["execute"] / row["total"] for row in tail),
+        }
+
+    batches = {
+        arm: [metrics(batch) for batch in rounds] for arm, rounds in groups.items()
+    }
+    result = {}
+    for arm, rounds in batches.items():
+        result[arm] = {}
+        for key in rounds[0]:
+            values = [row[key] for row in rounds]
+            result[arm][key] = {
+                "median": median(values),
+                "vsReuse": compare(values, [row[key] for row in batches["Reuse"]]),
+            }
+    return result
 
 
 def scalar_report(data):

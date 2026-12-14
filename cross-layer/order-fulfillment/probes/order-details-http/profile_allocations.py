@@ -32,6 +32,8 @@ def main():
     }
     diagnostics = {
         "pagination": (pagination.collect, pagination.summarize),
+        "crossover": (pagination.collect_crossover, pagination.summarize_crossover),
+        "decoder": (pagination.collect_decoder, pagination.summarize_decoder),
         "scalars": (pagination.collect_scalars, pagination.summarize_scalars),
         "materialization": (
             matrix.collect_materialization,
@@ -42,7 +44,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, SDK checkout for matrix, siblings, pagination, scalars or materialization, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, SDK checkout for matrix, siblings, pagination, scalars, crossover, decoder or materialization, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

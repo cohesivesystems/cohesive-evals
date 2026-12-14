@@ -660,6 +660,100 @@ class ArchivedComparison(unittest.TestCase):
                 control["cases"]["page"]["bytes"]["pairedRatio"],
             )
 
+    def test_decoder_crossover(self):
+        """Require all three production adapters and every balanced round."""
+        root = HERE.parent / "decoder"
+        folder = root / "crossover"
+        result = pagination.summarize_crossover(
+            folder, HERE.parent / "matrix", root / "native"
+        )
+        self.assertEqual(result, read_json(folder / "summary.json"))
+        for key in ("p50Us", "p99Us"):
+            self.assertEqual(
+                result[key]["direct"]["vsReuse"]["pairs"], 3 * matrix.ROUNDS
+            )
+        with self.assertRaisesRegex(ValueError, "crossover batch"):
+            pagination.crossover_report(
+                [{"round": 0, "arm": "copy", "ticks": [1] * matrix.COUNT}]
+            )
+
+    def test_decoder_timing_profiles(self):
+        """Replay the three rotated comparisons against the exact pre-change revision."""
+        root = HERE.parent / "decoder"
+        for name in ("probe1", "probe2", "probe3"):
+            folder = root / name
+            result = pagination.summarize_decoder(
+                folder, HERE.parent / "matrix", root / "control"
+            )
+            self.assertEqual(result, read_json(folder / "summary.json"))
+            self.assertLess(
+                result["Direct"]["fullDecodeP50Us"]["median"],
+                result["Reuse"]["fullDecodeP50Us"]["median"],
+            )
+        with self.assertRaisesRegex(ValueError, "inputs"):
+            pagination.summarize_decoder(
+                root / "probe1", HERE.parent / "matrix", root / "native"
+            )
+
+    def test_decoder_rejects_invalid_timings(self):
+        """Reject missing stages, impossible durations and changes to the paired schedule."""
+        first = {
+            "round": 0,
+            "page": 0,
+            "arm": "Copy",
+            "total": 95,
+            "execute": 70,
+            "decode": 3,
+        }
+        for change in (
+            {"page": 1},
+            {"arm": "Reuse"},
+            {"decode": 0},
+            {"execute": 0},
+            {"total": 72},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "decoder sample"),
+            ):
+                pagination.decoder_report([{**first, **change}])
+
+    def test_decoder_matrix(self):
+        """The latency change must retain the previous saving relative to the copying reader."""
+        root = HERE.parent / "decoder"
+        source = HERE.parent / "matrix"
+        copy = matrix.replay(HERE.parent / "strings/control", source)
+        control = matrix.replay(root / "control", source)
+        for name in ("native", "repeat"):
+            trial = matrix.replay(root / name, source)
+            self.assertEqual(trial["runtime"], control["runtime"])
+            self.assertEqual(trial["strategies"], control["strategies"])
+            self.assertLess(
+                trial["cases"]["page"]["bytes"]["sdk"],
+                copy["cases"]["page"]["bytes"]["sdk"],
+            )
+            self.assertLess(
+                trial["cases"]["page"]["bytes"]["sdk"],
+                control["cases"]["page"]["bytes"]["sdk"] * 1.01,
+            )
+        after = root / "after"
+        self.assertEqual(
+            matrix.materialization_summary(after, source, root / "native"),
+            read_json(after / "summary.json"),
+        )
+        strings = [
+            site["site"]
+            for site in read_json(after / "sdk.json")["sites"]
+            if site["type"] == "System.String"
+        ]
+        self.assertTrue(any("PgReader+<GetTextReader>" in site for site in strings))
+        self.assertFalse(
+            any(
+                "PostgresNpgsqlBoundedResult+<ReadTextAsync>" in site
+                for site in strings
+            )
+        )
+
     def test_buffered_text_profiles(self):
         """Verify that the bounded copy disappears while Npgsql still decodes the field."""
         root = HERE.parent / "strings"

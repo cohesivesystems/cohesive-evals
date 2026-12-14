@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Typed page latency
+
+[Interleaving three published SDKs on the same connection](decoder/README.md) did not reproduce a latency regression from string reuse. SDK `08e9fe0a` cut eight-row median decode time by 6–16% in the diagnostic and kept allocation at 1.78× C# in both native runs. Whole-page p99 remained variable.
+
 ## Buffered text
 
 [Reusing Npgsql's buffered string](strings/README.md) reduced typed page allocation by 6.3%, from 1.90× to 1.78× hand-written C# at SDK `565be252`. The paired p99 gap widened from 5.6% in the fresh control to 7.8% and 10.6%.
