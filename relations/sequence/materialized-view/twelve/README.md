@@ -26,7 +26,8 @@ python3.13 twelve/compare.py "$output" "$sdk" "$candidate" --baseline 67f325e72d
 
 Run from the materialized-view directory with a fresh output path and a trusted SDK checkout containing both commits. The [frozen authoring task](task.md) retains its original packages.
 
-- [Direct projection (#756)](#direct-projection-of-independent-collections) reduced rebuild allocations 8.7% in two series. Single-owner latency rose in both.
+- [Input binding (#759)](#input-binding-and-root-evidence) reduced median rebuild allocations by 9.7% on the original projection.
+- [Direct projection (#756)](#direct-projection-of-independent-collections) reduced rebuild allocations 8.7% in two series. Single-owner latency rose in both short series and was nearly unchanged in the [sustained run](#sustained-refreshes-with-direct-projection).
 - [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
 - [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
 - [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. The [opt-in SDK prototype](#opt-in-grouped-sdk-storage) then tests it end to end. The [larger workloads](#grouped-storage-at-larger-scale) test the tradeoff at up to 2,048 loads and five stops per load.
@@ -419,7 +420,7 @@ Each EventPipe GC allocation tick assigns the bytes since the previous sampling 
 
 [First series](projection-comparison.json) and [repeat](projection-repeat.json) each used all six orderings of conventional C#, #741 and [the candidate](https://github.com/cohesivesystems/cohesive/commit/461605371e3a97efc01042bb33986a7349f94876). The application and the v3 database layout stayed fixed. Both SDK revisions passed all eleven checks and rejected the skipped type update at `chain` and the skipped move at `move`. Both issued the same source reads.
 
-**Rebuild allocation dropped 8.7% in both series.** The candidate allocated less in all 12 paired rebuilds, although it still allocated 15.35 MiB against 5.40 MiB conventional. Rebuild and 64-owner refresh latency changed direction on repeat. Single-owner refresh latency rose 6.0% and 8.4% at the median and the candidate was slower in eight of twelve pairs. The repeat had substantial timing variation across all three arms. Keep #741 as the baseline and measure repeated single-owner changes on a warm database before drawing a latency conclusion.
+**Rebuild allocation dropped 8.7% in both series.** The candidate allocated less in all 12 paired rebuilds, although it still allocated 15.35 MiB against 5.40 MiB conventional. Rebuild and 64-owner refresh latency changed direction on repeat. Single-owner refresh latency rose 6.0% and 8.4% at the median and the candidate was slower in eight of twelve pairs. The repeat had substantial timing variation across all three arms. The [sustained follow-up](#sustained-refreshes-with-direct-projection) checks whether the same pattern persists after warmup.
 
 | Series | Operation | Conventional ms | #741 ms | #756 ms | #741 MiB | #756 MiB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -433,6 +434,40 @@ Each EventPipe GC allocation tick assigns the bytes since the previous sampling 
 The table reports untraced medians. The [separate allocation profile](projection-allocations.json) repeated 20 verified rebuilds per arm across six processes. Mean process allocations were 5.12 MiB conventional, 16.48 MiB on #741 and 15.06 MiB on #756. The combined samples for independent collections and nested assembly fell from 4.97 to 3.53 MiB. Combine the two categories because the final dictionary now originates in the independent collection code. Input binding stayed near 2.80 MiB. No trace events were reported lost. Both SDKs retained 5,696 dependency memberships.
 
 To reproduce, run the [baseline comparison](#sdk-comparison-baseline) twice with candidate `461605371e3a97efc01042bb33986a7349f94876`, using fresh output paths and no storage flag. For the traced run, use `python3.13 twelve/allocations.py /tmp/new-projection-profile /path/to/cohesive --projection`. This selects the SDK pair recorded in the first series and checks v3 storage for both.
+
+#### Sustained refreshes with direct projection
+
+The two short series above raised a question about single-owner latency. [Eighteen sustained runs](projection-sustained.json) compared #756 directly with #741, both on v3. The [sustained schedule](#sustained-updates-after-analyze) reuses one analyzed store for eight cycles per process with 2,048 loads and five stops each. It differs from the 512-load, two-stop fixture in scale, warmup and source churn. Each of the six rounds used a different order of the three arms.
+
+**The fixed single-owner slowdown did not recur here.** Each SDK was faster in three rounds. The median difference was under 0.01 ms. Renaming the new facility just after a move also showed similar medians. The full cycle favored #756 in five pairs, but the candidate-to-baseline cycle ratios ranged from 0.78 to 1.28. The most consistent reason to consider #756 remains lower allocation volume.
+
+| Change | Conventional ms | #741 ms | #756 ms | Pairs faster on #756 |
+| --- | ---: | ---: | ---: | ---: |
+| Reassign stop | 4.68 | 5.53 | 5.32 | 4/6 |
+| Rename vacated facility | 1.01 | 1.34 | 1.32 | 4/6 |
+| Rename new facility | 5.49 | 5.25 | 5.23 | 5/6 |
+| Rename fixed single-owner facility | 5.72 | 5.07 | 5.06 | 3/6 |
+| Rename 64-owner facility | 20.61 | 20.33 | 20.33 | 4/6 |
+| Rename 2,047-owner facility | 534.98 | 552.73 | 531.49 | 5/6 |
+| Full cycle | 780.90 | 815.18 | 794.51 | 5/6 |
+
+Each entry is the median of six process means. Each process verified 504 changes, exactly 17,216 document writes and all 2,048 final documents before and after rebuilding. Both SDK arms retained 28,736 dependency memberships. Both passed the eleven qualification checks and rejected both negative controls. To reproduce, append `--sustained` to the direct projection comparison command with a fresh output directory. Leave `--grouped` off.
+
+### Input binding and root evidence
+
+[SDK #759](https://github.com/cohesivesystems/cohesive/pull/759) branches directly from #741. It sizes the owned snapshot and identity set from bounded arrays and lists, transfers the full buffer to immutable storage and delays sorted root evidence until canonical evaluation needs it. For example, a page of 40 stops can populate one snapshot array without intermediate growth or a final copy. The original projection and v3 storage stay in place.
+
+**The candidate allocated less in all six pairs for each operation.** [Six balanced rounds](inputs-comparison.json) show 9.7% lower median rebuild allocations and 9.8% lower allocations on a 64-owner refresh. The candidate was faster in four pairs for those two modes and three for single-owner refreshes. The small latency differences are sensitive to run order and variation. Both SDKs passed all eleven checks, rejected both negative controls and made the same source reads.
+
+| Median | Conventional ms | #741 ms | #759 ms | Conventional MiB | #741 MiB | #759 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rebuild 512 | 199.22 | 291.51 | 284.92 | 5.405 | 16.822 | 15.185 |
+| Refresh 1 | 7.76 | 7.99 | 7.89 | 0.135 | 0.219 | 0.214 |
+| Refresh 64 | 27.43 | 33.94 | 32.62 | 0.729 | 2.253 | 2.033 |
+
+The [separate trace](inputs-allocations.json) covered 60 verified rebuilds. Mean process allocations were 5.07 MiB conventional, 16.35 MiB on #741 and 14.84 MiB on #759. Samples attributed to input binding fell from 2.60 to 1.33 MiB per rebuild. Within that category, the Bind method fell from about 1.74 to 0.68 MiB. Both SDKs retained 5,696 dependency memberships and the reader reported no lost events. The [sampling limitations](#reproduce-the-allocation-profile) apply to individual methods.
+
+Use the [baseline command](#sdk-comparison-baseline) with candidate `6127d9aae3c9fdc4b24c6292e08aef74d29f36a4` and no flags. Then run `python3.13 twelve/allocations.py /tmp/new-inputs-profile /path/to/cohesive --inputs` in a fresh directory. The profile uses the two SDK commits pinned in the timing report. These runs do not measure #759 combined with direct projection or grouped storage.
 
 ## Reproduce
 
