@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from audit import DELIVERY, REPEAT, ROOT, RUN, checkpoint, grades, rebuild, validate_dispatch
+from audit import DELIVERY, REPEAT, ROOT, RUN, checkpoint, check_upgrade, grades, rebuild, validate_dispatch
 from author_session import record, tool_digest
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import GUIDE, check, render_guide, with_capabilities
@@ -24,6 +24,7 @@ PARENT = "cohesive-mcp"
 ARMS = ("cohesive", PARENT)
 PAIR = REPEAT.parent / "settlement-03"
 INDEXED = PAIR.parent / "settlement-04"
+RECEIPT = PAIR.parent / "settlement-05"
 WORKER = INDEXED / "sdk-delivery"
 RELEASE = PAIR / "tools.json"
 
@@ -72,10 +73,7 @@ def prepare(source, destination, feed, *, pair=PAIR):
     previous = read_json(REPEAT / PARENT / "dispatch.json")
     if files(source) != previous["source"]:
         raise ValueError("Use the unmodified delivery starter before the author patch")
-    seed = checkpoint(PARENT)
     cli = prepare_tools(destination, feed)
-    server = cli.parent / "server"
-    digest = tool_digest(cli)
     guide = render_guide(source, read_json(REPEAT / "sdk.json"))
     if guide != (PAIR / GUIDE.name).read_text():
         raise ValueError("Generated guide no longer matches the paired trial")
@@ -86,6 +84,15 @@ def prepare(source, destination, feed, *, pair=PAIR):
         guide = with_capabilities(guide, catalog)
         if guide != (pair / GUIDE.name).read_text():
             raise ValueError("The published index differs from the archived starter")
+    stage_pair(source, guide, cli, destination, pair)
+    print(check(source, previous["authorImage"], pair / GUIDE.name))
+
+
+def stage_pair(source, guide, cli, destination, pair):
+    """Fork identical workspaces, preserve the parent stores and verify any archived pins."""
+    seed = checkpoint(PARENT)
+    server = cli.parent / "server"
+    digest = tool_digest(cli)
     stage = destination / "stage"
     stage.mkdir()
     shutil.copyfile(ROOT / "settlement/task.md", stage / "task.md")
@@ -112,7 +119,6 @@ def prepare(source, destination, feed, *, pair=PAIR):
             raise ValueError(f"Cannot reproduce original pins for {arm}")
     if files(destination / "inputs/cohesive/work") != files(work):
         raise ValueError("CLI and MCP participant trees differ")
-    print(check(work, previous["authorImage"], work / GUIDE.name))
 
 
 def reconstruct(parents, packages, delivery, tools, destination, *, pair=PAIR):
@@ -120,6 +126,11 @@ def reconstruct(parents, packages, delivery, tools, destination, *, pair=PAIR):
     starter = destination / "starter"
     rebuild(PARENT, parents, packages, starter, submitted=False, delivery_feed=delivery)
     prepare(starter / PARENT, destination, tools, pair=pair)
+    apply_pair(destination, pair)
+
+
+def apply_pair(destination, pair):
+    """Require the dispatched inputs before applying submission and control patches."""
     for arm in ARMS:
         work = destination / "inputs" / arm / "work"
         frozen = pair / arm
@@ -131,11 +142,17 @@ def reconstruct(parents, packages, delivery, tools, destination, *, pair=PAIR):
         control = destination / "without-refund" / arm
         shutil.copytree(application, control)
         apply(control, frozen / "control/without-refund-delivery.patch")
+        if pair == RECEIPT:
+            # Both models expose the same record and transition names with different entity owners.
+            probe = RECEIPT / "compatibility"
+            defines = "#define MCP_DOMAIN\n" if arm == PARENT else ""
+            check_registration(application, probe, probe / f"{arm}.txt", defines=defines)
     if pair == INDEXED:
         check_registration(destination / "submitted" / PARENT)
 
 
-def check_registration(work, probe=INDEXED / "compatibility", expected=INDEXED / "compatibility/output.txt"):
+def check_registration(work, probe=INDEXED / "compatibility", expected=INDEXED / "compatibility/output.txt", *,
+                       defines=""):
     """Check the frozen receipt transitions in a disposable container without changing the submission."""
     image = read_json(INDEXED / PARENT / "dispatch.json")["authorImage"]
     project = "tests/Fulfillment.Tests"
@@ -143,11 +160,41 @@ def check_registration(work, probe=INDEXED / "compatibility", expected=INDEXED /
         build.check_returncode()
         # The application stays unchanged. Only the isolated test entry point is replaced.
         command(host, "sh", "-ec", 'printf "%s" "$1" > tests/Fulfillment.Tests/Program.cs',
-                "sh", (probe / "Program.cs").read_text())
+                "sh", defines + (probe / "Program.cs").read_text())
         command(host, "dotnet", "restore", project, "--locked-mode")
         result = command(host, "dotnet", "run", "--project", project, "--no-restore")
         if result.stdout != expected.read_text():
             raise ValueError(f"Receipt registration evidence changed: {result.stdout}")
+
+
+def receipt_starter(source, feed, tools, destination):
+    """Repin the indexed payment starter and both lookup manifests without changing the guide."""
+    prior = read_json(INDEXED / PARENT / "dispatch.json")
+    if files(source) != prior["source"]:
+        raise ValueError("Expected the indexed payment starter before settlement")
+    pin = read_json(WORKER / "release.json")
+    manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
+    cli = prepare_tools(destination, tools)
+    shutil.copyfile(manifest, cli / manifest.name)
+    work = shutil.copytree(source, destination / "starter")
+    upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
+
+    # The author sees the exact old guide. Check its example against the installed references
+    # using a separate file outside either participant's mount.
+    example = destination / "guide-check.md"
+    example.write_text((work / GUIDE.name).read_text().replace(pin["previous"], pin["sourceRevision"][:8]))
+    print(check(work, prior["authorImage"], example))
+
+    if tool_digest(cli) != read_json(RECEIPT / "environment.json")["cliTree"]:
+        raise ValueError("Unexpected CLI or lookup manifest")
+    stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, RECEIPT)
+
+
+def receipt_source(source, updated):
+    """Check every dependency hash and reject changes to the historical guide or application."""
+    release = WORKER / "release.json"
+    check_upgrade(PARENT, source, updated, previous=read_json(release)["previous"],
+                  release_path=release, manifest_path=RECEIPT / "sdk.json")
 
 
 def build_delivery(submission, feed, destination):
@@ -286,10 +333,16 @@ def audit_pair(*, pair=PAIR):
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
     hashes = read_json(RELEASE)
     source = dict(parent["source"])
-    source[GUIDE.name] = sha(pair / GUIDE.name)
+    guide_pair = INDEXED if pair == RECEIPT else pair
+    source[GUIDE.name] = sha(guide_pair / GUIDE.name)
+    if pair == RECEIPT:
+        upgraded = read_json(pair / PARENT / "dispatch.json")["source"]
+        receipt_source(source, upgraded)
+        source = upgraded
+        hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
     excerpt = None
-    if pair == INDEXED:
-        excerpt = index_excerpt((pair / GUIDE.name).read_text(), (PAIR / GUIDE.name).read_text())
+    if guide_pair == INDEXED:
+        excerpt = index_excerpt((guide_pair / GUIDE.name).read_text(), (PAIR / GUIDE.name).read_text())
     results = []
     for arm in ARMS:
         run = pair / arm
@@ -309,8 +362,13 @@ def audit_pair(*, pair=PAIR):
         result["guideReadLines"] = list(guide_reads(trace))
         if excerpt is not None:
             # Verify the sole intervention against the frozen counterpart, including its original packet.
-            baseline = read_json(PAIR / arm / "dispatch.json")
-            baseline["source"][GUIDE.name] = source[GUIDE.name]
+            if pair == RECEIPT:
+                baseline = read_json(INDEXED / arm / "dispatch.json")
+                receipt_source(baseline["source"], source)
+                baseline.update(source=source, discoveryCliSha256=hashes["cliTree"])
+            else:
+                baseline = read_json(PAIR / arm / "dispatch.json")
+                baseline["source"][GUIDE.name] = source[GUIDE.name]
             if actual != baseline:
                 raise ValueError(f"Indexed run differs from the paired starter for {arm}")
             # Keep the budget audit above and the raw meters, without another cost report.
@@ -350,10 +408,21 @@ if __name__ == "__main__":
     worker.add_argument("destination", type=Path)
     audit = commands.add_parser("audit")
     audit.add_argument("report", type=Path)
+    receipt = commands.add_parser("receipt", help="Repeat discovery on the receipt guard SDK")
+    receipt.add_argument("starter", type=Path, help="Reconstructed indexed input before author edits")
+    receipt.add_argument("feed", type=Path)
+    receipt.add_argument("tools", type=Path)
+    receipt.add_argument("destination", type=Path)
+    receipt.add_argument("--rebuild", action="store_true", help="Also apply both submissions and controls")
+    audit.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
     args = parser.parse_args()
     selected = INDEXED if args.indexed else PAIR
     if args.action == "prepare":
         prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
+    elif args.action == "receipt":
+        receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve())
+        if args.rebuild:
+            apply_pair(args.destination.resolve(), RECEIPT)
     elif args.action == "delivery":
         build_delivery(args.submission.resolve(), args.feed.resolve(), args.destination.resolve())
         if args.qualify:
@@ -361,7 +430,9 @@ if __name__ == "__main__":
     elif args.action == "rebuild":
         reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve(), pair=selected)
     else:
-        report = audit_pair(pair=selected)
+        if args.receipt and args.indexed:
+            parser.error("Choose one archived pair")
+        report = audit_pair(pair=RECEIPT if args.receipt else selected)
         if args.indexed:
             results = WORKER / "results"
             check_delivery(results)

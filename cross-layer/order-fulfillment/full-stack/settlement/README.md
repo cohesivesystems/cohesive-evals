@@ -174,3 +174,25 @@ python3.13 "$f/settlement/discovery_pair.py" --indexed rebuild \
 This runs `capabilities` from the verified CLI, sorts every topic alphabetically and checks the starter guide against that output. Use the same grading loop above beginning at `input=`. Each control patch changes only the SQL that selects work for the settlement worker.
 
 The indexed rebuild also runs [the registration probe](../driver/evidence/settlement-04/compatibility/Program.cs) against the MCP submission in an isolated container. It replaces the test entry point only in the temporary copy. The expected result is a successful capture registration followed by a specific unsupported refund guard. A failed build or a different diagnostic fails the reproduction.
+
+## Receipt guard discovery repeat
+
+[What the two authors found and used](../driver/evidence/settlement-05/README.md) compares fresh sessions against the passive index above.
+
+```sh
+repeat05="$d/evidence/settlement-05"
+python3.13 "$f/settlement/discovery_pair.py" audit --receipt /tmp/receipt-report.json
+diff -u "$repeat05/report.json" /tmp/receipt-report.json
+```
+
+For reconstruction, keep `rebuilt` and `tools` from the [indexed rebuild](#passive-capability-index). Start with the indexed **input** before any settlement code. Use a separate directory for the [receipt SDK packages](https://github.com/cohesivesystems/cohesive/releases/tag/eval-receipt-guards-00c46d9c).
+
+```sh
+feed=$(mktemp -d)
+gh release download eval-receipt-guards-00c46d9c -R cohesivesystems/cohesive -D "$feed"
+fresh=$(mktemp -d)
+python3.13 "$f/settlement/discovery_pair.py" receipt --rebuild \
+  "$rebuilt/inputs/cohesive-mcp/work" "$feed" "$tools" "$fresh"
+```
+
+The rebuild checks the dispatches and registered effects in disposable containers. It also reconstructs both refund-disabled copies. Use `rebuilt="$fresh"` in the [grading loop](#shared-sdk-discovery) starting at `input=`. Each run restores the original MCP payment checkpoint. Check the submitted commands separately in disposable author containers. The archived `report.json` records observed results. The registration check is a post-session diagnostic and contributes no credit to either author.
