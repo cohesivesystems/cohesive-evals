@@ -35,7 +35,7 @@ def ready(container, *command):
     raise RuntimeError("Database readiness deadline")
 
 
-def exercise(stack, work, feed, output, arm, stage):
+def exercise(stack, work, feed, output, arm, stage, *, node_mounts=()):
     """Run the trusted project in tmpfs with only the submitted source substituted."""
     pg = service(stack, "--network", "none", "-e", "POSTGRES_PASSWORD=fixture-only", IMAGE)
     network = f"container:{pg}"
@@ -47,7 +47,7 @@ def exercise(stack, work, feed, output, arm, stage):
                    "--security-opt", "no-new-privileges", "--user", "1654:1654", "--memory", "3g",
                    "--cpus", "2", "--pids-limit", "256", "--tmpfs", "/tmp:rw,exec,mode=1777",
                    "--tmpfs", "/home/app:uid=1654,gid=1654,mode=700", "-v", f"{feed}:/feed:ro",
-                   "-v", f"{work}:/input:ro", "-w", "/tmp", SDK, "sleep", "infinity")
+                   "-v", f"{work}:/input:ro", "-w", "/tmp", *node_mounts, SDK, "sleep", "infinity")
     capture("docker", "exec", host, "cp", "-r", "/input", "/tmp/job")
     props = [f"-p:Variant={arm}", f"-p:Stage={stage}", "-p:NuGetAudit=false"]
     operations = {
@@ -57,11 +57,14 @@ def exercise(stack, work, feed, output, arm, stage):
     }
     if stage == 7:
         operations["runtime"].append("reference")
+    if node_mounts:
+        operations = {"typescript": ["/node_modules/typescript/bin/tsc", "-p", "node"], **operations}
     for kind, arguments in operations.items():
         log = output / (kind + ".log")
+        executable = "node" if kind == "typescript" else "dotnet"
         with log.open("w") as stream:
             result = subprocess.run(["docker", "exec", "-w", "/tmp/job", host, "timeout", "-k", "3",
-                                     "100", "dotnet", *arguments], stdout=stream, stderr=subprocess.STDOUT,
+                                     "100", executable, *arguments], stdout=stream, stderr=subprocess.STDOUT,
                                     timeout=115)
         if result.returncode:
             if kind == "runtime" and "NotSupportedException: Unrecognized source instrumentation" in log.read_text():

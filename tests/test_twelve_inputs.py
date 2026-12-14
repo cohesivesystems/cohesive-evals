@@ -511,6 +511,74 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertGreater(cost["queries"], 0)
                     self.assertGreater(cost["allocated"], 0)
 
+    def test_rebuild_statement_costs(self):
+        """Require the actual publication, matching pages and nonempty planning and WAL observations."""
+        report = read_json(CASE / "rebuild-costs.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "typescript-sdk.json")["conditions"]
+        for key in ("revisions", "groupedSource", "mongoImageId"):
+            self.assertEqual(data[key], baseline[key])
+        paths = ("rebuild_costs.py", "RebuildCosts.cs", "typescript_compare.py", "compare.py",
+                 "typescript/Metric.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
+                 "grouped-sustained.json", "qualified.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        orders = permutations(("csharp", "parent", "candidate"))
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]],
+                         [(i, arm) for i, order in enumerate(orders) for arm in order])
+        sql = [query.replace('"', '').replace("public.", "") for query in data["statements"]]
+        for row in data["runs"]:
+            self.assertEqual(row["verified"], 2048)
+            self.assertEqual(row["rebuild"]["finds"], 309)
+            self.assertGreater(row["rebuild"]["ms"], 0)
+            self.assertGreater(sum(c["planMs"] for c in row["costs"]), 0)
+            inserts = {}
+            for cost in row["costs"]:
+                query = sql[cost["statement"]]
+                for table in ("documents", "cohesive_root_documents", "cohesive_root_dependencies"):
+                    if "insert into " + table in query:
+                        self.assertNotIn(table, inserts)
+                        inserts[table] = (cost["calls"], cost["rows"])
+                        self.assertGreater(cost["walBytes"], 0)
+                        self.assertGreater(cost["execMs"], 0)
+            if row["arm"] == "csharp":
+                self.assertEqual(inserts, {"documents": (103, 2048)})
+            else:
+                count = 28736 if row["arm"] == "parent" else 2048
+                self.assertEqual(inserts, {"cohesive_root_documents": (103, 2048),
+                                           "cohesive_root_dependencies": (103, count)})
+
+    def test_six_arm_authors(self):
+        """Verify frozen submissions, identical paired starts, charged tokens and ordered check prefixes."""
+        root = CASE / "authors/results"
+        evidence = read_json(root / "results.json")
+        self.assertEqual(evidence["limit"], 60000)
+        self.assertEqual(evidence["revisions"], read_json(CASE / "typescript-sdk.json")["conditions"]["revisions"])
+        for path, digest in evidence["inputs"].items():
+            self.assertEqual(sha(CASE / path), digest)
+        paired = {}
+        providers = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
+        arms = ("csharp", "parent", "candidate", "conventional", "effect", "alchemy")
+        self.assertCountEqual([(r["arm"], r["provider"]) for r in evidence["runs"]],
+                              [(arm, provider) for arm in arms for provider in providers])
+        for row in evidence["runs"]:
+            arm = row["arm"]
+            self.assertEqual(row["model"], providers[row["provider"]])
+            identity = tuple(row[key] for key in ("inputs", "prompt", "initial", "image", "gradeImages"))
+            self.assertEqual(paired.setdefault(arm, identity), identity)
+            self.assertEqual(row["source"], sha(root / row["filename"]))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertGreater(row["charged"], 0)
+            self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
+            self.assertEqual(row["charged"] >= evidence["limit"], row["stop"] == "token-budget")
+            if row["kind"] in ("passed", "behavior"):
+                failed = row["verdicts"]["failed"]
+                self.assertEqual(row["kind"], "passed" if failed is None else "behavior")
+                self.assertEqual(row["verdicts"]["passed"], CHECKS if failed is None else CHECKS[:CHECKS.index(failed)])
+            else:
+                self.assertIn(row["kind"], ("typescript", "build", "runtime", "unsupported", "restore"))
+                self.assertIsNone(row["verdicts"])
+
     def test_dependency_layouts(self):
         """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
         report = read_json(CASE / "dependencies.json")

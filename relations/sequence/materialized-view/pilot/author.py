@@ -118,24 +118,32 @@ def prepare(folder, arm, stage, *, quickstart=False, package_only=False):
 
 async def run(args):
     """Use the frozen fulfillment pilot controllers with the same uncached-token meter."""
-    import agent_calibration
-    import author_session
-    import claude_author
-    from budget import CALIBRATION
-    from participant import SDK
+    from participant import SDK, files
 
     folder = args.folder.resolve()
     work, feed = prepare(folder, args.arm, args.stage, quickstart=args.quickstart,
                          package_only=args.package_only)
+    await dispatch(args, work, packet(args.arm, args.stage), SDK, ["-v", f"{feed}:/feed:ro"],
+                   {**files(work), **files(feed)}, "Search.cs")
+
+
+async def dispatch(args, work, request, image, mounts, inputs, filename):
+    """Run the isolated controller and freeze only the declared submission after a valid stop."""
+    import agent_calibration
+    import author_session
+    import claude_author
+    from budget import CALIBRATION
+
+    folder = args.folder.resolve()
     claude = args.provider == "claude"
     controller = claude_author.controller if claude else agent_calibration.controller
     model = claude_author.MODEL if claude else author_session.MODEL
-    prompt = CALIBRATION.prompt(packet(args.arm, args.stage))
+    prompt = CALIBRATION.prompt(request)
     dump(folder / "dispatch.json", dict(stage=args.stage, arm=args.arm, model=model, prompt=prompt,
-         image=SDK, inputs={p.name: sha(p) for p in [*work.iterdir(), *feed.iterdir()]},
+         image=image, inputs=inputs,
          binary=None if claude else sha(args.binary)))
-    async with controller(work, args.binary, model, None, writable=True, image=SDK,
-                          extra_args=["-v", f"{feed}:/feed:ro"]) as (app, container, thread, env, _):
+    async with controller(work, args.binary, model, None, writable=True, image=image,
+                          extra_args=mounts) as (app, container, thread, env, _):
         if claude:
             result = await claude_author.run(container, prompt, folder, CALIBRATION, author_session.SECONDS)
         else:
@@ -147,10 +155,10 @@ async def run(args):
     dump(folder / "session.json", result)
     if result["stop"] not in ("completed", "wall-budget", "token-budget"):
         raise RuntimeError(result["stop"])
-    source = work / "Search.cs"
+    source = work / filename
     if work.is_symlink() or source.is_symlink() or not source.is_file() or source.stat().st_size > 500_000:
         raise ValueError("Invalid submission")
-    shutil.copyfile(source, folder / "submission.cs")
+    shutil.copyfile(source, folder / ("submission" + source.suffix))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,39 @@ How much application code does it take to keep four ordered child collections an
 
 The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Effect and Alchemy Domain. Grouped Cohesive and conventional TypeScript each won three of six incremental cycles. Conventional TypeScript rebuilt faster in five of six rounds.
 
+The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submissions. The [rebuild diagnostic](#where-rebuild-time-goes) measures PostgreSQL costs on the final replacement.
+
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
+
+## Where rebuild time goes
+
+[Issue #231](https://github.com/cohesivesystems/cohesive-evals/issues/231) follows the six-arm comparison. The largest measured cost on #741 was **writing dependencies**. In all six paired rounds grouping reduced the execution time of that statement by 468–511 ms. Source SELECTs took about 12 ms in each SDK. Tuning the source joins alone has little room to close this gap.
+
+The [diagnostic](rebuild-costs.json) uses all six orders of conventional C#, #741 and opt-in #749. Each of the 18 runs warms and updates the same 2,048-load database as the [sustained benchmark](#sustained-updates-after-analyze). Immediately before the final replacement it resets pg_stat_statements. It reads top-level counters before the verifier reads anything. All 18 runs passed the write checks and comparison of all documents before and after replacement.
+
+| Median per rebuild | Conventional C# | #741 | #749 |
+| --- | ---: | ---: | ---: |
+| Client elapsed ms | 759 | 1,362 | 796 |
+| PostgreSQL planning ms | 75 | 62 | 51 |
+| Source SELECT execution ms | 17 | 12 | 12 |
+| Document INSERT execution ms | 19 | 32 | 32 |
+| Dependency statement execution ms | — | 583 | 101 |
+| Prior generation DELETE execution ms | 1 | 23 | 16 |
+| Other execution ms | 4 | 3 | 2 |
+| Total tracked planning and execution ms | 117 | 716 | 214 |
+| Client elapsed less tracked time, ms | 642 | 645 | 568 |
+| Total statement WAL, MiB | 2.29 | 19.18 | 9.05 |
+| Dependency statement WAL, MiB | — | 15.34 | 6.55 |
+
+The 103 dependency statements on #741 compare requested keys with existing rows, delete stale memberships and insert 28,736 rows into the new generation. The grouped statements pack the same memberships into 2,048 rows. Grouping reduced dependency statement WAL by 57%. It changed both the SQL and the physical layout. The experiment cannot isolate the individual costs of index maintenance, conflict checks and packing. The remaining 101 ms makes the grouped insert path a useful target for a controlled fresh-generation insert experiment. Keep incremental reconciliation and recovery checks in that comparison.
+
+Each component is a separate median. Source queries read the nine relational source tables. INSERTs include trigger time and generation retirement includes cascades. Other statements include checkpoints and transaction control. The untracked remainder includes MongoDB, network, serialization, runtime work and unmeasured database time. It cannot be assigned to the SDK. This trace enables planning statistics and overlapped with authoring and grading on a shared host. Use the [original six-arm series](typescript/README.md) for comparative end-to-end timings.
+
+From the materialized-view directory with the same prerequisites as the six-arm run, use a fresh output directory and a trusted checkout containing both SDK commits.
+
+```sh
+python3.13 twelve/rebuild_costs.py /tmp/load-search-rebuild /path/to/cohesive
+```
 
 ## Inferred source bindings
 
