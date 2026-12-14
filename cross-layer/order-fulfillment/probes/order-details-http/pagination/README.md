@@ -2,6 +2,8 @@
 
 **The paired median gap to C# fell from 67.9% to 8.4% in both runs.** The workload is the standard single-client [typed PostgreSQL matrix](../matrix/README.md). It alternates hand-written Npgsql and Cohesive against the same table, using a unique integer cursor. It runs entirely inside Linux on the Docker VM. No HTTP server, network route from macOS or leased JSON session participates.
 
+The [typed row follow-up](../materialization/README.md) profiles the remaining allocation gap and measures the direct-array materializer against this revision.
+
 ## Native measurements
 
 | Run | C# / SDK p50 µs | Paired p50 gap | C# / SDK p99 µs | Paired p99 gap | SDK / C# bytes |

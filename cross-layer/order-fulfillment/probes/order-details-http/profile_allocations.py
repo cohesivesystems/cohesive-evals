@@ -30,18 +30,25 @@ def main():
         "paced": Profiles.paced,
         "pooling": Profiles.pooling,
     }
+    diagnostics = {
+        "pagination": (pagination.collect, pagination.summarize),
+        "materialization": (
+            matrix.collect_materialization,
+            matrix.materialization_summary,
+        ),
+    }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, SDK checkout for matrix, siblings or pagination, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, SDK checkout for matrix, siblings, pagination or materialization, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
     parser.add_argument(
         "--study",
-        choices=("traces", "concurrent", "matrix", "siblings", "pagination", *profiles),
+        choices=("traces", "concurrent", "matrix", "siblings", *diagnostics, *profiles),
     )
     parser.add_argument(
         "--sdk",
@@ -64,12 +71,12 @@ def main():
         "matrix",
         "pooling",
         "siblings",
-        "pagination",
+        *diagnostics,
     ):
         parser.error(
-            "--baseline requires --study matrix, siblings, pagination or pooling"
+            "--baseline requires --study matrix, siblings, a matrix diagnostic or pooling"
         )
-    if args.study in ("matrix", "siblings", "pagination"):
+    if args.study in ("matrix", "siblings", *diagnostics):
         if args.sdk:
             parser.error(
                 "Pass the SDK checkout as root when collecting a matrix or profile"
@@ -82,8 +89,9 @@ def main():
             if work.is_relative_to(HERE.parents[3]):
                 parser.error("Choose an external directory")
             work.mkdir()
-            if args.study == "pagination":
-                root = pagination.collect(source, root, work, args.baseline)
+            if args.study in diagnostics:
+                collect, _ = diagnostics[args.study]
+                root = collect(source, root, work, args.baseline)
             elif args.study == "siblings":
                 matrix.profile(source, root, work, args.baseline)
                 root = work
@@ -91,13 +99,14 @@ def main():
                 root = matrix.collect(
                     source, root, work, revision=args.revision or "HEAD"
                 )
-        if args.study == "pagination":
-            result = pagination.summarize(root, source, args.baseline)
+        if args.study in diagnostics:
+            _, summarize = diagnostics[args.study]
+            result = summarize(root, source, args.baseline)
             if args.work:
                 dump(root / "summary.json", result)
             elif result != read_json(root / "summary.json"):
-                raise ValueError("Stale pagination profile")
-            print("Verified pagination profile", result["sdkOrder"])
+                raise ValueError(f"Stale {args.study} profile")
+            print(f"Verified {args.study} profile")
         elif args.study == "siblings":
             print(
                 matrix.profile_summary(

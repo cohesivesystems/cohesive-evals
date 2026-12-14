@@ -217,17 +217,40 @@ def replay(folder, source):
 
 def profile(source, sdk, work, baseline):
     """Measure managed allocation sites between two markers on a separate build."""
+    allocation_profiles(source, sdk, work, baseline, "siblings", ("profile",))
+
+
+def allocation_profiles(source, sdk, work, baseline, study, labels):
+    """Build one diagnostic copy and capture one independent process per reader."""
     trace = work / "profile"
     trace.mkdir()
     replay(baseline, source)
     manifest = read_json(baseline / "inputs.json")
     export_sdk(sdk, manifest["sdk"], trace / "sdk")
-    patch = source.parent / "siblings/profile.patch"
+    patch = source.parent / study / "profile.patch"
     client = build(source, trace, patch=patch)
     analyzer = build(source.parent / "cpu/Stacks", trace)
+    for label in labels:
+        record = capture_allocations(trace, client, analyzer, label)
+        dump(
+            work / f"{label}.json",
+            {
+                **record,
+                "sdk": manifest["sdk"],
+                "patch": sha(patch),
+                "client": sha(client),
+                "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
+            },
+        )
+
+
+def capture_allocations(trace, client, analyzer, label):
+    """Run a marked batch and reduce its EventPipe ticks to aggregate allocation sites."""
     with (
         runner("direct", []) as linux,
-        verification_run(trace / "db", "sibling-profile", WrongResult) as database,
+        verification_run(
+            trace / f"db-{label}", "allocation-profile", WrongResult
+        ) as database,
     ):
         observed = execute(
             linux,
@@ -236,7 +259,7 @@ def profile(source, sdk, work, baseline):
             "0",
             str(PROFILE_CALLS),
             "0",
-            "profile",
+            label,
             env=(
                 "DOTNET_EnableEventPipe=1",
                 "DOTNET_EventPipeOutputPath=/tmp/alloc.nettrace",
@@ -247,42 +270,103 @@ def profile(source, sdk, work, baseline):
             "docker",
             "cp",
             f"{linux.name}:/tmp/alloc.nettrace",
-            trace / "alloc.nettrace",
+            trace / f"{label}.nettrace",
         )
     sites = json.loads(
-        capture("dotnet", analyzer, trace / "alloc.nettrace", "--allocations")
+        capture("dotnet", analyzer, trace / f"{label}.nettrace", "--allocations")
     )
-    dump(
-        work / "profile.json",
-        {
-            **observed,
-            "sdk": manifest["sdk"],
-            "sites": sites,
-            "patch": sha(patch),
-            "client": sha(client),
-            "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
-        },
-    )
+    return {**observed, "sites": sites}
 
 
-def profile_summary(record, source, baseline):
-    """Match diagnostic pins and reader selection to a verified uninstrumented run."""
-    reference = replay(baseline, source)
+def validate_capture(record, source, reference, revision, study):
+    """Check the diagnostic build and sampled traffic against independent evidence."""
     if (
         record["count"] != PROFILE_CALLS
         or record["allocated"] <= 0
         or record["version"] != "17.10"
         or record["strategies"] != reference["strategies"]
-        or record["sdk"] != read_json(baseline / "inputs.json")["sdk"]
-        or record["patch"] != sha(source.parent / "siblings/profile.patch")
+        or record["sdk"] != revision
+        or record["patch"] != sha(source.parent / study / "profile.patch")
         or any(
             not re.fullmatch("[0-9a-f]{64}", record[key])
             for key in ("adapter", "client")
         )
     ):
-        raise ValueError("Unexpected sibling profile inputs")
+        raise ValueError(f"Unexpected {study} profile inputs")
+    return checked_traffic(record["sites"], record["allocated"])
+
+
+def collect_materialization(source, sdk, work, baseline):
+    """Profile the same mixed page workload with each reader in its own process."""
+    allocation_profiles(source, sdk, work, baseline, "materialization", READERS)
+    return work
+
+
+def materialization_summary(folder, source, baseline):
+    """Validate both traces against one matrix and compare byte costs per page."""
+    reference = replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    captures = {label: read_json(folder / f"{label}.json") for label in READERS}
+    return page_traffic(captures, source, reference, revision)
+
+
+def page_traffic(captures, source, reference, revision):
+    """Estimate marked traffic by nearest frame and reconcile to the process counters."""
+    if len({(v["client"], v["adapter"]) for v in captures.values()}) != 1:
+        raise ValueError("Different page profiling builds")
+    result = {}
+    for label in READERS:
+        record = captures[label]
+        if record["reader"] != label or record["cursors"] != [512, 1021, 1024, 0]:
+            raise ValueError("Unexpected page profile workload")
+        total = validate_capture(record, source, reference, revision, "materialization")
+        costs = {}
+        for site in record["sites"]:
+            method = site["site"]
+            if method.startswith(
+                (
+                    "Cohesive.Model.ObservationValue",
+                    "Cohesive.Adapters.Postgres.PostgresQueryRowsReader.Observe",
+                    "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<Fields>",
+                )
+            ):
+                group = "observations"
+            elif method.startswith(
+                (
+                    "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadAsync>",
+                    "Cohesive.Adapters.Postgres.PostgresNpgsqlBoundedResult+<ReadTextAsync>",
+                    "Npgsql.Internal.PgReader+<GetTextReader>",
+                )
+            ):
+                group = "scalarReads"
+            else:
+                group = "other"
+            costs[group] = costs.get(group, 0) + site["weight"]
+        result[label] = {
+            "bytesPerPage": record["allocated"] / PROFILE_CALLS,
+            "coverage": total / record["allocated"],
+            "sampledBytesPerPage": {
+                group: costs.get(group, 0) / PROFILE_CALLS
+                for group in ("observations", "scalarReads", "other")
+            },
+        }
+    result["extraBytesPerPage"] = (
+        result["sdk"]["bytesPerPage"] - result["csharp"]["bytesPerPage"]
+    )
+    return result
+
+
+def profile_summary(record, source, baseline):
+    """Match diagnostic pins and reader selection to a verified uninstrumented run."""
+    reference = replay(baseline, source)
+    traffic = validate_capture(
+        record,
+        source,
+        reference,
+        read_json(baseline / "inputs.json")["sdk"],
+        "siblings",
+    )
     sites = record["sites"]
-    traffic = checked_traffic(sites, record["allocated"])
     assembly = sum(
         site["weight"]
         for site in sites

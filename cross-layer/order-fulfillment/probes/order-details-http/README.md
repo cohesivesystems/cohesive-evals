@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Typed row materialization
+
+[Direct DTO arrays](materialization/README.md) reduced the allocation gap on typed pages from 3.01× to 2.17× hand-written C# at SDK `751c4ebf`. SDK allocation fell 28% to 5.53 KB per page. The paired median latency gap was 8.4–9.7% across the two runs.
+
 ## Pagination
 
 [Matching the index order on non-null keys](pagination/README.md) cut the paired page latency gap from 67.9% to 8.4% in two native runs at SDK `b99f030a`. For the first eight results PostgreSQL read eight qualifying rows instead of sorting 1,024. Allocation stayed near 3× hand-written Npgsql.

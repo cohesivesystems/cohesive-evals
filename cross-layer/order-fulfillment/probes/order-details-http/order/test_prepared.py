@@ -606,6 +606,72 @@ class ArchivedComparison(unittest.TestCase):
                     candidate["strategies"], {**control["strategies"], "detail": True}
                 )
 
+    def test_materialization_profiles(self):
+        """Reconcile paired process counters and verify that direct rows bypass observations."""
+        root = HERE.parent / "materialization"
+        source = HERE.parent / "matrix"
+        for name, baseline in (("before", "control"), ("after", "native")):
+            folder = root / name
+            summary = matrix.materialization_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            self.assertEqual(
+                summary["csharp"]["sampledBytesPerPage"]["observations"], 0
+            )
+            self.assertEqual(
+                summary["sdk"]["sampledBytesPerPage"]["observations"] > 0,
+                name == "before",
+            )
+            self.assertAlmostEqual(
+                summary["extraBytesPerPage"],
+                summary["sdk"]["bytesPerPage"] - summary["csharp"]["bytesPerPage"],
+            )
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.materialization_summary(root / "before", source, root / "native")
+
+    def test_materialization_rejects_mixed_readers_and_mismatched_counters(self):
+        """Reject swapped labels, mismatched builds, changed cursors and incomplete samples."""
+        root = HERE.parent / "materialization"
+        source = HERE.parent / "matrix"
+        reference = matrix.replay(root / "control", source)
+        captures = {
+            label: read_json(root / "before" / f"{label}.json")
+            for label in matrix.READERS
+        }
+        sdk = captures["sdk"]
+        for change, error in (
+            ({"reader": "csharp"}, "workload"),
+            ({"cursors": [0, 512, 1021, 1024]}, "workload"),
+            ({"adapter": "0" * 64}, "builds"),
+            ({"allocated": 2 * sdk["allocated"]}, "traffic"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                matrix.page_traffic(
+                    {**captures, "sdk": {**sdk, **change}},
+                    source,
+                    reference,
+                    sdk["sdk"],
+                )
+
+    def test_materialization_native_trials(self):
+        """Compare per-cursor timing and per-page allocation against the unmodified SDK."""
+        root = HERE.parent / "materialization"
+        source = HERE.parent / "matrix"
+        original = matrix.replay(root / "control", source)
+        self.assertFalse(original["strategies"]["page"])
+        for name in ("control", "native", "repeat"):
+            self.assertEqual(
+                pagination.native_pages(root / name),
+                read_json(root / name / "pages.json"),
+            )
+        for name in ("native", "repeat"):
+            result = matrix.replay(root / name, source)
+            self.assertEqual(result["runtime"], original["runtime"])
+            self.assertTrue(result["strategies"]["page"])
+            self.assertLess(
+                result["cases"]["page"]["bytes"]["pairedRatio"],
+                original["cases"]["page"]["bytes"]["pairedRatio"],
+            )
+
     def test_pagination_profiles(self):
         """Check the compiler changed exactly the order clause and the fast plan stops at eight."""
         import gzip
