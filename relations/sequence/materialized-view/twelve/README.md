@@ -1,5 +1,7 @@
 # Load Search with twelve inputs
 
+See the [randomized guide comparison](authors/randomized/README.md) for the fixed SDK experiment and [application LOC](authors/LOC.md) for the six-arm breakdown.
+
 The [36-trial authoring comparison](authors/repeated/README.md) reports token usage across six configurations and a separate replay with three additional recovery and collection checks.
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).

@@ -3,6 +3,7 @@ from hashlib import sha256
 from importlib import import_module
 from itertools import permutations
 import json
+import random
 from pathlib import Path
 import unittest
 
@@ -600,6 +601,90 @@ class TwelveInputTests(unittest.TestCase):
                 count = 28736 if row["arm"] == "parent" else 2048
                 self.assertEqual(inserts, {"cohesive_root_documents": (103, 2048),
                                            "cohesive_root_dependencies": (103, count)})
+
+    def check_size(self, root, report):
+        """Recompute physical totals independently and tie code growth to one starter per arm."""
+        self.assertEqual(report["cloc"], "2.08")
+        for row in report["runs"]:
+            path = root / row["filename"]
+            self.assertEqual(sha(path), row["source"])
+            lines = path.read_text().splitlines()
+            loc = row["loc"]
+            self.assertEqual(loc["language"], "C#" if path.suffix == ".cs" else "TypeScript")
+            self.assertEqual(loc["physical"], len(lines))
+            self.assertEqual(loc["blank"], sum(not line.strip() for line in lines))
+            self.assertEqual(loc["nonblank"], len(lines) - loc["blank"])
+            self.assertEqual(loc["code"] + loc["comment"], loc["nonblank"])
+            starter = report["starters"][row["arm"]]
+            self.assertEqual(row["netCode"], loc["code"] - starter["code"])
+            self.assertEqual(row["added"] - row["removed"], len(lines) - starter["physical"])
+
+    def test_historical_size(self):
+        """Keep both six-arm archives intact while adding comparable LOC for every trial."""
+        for folder in ("results", "repeated"):
+            root = CASE / "authors" / folder
+            sizes = read_json(root.with_name(folder + "-loc.json"))
+            original = read_json(root / "results.json")
+            self.assertEqual(sizes["results"], sha(root / "results.json"))
+            self.check_size(root, sizes)
+            for old, new in zip(original["runs"], sizes["runs"], strict=True):
+                for key in ("filename", "arm", "provider", "source", "initial", "charged", "added", "removed"):
+                    self.assertEqual(old[key], new[key])
+
+    def test_randomized_guide(self):
+        """Require paired guide access, a single SDK and the full randomized schedule."""
+        root = CASE / "authors/randomized"
+        data = read_json(root / "results.json")
+        previous = read_json(CASE / "authors/repeated/results.json")
+        self.assertEqual(data["revision"], previous["replay"]["revision"])
+        self.assertEqual(data["layout"], 3)
+        self.assertEqual(data["controller"], previous["controller"])
+        self.assertEqual(data["guide"]["guide/Program.cs"], previous["guide"]["source"])
+        self.assertEqual(data["limit"], 60000)
+        self.assertEqual(data["seed"], 2542314510)
+        for path, digest in data["inputs"].items():
+            self.assertEqual(sha(CASE / path), digest)
+        self.check_size(root, data)
+        rng = random.Random(data["seed"])
+        order = []
+        models = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
+        for _ in range(3):
+            block = ["gpt-on", "gpt-off", "claude-on", "claude-off"]
+            rng.shuffle(block)
+            order.append(block)
+        self.assertEqual(data["schedule"], order)
+        runs = data["runs"]
+        self.assertEqual([(r["trial"], r["slot"]) for r in runs],
+                         [(i, j) for i in range(1, 4) for j in range(1, 5)])
+        self.assertEqual(len({r["initial"] for r in runs}), 1)
+        self.assertEqual(len({r["image"] for r in runs}), 1)
+        for key in ("prompt", "inputs"):
+            self.assertEqual(len({r[key] for r in runs}), 2)
+            for condition in ("on", "off"):
+                self.assertEqual(len({r[key] for r in runs if r["guide"] == condition}), 1)
+        extended = CHECKS + ["siblings", "move-delete", "fanout-retry"]
+        self.assertEqual(data["reference"]["verdicts"], dict(passed=extended, failed=None))
+        for row in runs:
+            cell = order[row["trial"] - 1][row["slot"] - 1]
+            self.assertEqual(cell, row["provider"] + "-" + row["guide"])
+            self.assertEqual(row["filename"], f'{row["trial"]}/{cell}.cs')
+            self.assertEqual(row["model"], models[row["provider"]])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
+            self.assertEqual(row["charged"] >= data["limit"], row["stop"] == "token-budget")
+            replay = row["holdout"]
+            self.assertEqual(replay["source"], row["source"])
+            self.assertEqual(replay["images"], row["gradeImages"])
+            self.assertEqual(replay["images"], data["reference"]["images"])
+            for result, checks in ((row, CHECKS), (replay, extended)):
+                if result["kind"] in ("passed", "behavior"):
+                    verdict = result["verdicts"]
+                    failed = verdict["failed"]
+                    self.assertEqual(result["kind"], "behavior" if failed else "passed")
+                    self.assertEqual(verdict["passed"], checks[:checks.index(failed)] if failed else checks)
+                else:
+                    self.assertIn(result["kind"], ("restore", "build", "runtime", "unsupported"))
+                    self.assertIsNone(result.get("verdicts"))
 
     def test_repeated_authors(self):
         """Require complete matched trials, original grades and separately pinned holdout replays."""
