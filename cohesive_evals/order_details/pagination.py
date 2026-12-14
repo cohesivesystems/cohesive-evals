@@ -28,6 +28,9 @@ CURSORS = [512, 1021, 1024, 0]
 RETURN_CROSSOVERS = ("return-cross", "return-direct-cross")
 RETURN_DIRECT = ("return-direct", "return-direct-cross")
 RETURN_STUDIES = ("return-path", "return-alloc", "return-direct", *RETURN_CROSSOVERS)
+ROW_TIMINGS = ("loop-pair", "field-pair", "distinct-pair")
+DISTINCT_STUDIES = ("distinct-pair", "distinct-cross")
+FIELD_STUDIES = ("field-pair", "field-cross", *DISTINCT_STUDIES)
 PROBE_MODES = {
     "pagination": "page",
     "scalars": "scalars",
@@ -38,8 +41,8 @@ PROBE_MODES = {
     "page-cost": "page-cost",
     "page-finish": "page-finish",
     "page-fields": "page-fields",
-    "field-cross": "field-cross",
-    "field-pair": "field-pair",
+    "page-wire": "page-wire",
+    **{study: study for study in FIELD_STUDIES},
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
     "page-cross": "page-cross",
@@ -123,8 +126,7 @@ FIELD_CONTROLS = {
     "folded": FINISH_CONTROLS["folded"],
 }
 CROSSOVER_CONTROLS = {
-    "field-cross": FIELD_CONTROLS,
-    "field-pair": FIELD_CONTROLS,
+    **{study: FIELD_CONTROLS for study in FIELD_STUDIES},
     "project-base": FINISH_CONTROLS,
     "project-pair": PROJECT_CONTROLS,
     "project-cross": PROJECT_CONTROLS,
@@ -322,10 +324,10 @@ def probe_patches(source, study, revision):
             patches["sdkPatch"] = folder / "sdk.patch"
             if revision == "fe4ddf3423c0597e2cbb2f57b4215e942f9047bd":
                 patches["textPatch"] = folder / "preview.patch"
-    if study in ("page-cost", "page-finish", "page-fields"):
+    if study in ("page-cost", "page-finish", "page-fields", "page-wire"):
         patches["sdkPatch"] = source.parent / "page-cost/sdk.patch"
         patches["capturePatch"] = source.parent / "pagination/profile.patch"
-        if study in ("page-finish", "page-fields"):
+        if study in ("page-finish", "page-fields", "page-wire"):
             patches["textPatch"] = folder / "sdk.patch"
             patches["costPatch"] = source.parent / "page-cost/profile.patch"
     if study == "text-pair":
@@ -363,15 +365,17 @@ def probe_patches(source, study, revision):
         patches["labelsPatch"] = (
             source.parent / PROJECTION_PROBES[study] / "profile.patch"
         )
-    if study == "field-cross":
+    if study in ("field-cross", "distinct-cross"):
         folder = source.parent / "finish-cross"
-    if study in ("loop-pair", "field-pair"):
+    if study in ROW_TIMINGS:
         folder = source.parent / "loop-pair"
         patches["sdkPatch"] = folder / "sdk.patch"
         patches["labelsPatch"] = source.parent / "finish-cross/profile.patch"
     if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
+    if study in DISTINCT_STUDIES:
+        patches["distinctPatch"] = source.parent / "page-wire/distinct.patch"
     return patches
 
 
@@ -385,6 +389,7 @@ def probe_trials(study):
             "finish-cross",
             "project-cross",
             "field-cross",
+            "distinct-cross",
             *RETURN_CROSSOVERS,
         )
         else TRIALS
@@ -418,6 +423,7 @@ def collect_probe(source, sdk, work, baseline, study):
         "page-cost",
         "page-finish",
         "page-fields",
+        "page-wire",
         *RETURN_STUDIES,
     ):
         result.mkdir()
@@ -657,9 +663,7 @@ def crossover_observations(folder, source, baseline, study, controls):
 def crossover_batches(folder, source, baseline, study, controls):
     """Check adapter identity and the full rotation before pairing elapsed times."""
     observations = crossover_observations(folder, source, baseline, study, controls)
-    return checked_crossover(
-        observations, controls, row_loop=study in ("loop-pair", "field-pair")
-    )
+    return checked_crossover(observations, controls, row_loop=study in ROW_TIMINGS)
 
 
 def checked_crossover(observations, controls, *, row_loop=False, candidate="direct"):
@@ -817,7 +821,12 @@ FIELD_COUNTERS = (
 )
 
 
-def valid_cost_sample(sample, phases, page):
+ID_STAGES = ("Position", "Prepare", "Transfer", "Decode")
+WIRE_TIMES = ("Setup", "Execute", *ID_STAGES, "Getter", "Other")
+WIRE_COUNTERS = (*WIRE_TIMES, "Pending")
+
+
+def valid_cost_sample(sample, phases, page, label):
     """Validate clocks and bound counters by the independent cursor schedule."""
     if (
         not isinstance(sample, dict)
@@ -825,8 +834,18 @@ def valid_cost_sample(sample, phases, page):
         or any(type(value) is not int or value < 0 for value in sample.values())
     ):
         return False
+    rows = min(8, 1024 - CURSORS[page % len(CURSORS)])
+    if phases == WIRE_COUNTERS:
+        # Empty pages have no ID. Only the SDK uses the bounded stream.
+        if not sample["Execute"] or sample["Pending"] > rows:
+            return False
+        bounded = sum(sample[key] for key in ID_STAGES)
+        if not rows:
+            return not (bounded or sample["Getter"])
+        if label == "sdk":
+            return not sample["Getter"]
+        return not (bounded or sample["Pending"])
     if phases == FIELD_COUNTERS:
-        rows = min(8, 1024 - CURSORS[page % len(CURSORS)])
         if rows == 0:
             return not any(sample.values())
         return sample["Pending"] <= 3 * rows and sample["Shared"] < rows
@@ -857,7 +876,7 @@ def cost_batches(data, phases=COST_PHASES):
             or batch["label"] != label
             or len(samples) != COUNT * len(CURSORS)
             or any(
-                not valid_cost_sample(sample, phases, page)
+                not valid_cost_sample(sample, phases, page, label)
                 for page, sample in enumerate(samples)
             )
         ):
@@ -870,8 +889,14 @@ def slow_pages(batches, phases=COST_PHASES):
     """Select the same calls for every stage from each round's whole-page tail."""
     tail = []
     for batch in batches:
-        cutoff = percentile([sum(sample.values()) for sample in batch])
-        tail.extend(sample for sample in batch if sum(sample.values()) >= cutoff)
+        # A diagnostic can also record counts. Only durations rank slow calls.
+        totals = [sum(sample[key] for key in phases) for sample in batch]
+        cutoff = percentile(totals)
+        tail.extend(
+            sample
+            for sample, total in zip(batch, totals, strict=True)
+            if total >= cutoff
+        )
     return {
         "calls": len(tail),
         "meanUs": {
@@ -947,9 +972,34 @@ def field_report(groups, phases):
     return report
 
 
+def wire_report(groups, _phases):
+    """Break out distinct IDs and follow the same slow calls across all stages."""
+    rows = COUNT * sum(min(8, 1024 - cursor) for cursor in CURSORS)
+    result = {}
+    for label, batches in groups.items():
+        keys = ID_STAGES if label == "sdk" else ("Getter",)
+        per_row = {
+            key: median(sum(sample[key] for sample in batch) for batch in batches)
+            / rows
+            for key in keys
+        }
+        # A single field may be below clock resolution. A whole study cannot be.
+        if min(per_row.values()) <= 0:
+            raise ValueError("Missing ID timing markers")
+        result[label] = {
+            "rows": rows * len(batches),
+            "pending": sum(sample["Pending"] for batch in batches for sample in batch),
+            "nsPerRow": per_row,
+            "tail": slow_pages(batches, WIRE_TIMES),
+        }
+    return result
+
+
 def summarize_cost(folder, source, baseline, study, phases):
     """Verify the three probes and their prepared execution plans before aggregation."""
-    report = field_report if phases == FIELD_COUNTERS else cost_report
+    report = {FIELD_COUNTERS: field_report, WIRE_COUNTERS: wire_report}.get(
+        phases, cost_report
+    )
     groups = {label: [] for label in COST_ARMS}
     trials = {}
     statements = None

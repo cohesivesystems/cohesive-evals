@@ -997,6 +997,62 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_wire_evidence(self):
+        """Replay the merged matrix, ID stages and both all-distinct rotations."""
+        root = HERE.parent / "page-wire"
+        source = HERE.parent / "matrix"
+        baseline = root / "native"
+        matrix.regression_checks(
+            matrix.replay(HERE.parent / "page-fields/native", source),
+            matrix.replay(baseline, source),
+        )
+        wire = pagination.summarize_cost(
+            root / "stages", source, baseline, "page-wire", pagination.WIRE_COUNTERS
+        )
+        self.assertEqual(wire, read_json(root / "stages/summary.json"))
+        self.assertEqual(
+            wire["statements"],
+            read_json(HERE.parent / "page-fields/after/fields/summary.json")[
+                "statements"
+            ],
+        )
+        for folder, study in (
+            ("loops", "distinct-pair"),
+            ("crossover", "distinct-cross"),
+        ):
+            self.assertEqual(
+                pagination.repeated_crossover(root / folder, source, baseline, study),
+                read_json(root / folder / "summary.json"),
+            )
+
+    def test_page_wire_tail_excludes_counters(self):
+        """A count must never push a faster page into the slowest percentile."""
+        batch = [{"Execute": 1, "Pending": 0} for _ in range(97)]
+        batch.append({"Execute": 90, "Pending": 8})
+        # Two calls tie at the actual p99 threshold.
+        batch.extend([{"Execute": 95, "Pending": 0}] * 2)
+        self.assertEqual(
+            pagination.slow_pages([batch], ("Execute",)),
+            {"calls": 2, "meanUs": {"Execute": 0.095}},
+        )
+
+    def test_page_wire_rejects_misattributed_work(self):
+        """Empty pages and typed getters cannot record SDK wire work."""
+        counters = pagination.WIRE_COUNTERS
+        sample = dict.fromkeys(counters, 0) | {"Execute": 1}
+        for label, cursor, invalid in (
+            ("sdk", 1024, {"Prepare": 1}),
+            ("sdk", 512, {"Getter": 1}),
+            ("sdk", 1021, {"Pending": 4}),
+            ("generated", 512, {"Transfer": 1}),
+            ("csharp", 0, {"Pending": 1}),
+        ):
+            self.assertFalse(
+                pagination.valid_cost_sample(
+                    sample | invalid, counters, pagination.CURSORS.index(cursor), label
+                )
+            )
+
     def test_page_fields_evidence(self):
         """Check unchanged SQL and replay whole-page, row, field and allocation evidence."""
         root = HERE.parent / "page-fields"
