@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Shared SDK discovery with and without MCP](../driver/evidence/settlement-03/README.md)
+
 [Fresh sessions with entity delivery](../driver/evidence/settlement-02/README.md)
 
 [Post-session check of refunds retried during an outage](../driver/evidence/settlement-01/refund-replay/README.md)
@@ -108,3 +110,43 @@ diff -u "$repeat/mcp-repeat/control/pending.json" "$control/pending.json"
 ```
 
 Compare committed effects and retry outcomes. The number of provider lookups can vary with scheduling.
+
+## Shared SDK discovery
+
+The [paired trial](../driver/evidence/settlement-03/README.md) starts **both** arms from the same `cohesive-mcp` payment application and stores. To reproduce the [report](../driver/evidence/settlement-03/report.json), use the Python environment above. This audit checks the dispatches, guide reads, metering, grades and negative controls without launching an author.
+
+```sh
+pair="$d/evidence/settlement-03"
+python3.13 "$f/settlement/discovery_pair.py" audit /tmp/settlement-pair.json
+diff -u "$pair/report.json" /tmp/settlement-pair.json
+```
+
+To reconstruct the applications, set `parents`, `packages` and `delivery` as in [Delivery repeat](#delivery-repeat). Download the [discovery tool assets](https://github.com/cohesivesystems/cohesive/releases/tag/eval-discovery-e6cd53e7) into `tools`. Keep the original application SDK and analyzer in `delivery`. The tool release is separate. The rebuild requires the pinned author image to cold-test the guide.
+
+```sh
+rebuilt=$(mktemp -d)
+python3.13 "$f/settlement/discovery_pair.py" rebuild \
+  "$parents" "$packages" "$delivery" "$tools" "$rebuilt"
+input="$d/evidence/settlement-01/settlement/cohesive-mcp/input"
+for arm in cohesive cohesive-mcp
+do
+  work="$rebuilt/submitted/$arm"
+  out="$rebuilt/results/$arm"
+  mkdir -p "$out"
+  for mode in grade pending wire without-refund
+  do
+    set -- --migration-arg=--migrate-only
+    candidate="$work"
+    case "$mode" in
+      pending) set -- "$@" --settlement-mode pending ;;
+      wire) set -- "$@" --fuzz ;;
+      without-refund) candidate="$rebuilt/without-refund/$arm"
+        set -- "$@" --settlement-mode pending ;;
+    esac
+    python3.13 "$d/warehouse_grade.py" settlement "$candidate" "$input" "$out/$mode.json" "$@"
+  done
+  python3.13 "$f/remainder/offline_release.py" "$work" "$arm" "$out/retained-offline.json"
+done
+```
+
+Each grade restores the original stores. Compare named assertions, committed movements and POST counts. The number of GET polls may vary. The application and control patches are applied in separate directories. For the earlier payment check use the **same** `integrations-01/payment/cohesive-mcp/input` for both submissions. Run the commands in each `submitted-tests.json` only in the disposable author container, with a fresh settlement restore.

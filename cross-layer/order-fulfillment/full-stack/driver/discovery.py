@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -29,6 +31,37 @@ def snippet(text, language):
     return block + "\n"
 
 
+def render_guide(work, manifest):
+    """Refresh the existing offline example for a pinned feed, leaving historical checkpoints alone."""
+    source = (work / GUIDE.name).read_text()
+    xml = snippet(source, "xml")
+    references = ET.fromstring(f"<ItemGroup>{xml}</ItemGroup>")
+    names = {item.attrib["Include"] for item in references}
+    if names != {"Cohesive.Transitions.Assurance", "Cohesive.Simulation"} or len(references) != 2:
+        raise ValueError("Unexpected verification packages")
+    version = manifest["packageVersion"]
+    expected = {p["file"]: p["sha256"] for p in manifest["packages"]}
+    for name in names:
+        package = work / "packages" / f"{name}.{version}.nupkg"
+        if sha(package) != expected[package.name]:
+            raise ValueError(f"Wrong verification package for {name}")
+    updated, count = re.subn(r'Version="\[[^"]+\]"', f'Version="[{version}]"', xml)
+    if count != 2:
+        raise ValueError("Expected two pinned verification versions")
+    intro = """# Cohesive SDK
+
+Use `cohesive capabilities` for the offline index, `cohesive find "goal"` to search,
+`cohesive learn TOPIC` for guidance and `cohesive examples` for runnable examples.
+Check exact signatures against the application with
+`cohesive lookup SYMBOL --lockfile src/Fulfillment.Application/packages.lock.json --manifest /opt/cohesive/dependency-manifest.json`.
+An optional package needs a reference and restore.
+
+"""
+    text = source.replace(xml, updated).replace("Add these references", "Ensure these references appear once")
+    text = text.replace("Replace the placeholder in that project's Program.cs.", "Try this in a disposable copy of the test project.")
+    return intro + text.removeprefix(intro)
+
+
 def check(work, image, guide=GUIDE):
     """Compile and run both snippets in a disposable offline copy. Never warm an author's cache."""
     text = guide.read_text()
@@ -39,7 +72,14 @@ def check(work, image, guide=GUIDE):
         source = project.read_text()
         if source.count("</ItemGroup>") != 1:
             raise ValueError("Unexpected starter project")
-        project.write_text(source.replace("</ItemGroup>", snippet(text, "xml") + "</ItemGroup>"))
+        # Later checkpoints already reference the verification packages.
+        existing = {ref.get("Include"): ref.get("Version") for ref in ET.fromstring(source).iter("PackageReference")}
+        xml = snippet(text, "xml")
+        needed = {ref.get("Include"): ref.get("Version") for ref in ET.fromstring(f"<ItemGroup>{xml}</ItemGroup>")}
+        if existing.keys().isdisjoint(needed):
+            project.write_text(source.replace("</ItemGroup>", xml + "</ItemGroup>"))
+        elif any(existing.get(name) != version for name, version in needed.items()):
+            raise ValueError("Guide disagrees with the existing verification references")
         (project.parent / "Program.cs").write_text(snippet(text, "csharp"))
         with compiled_host(copy, image=image) as (host, build):
             build.check_returncode()
