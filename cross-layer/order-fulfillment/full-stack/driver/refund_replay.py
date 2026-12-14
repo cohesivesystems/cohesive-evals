@@ -4,16 +4,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from shutil import copy2, copytree
 import subprocess
-import sys
+import json
+import os
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
 
 from cohesive_evals.evidence import dump, read_json
 from sdk_release import upgrade
-from warehouse_grade import SettlementMode
+from grade_release import DLL, PROJECT, command
+from reservation_partner import Movement
+from warehouse_grade import SettlementMode, main as run_grade
 from warehouse_replay import EVIDENCE, apply
 
 ROOT = EVIDENCE / "settlement-01"
 FILES = ROOT / "refund-replay"
-DRIVER = Path(__file__).resolve().parent
 ARM = "cohesive-mcp"
 
 
@@ -55,8 +59,8 @@ STEPS = (
          Release("eval-effects-1edab867", "5ab746ae",
                  "c694806b8280c586b107633da90fc7816f850a4af8f0004a95244eb6b11de937")),
     Step("recovery", FILES / "recovery.patch",
-         Release("eval-delivery-recovery-ea80ba49", "1edab867",
-                 "dceaf42e0d84b6811ba287ffc10e91013705c2e7408f07a281daa4db61779a3b")),
+         Release("eval-delivery-inspection-eec3907b", "1edab867",
+                 "8395d9e6dd7441ad9020a3d2e26f9c558eb223f2b00bf551e7db9d5ae5ae3998")),
 )
 WORKERS = tuple(step.name for step in STEPS)
 
@@ -77,37 +81,77 @@ def prepare(frozen, trial):
         if step.release:
             step.release.install(app, feeds)
         previous = app
+    verify_backfill(trial / "recovery")
+    copy2(FILES / "pin-original-keys.sql", trial / "recovery" / PROJECT)
 
 
-def inspect(app, destination, *, broken=False):
-    """Compile the public declarations in a separate test project. Build errors never qualify a control."""
-    work = copytree(app, destination)
-    if broken:
-        apply(work, FILES / "missing-prerequisite.patch")
+def verify_backfill(app):
+    """Require the frozen SQL to match the original reviewed routes before staging any mutation."""
+    with TemporaryDirectory() as directory:
+        work = copytree(app, Path(directory) / "export")
+        subprocess.run(["dotnet", "restore", PROJECT, "--locked-mode", "--configfile", "NuGet.config"],
+                       cwd=work, check=True)
+        subprocess.run(["dotnet", "build", PROJECT, "--no-restore"], cwd=work, check=True)
+        run = subprocess.run(["dotnet", DLL, "--export-delivery-backfill"], cwd=work, check=True,
+                             env={**os.environ, "ConnectionStrings__Orders": "Host=localhost"},
+                             capture_output=True, text=True)
+        if run.stdout.strip() != (FILES / "pin-original-keys.sql").read_text().strip():
+            raise ValueError("The predecessor no longer reproduces the reviewed key backfill")
+
+
+def inspection_run(work):
+    """Compile the application's internal model with the oracle in a separate offline executable."""
     project = work / "tests/Inspection"
     project.mkdir()
-    for file in ("Fulfillment.Tests.csproj", "packages.lock.json"):
-        copy2(work / "tests/Fulfillment.Tests" / file, project / file)
     copy2(FILES / "Effects.cs", project)
-    subprocess.run(["dotnet", "restore", project, "--locked-mode", "--configfile", "NuGet.config"],
-                   cwd=work, check=True)
+    # Reuse the app's analyzer and dependency versions, and Assurance from its test project.
+    app = ElementTree.parse(work / PROJECT / "Fulfillment.Application.csproj")
+    tests = ElementTree.parse(work / "tests/Fulfillment.Tests/Fulfillment.Tests.csproj")
+    assurance = tests.find(".//PackageReference[@Include='Cohesive.Transitions.Assurance']")
+    if assurance is None:
+        raise ValueError("Missing Assurance test dependency")
+    group = ElementTree.SubElement(app.getroot(), "ItemGroup")
+    group.append(assurance)
+    ElementTree.SubElement(group, "Compile", Include=f"../../{PROJECT}/*.cs", Exclude=f"../../{PROJECT}/Program.cs")
+    app.write(project / "Inspection.csproj")
+    subprocess.run(["dotnet", "restore", project, "--configfile", "NuGet.config"], cwd=work, check=True)
     subprocess.run(["dotnet", "build", project, "--no-restore"], cwd=work, check=True)
-    run = subprocess.run(["dotnet", "run", "--project", project, "--no-build"], cwd=work,
-                         capture_output=True, text=True)
-    if broken:
-        if not run.returncode or "Eligibility mismatch" not in run.stderr:
-            raise RuntimeError("Missing capture prerequisite escaped the eligibility check")
-        return "Eligibility mismatch"
+    return subprocess.run(["dotnet", "run", "--project", project, "--no-build"], cwd=work,
+                          capture_output=True, text=True)
+
+
+def check_effects(app, destination):
+    """Require the clean model to match the independent eligibility and receipt table."""
+    run = inspection_run(copytree(app, destination))
     run.check_returncode()
-    return run.stdout.strip()
+    print(run.stdout.strip())
 
 
-def grade(work, output, mode, arm=ARM):
+def check_missing_guard(app, destination):
+    """Only the named eligibility mismatch qualifies the missing prerequisite."""
+    work = copytree(app, destination)
+    apply(work, FILES / "missing-prerequisite.patch")
+    run = inspection_run(work)
+    if not run.returncode or "Eligibility mismatch" not in run.stderr:
+        raise RuntimeError("Missing capture prerequisite escaped the eligibility check")
+    print("Eligibility mismatch")
+
+
+def inspect_delivery(host, order_id):
+    """Read operator evidence after shutdown. This command never starts the hosted worker."""
+    result = command(host, "dotnet", DLL, "--inspect-delivery", order_id)
+    state = json.loads(result.stdout)
+    if not isinstance(state, dict):
+        raise ValueError("Expected an existing delivery row")
+    return state
+
+
+def grade(work, output, mode, arm=ARM, *, observer=None):
     """Run a single independent restore and preserve build and setup failures separately."""
     case = ROOT / "settlement" / arm
     migration = read_json(case / "session/migration-args.json")
-    subprocess.run([sys.executable, DRIVER / "warehouse_grade.py", "settlement", work, case / "input",
-                    output, *migration, "--settlement-mode", mode], check=True)
+    run_grade(["settlement", str(work), str(case / "input"), str(output), *migration,
+               "--settlement-mode", mode], settlement_observer=observer)
     result = read_json(output)
     if result["kind"] not in ("passed", "behavioral"):
         raise RuntimeError(f"{output} could not be graded. {result}")
@@ -138,22 +182,32 @@ def controls(trial, results):
     for target in ("effects", "recovery"):
         work = copytree(trial / "effects", results / target)
         apply(copytree(trial / target, work / "replacement"), FILES / "wrong-key.patch")
-        result, calls = grade(work, results / f"{target}.json", SettlementMode.REFUND)
+        observer = inspect_delivery if target == "recovery" else None
+        result, calls = grade(work, results / f"{target}.json", SettlementMode.REFUND, observer=observer)
         if target == "effects":
             require_duplicate(result)
-        elif (result.get("assertion") != "refund-restored" or calls["committed"] != 2
-              or calls["beforeUpgrade"] != calls["total"]):
-            raise AssertionError("Wrong-key replacement must stay pending without a provider call")
+        else:
+            require_parked(result, calls)
+
+
+def require_parked(result, calls):
+    """Require a durable attempted mismatch. An idle worker with the same ledger must fail."""
+    expected = dict(Attempts=1, Parked=True, Eligible=True, HasPinnedKey=True, KeyMatches=False)
+    if (result.get("kind") != "behavioral" or result.get("assertion") != "refund-restored"
+            or calls["committed"] != 2 or calls["beforeUpgrade"] != calls["total"]
+            or calls.get("delivery") != expected):
+        raise AssertionError((result, calls))
 
 
 def require_duplicate(result):
     """Reject timeouts, unrelated mismatches and duplicates unconnected to the original capture."""
     if result.get("assertion") != "recovered-retry-ledger":
         raise AssertionError(result)
-    capture, refund, duplicate = result["observed"]
-    if (result["expected"] != [capture, refund] or duplicate[0] != "refunds"
-            or not duplicate[2] == refund[2] == capture[3] or duplicate[1] == refund[1]
-            or duplicate[3] == refund[3]):
+    capture, refund, duplicate = (Movement(*row) for row in result["observed"])
+    if (result["expected"] != result["observed"][:2] or capture.operation != "captures"
+            or refund.operation != "refunds" or duplicate.operation != "refunds"
+            or not duplicate.source == refund.source == capture.reference or duplicate.key == refund.key
+            or duplicate.reference == refund.reference):
         raise AssertionError(result)
 
 
@@ -183,8 +237,8 @@ def main():
         run_matrix(trial, args.target, trial / f"to-{args.target}")
     if args.controls:
         controls(trial, trial / "controls")
-        for broken in (False, True):
-            print(inspect(trial / "recovery", trial / f"inspect-{broken}", broken=broken))
+        check_effects(trial / "recovery", trial / "inspection")
+        check_missing_guard(trial / "recovery", trial / "missing-guard")
 
 
 if __name__ == "__main__":

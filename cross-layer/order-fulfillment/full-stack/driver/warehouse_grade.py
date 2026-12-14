@@ -50,7 +50,7 @@ def install_replacement(host, migration):
         command(host, "dotnet", DLL, *migration)
 
 
-def settlement_check(exercise, args, host, inventory, processor):
+def settlement_check(exercise, args, host, inventory, processor, observer):
     """Record private processor attempts independently of deduplicated effects, including failed runs."""
     samples = {}
 
@@ -70,6 +70,10 @@ def settlement_check(exercise, args, host, inventory, processor):
             return exercise(host, inventory, processor)
         return exercise(host, inventory, processor, mode=args.settlement_mode, replace=replace)
     finally:
+        # Instrument the stopped replacement separately from the independent HTTP grade.
+        if observer and "beforeUpgrade" in samples:
+            approved, _ = ledger(processor, payment=True)
+            samples["delivery"] = observer(host, approved[1])
         sample("total")
         samples["committed"] = len(ledger(processor, movements=True))
         args.output.with_suffix(".attempts.json").write_text(json.dumps(samples, indent=2) + "\n")
@@ -145,7 +149,7 @@ def verify_handoff(host, output, result, documents, items):
             equal("restored-read-" + site, (200, before["_source"]["items"]), app(host, "/locations/" + site + "/pick-list"))
 
 
-def grade(args):
+def grade(args, *, settlement_observer=None):
     """Apply the declared migration to the input fixture, never the author's private test database."""
     exercise = scenario(args.stage, args.commit_fault, args.fuzz, args.decline_fault)
     from qualify import sql
@@ -188,7 +192,7 @@ def grade(args):
                 payments = checked(args.archive / "payment-ledger.json", seed["paymentSha256"])
                 inventory = stack.enter_context(vendor(host, initial=reservations))
                 processor = stack.enter_context(vendor(host, initial=payments, payment=True, settlement=True))
-                result = settlement_check(exercise, args, host, inventory, processor)
+                result = settlement_check(exercise, args, host, inventory, processor, settlement_observer)
             elif args.stage == "payment":
                 book = args.archive / "provider-ledger.json"
                 verify_reservation(args.archive, seed, seed["priorPartner"])
@@ -213,7 +217,7 @@ def grade(args):
         return result
 
 
-def main():
+def main(argv=None, *, settlement_observer=None):
     """Write a named behavioral failure independently of build, migration or environment failures."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=STAGES + INTEGRATIONS + ("settlement",))
@@ -227,7 +231,7 @@ def main():
     parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
     parser.add_argument("--settlement-mode", type=SettlementMode, choices=list(SettlementMode),
                         help="Upgrade modes switch to replacement/ and include pending retries and a third crash")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.settlement_mode and (args.stage != "settlement" or args.fuzz):
         parser.error("A settlement crash schedule requires a separate settlement restore")
     args.settlement_mode = args.settlement_mode or SettlementMode.STANDARD
@@ -245,7 +249,7 @@ def main():
     from qualify import WrongObservation
 
     try:
-        result = grade(args)
+        result = grade(args, settlement_observer=settlement_observer)
     except WrongObservation as error:
         result = error.result
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:

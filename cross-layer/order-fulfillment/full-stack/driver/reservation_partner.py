@@ -5,8 +5,18 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+from typing import NamedTuple
 
 IMAGE = "python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e"
+
+
+class Movement(NamedTuple):
+    """One committed effect in processor ledger order."""
+
+    operation: str
+    key: str
+    source: str
+    reference: str
 
 
 def ledger(node, *, payment=False, movements=False, attempts=False):

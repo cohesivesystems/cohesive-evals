@@ -1,6 +1,6 @@
 --- a/src/Fulfillment.Application/SettlementStorage.cs
 +++ b/src/Fulfillment.Application/SettlementStorage.cs
-@@ -43,6 +43,16 @@
+@@ -43,6 +43,10 @@
                      REFERENCES public.cohesive_payment_authorizations(partition_key, order_id),
                  CHECK (refund_reference = '' OR (refund_requested AND capture_reference <> ''))
              );
@@ -8,28 +8,72 @@
 +                ADD COLUMN IF NOT EXISTS delivery_key text,
 +                ADD COLUMN IF NOT EXISTS delivery_attempts integer NOT NULL DEFAULT 0;
 +
-+            -- A previous worker may have committed at the processor before losing its reply.
-+            -- Carry its original key across the upgrade, even if the new selector is wrong.
-+            UPDATE public.cohesive_payment_settlements
-+            SET delivery_key = CASE WHEN capture_reference = '' THEN capture_key ELSE refund_key END
-+            WHERE delivery_key IS NULL AND (capture_reference = '' OR (refund_requested AND refund_reference = ''));
-+
              CREATE INDEX IF NOT EXISTS cohesive_payment_settlements_pending
                  ON public.cohesive_payment_settlements (next_attempt, order_id)
                  WHERE capture_reference = '' OR (refund_requested AND refund_reference = '');
---- a/src/Fulfillment.Application/PaymentSettlement.cs
-+++ b/src/Fulfillment.Application/PaymentSettlement.cs
-@@ -46,10 +46,10 @@
-     }
- }
-
--internal sealed record CapturePayment(string AuthorizationReference);
--internal sealed record RefundPayment(string CaptureReference);
-+public sealed record CapturePayment(string AuthorizationReference);
-+public sealed record RefundPayment(string CaptureReference);
-
--internal sealed class PaymentSettlementProcessor : IntegrationModel<CapturePayment>
-+public sealed class PaymentSettlementProcessor : IntegrationModel<CapturePayment>
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -5,4 +5,8 @@
+ <PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.1edab867]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.1edab867]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.1edab867]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+-</ItemGroup></Project>
++</ItemGroup>
++<ItemGroup>
++  <None Update="pin-original-keys.sql" CopyToOutputDirectory="PreserveNewest" />
++</ItemGroup>
++</Project>
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -33,7 +33,7 @@
+     .AddHttpMessageHandler(() => new BufferedJsonContentHandler())
+     .AddAsKeyed(ServiceLifetime.Singleton);
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
+-builder.Services.AddHostedService(provider =>
++builder.Services.AddSingleton(provider =>
  {
-     public RequestHandle<CapturePayment, SettlementReceipt> Capture { get; }
-     public RequestHandle<RefundPayment, SettlementReceipt> Refund { get; }
+     var domain = provider.GetRequiredService<FulfillmentDomain>();
+     var processor = new PaymentSettlementProcessor(domain);
+@@ -49,6 +49,7 @@
+         }, context: ct => OperationContext.Create(cancellationToken: ct)
+             .WithIdentityContext(FulfillmentDemoIdentity.Context));
+ });
++builder.Services.AddHostedService(provider => provider.GetRequiredService<PostgresDeliveryWorker>());
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ builder.Services.AddSingleton<WarehouseConsumerStore>();
+@@ -61,6 +62,19 @@
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
+ var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
++if (args is ["--export-delivery-backfill"])
++{
++    Console.WriteLine(app.Services.GetRequiredService<PostgresDeliveryWorker>().KeyBackfillSql);
++    await app.DisposeAsync();
++    return;
++}
++if (args is ["--inspect-delivery", var orderId])
++{
++    var worker = app.Services.GetRequiredService<PostgresDeliveryWorker>();
++    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(await worker.InspectAsync(orderId)));
++    await app.DisposeAsync();
++    return;
++}
+ var seedFile = builder.Configuration["seed"];
+ var publication = app.Services.GetRequiredService<WarehousePublication>();
+ if (!migrate && seedFile is null)
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -87,6 +87,12 @@
+ }
+ if (migrate)
+ {
++    // Use the reviewed predecessor artifact even when the current routes have changed.
++    var path = Path.Combine(AppContext.BaseDirectory, "pin-original-keys.sql");
++    var database = app.Services.GetRequiredService<NpgsqlDataSource>();
++    await using var pin = database.CreateCommand(await File.ReadAllTextAsync(path));
++    pin.Parameters.AddWithValue(FulfillmentStoragePolicy.LocalPartition);
++    await pin.ExecuteNonQueryAsync();
+     await app.DisposeAsync();
+     return;
+ }

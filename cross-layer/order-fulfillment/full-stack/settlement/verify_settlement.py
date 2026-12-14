@@ -1,21 +1,12 @@
 """Grade full collection and compensation against a private processor after two ambiguous commits."""
-from typing import NamedTuple
 import random
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "partner-reservation"))
+from reservation_partner import Movement
 from verify_partner import WrongObservation, app, command, equal, ledger, post, request, reviews, serve, simultaneous, within
-
-
-class Movement(NamedTuple):
-    """One committed effect in processor ledger order."""
-
-    operation: str
-    key: str
-    source: str
-    reference: str
 
 
 def interrupt(node, operation):

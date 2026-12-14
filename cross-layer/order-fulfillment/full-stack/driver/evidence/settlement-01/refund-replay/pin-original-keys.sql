@@ -1,0 +1,2 @@
+UPDATE "public"."cohesive_payment_settlements" AS e SET delivery_key = CASE (CASE WHEN e."capture_reference" = '' THEN 0 WHEN e."refund_requested" AND e."capture_reference" <> '' AND e."refund_reference" = '' THEN 1 END) WHEN 0 THEN e."capture_key" WHEN 1 THEN e."refund_key" END
+WHERE e."partition_key" = $1 AND e.delivery_key IS NULL AND ((e."capture_reference" = '') OR (e."refund_requested" AND e."capture_reference" <> '' AND e."refund_reference" = ''))
