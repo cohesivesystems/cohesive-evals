@@ -1,5 +1,7 @@
 # Authoring Load Search across six configurations
 
+The [blind multi-defect benchmark](blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged.
+
 The [diagnosis and repair experiment](repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
 
 See the [reader experiment](readers/README.md) for predictions, dependency tracing and a graded change across six arms, the [randomized guide comparison](randomized/README.md) for the fixed SDK experiment and [application LOC](LOC.md) for the six-arm breakdown.

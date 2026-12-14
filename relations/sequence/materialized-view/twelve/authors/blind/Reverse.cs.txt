@@ -1,0 +1,9 @@
+            // A key array plus cursor and page limit identifies a reverse owner query.
+            // Do not count those dependency keys as the IDs of fetched root documents.
+            if (values is [string[], string, int reverseLimit] &&
+                Regex.IsMatch(text, @"\bwhere (?:\w+\.)?(?:facility|carrier|customer|equipment|type)_id\s*=\s*any\(\$1\) " +
+                    @"and (?<cursor>(?:\w+\.)?(?:load_)?id)\s*>\s*\$2 order by \k<cursor> limit \$3;?$"))
+            {
+                ReverseLimits.Add(reverseLimit);
+                return;
+            }
