@@ -1,4 +1,4 @@
-"""Qualify and measure the published PostgreSQL source lookup option against grouped storage."""
+"""Qualify and measure the published PostgreSQL source lookup option across layouts or revisions."""
 import argparse
 from pathlib import Path
 
@@ -13,18 +13,25 @@ from cohesive_evals.runtime import capture, run
 REVISION = "2a5dbb0dc7247e0d0678fcffe60b700263e96e1f"
 
 
-def prepare(session, port, output, sdk):
-    """Compile one SDK archive and require both bindings to match the frozen scorer and controls."""
+def adapter_project(output, sdk, revision):
+    """Extract a clean, isolated project tree for each distinct SDK revision."""
+    folder = output / revision
+    folder.mkdir()
+    archive = folder / "sdk.tar"
+    run("git", "archive", "-o", archive, revision, "Directory.Build.props", "src", cwd=sdk)
+    run("tar", "-xf", archive, "-C", folder)
+    return folder / "src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj"
+
+
+def prepare(session, port, output, sdk, revisions):
+    """Compile isolated SDKs and require both bindings to match the frozen scorer and controls."""
     qualification = read_json(HERE / "qualified.json")
     if not qualification["passed"]:
         raise ValueError("Missing reference qualification")
     for path, digest in qualification["conditions"]["inputs"].items():
         if sha(BASE / path) != digest:
             raise ValueError(f"Requalify changed input {path}")
-    archive = output / "sdk.tar"
-    run("git", "archive", "-o", archive, REVISION, "Directory.Build.props", "src", cwd=sdk)
-    run("tar", "-xf", archive, "-C", output)
-    adapter = output / "src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj"
+    adapters = {rev: adapter_project(output, sdk, rev) for rev in dict.fromkeys(revisions.values())}
     grade = output / "grade"
     workload = output / "workload"
     for template in (grade, workload):
@@ -33,9 +40,13 @@ def prepare(session, port, output, sdk):
     harness(workload, False)
     cases = {}
     bindings = {}
-    for arm in ("grouped", "source"):
+    # When comparing revisions, enable source routing once before compiling either arm.
+    source_enabled = False
+    for arm, revision in revisions.items():
+        adapter = adapters[revision]
         session.condition = arm
-        if arm == "source":
+        if arm != "grouped" and not source_enabled:
+            source_enabled = True
             for template in (grade, workload):
                 substitute(template / "references/Cohesive.cs",
                            (".GroupDependenciesByRoot()", ".GroupDependenciesByRoot().UseSourceLookups()"))
@@ -60,14 +71,20 @@ def prepare(session, port, output, sdk):
     return cases, bindings
 
 
-def measure(output, sdk):
+def measure(output, sdk, candidate):
     """Alternate verified rebuilds and cycles and retain SQL counters with deduplicated text."""
+    revisions = {"grouped": REVISION, "source": REVISION}
+    if candidate:
+        commit = capture("git", "rev-parse", "--verify", "--end-of-options", candidate + "^{commit}", cwd=sdk)
+        if commit == REVISION:
+            raise ValueError("Choose a distinct candidate revision")
+        revisions = {"parent": REVISION, "candidate": commit}
     options = ("-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_planning=on")
     with verification_run(output, "indexed", pilot.VerdictError, server_args=options) as session, \
             pilot.mongo(session) as (port, image):
         session.condition = "build"
-        cases, bindings = prepare(session, port, output, sdk)
-        runs = paired_steps(session, port, output, ("grouped", "source"))
+        cases, bindings = prepare(session, port, output, sdk, revisions)
+        runs = paired_steps(session, port, output, tuple(revisions))
         statements = {}
         for step in runs:
             for sample in step["samples"]:
@@ -77,7 +94,7 @@ def measure(output, sdk):
         paths = ("indexed_sources.py", "reference_scale.py", "scale_cycles.py", "ScaleCycles.cs",
                  "Scale.cs", "RebuildCosts.cs", "qualified.json", "compare.py", "child_latency.py",
                  "qualify.py", "typescript_compare.py")
-        session.report(dict(revision=REVISION, mongoImageId=image, dotnet=capture("dotnet", "--version"),
+        session.report(dict(revisions=revisions, mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             cases=cases, bindings=bindings, inputs={p: sha(HERE / p) for p in paths},
                             statements=list(statements), runs=runs))
 
@@ -86,5 +103,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("sdk", type=Path)
+    parser.add_argument("--candidate", help="Compare source lookups on both the baseline and this SDK commit")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.sdk.resolve())
+    measure(args.output.resolve(), args.sdk.resolve(), args.candidate)

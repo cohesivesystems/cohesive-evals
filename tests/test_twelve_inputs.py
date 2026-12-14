@@ -140,7 +140,9 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("indexed_sources.py", "reference_scale.py", "scale_cycles.py", "ScaleCycles.cs",
                  "Scale.cs", "RebuildCosts.cs", "qualified.json", "compare.py", "child_latency.py",
                  "qualify.py", "typescript_compare.py")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["indexed_sources.py"] = HISTORY["indexedRunner"]["sha256"]
+        self.assertEqual(data["inputs"], inputs)
         qualified = read_json(CASE / "qualified.json")["conditions"]["cases"]
         reference = (CASE / "references/Cohesive.cs").read_text()
         for arm, opt_in in (("grouped", ""), ("source", ".UseSourceLookups()")):
@@ -151,9 +153,39 @@ class TwelveInputTests(unittest.TestCase):
         prior = read_json(CASE / "reference-scale.json")["conditions"]
         self.check_source_runs(data, prior, "grouped", "source")
 
-    def check_source_runs(self, data, prior, stored, direct):
+    def test_source_allocations(self):
+        """Require identical source bindings, controls, page sizes and writes on both SDK revisions."""
+        report = read_json(CASE / "source-allocations.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "indexed-sources.json")["conditions"]
+        self.assertEqual(data["revisions"], dict(parent=baseline["revision"],
+                                                candidate="4957bb8d945543cdc44f35df67062c8ef8f7f1dc"))
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in baseline["inputs"]})
+        for arm in ("parent", "candidate"):
+            self.assertEqual(data["bindings"][arm], baseline["bindings"]["source"])
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], baseline["cases"]["source_" + mode])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.check_source_runs(data, prior, "parent", "candidate", both_direct=True)
+
+    def test_source_allocations_flat_repeat(self):
+        """Check that the follow-up used the same database images, query dictionary and flat schedule."""
+        original = read_json(CASE / "source-allocations.json")
+        repeat = read_json(CASE / "source-allocations-flat.json")
+        self.assertTrue(repeat["passed"])
+        self.assertEqual(repeat["postgresImageId"], original["postgresImageId"])
+        data = repeat["conditions"]
+        self.assertEqual(data["original"], sha(CASE / "source-allocations.json"))
+        self.assertEqual(data["mongoImageId"], original["conditions"]["mongoImageId"])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        flat = [s for s in prior["runs"] if s["shape"] == "flat"]
+        self.check_source_runs(dict(data, statements=original["conditions"]["statements"]),
+                               dict(runs=flat), "parent", "candidate", both_direct=True)
+
+    def check_source_runs(self, data, prior, first, second, *, both_direct=False):
         """Check matched pages, document writes and physical routing against the frozen workload."""
-        labels = {"conventional": stored, "cohesive": direct}
+        labels = {"conventional": first, "cohesive": second}
         for step, baseline in zip(data["runs"], prior["runs"], strict=True):
             self.assertEqual((step["shape"], step["step"], step["arm"]),
                              (baseline["shape"], baseline["step"], labels[baseline["arm"]]))
@@ -162,7 +194,7 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual((sample["mode"], roots), (expected["mode"], expected["roots"]))
                 self.assertGreater(sample["ms"], 0)
                 self.assertGreater(sample["allocated"], 0)
-                if step["arm"] == stored:
+                if not both_direct and step["arm"] == first:
                     self.check_reference_statements(sample, "cohesive", data["statements"])
                     continue
                 costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]

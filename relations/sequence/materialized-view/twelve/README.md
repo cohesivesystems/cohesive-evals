@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [dependency allocation rerun](#allocations-with-source-lookups) saved about 110 MiB per 100K replacement. Elapsed time varied across runs.
+
 The [published SDK comparison](#published-sdk-source-lookups) measured 37–45% less total replacement time and 21–24% less total cycle time with opt-in source lookups.
 
 The [source index experiment](#deriving-reverse-lookups-from-source-indexes) cut replacement time by 41–45% and exposed a correctness tradeoff when owner changes arrive late.
@@ -47,6 +49,36 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Allocations with source lookups
+
+**The SDK allocated about 110–111 MiB less per 100,000-load replacement (5.8%).** It allocated 5.6–5.8% less per mixed cycle. A flat repeat reproduced the allocation savings but reversed the rebuild timing result. These measurements support lower allocation volume. They do not establish a consistent speedup.
+
+The [paired run](source-allocations.json) compares [2a5dbb0d](https://github.com/cohesivesystems/cohesive/commit/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f) with [4957bb8d](https://github.com/cohesivesystems/cohesive/commit/4957bb8d945543cdc44f35df67062c8ef8f7f1dc). Both use the same source lookup binding from the [earlier comparison](#published-sdk-source-lookups). The adapter used to build a dependency set for the entire page even when no route would store it. It now uses the existing request owners to count distinct root, input and lookup key combinations. Only stored routes produce dependency records. The page limit still includes repeated references once per distinct owner, even when the target is absent. Public page reads still return all dependencies.
+
+Each row shows medians per operation, with four replacements or 12 cycles per arm and distribution. Allocations are in MiB. Cycle time sums seven verified changes.
+
+| Operation | Before, MiB | After, MiB | Before | After |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,913.0 | 1,801.6 | 12.74 s | 11.65 s |
+| Skewed replacement | 1,891.9 | 1,782.0 | 13.91 s | 12.49 s |
+| Flat cycle | 19.06 | 17.99 | 165 ms | 163 ms |
+| Skewed cycle | 91.27 | 86.00 | 735 ms | 642 ms |
+| Busiest skewed rename | 81.95 | 77.21 | 633 ms | 545 ms |
+
+Across the four replacements, summed elapsed time fell 8.2% on flat data and 8.8% on skewed data. The candidate won all eight pairs. It allocated less on all 24 cycles and finished faster on 10 of 12 skewed cycles. Single-root moves saved less than 1% in managed bytes.
+
+**Flat cycle timing was unstable.** The candidate won five of 12 pairs. Its total time rose from 2.26 to 3.84 s. At steps 10 and 11 the candidate took 1,665 and 536 ms with 42 and 39 ms of PostgreSQL execution. The parent also slowed at step 10 to 398 ms. The measurements cannot identify the cause. All observations are included.
+
+A [flat-only repeat](source-allocations-flat.json) reused the compiled binaries in new processes with fresh databases on the same image versions. It kept the original flat order, five generations, 12 cycles and all document checks. Its statement IDs refer to the first run's SQL dictionary. This adds 10 builds and 168 changes. Replacement allocations again fell 5.8% (median 1,913.3 to 1,802.0 MiB), while summed replacement time rose 8.0% (49.26 to 53.19 s). The two long stalls did not recur. Median cycle time went from 184 to 177 ms, with a maximum of 217 ms for the candidate. Cycle allocations fell 5.6%.
+
+Both SDKs passed all 11 checks. Suppressing type and shipment move deliveries failed at the expected chain and move checks. The [runner](indexed_sources.py) alternated isolated processes on the same servers and verified 20 builds and 336 changes using the [100K schedule](#comparing-the-two-references-at-100k). Neither arm issued dependency SQL during measurement. The allocation counter measures managed bytes allocated during each operation. It does not measure peak memory or retained heap size.
+
+Reproduce from the materialized-view directory with both commits in a trusted SDK clone.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/source-allocations "$sdk" --candidate 4957bb8d945543cdc44f35df67062c8ef8f7f1dc
+```
+
 ## Published SDK source lookups
 
 The [matched run](indexed-sources.json) uses [SDK 2a5dbb0d](https://github.com/cohesivesystems/cohesive/commit/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f) in both arms. The [runner](indexed_sources.py) changes only the application binding between arms. It builds the adapter directly from the archived commit, with no SDK edits. Both arms enable grouped storage. The source arm adds one call before opening the view.
@@ -73,7 +105,7 @@ Use `.UseSourceLookup<Facility>()` to select only facility changes. The SDK reta
 | Busiest rename (ms) | 37.1 | 30.9 | 597 | 450 |
 | Reverse SQL within busiest rename (ms) | 1.22 | 0.34 | 53.83 | 5.19 |
 
-The source arm issued no dependency statements in the measured operations. Summed replacement WAL fell 87.7% and 84.8%. The busiest skewed rename still wrote 4,451 documents across 90 pages with an additional empty lookup. Its median statement WAL stayed at 4.29 MiB. The SDK still computes dependencies in memory. Managed allocation decreased about 1.8% on replacements and 2% on cycles.
+The source arm issued no dependency statements in the measured operations. Summed replacement WAL fell 87.7% and 84.8%. The busiest skewed rename still wrote 4,451 documents across 90 pages with an additional empty lookup. Its median statement WAL stayed at 4.29 MiB. That revision still built the full dependency set in memory. Managed allocation decreased about 1.8% on replacements and 2% on cycles.
 
 Both settings passed all 11 checks. The dropped type and move deliveries failed at chain and move respectively in both arms. The [same alternating 100K histories](#comparing-the-two-references-at-100k) verified all 20 builds and 336 changes. Each distribution has one initial build, four replacements and 12 seven-operation cycles per arm. Timings exclude fixture edits and verification. These sequential measurements do not establish concurrent throughput. The benchmark exercises the full opt-in. PostgreSQL conformance tests separately cover mixed routes and a writer active during rebuild.
 
