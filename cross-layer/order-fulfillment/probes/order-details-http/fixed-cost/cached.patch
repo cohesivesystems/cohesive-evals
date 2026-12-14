@@ -1,0 +1,127 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+@@ -29,5 +29,4 @@
+     readonly ImmutableArray<PostgresRelationQueryScalarType> resultTypes;
+     readonly string commandText;
+-    readonly PostgresNpgsqlParameter[]? scalarTemplate;
+     readonly int[][] presenceOrdinals;
+     readonly PostgresNpgsqlCommandExecutor executeCommand;
+@@ -104,5 +103,4 @@
+             : [.. presenceTypes, .. contributorTypes, .. scalarTypes];
+         commandText = PrepareCommandText(artifact, maximumRows);
+-        scalarTemplate = PrepareScalarTemplate();
+     }
+
+@@ -121,25 +119,4 @@
+         var limit = checked(maximumRows + 1).ToString(CultureInfo.InvariantCulture);
+         return $"SELECT {projection} FROM ({artifact.Statement.Text}) AS bounded_result LIMIT {limit}";
+-    }
+-
+-    // The artifact already proved a one-to-one correspondence between runtime
+-    // slots and binding positions. Only immutable constants can be shared.
+-    PostgresNpgsqlParameter[]? PrepareScalarTemplate()
+-    {
+-        if (artifact.Parameters is not [var input]
+-            || input.Encoding is not (PostgresRelationQueryValueEncoding.Text or PostgresRelationQueryValueEncoding.Boolean
+-                or PostgresRelationQueryValueEncoding.Int32 or PostgresRelationQueryValueEncoding.Int64)
+-            || artifact.Statement.Parameters.Any(slot => slot.Constant?.Kind == SqlConstantKind.Bytes))
+-            return null;
+-
+-        var slots = new PostgresNpgsqlParameter[parameterTypes.Length];
+-        foreach (var slot in artifact.Statement.Parameters)
+-        {
+-            if (slot.Kind == SqlParameterBindingKind.Runtime) continue;
+-            var value = slot.ConstantValue;
+-            PostgresSqlDialect.Instance.ValidateParameter(value);
+-            slots[slot.Position - 1] = new(value ?? DBNull.Value, parameterTypes[slot.Position - 1], IsArray: false);
+-        }
+-        return slots;
+     }
+
+@@ -260,19 +237,4 @@
+         cancellationToken.ThrowIfCancellationRequested();
+         if (Transaction.Current is not null) throw new InvalidOperationException("Native query execution does not enlist in an ambient transaction.");
+-        // A single canonical key with the default comparer needs no name sets,
+-        // intermediate SQL dictionary or boxed template round trip.
+-        if (scalarTemplate is not null && parameters is Dictionary<QueryParameterId, ObservationValue> { Count: 1 } input
+-            && input.Comparer == EqualityComparer<QueryParameterId>.Default
+-            && input.ContainsKey(artifact.Parameters[0].Parameter))
+-        {
+-            var binding = artifact.Parameters[0];
+-            var value = PostgresRelationQueryCompiledArtifact.BindParameter(binding, parameters);
+-            if (value is string text) SqlUtf8.RequireText(text, nameof(parameters));
+-            PostgresSqlDialect.Instance.ValidateParameter(value);
+-            var slots = (PostgresNpgsqlParameter[])scalarTemplate.Clone();
+-            slots[binding.Position - 1] = new(value ?? DBNull.Value, parameterTypes[binding.Position - 1], IsArray: false);
+-            return new(commandText, System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(slots),
+-                resultTypes, maximumBytes, maximumRows, PermitTemporalValues: permitTemporalValues);
+-        }
+         var statement = artifact.Bind(parameters);
+         var bound = ImmutableArray.CreateBuilder<PostgresNpgsqlParameter>(statement.Parameters.Length);
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresRelationQueryCompilationContracts.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresRelationQueryCompilationContracts.cs
+@@ -905,31 +905,39 @@
+
+         foreach (var binding in Parameters)
+-            values.Add(binding.RuntimeBinding, BindParameter(binding, parameters));
++        {
++            ObservationValue value;
++            if (parameters.TryGetValue(binding.Parameter, out var supplied)
++                && supplied.Kind != ObservationValueKind.Undefined)
++            {
++                value = supplied;
++            }
++            else if (binding.Definition.DefaultKind == QueryParameterDefaultKind.Value)
++            {
++                value = binding.Definition.DefaultValue ?? ObservationValue.Null;
++            }
++            else
++            {
++                throw new ArgumentException(
++                    $"Canonical query parameter '{binding.Parameter.Value}' is required by this artifact.",
++                    nameof(parameters));
++            }
++
++            if (!binding.ValueContract.IsSatisfiedByConstant(value))
++            {
++                throw new ArgumentException(
++                    $"Canonical query parameter '{binding.Parameter.Value}' does not satisfy its compiled value contract.",
++                    nameof(parameters));
++            }
++            ValidateRuntimeOrderingDomain(
++                value,
++                binding.OrderingDomain,
++                binding.Parameter.Value,
++                nameof(parameters));
++            values.Add(
++                binding.RuntimeBinding,
++                PostgresRelationQueryValueConverter.Convert(value, binding.Encoding, binding.Parameter.Value));
++        }
+
+         return Statement.Bind(PostgresSqlDialect.Instance, values);
+-    }
+-
+-    // The artifact and the prepared native reader share defaulting, validation and
+-    // conversion. Callers establish the exact set of allowed keys before binding.
+-    internal static object? BindParameter(PostgresRelationQueryParameterBinding binding,
+-        IReadOnlyDictionary<QueryParameterId, ObservationValue> parameters)
+-    {
+-        ObservationValue value;
+-        if (parameters.TryGetValue(binding.Parameter, out var supplied)
+-            && supplied.Kind != ObservationValueKind.Undefined)
+-            value = supplied;
+-        else if (binding.Definition.DefaultKind == QueryParameterDefaultKind.Value)
+-            value = binding.Definition.DefaultValue ?? ObservationValue.Null;
+-        else
+-            throw new ArgumentException(
+-                $"Canonical query parameter '{binding.Parameter.Value}' is required by this artifact.",
+-                nameof(parameters));
+-
+-        if (!binding.ValueContract.IsSatisfiedByConstant(value))
+-            throw new ArgumentException(
+-                $"Canonical query parameter '{binding.Parameter.Value}' does not satisfy its compiled value contract.",
+-                nameof(parameters));
+-        ValidateRuntimeOrderingDomain(value, binding.OrderingDomain, binding.Parameter.Value, nameof(parameters));
+-        return PostgresRelationQueryValueConverter.Convert(value, binding.Encoding, binding.Parameter.Value);
+     }
+

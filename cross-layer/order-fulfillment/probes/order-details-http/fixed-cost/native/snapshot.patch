@@ -1,0 +1,8 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -34,4 +34,5 @@
+ app.MapGet("/__probe/prepared", (IFulfillmentBackend backend, NpgsqlDataSource db) =>
+     lookup.Snapshot(backend, db));
++app.MapGet("/__probe/stages", () => StageProbe.Take());
+ app.MapGet("/__probe/plan", (NpgsqlDataSource db) => lookup.Plan(db));
+ // Loopback diagnostic in disposable builds only. Never called inside timed requests.

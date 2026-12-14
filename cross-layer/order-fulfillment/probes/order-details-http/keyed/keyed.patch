@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -63,5 +63,9 @@
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+         if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "cohesive")
+-            json = details.PrepareWebJson();
++            json = Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "grouped"
++                ? details.PrepareWebJson(factorParent: true)
++                : Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "flat"
++                    ? details.PrepareWebJson()
++                    : details.PrepareKeyedWebJson(omitRepeatedFields: Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "decode");
+     }
+     public async Task Seed(SeedData data)

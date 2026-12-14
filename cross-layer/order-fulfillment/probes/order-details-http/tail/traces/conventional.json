@@ -1,0 +1,473 @@
+{
+  "host": {
+    "binaries": {
+      "Fulfillment.Application.dll": "804eee08203f4de4f9c54f88e558c9c8e29fec69bf824441accc6f5e47b28977",
+      "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2"
+    },
+    "seed": "26016657af4538cbddfb83feec49d4dac21fd3eefb718a17ad823a0dd9fb4c49",
+    "layout": {
+      "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+      "reservations": 35805,
+      "parents": 4102
+    },
+    "version": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+    "before": {
+      "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+      "sql": "SELECT o.id,o.status,r.id,r.sku,r.quantity,i.available FROM orders o\nLEFT JOIN reservations r ON r.order_id=o.id LEFT JOIN inventory i ON i.sku=r.sku\nWHERE o.id=$1",
+      "types": "text",
+      "generic": 2994,
+      "custom": 5,
+      "sources": [
+        "public.inventory",
+        "public.orders",
+        "public.reservations"
+      ],
+      "mapped": null,
+      "statementSha256": "28d37357bcd5d6aff8f1680c880ca4887e7aef3f350ed36b9e36af8132cd7040"
+    },
+    "after": {
+      "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+      "sql": "SELECT o.id,o.status,r.id,r.sku,r.quantity,i.available FROM orders o\nLEFT JOIN reservations r ON r.order_id=o.id LEFT JOIN inventory i ON i.sku=r.sku\nWHERE o.id=$1",
+      "types": "text",
+      "generic": 26994,
+      "custom": 5,
+      "sources": [
+        "public.inventory",
+        "public.orders",
+        "public.reservations"
+      ],
+      "mapped": null,
+      "statementSha256": "28d37357bcd5d6aff8f1680c880ca4887e7aef3f350ed36b9e36af8132cd7040"
+    }
+  },
+  "allocated": 154451448,
+  "calls": 24000,
+  "sites": [
+    {
+      "type": "System.Byte[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 145,
+      "weight": 15457000
+    },
+    {
+      "type": "System.String",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 142,
+      "weight": 15134912
+    },
+    {
+      "type": "Fulfillment.Application.ReservationView[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 93,
+      "weight": 9919200
+    },
+    {
+      "type": "Fulfillment.Application.ReservationView",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 78,
+      "weight": 8318624
+    },
+    {
+      "type": "System.Text.Json.WriteStackFrame[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 69,
+      "weight": 7355400
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext()",
+      "samples": 57,
+      "weight": 6074152
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__52]",
+      "site": "Npgsql.NpgsqlDataReader+<NextResult>d__52.MoveNext()",
+      "samples": 50,
+      "weight": 5328976
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 47,
+      "weight": 5007152
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Fulfillment.Application.OrderDetailsView,Fulfillment.Application.OrderStore+<Details>d__7]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 40,
+      "weight": 4264000
+    },
+    {
+      "type": "System.Diagnostics.Activity",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 40,
+      "weight": 4262624
+    },
+    {
+      "type": "Npgsql.NpgsqlConnection",
+      "site": "Npgsql.NpgsqlConnection.FromDataSource(class Npgsql.NpgsqlDataSource)",
+      "samples": 36,
+      "weight": 3837600
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlDataSourceCommand+<ExecuteReader>d__2]",
+      "site": "Npgsql.NpgsqlDataSourceCommand+<ExecuteReader>d__2.MoveNext()",
+      "samples": 32,
+      "weight": 3411200
+    },
+    {
+      "type": "Scope",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 32,
+      "weight": 3410176
+    },
+    {
+      "type": "Npgsql.NpgsqlDataSourceCommand",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 31,
+      "weight": 3304600
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 29,
+      "weight": 3091400
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand",
+      "site": "Npgsql.NpgsqlCommand.TruncateStatementsToOne()",
+      "samples": 25,
+      "weight": 2665000
+    },
+    {
+      "type": "System.String[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 24,
+      "weight": 2558400
+    },
+    {
+      "type": "StateMachineBox`1[Npgsql.IBackendMessage,Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234]",
+      "site": "Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234.MoveNext()",
+      "samples": 23,
+      "weight": 2451800
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Microsoft.AspNetCore.Http.RequestDelegateFactory+<ExecuteTaskResult>d__144`1[Microsoft.AspNetCore.Http.IResult]]",
+      "site": "Microsoft.AspNetCore.Http.RequestDelegateFactory+<ExecuteTaskResult>d__144`1[System.__Canon].MoveNext()",
+      "samples": 23,
+      "weight": 2449808
+    },
+    {
+      "type": "OrderedIterator`2[Fulfillment.Application.ReservationView,System.String]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 21,
+      "weight": 2238600
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 20,
+      "weight": 2132000
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.Features.RequestServicesFeature",
+      "site": "Microsoft.AspNetCore.Http.DefaultHttpContext.get_RequestServices()",
+      "samples": 19,
+      "weight": 2025400
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Microsoft.AspNetCore.Http.IResult,Program+<>c+<<<Main>$>b__0_10>d]",
+      "site": "Microsoft.AspNetCore.Routing.EndpointMiddleware.Invoke(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 19,
+      "weight": 2025400
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 18,
+      "weight": 1917368
+    },
+    {
+      "type": "System.Comparison`1[System.Int32]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 16,
+      "weight": 1705600
+    },
+    {
+      "type": "System.Int32[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 16,
+      "weight": 1705600
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.BackendMessages.RowDescriptionMessage.Load(class Npgsql.Internal.NpgsqlReadBuffer,class Npgsql.Internal.PgSerializerOptions)",
+      "samples": 14,
+      "weight": 1492400
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 14,
+      "weight": 1489592
+    },
+    {
+      "type": "System.IDisposable[]",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 13,
+      "weight": 1385800
+    },
+    {
+      "type": "Fulfillment.Application.OrderDetailsView",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 12,
+      "weight": 1279200
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.NpgsqlDataReader.GetString(int32)",
+      "samples": 12,
+      "weight": 1279200
+    },
+    {
+      "type": "System.Collections.Generic.Dictionary`2[Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceCacheKey,System.Object]",
+      "site": "Microsoft.AspNetCore.Http.Features.RequestServicesFeature.get_RequestServices()",
+      "samples": 12,
+      "weight": 1279200
+    },
+    {
+      "type": "System.Byte[]",
+      "site": "Fulfillment.Application.ReadResults.Reply(!!0,int32)",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "PreconditionState[]",
+      "site": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult.ExecuteAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.DisposeContext(class Context,class System.Exception)",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "System.Text.Json.WriteStackFrame[]",
+      "site": "Fulfillment.Application.ReadResults.Reply(!!0,int32)",
+      "samples": 10,
+      "weight": 1069176
+    },
+    {
+      "type": "TwoElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 10,
+      "weight": 1067648
+    },
+    {
+      "type": "Microsoft.AspNetCore.Routing.RouteValueDictionary",
+      "site": "Microsoft.AspNetCore.Routing.RouteValueDictionary.FromArray(value class System.Collections.Generic.KeyValuePair`2<class System.String,class System.Object>[])",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "System.Collections.Generic.KeyValuePair`2[System.String,System.Object][]",
+      "site": "Microsoft.AspNetCore.Routing.Matching.DfaMatcher.MatchAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "EnumerableSorter`2[Fulfillment.Application.ReservationView,System.String]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 10,
+      "weight": 1063392
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StopActivity(class Microsoft.AspNetCore.Http.HttpContext,class System.Diagnostics.Activity,bool)",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Routing.Matching.DfaMatcher.MatchAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "TwoElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Fulfillment.Application.ReservationView]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 9,
+      "weight": 958848
+    },
+    {
+      "type": "StateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d]",
+      "site": "Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d.MoveNext()",
+      "samples": 8,
+      "weight": 852800
+    },
+    {
+      "type": "Npgsql.Util.ManualResetValueTaskSource`1[Npgsql.Internal.NpgsqlConnector]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 8,
+      "weight": 852800
+    },
+    {
+      "type": "Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceProviderEngineScope",
+      "site": "Microsoft.AspNetCore.Http.Features.RequestServicesFeature.get_RequestServices()",
+      "samples": 8,
+      "weight": 852800
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 7,
+      "weight": 750016
+    },
+    {
+      "type": "Npgsql.NpgsqlParameterCollection",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "OneElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.DisposeContext(class Context,class System.Exception)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "HostingLogScope",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand[]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "OneElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StopActivity(class Microsoft.AspNetCore.Http.HttpContext,class System.Diagnostics.Activity,bool)",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.Headers.RequestHeaders",
+      "site": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult.ExecuteAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 4,
+      "weight": 426400
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter",
+      "site": "Npgsql.NpgsqlParameterCollection.AddWithValue(class System.Object)",
+      "samples": 3,
+      "weight": 326152
+    },
+    {
+      "type": "Npgsql.NpgsqlDataSourceCommand",
+      "site": "Npgsql.NpgsqlDataSource.CreateCommand(class System.String)",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.Diagnostics.Activity",
+      "site": "Microsoft.AspNetCore.Shared.ActivityCreator.CreateFromRemote(class System.Diagnostics.ActivitySource,class System.Diagnostics.DistributedContextPropagator,class System.Object,class PropagatorGetterCallback,class System.String,value class System.Diagnostics.ActivityKind,class System.Collections.Generic.IEnumerable`1<value class System.Collections.Generic.KeyValuePair`2<class System.String,class System.Object>>,class System.Collections.Generic.IEnumerable`1<value class System.Diagnostics.ActivityLink>,bool)",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.SZGenericArrayEnumerator`1[Fulfillment.Application.ReservationView]",
+      "site": "Fulfillment.Application.OrderStore+<Details>d__7.MoveNext()",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+      "site": "Npgsql.NpgsqlParameterCollection..ctor()",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "PreconditionState[]",
+      "site": "Microsoft.AspNetCore.Internal.FileResultHelper.GetPreconditionState(class Microsoft.AspNetCore.Http.Headers.RequestHeaders,value class System.Nullable`1<value class System.DateTimeOffset>,class Microsoft.Net.Http.Headers.EntityTagHeaderValue,class Microsoft.Extensions.Logging.ILogger)",
+      "samples": 1,
+      "weight": 109776
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http.Http1Connection.CreateRequestId()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand[]",
+      "site": "Npgsql.NpgsqlCommand..ctor(class System.String,class Npgsql.NpgsqlConnection)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlDataReader.Init(class Npgsql.NpgsqlCommand,value class System.Data.CommandBehavior,class System.Collections.Generic.List`1<class Npgsql.NpgsqlBatchCommand>,int64,class System.Threading.Tasks.Task)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.Internal.NpgsqlReadBuffer.ReadNullTerminatedString(class System.Text.Encoding,bool,value class System.Threading.CancellationToken)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Npgsql.NpgsqlParameterCollection..ctor()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult",
+      "site": "Microsoft.AspNetCore.Http.Results.Bytes(unsigned int8[],class System.String,class System.String,bool,value class System.Nullable`1<value class System.DateTimeOffset>,class Microsoft.Net.Http.Headers.EntityTagHeaderValue)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Data.ConnectionState",
+      "site": "Npgsql.NpgsqlCommand.CheckAndGetConnection()",
+      "samples": 1,
+      "weight": 106600
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -75,11 +75,47 @@
+         await orders.TryGetEntity(Context(), id, new(partitionKey: "local")) is { } order ? new(order.Id, order.Status.ToString()) : null;
+     public async Task<InventoryView?> GetInventory(string sku) =>
+         await inventory.TryGetEntity(Context(), sku, new(partitionKey: "local")) is { } item ? new(item.Sku, item.Available) : null;
++    // Diagnostic for this exact projection. Preserve the compiled statement, outer
++    // bound, parameters and presence columns. Read straight into the wire DTOs.
+     public async Task<OrderDetailsView?> GetDetails(string id)
+     {
+-        var result = await details.ReadAsync(id);
+-        return result is null ? null : new(result.Id, result.Status.ToString(), result.Reservations
+-            .OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => new ReservationView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray());
++        var artifact = details.Artifact;
++        var statement = artifact.Bind(new Dictionary<Cohesive.Relations.IR.QueryParameterId, ObservationValue>
++            { [details.Definition.Parameter] = ObservationValue.FromObject(id) });
++        using var quote = new NpgsqlCommandBuilder();
++        var projection = string.Join(", ", artifact.ResultFields.Select(f => f.Alias)
++            .Concat(artifact.PresenceBindings.Select(p => p.Alias))
++            .Select(alias => "bounded_result." + quote.QuoteIdentifier(alias)));
++        var limit = statement.Parameters.Length + 1;
++        await using var command = database.CreateCommand(
++            $"SELECT {projection} FROM ({statement.Text}) AS bounded_result LIMIT ${limit}");
++        foreach (var parameter in statement.Parameters)
++            command.Parameters.AddWithValue(parameter.Value ?? throw new InvalidOperationException("Null binding"));
++        command.Parameters.AddWithValue(int.MaxValue);
++        await using var reader = await command.ExecuteReaderAsync();
++        if (!await reader.ReadAsync()) return null;
++        if (reader.FieldCount != 8) throw new InvalidOperationException("Unexpected projection");
++        var status = reader.GetString(1);
++        if (!Enum.IsDefined(Enum.Parse<OrderStatus>(status))) throw new InvalidOperationException("Unexpected status");
++        var lines = new List<ReservationView>();
++        var seen = new HashSet<string>(StringComparer.Ordinal);
++        do
++        {
++            if (reader.GetString(0) != id || reader.GetString(1) != status)
++                throw new InvalidOperationException("Inconsistent parent");
++            if (reader.IsDBNull(6))
++            {
++                if (!reader.IsDBNull(2) || !reader.IsDBNull(7))
++                    throw new InvalidOperationException("Inconsistent absence");
++                continue;
++            }
++            var key = reader.GetString(2);
++            if (!reader.GetBoolean(6) || reader.IsDBNull(7) || !reader.GetBoolean(7) || !seen.Add(key))
++                throw new InvalidOperationException("Invalid joined row");
++            lines.Add(new(key, reader.GetString(3), reader.GetInt32(4), reader.GetInt32(5)));
++        } while (await reader.ReadAsync());
++        lines.Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
++        return new(id, status, lines);
+     }
+     public void MapSubmit(WebApplication app)
+     {

@@ -1,0 +1,9 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -63,5 +63,5 @@
+             .Build("fulfillment", new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)));
+         if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "cohesive")
+-            json = details.PrepareWebJson();
++            json = details.PrepareWebJson(factorParent: Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "flat");
+     }
+     public async Task Seed(SeedData data)

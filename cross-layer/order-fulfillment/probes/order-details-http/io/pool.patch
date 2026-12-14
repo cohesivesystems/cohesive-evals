@@ -1,0 +1,7 @@
+--- a/PoolProbe.cs
++++ b/PoolProbe.cs
+@@ -16,2 +16,4 @@
+                 connections.Add(await db.OpenConnectionAsync());
++            foreach (var connection in connections)
++                TailTiming.Attach(connection);
+             return await Task.WhenAll(connections.Select(Inspect));

@@ -1,0 +1,8 @@
+--- a/PostgresQueryRowsReader.cs
++++ b/PostgresQueryRowsReader.cs
+@@ -248,4 +248,5 @@
+         PostgresFactoredProjection? factor, PostgresSingletonProjection? singleton = null)
+     {
++        StageProbe.BeginBind();
+         var command = CreateCommand(reader.Definition, input, token, singleton?.ParameterCount);
+         var stream = writer.Begin();

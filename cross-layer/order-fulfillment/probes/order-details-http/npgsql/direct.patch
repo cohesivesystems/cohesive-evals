@@ -1,0 +1,35 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -33,2 +33,5 @@
+ HostSetup.Configure(app);
++// Only the serial loopback benchmark can start and stop a measured lease.
++app.MapPost("/__probe/session/{action}", (IFulfillmentBackend backend, string action) =>
++    ((FulfillmentBackend)backend).Session(action));
+ app.MapGet("/__probe/prepared", (IFulfillmentBackend backend, NpgsqlDataSource db) =>
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -84,4 +84,24 @@
+         await inventory.TryGetEntity(Context(), sku, new(partitionKey: "local")) is { } item ? new(item.Sku, item.Available) : null;
++    PostgresWebJsonSession<string>? session;
++    int calls;
++    public async Task<int> Session(string action)
++    {
++        if (action == "start" && session is null)
++        {
++            session = await details.OpenKeyedWebJsonSessionAsync(omitRepeatedFields: false, inferPresence: true);
++            return calls = 0;
++        }
++        if (action != "end" || session is null) throw new InvalidOperationException();
++        await session.DisposeAsync();
++        session = null;
++        return calls;
++    }
++
+     public async Task<IResult> DetailsReply(string id, CancellationToken token)
+     {
++        if (session is not null)
++        {
++            calls++;
++            return await session.ReadAsync(id, token) is { } result ? ReadResults.Reply(result) : Results.NotFound();
++        }
+         if (json is not null)

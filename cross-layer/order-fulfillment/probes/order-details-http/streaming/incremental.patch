@@ -1,0 +1,79 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -140,10 +140,5 @@
+             : TransactionCommand(transaction);
+         var values = new object?[command.ResultTypes.Length];
+-        // Default mode lets ReadAsync fetch one entire wire row. Never use it
+-        // for a finite retention policy that needs early rejection during I/O.
+-        var wholeRow = command.MaximumResultBytes == long.MaxValue
+-            && command.ResultTypes.All(PostgresRelationQueryScalarCatalog.CanReadBuffered);
+-        await ConsumeRowsAsync(native, command, Decode, token,
+-            wholeRow ? CommandBehavior.Default : CommandBehavior.SequentialAccess).ConfigureAwait(false);
++        await ConsumeRowsAsync(native, command, Decode, token).ConfigureAwait(false);
+
+         NpgsqlCommand TransactionCommand(NpgsqlTransaction current)
+@@ -156,12 +151,5 @@
+         async ValueTask Decode(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget, CancellationToken cancellation)
+         {
+-            if (wholeRow)
+-            {
+-                cancellation.ThrowIfCancellationRequested();
+-                for (var i = 0; i < values.Length; i++)
+-                    values[i] = reader.IsDBNull(i) ? null
+-                        : PostgresRelationQueryScalarCatalog.ReadBuffered(reader, i, command.ResultTypes[i], budget);
+-            }
+-            else await DecodeValuesAsync(reader, command.ResultTypes, budget, values, cancellation).ConfigureAwait(false);
++            await DecodeValuesAsync(reader, command.ResultTypes, budget, values, cancellation).ConfigureAwait(false);
+             accept(values);
+         }
+@@ -178,5 +166,5 @@
+     static async ValueTask ConsumeRowsAsync(NpgsqlCommand command, PostgresNpgsqlCommand sourceCommand,
+         Func<NpgsqlDataReader, PostgresNpgsqlResultBudget, CancellationToken, ValueTask> consume,
+-        CancellationToken cancellationToken, CommandBehavior behavior = CommandBehavior.SequentialAccess)
++        CancellationToken cancellationToken)
+     {
+         ArgumentNullException.ThrowIfNull(command);
+@@ -194,5 +182,5 @@
+
+         await using var reader = await command
+-            .ExecuteReaderAsync(behavior, cancellationToken)
++            .ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken)
+             .ConfigureAwait(false);
+         if (reader.FieldCount != sourceCommand.ResultTypes.Length)
+@@ -811,36 +799,4 @@
+         PostgresRelationQueryScalarType scalarType) => new(
+         $"pgoutput text is not canonical for PostgreSQL scalar '{scalarType}'.");
+-
+-    internal static bool CanReadBuffered(PostgresRelationQueryScalarType type) =>
+-        type is PostgresRelationQueryScalarType.Text or PostgresRelationQueryScalarType.Boolean
+-            or PostgresRelationQueryScalarType.Int32 or PostgresRelationQueryScalarType.Int64;
+-
+-    static readonly object TrueValue = true;
+-    static readonly object FalseValue = false;
+-
+-    // Only for a row already read asynchronously in full. Charge the same
+-    // physical scalar sizes as the incremental reader, including hidden flags.
+-    internal static object ReadBuffered(NpgsqlDataReader reader, int ordinal,
+-        PostgresRelationQueryScalarType type, PostgresNpgsqlResultBudget budget)
+-    {
+-        switch (type)
+-        {
+-            case PostgresRelationQueryScalarType.Text:
+-                var text = reader.GetString(ordinal);
+-                budget.Consume(SqlUtf8.GetByteCount(text, nameof(text)));
+-                return text;
+-            case PostgresRelationQueryScalarType.Boolean:
+-                budget.Consume(sizeof(bool));
+-                return reader.GetBoolean(ordinal) ? TrueValue : FalseValue;
+-            case PostgresRelationQueryScalarType.Int32:
+-                budget.Consume(sizeof(int));
+-                return reader.GetInt32(ordinal);
+-            case PostgresRelationQueryScalarType.Int64:
+-                budget.Consume(sizeof(long));
+-                return reader.GetInt64(ordinal);
+-            default:
+-                throw new ArgumentOutOfRangeException(nameof(type));
+-        }
+-    }
+
+     internal static async ValueTask<object> ReadAsync(

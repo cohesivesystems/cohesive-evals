@@ -1,0 +1,55 @@
+using System.Diagnostics;
+
+// Disposable serial hosts only. Read/reset between batches, never during a request.
+public sealed class StageProbe
+{
+    internal static readonly StageProbe Bind = new(), Decode = new(), Order = new(), Json = new();
+    [ThreadStatic] static Stamp binding;
+    long ticks, allocated;
+    int calls, moved;
+
+    internal readonly record struct Stamp(int Thread, long Bytes, long Ticks);
+    internal static Stamp Start() => new(Environment.CurrentManagedThreadId,
+        GC.GetAllocatedBytesForCurrentThread(), Stopwatch.GetTimestamp());
+
+    internal static void BeginBind() => binding = Start();
+    internal static void EndBind()
+    {
+        if (binding.Thread != 0) Bind.Record(binding);
+        binding = default;
+    }
+
+    internal readonly struct Scope(StageProbe stage, Stamp start) : IDisposable
+    {
+        public void Dispose() => stage.Record(start);
+    }
+
+    internal Scope Measure() => new(this, Start());
+
+    internal void Record(Stamp start)
+    {
+        long end = Stopwatch.GetTimestamp();
+        if (start.Thread != Environment.CurrentManagedThreadId)
+        {
+            moved++;
+            return;
+        }
+        allocated += GC.GetAllocatedBytesForCurrentThread() - start.Bytes;
+        ticks += end - start.Ticks;
+        calls++;
+    }
+
+    object Read()
+    {
+        var snapshot = new { calls, moved, allocated, ticks };
+        calls = moved = 0;
+        allocated = ticks = 0;
+        return snapshot;
+    }
+
+    public static object Take() => new
+    {
+        frequency = Stopwatch.Frequency,
+        bind = Bind.Read(), decode = Decode.Read(), order = Order.Read(), json = Json.Read()
+    };
+}

@@ -1,0 +1,672 @@
+{
+  "host": {
+    "binaries": {
+      "Cohesive.Adapters.AspNet.dll": "3ddbf25b060dae6e6caf99839b9902d8ff52b61f873e0478f601d7c163c1eb91",
+      "Cohesive.Adapters.Postgres.Infra.dll": "42fd59bd3a22cd459579312111ae3bf782c3c9b866e3beb90f51759107b1d54f",
+      "Cohesive.Adapters.Postgres.Services.dll": "5f29086d87fb3933e88799ea6b6ed305342a618fad90dc9a2fc236811d52bfa6",
+      "Cohesive.Adapters.Postgres.dll": "0c7adcbe186475a8973f39d473673a690a02ff425083d942262c71e7c876f414",
+      "Cohesive.Adapters.Sql.dll": "ff28db67986929c1c82411ce3d8d77013bdd609237ca4847752441057a0e3f95",
+      "Cohesive.Api.Execution.dll": "5aeb781417712b952e7ef958f15f46d25fcde9c8ff518f1a7fc7662afee0256e",
+      "Cohesive.Api.dll": "b3317ce1363779c1b980b4a54177b365622e7d834d5a77db0b782c26fcc76a0a",
+      "Cohesive.Application.dll": "548d22025d6caff699827e2a5df9adbafc9164881e354fa10681c2e7b56c8021",
+      "Cohesive.Cli.dll": "40a95f800f86548539bd3abca486f5b2452166e1188f100d77460cb3073355ce",
+      "Cohesive.Configuration.dll": "e45a5b45c3a935ce90353d2c21a9a21bf0be90bad7270defbd47a435b1572eea",
+      "Cohesive.Host.dll": "55fc64889c94f9fce1c9cbb92ef6e27c9edf9e392b81e67fb744cedbc1538cef",
+      "Cohesive.Identity.dll": "c44bbdf35b4edf98b7bc75c60541925fc37e12e8669ad314cab1f6d7822c3dc9",
+      "Cohesive.Infra.dll": "82209f49875716a048523a2cfa7f64be861f918184f7b5ea2ea1e90f40d732d5",
+      "Cohesive.Processes.Distribution.dll": "29306bb6ad86a736a76bc034163d082ebc03f70a583460c0d754fa1c26e4d287",
+      "Cohesive.Processes.dll": "b05ebd5e57a005817b7948911507ce410e1dd400665c769e6015224b19fe99ba",
+      "Cohesive.Relations.Infra.dll": "0803c683acc73069896a916cefb4cf3870dd90d9da083ab2e36249cd6ceb8980",
+      "Cohesive.Relations.dll": "f18ffec63e61d9801dd99833c13e06a8f83112928e38414fbae4b47e8f8ad890",
+      "Cohesive.Storage.dll": "ace194b3a947ff5c97eaf21a6877e456631f7dc5eda8f254182492de27295995",
+      "Cohesive.Transitions.dll": "8f96ced00e7540bd908f616ad2e1c9dc9179b7a5685c44534c6af6cb7025558c",
+      "Cohesive.dll": "f8f1e8c652149fcf9f9c7ef54888a75372f34e46b5aee1b35e20c2e5852db629",
+      "Fulfillment.Application.dll": "249d0178395e22961207d24c97472492e47619e548cb0f7ff56f10b32a152e37",
+      "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+      "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+      "Npgsql.dll": "e2bcafe1660fe4543fe9dfcabed972ec8d32259e5ea8009462ce1de23c7034c2",
+      "System.CommandLine.dll": "0b7790b44a438c6c2f4714ec9d408e02c5ed98145d7c89ecd9a9d11acf0932cb"
+    },
+    "seed": "26016657af4538cbddfb83feec49d4dac21fd3eefb718a17ad823a0dd9fb4c49",
+    "layout": {
+      "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+      "reservations": 35805,
+      "parents": 4102
+    },
+    "version": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+    "before": {
+      "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+      "sql": "SELECT \"cohesive_orders\".\"order_id\" AS \"c0\", \"cohesive_orders\".\"status\" AS \"c1\", \"cohesive_reservations\".\"reservation_id\" AS \"c2\", \"cohesive_inventory\".\"sku\" AS \"c3\", \"cohesive_reservations\".\"quantity\" AS \"c4\", \"cohesive_inventory\".\"available\" AS \"c5\" FROM \"public\".\"cohesive_orders\" AS \"cohesive_orders\" LEFT JOIN \"public\".\"cohesive_reservations\" AS \"cohesive_reservations\" ON ((\"cohesive_orders\".\"order_id\" COLLATE \"C\") = (\"cohesive_reservations\".\"order_id\" COLLATE \"C\")) LEFT JOIN \"public\".\"cohesive_inventory\" AS \"cohesive_inventory\" ON ((\"cohesive_reservations\".\"sku\" COLLATE \"C\") = (\"cohesive_inventory\".\"sku\" COLLATE \"C\")) WHERE ((\"cohesive_orders\".\"order_id\" = $1) AND (\"cohesive_orders\".\"partition_key\" = $2)) LIMIT 2147483647",
+      "types": "text,text",
+      "generic": 2994,
+      "custom": 5,
+      "sources": [
+        "public.cohesive_inventory",
+        "public.cohesive_orders",
+        "public.cohesive_reservations"
+      ],
+      "mapped": [
+        "public.cohesive_inventory",
+        "public.cohesive_orders",
+        "public.cohesive_reservations"
+      ],
+      "statementSha256": "399ceb938ee9b92541791c4a086e6b08f878e7fcd25b072e7360c4d023d873af"
+    },
+    "after": {
+      "server": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+      "sql": "SELECT \"cohesive_orders\".\"order_id\" AS \"c0\", \"cohesive_orders\".\"status\" AS \"c1\", \"cohesive_reservations\".\"reservation_id\" AS \"c2\", \"cohesive_inventory\".\"sku\" AS \"c3\", \"cohesive_reservations\".\"quantity\" AS \"c4\", \"cohesive_inventory\".\"available\" AS \"c5\" FROM \"public\".\"cohesive_orders\" AS \"cohesive_orders\" LEFT JOIN \"public\".\"cohesive_reservations\" AS \"cohesive_reservations\" ON ((\"cohesive_orders\".\"order_id\" COLLATE \"C\") = (\"cohesive_reservations\".\"order_id\" COLLATE \"C\")) LEFT JOIN \"public\".\"cohesive_inventory\" AS \"cohesive_inventory\" ON ((\"cohesive_reservations\".\"sku\" COLLATE \"C\") = (\"cohesive_inventory\".\"sku\" COLLATE \"C\")) WHERE ((\"cohesive_orders\".\"order_id\" = $1) AND (\"cohesive_orders\".\"partition_key\" = $2)) LIMIT 2147483647",
+      "types": "text,text",
+      "generic": 26994,
+      "custom": 5,
+      "sources": [
+        "public.cohesive_inventory",
+        "public.cohesive_orders",
+        "public.cohesive_reservations"
+      ],
+      "mapped": [
+        "public.cohesive_inventory",
+        "public.cohesive_orders",
+        "public.cohesive_reservations"
+      ],
+      "statementSha256": "399ceb938ee9b92541791c4a086e6b08f878e7fcd25b072e7360c4d023d873af"
+    }
+  },
+  "allocated": 197754464,
+  "calls": 24000,
+  "sites": [
+    {
+      "type": "System.Byte[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+Items`2[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon],System.Nullable`1[Cohesive.Adapters.Postgres.PostgresWebJson]].TryFinish(value class System.Threading.CancellationToken,!2&)",
+      "samples": 142,
+      "weight": 15137432
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.NpgsqlDataReader.GetFieldValueCore(int32)",
+      "samples": 136,
+      "weight": 14493240
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters(class Npgsql.NpgsqlCommand,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresNpgsqlParameter>,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType>,bool)",
+      "samples": 79,
+      "weight": 8421408
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__52]",
+      "site": "Npgsql.NpgsqlDataReader+<NextResult>d__52.MoveNext()",
+      "samples": 63,
+      "weight": 6718040
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext()",
+      "samples": 57,
+      "weight": 6076200
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlDataSourceCommand+<ExecuteReader>d__2]",
+      "site": "Npgsql.NpgsqlDataSourceCommand+<ExecuteReader>d__2.MoveNext()",
+      "samples": 49,
+      "weight": 5222608
+    },
+    {
+      "type": "System.Diagnostics.Activity",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 45,
+      "weight": 4797000
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Nullable`1[Cohesive.Adapters.Postgres.PostgresWebJson],Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.String,Fulfillment.Application.OrderDetails]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.__Canon,System.__Canon].MoveNext()",
+      "samples": 44,
+      "weight": 4691696
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2.MoveNext()",
+      "samples": 41,
+      "weight": 4369576
+    },
+    {
+      "type": "Npgsql.NpgsqlConnection",
+      "site": "Npgsql.NpgsqlConnection.FromDataSource(class Npgsql.NpgsqlDataSource)",
+      "samples": 39,
+      "weight": 4157400
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 38,
+      "weight": 4050800
+    },
+    {
+      "type": "Cohesive.Prelude.OperationContext",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 38,
+      "weight": 4050800
+    },
+    {
+      "type": "Npgsql.NpgsqlDataSourceCommand",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 38,
+      "weight": 4048016
+    },
+    {
+      "type": "System.String",
+      "site": "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog.ReadBuffered(class Npgsql.NpgsqlDataReader,int32,value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType,class Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget)",
+      "samples": 36,
+      "weight": 3837600
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Microsoft.AspNetCore.Authorization.AuthorizationMiddleware+<Invoke>d__11]",
+      "site": "Microsoft.AspNetCore.Authorization.AuthorizationMiddleware+<Invoke>d__11.MoveNext()",
+      "samples": 35,
+      "weight": 3731000
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.DefaultHttpContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 31,
+      "weight": 3304600
+    },
+    {
+      "type": "System.Security.Claims.ClaimsIdentity",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 31,
+      "weight": 3303576
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Microsoft.AspNetCore.Http.RequestDelegateFactory+<ExecuteTaskResult>d__144`1[Microsoft.AspNetCore.Http.IResult]]",
+      "site": "Microsoft.AspNetCore.Http.RequestDelegateFactory+<ExecuteTaskResult>d__144`1[System.__Canon].MoveNext()",
+      "samples": 31,
+      "weight": 3302552
+    },
+    {
+      "type": "StateMachineBox`1[Npgsql.IBackendMessage,Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234]",
+      "site": "Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234.MoveNext()",
+      "samples": 27,
+      "weight": 2878200
+    },
+    {
+      "type": "System.Collections.Generic.Dictionary`2[System.Object,System.Object]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2.MoveNext()",
+      "samples": 26,
+      "weight": 2771600
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Microsoft.AspNetCore.Http.IResult,Fulfillment.Application.FulfillmentBackend+<DetailsReply>d__17]",
+      "site": "Fulfillment.Application.FulfillmentBackend+<DetailsReply>d__17.MoveNext()",
+      "samples": 25,
+      "weight": 2661368
+    },
+    {
+      "type": "Items`2[Fulfillment.Application.OrderDetails,System.ValueTuple`4[System.Int32,System.String,System.Int32,System.String],System.Nullable`1[Cohesive.Adapters.Postgres.PostgresWebJson]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.__Canon,System.__Canon].MoveNext()",
+      "samples": 24,
+      "weight": 2558400
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult",
+      "site": "Fulfillment.Application.FulfillmentBackend+<DetailsReply>d__17.MoveNext()",
+      "samples": 24,
+      "weight": 2558400
+    },
+    {
+      "type": "System.Action`1[System.Object[]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.__Canon,System.__Canon].MoveNext()",
+      "samples": 22,
+      "weight": 2344176
+    },
+    {
+      "type": "Scope",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 22,
+      "weight": 2343152
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 21,
+      "weight": 2236840
+    },
+    {
+      "type": "System.Object[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+Items`2[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon],System.Nullable`1[Cohesive.Adapters.Postgres.PostgresWebJson]].Add(class System.Object[])",
+      "samples": 20,
+      "weight": 2134408
+    },
+    {
+      "type": "ThreeElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 20,
+      "weight": 2132000
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.DefaultHttpRequest",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 20,
+      "weight": 2132000
+    },
+    {
+      "type": "<>c__DisplayClass7_0",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 20,
+      "weight": 2128560
+    },
+    {
+      "type": "System.Collections.Generic.Dictionary`2[Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceCacheKey,System.Object]",
+      "site": "Microsoft.AspNetCore.Builder.UseMiddlewareExtensions+ReflectionMiddlewareBinder+<>c__DisplayClass6_0.<CreateMiddleware>b__0(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 19,
+      "weight": 2025400
+    },
+    {
+      "type": "System.Collections.Immutable.SortedInt32KeyNode`1[System.Collections.Immutable.ImmutableDictionary`2+HashBucket[System.String,System.Object]]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 18,
+      "weight": 1918800
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.Features.RequestServicesFeature",
+      "site": "Microsoft.AspNetCore.Http.DefaultHttpContext+<>c.<.cctor>b__75_1(class Microsoft.AspNetCore.Http.DefaultHttpContext)",
+      "samples": 18,
+      "weight": 1917776
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand",
+      "site": "Npgsql.NpgsqlCommand.TruncateStatementsToOne()",
+      "samples": 17,
+      "weight": 1812200
+    },
+    {
+      "type": "System.Func`3[Npgsql.NpgsqlDataReader,Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget,System.Boolean]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.__Canon,System.__Canon].MoveNext()",
+      "samples": 17,
+      "weight": 1812200
+    },
+    {
+      "type": "System.Object[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 17,
+      "weight": 1812200
+    },
+    {
+      "type": "TwoElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 16,
+      "weight": 1705600
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlCommand",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.__Canon,System.__Canon].MoveNext()",
+      "samples": 16,
+      "weight": 1705600
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.DefaultHttpResponse",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 15,
+      "weight": 1599000
+    },
+    {
+      "type": "TwoElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StopActivity(class Microsoft.AspNetCore.Http.HttpContext,class System.Diagnostics.Activity,bool)",
+      "samples": 14,
+      "weight": 1492400
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.BackendMessages.RowDescriptionMessage.Load(class Npgsql.Internal.NpgsqlReadBuffer,class Npgsql.Internal.PgSerializerOptions)",
+      "samples": 14,
+      "weight": 1492400
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters(class Npgsql.NpgsqlCommand,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresNpgsqlParameter>,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType>,bool)",
+      "samples": 14,
+      "weight": 1491376
+    },
+    {
+      "type": "System.Func`4[Npgsql.NpgsqlDataReader,Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 13,
+      "weight": 1385800
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlParameter[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadJsonAsync>d__36`2[System.__Canon,System.__Canon].MoveNext()",
+      "samples": 13,
+      "weight": 1385800
+    },
+    {
+      "type": "Entry[System.Object,System.Object][]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2.MoveNext()",
+      "samples": 13,
+      "weight": 1385800
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 12,
+      "weight": 1282568
+    },
+    {
+      "type": "Npgsql.NpgsqlParameterCollection",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters(class Npgsql.NpgsqlCommand,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresNpgsqlParameter>,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType>,bool)",
+      "samples": 12,
+      "weight": 1279984
+    },
+    {
+      "type": "Microsoft.AspNetCore.Routing.RouteValueDictionary",
+      "site": "Microsoft.AspNetCore.Routing.RouteValueDictionary.FromArray(value class System.Collections.Generic.KeyValuePair`2<class System.String,class System.Object>[])",
+      "samples": 12,
+      "weight": 1279200
+    },
+    {
+      "type": "FourElementAsyncLocalValueMap",
+      "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push(class Cohesive.Prelude.OperationContext)",
+      "samples": 12,
+      "weight": 1279200
+    },
+    {
+      "type": "System.Security.Claims.ClaimsIdentity[]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 12,
+      "weight": 1279200
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push(class Cohesive.Prelude.OperationContext)",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "System.Int32[]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+RequestOperationContextMiddleware+<InvokeAsync>d__2.MoveNext()",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "StateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "Enumerator[System.Text.Json.Serialization.Metadata.JsonPropertyInfo]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+<>c__DisplayClass31_0`1[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon]].<CreateJsonPlan>g__Write|4(class System.Text.Json.Utf8JsonWriter,value class System.Collections.Immutable.ImmutableArray`1<class System.Object>,class System.Collections.Generic.List`1<!1>,value class System.ReadOnlySpan`1<unsigned int64>)",
+      "samples": 11,
+      "weight": 1172600
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.DisposeContext(class Context,class System.Exception)",
+      "samples": 11,
+      "weight": 1171576
+    },
+    {
+      "type": "System.Comparison`1[System.ValueTuple`4[System.Int32,System.String,System.Int32,System.String]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+Items`2[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon],System.Nullable`1[Cohesive.Adapters.Postgres.PostgresWebJson]].TryFinish(value class System.Threading.CancellationToken,!2&)",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "StateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__9]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__9.MoveNext()",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "HostingLogScope",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "Npgsql.Util.ManualResetValueTaskSource`1[Npgsql.Internal.NpgsqlConnector]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "OperationContextScope",
+      "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push(class Cohesive.Prelude.OperationContext)",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "System.Collections.Generic.List`1[System.Security.Claims.Claim]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "Cohesive.Adapters.AspNet.IHttpOperationContextEnricher[]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "StateMachineBox`1[System.Threading.Tasks.VoidTaskResult,Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d]",
+      "site": "Npgsql.Internal.NpgsqlReadBuffer+<<Ensure>g__EnsureLong|54_0>d.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.Features.Authentication.HttpAuthenticationFeature",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "System.Boolean",
+      "site": "Cohesive.Adapters.Postgres.PostgresSingletonProjection.RestorePresence(class System.Object[])",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__9.MoveNext()",
+      "samples": 9,
+      "weight": 959400
+    },
+    {
+      "type": "Fulfillment.Application.OrderStatus",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+<>c__DisplayClass31_0`1[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon]].<CreateJsonPlan>g__Write|4(class System.Text.Json.Utf8JsonWriter,value class System.Collections.Immutable.ImmutableArray`1<class System.Object>,class System.Collections.Generic.List`1<!1>,value class System.ReadOnlySpan`1<unsigned int64>)",
+      "samples": 9,
+      "weight": 958376
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.ItemsDictionary",
+      "site": "Microsoft.AspNetCore.Http.DefaultHttpContext+<>c.<.cctor>b__75_0(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 8,
+      "weight": 852800
+    },
+    {
+      "type": "System.Collections.Generic.List`1[System.Security.Claims.ClaimsIdentity]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 8,
+      "weight": 852800
+    },
+    {
+      "type": "Fulfillment.Application.OrderDetails",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+<>c__DisplayClass31_0`1[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon]].<CreateJsonPlan>g__Write|4(class System.Text.Json.Utf8JsonWriter,value class System.Collections.Immutable.ImmutableArray`1<class System.Object>,class System.Collections.Generic.List`1<!1>,value class System.ReadOnlySpan`1<unsigned int64>)",
+      "samples": 7,
+      "weight": 749912
+    },
+    {
+      "type": "System.Collections.Immutable.ImmutableDictionary`2[System.String,System.Object]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.Headers.RequestHeaders",
+      "site": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult.ExecuteAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "ThreeElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "System.Int32",
+      "site": "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog.ReadBuffered(class Npgsql.NpgsqlDataReader,int32,value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType,class Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "System.Collections.Generic.KeyValuePair`2[System.String,System.Object][]",
+      "site": "Microsoft.AspNetCore.Routing.Matching.DfaMatcher.MatchAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Fulfillment.Application.ReservationSummary]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNestedProjection`1+<>c__DisplayClass31_0`1[System.__Canon,System.ValueTuple`4[System.Int32,System.__Canon,System.Int32,System.__Canon]].<CreateJsonPlan>g__Write|4(class System.Text.Json.Utf8JsonWriter,value class System.Collections.Immutable.ImmutableArray`1<class System.Object>,class System.Collections.Generic.List`1<!1>,value class System.ReadOnlySpan`1<unsigned int64>)",
+      "samples": 7,
+      "weight": 746200
+    },
+    {
+      "type": "System.String",
+      "site": "Microsoft.AspNetCore.Routing.Matching.DfaMatcher.MatchAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceProviderEngineScope",
+      "site": "Microsoft.AspNetCore.Builder.UseMiddlewareExtensions+ReflectionMiddlewareBinder+<>c__DisplayClass6_0.<CreateMiddleware>b__0(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "System.IDisposable[]",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.CreateContext(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 6,
+      "weight": 639296
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StartActivity(class Microsoft.AspNetCore.Http.HttpContext,bool,bool&)",
+      "samples": 6,
+      "weight": 638576
+    },
+    {
+      "type": "System.SZGenericArrayEnumerator`1[Cohesive.Adapters.AspNet.IHttpOperationContextEnricher]",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 6,
+      "weight": 638576
+    },
+    {
+      "type": "PreconditionState[]",
+      "site": "Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult.ExecuteAsync(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "TwoElementAsyncLocalValueMap",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplication.DisposeContext(class Context,class System.Exception)",
+      "samples": 5,
+      "weight": 533000
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters(class Npgsql.NpgsqlCommand,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresNpgsqlParameter>,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType>,bool)",
+      "samples": 5,
+      "weight": 532496
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.Features.ItemsFeature",
+      "site": "Microsoft.AspNetCore.Http.DefaultHttpContext+<>c.<.cctor>b__75_0(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 4,
+      "weight": 426400
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 4,
+      "weight": 426400
+    },
+    {
+      "type": "System.Threading.ExecutionContext",
+      "site": "Microsoft.AspNetCore.Hosting.HostingApplicationDiagnostics.StopActivity(class Microsoft.AspNetCore.Http.HttpContext,class System.Diagnostics.Activity,bool)",
+      "samples": 4,
+      "weight": 426400
+    },
+    {
+      "type": "HttpContextHolder",
+      "site": "Microsoft.AspNetCore.Http.HttpContextAccessor.set_HttpContext(class Microsoft.AspNetCore.Http.HttpContext)",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.Diagnostics.Activity",
+      "site": "Microsoft.AspNetCore.Shared.ActivityCreator.CreateFromRemote(class System.Diagnostics.ActivitySource,class System.Diagnostics.DistributedContextPropagator,class System.Object,class PropagatorGetterCallback,class System.String,value class System.Diagnostics.ActivityKind,class System.Collections.Generic.IEnumerable`1<value class System.Collections.Generic.KeyValuePair`2<class System.String,class System.Object>>,class System.Collections.Generic.IEnumerable`1<value class System.Diagnostics.ActivityLink>,bool)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Npgsql.NpgsqlCommand.get_Parameters()",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.Collections.Immutable.SortedInt32KeyNode`1[System.Collections.Immutable.ImmutableDictionary`2+HashBucket[System.String,System.Object]]",
+      "site": "Cohesive.Prelude.OperationContext.WithItem(class System.String,class System.Object)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ProjectAsync>d__7.MoveNext()",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "AsyncStateHolder",
+      "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push(class Cohesive.Prelude.OperationContext)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "Cohesive.Prelude.OperationContext",
+      "site": "Cohesive.Prelude.OperationContext.Create(class System.TimeProvider,class System.Security.Claims.ClaimsPrincipal,value class System.Nullable`1<value class System.Diagnostics.ActivityContext>,class System.Collections.Immutable.ImmutableDictionary`2<class System.String,class System.Object>,value class System.Threading.CancellationToken)",
+      "samples": 1,
+      "weight": 106832
+    },
+    {
+      "type": "Microsoft.AspNetCore.Http.DefaultHttpContext",
+      "site": "Microsoft.AspNetCore.Http.DefaultHttpContextFactory.Create(class Microsoft.AspNetCore.Http.Features.IFeatureCollection)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Collections.Generic.Dictionary`2[Microsoft.Extensions.DependencyInjection.ServiceLookup.ServiceCacheKey,System.Object]",
+      "site": "Microsoft.AspNetCore.Http.Features.RequestServicesFeature.get_RequestServices()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Security.Claims.ClaimsPrincipal",
+      "site": "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions+<CreateOperationContextAsync>d__6.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Object[]",
+      "site": "System.Runtime.CompilerServices.StaticsHelpers.GetGCThreadStaticsByIndexSlow(int32)",
+      "samples": 1,
+      "weight": 106600
+    }
+  ]
+}

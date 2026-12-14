@@ -1,0 +1,74 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -45,10 +45,18 @@
+ foreach (var (label, concurrency) in config.Schedule)
+ {
+     var client = clients[label];
++    await Task.WhenAll(clients.Values.Select(peer => Pulse(peer, 1)));
+     var start = await Counters(client);
+-    var (elapsed, ticks) = await Read(client, concurrency, config.Count);
++    var (elapsed, ticks, stages, origin) = await Read(client, concurrency, config.Count);
+     var end = await Counters(client);
+-    observations.Add(new { label, concurrency, start, end, elapsed, ticks });
++    var signals = new Dictionary<string, long[][]>();
++    foreach (var (key, peer) in clients)
++    {
++        var intervals = await Pulse(peer, 0);
++        signals.Add(key, intervals.Where(v => v[1] >= origin && v[0] <= origin + elapsed)
++            .Select(v => new[] { v[0] - origin, v[1] - origin, v[2] }).ToArray());
++    }
++    observations.Add(new { label, concurrency, start, end, elapsed, ticks, stages, signals });
+ }
+ foreach (var (label, client) in clients)
+ {
+@@ -65,30 +73,47 @@
+     frequency = Stopwatch.Frequency, warmups, before, after, observations, sessionCalls
+ }, JsonSerializerOptions.Web));
+
+-async Task<(long, long[])> Read(HttpClient client, int concurrency, int count)
++async Task<(long, long[], long[][], long)> Read(HttpClient client, int concurrency, int count)
+ {
+     if (count % concurrency != 0) throw new InvalidDataException("Uneven batch.");
++    var stages = new long[count][];
+     var times = new long[count];
+     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++    long start = 0;
+     var workers = Enumerable.Range(0, concurrency).Select(Loop).ToArray();
+-    long start = Stopwatch.GetTimestamp();
++    start = Stopwatch.GetTimestamp();
+     gate.SetResult();
+     await Task.WhenAll(workers);
+-    return (Stopwatch.GetTimestamp() - start, times);
++    return (Stopwatch.GetTimestamp() - start, times, stages, start);
+
+     async Task Loop(int worker)
+     {
+         await gate.Task;
+         for (int i = worker; i < count; i += concurrency)
+         {
++            var pauses = GC.GetTotalPauseDuration().Ticks;
+             var begin = Stopwatch.GetTimestamp();
+             using var response = await client.GetAsync("/orders/small/details");
+             var bytes = await response.Content.ReadAsByteArrayAsync();
+             times[i] = Stopwatch.GetTimestamp() - begin;
++            var clientPause = GC.GetTotalPauseDuration().Ticks - pauses;
++            var fields = response.Headers.GetValues("X-Stages").Single().Split(':').Select(long.Parse).ToArray();
++            // All processes share one host monotonic clock. Store intervals
++            // instead of absolute timestamps and check nesting on replay.
++            for (int j = 5; j > 0; j--) fields[j] -= fields[j - 1];
++            fields[0] -= begin;
++            stages[i] = [.. fields, clientPause, begin - start];
+             if ((int)response.StatusCode != 200 || !bytes.AsSpan().SequenceEqual(config.Body))
+                 throw new InvalidDataException("Wrong Order Details response.");
+         }
+     }
++}
++
++static async Task<long[][]> Pulse(HttpClient client, int state)
++{
++    using var response = await client.PostAsync($"/__probe/pulse/{state}", null);
++    response.EnsureSuccessStatusCode();
++    return await response.Content.ReadFromJsonAsync<long[][]>() ?? throw new InvalidDataException();
+ }
+
+ async Task<int> Sessions(HttpClient client, string label, string action, int expected)

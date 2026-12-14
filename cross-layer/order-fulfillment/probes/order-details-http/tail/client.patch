@@ -1,0 +1,36 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -36,5 +36,5 @@
+     var start = await Counters(client);
+-    var (elapsed, ticks) = await Read(client, concurrency, config.Count);
++    var (elapsed, ticks, stages) = await Read(client, concurrency, config.Count);
+     var end = await Counters(client);
+-    observations.Add(new { label, concurrency, start, end, elapsed, ticks });
++    observations.Add(new { label, concurrency, start, end, elapsed, ticks, stages });
+ }
+@@ -50,5 +50,6 @@
+
+-async Task<(long, long[])> Read(HttpClient client, int concurrency, int count)
++async Task<(long, long[], long[][])> Read(HttpClient client, int concurrency, int count)
+ {
+     if (count % concurrency != 0) throw new InvalidDataException("Uneven batch.");
++    var stages = new long[count][];
+     var times = new long[count];
+@@ -59,3 +60,3 @@
+     await Task.WhenAll(workers);
+-    return (Stopwatch.GetTimestamp() - start, times);
++    return (Stopwatch.GetTimestamp() - start, times, stages);
+
+@@ -66,2 +67,3 @@
+         {
++            var pauses = GC.GetTotalPauseDuration().Ticks;
+             var begin = Stopwatch.GetTimestamp();
+@@ -70,2 +72,8 @@
+             times[i] = Stopwatch.GetTimestamp() - begin;
++            var fields = response.Headers.GetValues("X-Stages").Single().Split(':').Select(long.Parse).ToArray();
++            // All processes share one host monotonic clock. Store intervals
++            // instead of absolute timestamps and check nesting on replay.
++            for (int j = 5; j > 0; j--) fields[j] -= fields[j - 1];
++            fields[0] -= begin;
++            stages[i] = [.. fields, GC.GetTotalPauseDuration().Ticks - pauses];
+             if ((int)response.StatusCode != 200 || !bytes.AsSpan().SequenceEqual(config.Body))

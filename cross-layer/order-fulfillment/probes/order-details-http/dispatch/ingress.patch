@@ -1,0 +1,11 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -5,3 +5,4 @@
+ var builder = WebApplication.CreateBuilder(args);
++builder.WebHost.ConfigureKestrel(server => server.ConfigureEndpointDefaults(Ingress.Configure));
+ if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "threadpool")
+     builder.WebHost.UseSockets(options => options.IOQueueCount = 0);
+@@ -37,2 +38,3 @@
+ }
++app.Use(Ingress.Observe);
+ HostSetup.Configure(app);

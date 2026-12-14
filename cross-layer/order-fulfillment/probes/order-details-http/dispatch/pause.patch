@@ -1,0 +1,24 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -49,11 +49,19 @@
+ // Loopback diagnostic in disposable builds only. Never called inside timed requests.
++// The client takes exactly two sequential snapshots bracketing each batch.
++var suppress = Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "nogc";
++bool inBatch = false;
+ app.MapGet("/__probe/counters", () =>
+ {
++    if (suppress && !inBatch && !GC.TryStartNoGCRegion(512L << 20))
++        throw new InvalidOperationException("Could not reserve the diagnostic allocation budget.");
+     ReaderProbeEvents.Log.Boundary();
+     using var process = System.Diagnostics.Process.GetCurrentProcess();
+-    return new {
++    var snapshot = new {
+         pid = Environment.ProcessId, ticks = process.TotalProcessorTime.Ticks,
+         collections = new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) },
+         allocated = GC.GetTotalAllocatedBytes(precise: true)
+     };
++    if (suppress && inBatch) GC.EndNoGCRegion();
++    inBatch = !inBatch;
++    return snapshot;
+ });
+ // The local fixture has one host-provided identity/scope. It exposes no seed,

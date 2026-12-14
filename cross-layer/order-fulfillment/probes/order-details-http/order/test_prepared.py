@@ -1,0 +1,1025 @@
+"""Replay native evidence offline and optionally exercise a disposable Linux launch."""
+
+import os
+import runpy
+import unittest
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details import bursts, dispatch, load, profiles
+from cohesive_evals.order_details.build import Builder
+from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
+from cohesive_evals.order_details.fixture import BIN, Database, expanded_counts
+from cohesive_evals.order_details.placement import IMAGE, Linux, check_route, runner
+from cohesive_evals.order_details.prepared import (
+    SERVER_VERSION,
+    check_hosts,
+    checked_hosts,
+    partition_scans,
+    report,
+)
+from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
+from cohesive_evals.order_details.timing import decode
+from cohesive_evals.paired import TRIALS
+
+DISPATCH = {s.name: s for s in profiles.DISPATCH}
+HERE = Path(__file__).resolve().parent
+PROFILES = profiles.Profiles(Builder(HERE.parent, HERE.parents[2] / "conditions"))
+PARTITION = HERE.parent / "partition"
+FIXED = HERE.parent / "fixed-cost/native"
+BINDING = HERE.parent / "parameters"
+EXECUTION = HERE.parent / "npgsql"
+
+
+class PreparedChecks(unittest.TestCase):
+    """Use synthetic counters to test acceptance and rejection independently of timing."""
+
+    def setUp(self):
+        """Model one prepared lookup per timed request on a pinned fixture."""
+        self.study = REGISTRY["order"].study
+        self.calls = BATCH * sum(
+            label == "direct" for label, _ in schedule(PROVIDER, self.study.keys)
+        )
+        self.before = {
+            "server": f"PostgreSQL {SERVER_VERSION} on test",
+            "sql": (
+                'SELECT o.id FROM "public"."cohesive_orders" o '
+                "JOIN cohesive_reservations r ON r.order_id=o.id "
+                "JOIN cohesive_inventory i ON i.sku=r.sku "
+                "WHERE o.id=$1 AND o.partition_key=$2 AND $3 AND $4"
+            ),
+            "types": "text,text,boolean,boolean",
+            "custom": 5,
+            "generic": WARM - 5,
+        }
+        tables = [
+            "public.cohesive_inventory",
+            "public.cohesive_orders",
+            "public.cohesive_reservations",
+        ]
+        self.before.update(
+            sources=tables,
+            mapped=tables,
+            statementSha256=sha256(self.before["sql"].encode()).hexdigest(),
+        )
+        self.after = dict(self.before, generic=self.before["generic"] + self.calls)
+        self.data = {
+            "engine": "native",
+            "hosts": {
+                "direct": {
+                    "version": "sha256:" + "a" * 64,
+                    "before": self.before,
+                    "after": self.after,
+                }
+            },
+        }
+
+    def test_custom_and_generic_plans_both_count(self):
+        """A prepared statement may receive a mix of custom and generic plans."""
+        self.after["custom"] += 1
+        self.after["generic"] -= 1
+        host = checked_hosts(self.data, self.study)["direct"]
+        self.assertEqual(host["lookup"]["sql"], self.before["sql"])
+
+    def test_lookup_bindings(self):
+        """Stable counters cannot legitimize another table or a different binding layout."""
+        for field, changed in (
+            ("sources", ["other.cohesive_orders"]),
+            ("mapped", ["public.unrelated"]),
+            ("statementSha256", None),
+            ("types", "text,text"),
+            ("types", "uuid,text,boolean,boolean"),
+            ("types", None),
+            ("sql", "SELECT id FROM another_table WHERE id=$1"),
+        ):
+            with self.subTest(field=field, value=changed):
+                original = self.before[field]
+                for snapshot in (self.before, self.after):
+                    snapshot[field] = changed
+                with self.assertRaises(ValueError):
+                    checked_hosts(self.data, self.study)
+                for snapshot in (self.before, self.after):
+                    snapshot[field] = original
+
+    def test_reader_order_does_not_select_the_lookup_contract(self):
+        """Verify a CTE using recorded metadata with the candidate scheduled first."""
+        study = replace(self.study, labels=tuple(reversed(self.study.labels)))
+        sql = "WITH result AS (" + self.before["sql"] + ") SELECT * FROM result"
+        for snapshot in (self.before, self.after):
+            snapshot.update(sql=sql, statementSha256=sha256(sql.encode()).hexdigest())
+        self.assertEqual(
+            checked_hosts(self.data, study)["direct"]["lookup"]["sql"], sql
+        )
+        with self.assertRaisesRegex(ValueError, "Lookup labels"):
+            replace(study, lookups={"direct": study.lookups["direct"]})
+
+    def test_server_sources_without_sdk_mapping(self):
+        """The conventional reader uses only the physical plan and a single text binding."""
+        host = self.data["hosts"].pop("direct")
+        self.data["hosts"]["conventional"] = host
+        sql = "SELECT * FROM orders JOIN reservations USING(id) JOIN inventory USING(id) WHERE id=$1"
+        for snapshot in (self.before, self.after):
+            snapshot.update(
+                sql=sql,
+                statementSha256=sha256(sql.encode()).hexdigest(),
+                sources=["public.inventory", "public.orders", "public.reservations"],
+                mapped=None,
+                types="text",
+            )
+        self.assertIn("conventional", checked_hosts(self.data, self.study))
+        self.before["types"] = self.after["types"] = "text,text"
+        with self.assertRaisesRegex(ValueError, "parameter types"):
+            checked_hosts(self.data, self.study)
+
+    def test_archive_cannot_substitute_another_statement(self):
+        """A protocol capture has no server plan metadata and must match its reviewed SQL."""
+        data = {
+            "engine": "pglite",
+            "hosts": {"direct": {"initial": {"statements": ["SELECT 1"]}}},
+        }
+        with self.assertRaisesRegex(ValueError, "archived lookup"):
+            checked_hosts(data, REGISTRY["archive-hot"].study)
+
+    def test_counter_drift_and_query_changes_fail(self):
+        """Do not accept an unmatched count, changed query or changed parameter types."""
+        for field, replacement in (
+            ("generic", self.after["generic"] - 1),
+            ("custom", 6),
+            ("sql", "SELECT 1"),
+            ("types", "text"),
+        ):
+            with self.subTest(field=field):
+                self.data["hosts"]["direct"]["after"] = {
+                    **self.after,
+                    field: replacement,
+                }
+                with self.assertRaises(ValueError):
+                    checked_hosts(self.data, self.study)
+
+    def test_native_requires_session_evidence(self):
+        """A missing snapshot or embedded engine cannot establish native execution."""
+        self.before["server"] = self.after["server"] = "PostgreSQL 19.0 (PGlite 0.6.3)"
+        with self.assertRaisesRegex(ValueError, "native server"):
+            checked_hosts(self.data, self.study)
+        del self.data["hosts"]["direct"]["after"]
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            checked_hosts(self.data, self.study)
+
+
+class ArchivedComparison(unittest.TestCase):
+    """Check the saved native run against the independent PGlite protocol capture."""
+
+    def check_native_comparisons(self, root, treatment):
+        """Replay both SDK comparisons against the prior protocol, fixture and boundary evidence."""
+        protocol = read_json(HERE / "validation/first/prepared.json")["hosts"]
+        reference = read_json(HERE / "native/first/prepared.json")["hosts"]
+        boundaries = read_json(HERE / "native/boundaries/checked.json")["observations"]
+        for name in ("order", treatment):
+            out = root / name
+            with self.subTest(comparison=name):
+                self.assertEqual(read_json(out / "sdk.json")["experiment"], name)
+                self.assertEqual(report(out), read_json(out / "summary.json"))
+                self.assertEqual(
+                    read_json(out / "boundaries/checked.json")["observations"],
+                    boundaries,
+                )
+                for trial in TRIALS:
+                    data = read_json(out / trial / "prepared.json")
+                    self.assertEqual(data["engine"], "native")
+                    for label, host in data["hosts"].items():
+                        control = (
+                            "conventional" if label == "conventional" else "direct"
+                        )
+                        self.assertEqual(host["version"], reference[control]["version"])
+                        self.assertEqual(host["seed"], reference[control]["seed"])
+                        lookup = host["before"]
+                        if label in ("inline", "pooled", "session"):
+                            self.assertEqual(lookup["types"], "text,text")
+                            self.assertIn('"partition_key" = $2', lookup["sql"])
+                            self.assertIn('"order_id" = $1', lookup["sql"])
+                            self.assertEqual(lookup["sql"].count("LEFT JOIN"), 2)
+                            self.assertNotIn("$3", lookup["sql"])
+                            self.assertNotIn("FROM (", lookup["sql"])
+                            self.assertTrue(lookup["sql"].endswith("LIMIT 2147483647"))
+                            self.assertEqual(host["after"]["custom"], lookup["custom"])
+                            continue
+                        if (
+                            name in ("buffered", "binding", "execution")
+                            and label != "conventional"
+                        ):
+                            baseline = (
+                                HERE.parent
+                                / "column/equality"
+                                / trial
+                                / "prepared.json"
+                            )
+                            self.assertEqual(
+                                lookup["sql"],
+                                read_json(baseline)["hosts"]["column_equality"][
+                                    "before"
+                                ]["sql"],
+                            )
+                        elif label == "column_equality":
+                            self.assertIn(" = $1)", lookup["sql"])
+                            self.assertIn(" = $2)", lookup["sql"])
+                            self.assertNotIn("$2 COLLATE", lookup["sql"])
+                        else:
+                            self.assertEqual(
+                                [lookup["sql"]],
+                                protocol[control]["initial"]["statements"],
+                            )
+                        self.assertEqual(
+                            lookup["types"], protocol[control]["before"]["types"]
+                        )
+                        self.assertEqual(host["after"]["custom"], lookup["custom"])
+
+        # Pin observations only for this evidence. Fresh runs may choose other plans.
+        study = REGISTRY[treatment].study
+        _, control, candidate = study.labels
+        for trial in TRIALS:
+            plans = read_json(root / treatment / trial / "plans.json")
+            scans = partition_scans(plans, study.lookups)
+            if treatment in ("buffered", "binding", "execution", "session"):
+                self.assertEqual(
+                    scans[control]["Index Cond"], scans[candidate]["Index Cond"]
+                )
+                self.assertEqual(scans[control]["Index Name"], "cohesive_orders_pkey")
+            else:
+                self.assertEqual(scans[control]["Node Type"], "Seq Scan")
+            self.assertEqual(scans[candidate]["Index Name"], "cohesive_orders_pkey")
+            for column in ("partition_key", "order_id"):
+                self.assertIn(column, scans[candidate]["Index Cond"])
+
+    @unittest.skipUnless(
+        os.environ.get("ORDER_DETAILS_PREPARED"),
+        "Requires a --queued workspace and Docker",
+    )
+    def test_dispatch_launches_instrumented_copy(self):
+        """Run real services and verify observed DLLs, timing payloads and unchanged controls."""
+        prepared = Path(os.environ["ORDER_DETAILS_PREPARED"]).resolve()
+        study = DISPATCH["profile"]
+        study = replace(study, workload=replace(study.workload, count=512, rounds=3))
+        controls = {
+            label: prepared / "conditions" / label / BIN / profiles.APP
+            for label in ("conventional", "leased")
+        }
+        before = {label: sha(path) for label, path in controls.items()}
+        with TemporaryDirectory() as scratch:
+            work = Path(scratch)
+            PROFILES.compare(work, [study], prepared)
+            folder = work / study.name
+            built = {
+                label: sha(folder / "conditions" / label / BIN / profiles.APP)
+                for label in study.labels
+            }
+            for label, path in controls.items():
+                self.assertEqual(before[label], sha(path))
+                self.assertNotEqual(before[label], built[label])
+            self.assertEqual(built["leased"], built["threadpool"])
+            for trial in load.read_trials(folder / "results").values():
+                self.assertEqual(
+                    built,
+                    {
+                        name: host["binaries"][profiles.APP]
+                        for name, host in trial["hosts"].items()
+                    },
+                )
+                for batch in trial["observations"]:
+                    self.assertEqual(study.load.count, len(batch["stages"]))
+                    self.assertGreater(
+                        decode(dispatch.Stage, batch["stages"][0]).service, 0
+                    )
+                    self.assertIsInstance(batch["stages"][0], dict)
+
+    def test_concurrent_recipe(self):
+        """Keep candidate and load independent of label order and intervention."""
+        study = DISPATCH["profile"]
+        reordered = replace(
+            study, labels=("threadpool", "leased", "conventional"), intervention=None
+        )
+        self.assertEqual(study.candidate, reordered.candidate)
+        self.assertCountEqual(study.load.sessions, reordered.load.sessions)
+        changed = replace(study, labels=(*study.labels, "other"))
+        self.assertEqual(("leased", "threadpool", "other"), changed.load.sessions)
+        clean = replace(study, timing=profiles.Timing.NONE)
+        self.assertNotIn("dispatch/client.patch", PROFILES.sources(clean))
+        self.assertIn("dispatch/client.patch", PROFILES.sources(study))
+        self.assertEqual(study.comparison, reordered.comparison)
+        app = HERE.parent
+        inputs = read_json(app / "dispatch/profile/inputs.json")
+        inputs["services"] = {k: inputs["services"][k] for k in reordered.labels}
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            dump(folder / "inputs.json", inputs)
+            hosts = PROFILES.verified_hosts(app / "burst/serial", reordered, folder)
+            self.assertEqual(reordered.labels, tuple(hosts))
+            self.assertEqual(hosts["leased"], hosts["threadpool"])
+        with self.assertRaisesRegex(ValueError, "candidate"):
+            replace(study, candidate="unknown")
+        with self.assertRaisesRegex(ValueError, "sessions"):
+            replace(study, workload=replace(study.workload, sessions=("missing",)))
+
+    def test_dispatch_source_pins(self):
+        """Reject a modern client substituted into a frozen capture and vice versa."""
+        source = HERE.parent
+        inputs = read_json(source / "dispatch/profile/inputs.json")
+        study = DISPATCH["profile"]
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            app = folder / "relocated"
+            relocated = profiles.Profiles(Builder(app, folder / "conditions"))
+            for name in (*inputs["sources"], "dispatch/source-pins.json"):
+                path = app / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((source / name).read_bytes())
+
+            def verify():
+                """Replay the temporary manifest using the published serial control."""
+                dump(folder / "inputs.json", inputs)
+                relocated.verified_hosts(source / "burst/serial", study, folder)
+
+            verify()
+            queue = app / "dispatch/queue.patch"
+            queue.write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "dispatch inputs"):
+                verify()
+            queue.write_bytes((source / "dispatch/queue.patch").read_bytes())
+            inputs["version"] = 2
+            with self.assertRaisesRegex(ValueError, "dispatch inputs"):
+                verify()
+            inputs["sources"] = relocated.sources(study)
+            verify()
+            del inputs["version"]
+            with self.assertRaisesRegex(ValueError, "dispatch inputs"):
+                verify()
+
+    def test_dispatch_schema(self):
+        """Named rows survive key reordering and reject missing or misspelled fields."""
+        old = [0, 10, 45, 5, 20, 50, 2, 4, 15000, 3, 6]
+        row = {
+            "write": 6,
+            "start": 0,
+            "serverGc": 15000,
+            "age": 2,
+            "pending": 4,
+            "service": 50,
+            "client": 10,
+            "writeToPipe": 45,
+            "tcpInfo": 5,
+            "dispatch": 20,
+            "clientGc": 3,
+        }
+        self.assertEqual(decode(dispatch.Stage, old), decode(dispatch.Stage, row))
+        self.assertEqual(80, decode(dispatch.Stage, row).entry)
+        batch = {"label": "leased", "stages": [row]}
+        dispatch.check_batch(batch, DISPATCH["profile"], version=2)
+        with self.assertRaisesRegex(ValueError, "manifest version"):
+            dispatch.check_batch(batch, DISPATCH["profile"], version=1)
+        self.assertEqual(45, decode(dispatch.Stage, row).write_to_pipe)
+        for bad in (
+            {**row, "server_gc": 1},
+            {**row, "write": True},
+            {**row, "client": 1.5},
+        ):
+            with self.assertRaisesRegex(ValueError, "fields"):
+                decode(dispatch.Stage, bad)
+        row["unknown"] = row.pop("write")
+        with self.assertRaisesRegex(ValueError, "fields"):
+            decode(dispatch.Stage, row)
+        with self.assertRaisesRegex(ValueError, "fields"):
+            decode(dispatch.Stage, old[:-1])
+
+    def test_route_endpoints(self):
+        """Route a named database endpoint without splitting quoted option values."""
+        from unittest.mock import patch
+
+        db = Database(43117, "Password='masked;value';Username=postgres")
+        with (
+            patch("cohesive_evals.order_details.placement.capture"),
+            patch(
+                "cohesive_evals.order_details.placement.address",
+                return_value="172.18.0.3",
+            ),
+        ):
+            direct = Linux("app", "direct", {"leased": 46322})
+            forwarded = Linux("app", "forwarded", {"leased": 46322})
+            self.assertEqual(
+                "Host=172.18.0.3;Port=5432;" + db.options,
+                direct.connection("leased", db, "pg"),
+            )
+            self.assertEqual(
+                "Host=host.docker.internal;Port=43117;" + db.options,
+                forwarded.connection("leased", db, "pg"),
+            )
+            self.assertEqual("http://127.0.0.1:46322/", direct.url("leased", None))
+
+    def test_dispatch_replay_reads_once(self):
+        """Compute both baseline ratios and the intervention from one read per trial."""
+        import gzip
+        from unittest.mock import patch
+
+        folder = HERE.parent / "dispatch/native"
+        study = DISPATCH["native"]
+        hosts = PROFILES.verified_hosts(HERE.parent / "burst/serial", study, folder)
+        with patch.object(gzip, "open", wraps=gzip.open) as reads:
+            reports = profiles.reports(folder, hosts, study, "direct", set())
+        self.assertEqual(len(TRIALS), reads.call_count)
+        self.assertEqual(read_json(folder / "summary.json"), reports["summary"])
+
+    def test_dispatch_timeline(self):
+        """Require another request to observe a server pause during a slow entry."""
+        batch = {
+            "concurrency": 2,
+            "elapsed": 20000,
+            "ticks": [2800, 2500],
+            "stages": [
+                [0, 50, 2400, 10, 40, 100, 3, 1, 0, 0, 20],
+                [0, 10, 20, 5, 20, 2200, 0, 0, 15000, 0, 10],
+            ],
+        }
+        points = list(dispatch.samples(batch))
+        self.assertEqual(
+            [(points[0], True, False)],
+            list(dispatch.coincident(batch, points, 1_000_000)),
+        )
+        summary = dispatch.describe(points[:1], 1_000_000)
+        self.assertEqual(2380, summary["afterWriteUs"])
+        self.assertEqual(200, summary["meanUs"]["delivery"])
+        batch["stages"][1][8] = 0
+        batch["stages"][0][8] = 15000
+        points = list(dispatch.samples(batch))
+        self.assertEqual(
+            [(points[0], False, False)],
+            list(dispatch.coincident(batch, points, 1_000_000)),
+        )
+        batch["concurrency"] = 1
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            list(dispatch.samples(batch))
+        batch["concurrency"] = 2
+        batch["ticks"][0] = 2400
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            list(dispatch.samples(batch))
+
+    def test_rejected_dispatch_trials(self):
+        """Keep the nonmonotonic C# counters reproducible on the original samples."""
+        import gzip
+        import json
+
+        root = HERE.parent / "dispatch"
+        for study in (DISPATCH["native"], DISPATCH["pause"]):
+            with gzip.open(root / "excluded" / f"{study.name}.json.gz", "rt") as stream:
+                data = json.load(stream)
+            rejected = []
+            for number, batch in enumerate(data["observations"], 1):
+                try:
+                    load.metrics(batch, data["frequency"], study.load)
+                except ValueError as error:
+                    rejected.append((number, str(error)))
+            self.assertEqual(
+                [(35, "Non-increasing allocation counter for conventional")], rejected
+            )
+
+    def test_dispatch_controls(self):
+        """Detect ineffective Kestrel configuration and collections in the no-GC arm."""
+        counts = {k: {"conventional": 4, "leased": 4, "threadpool": 0} for k in TRIALS}
+        dispatch.check_queues(counts, DISPATCH["native"])
+        counts["second"]["threadpool"] = 4
+        with self.assertRaisesRegex(ValueError, "queue"):
+            dispatch.check_queues(counts, DISPATCH["native"])
+        batch = {
+            "label": "nogc",
+            "start": {"collections": [2, 1, 0]},
+            "end": {"collections": [2, 1, 0]},
+            "stages": [[0] * 11],
+        }
+        dispatch.check_batch(batch, DISPATCH["pause"])
+        batch["end"]["collections"][0] += 1
+        with self.assertRaisesRegex(ValueError, "collected"):
+            dispatch.check_batch(batch, DISPATCH["pause"])
+        with self.assertRaisesRegex(ValueError, "instrumentation"):
+            dispatch.check_batch(batch, DISPATCH["native"])
+
+    def test_rejected_route_trial(self):
+        """Keep the reason for excluding the original diagnostic trial reproducible."""
+        import gzip
+        import json
+
+        root = HERE.parent / "linux"
+        hosts = PROFILES.diagnostic_hosts(root)
+        with gzip.open(root / "rejected/third.json.gz", "rt") as stream:
+            data = json.load(stream)
+        load.validate(data, hosts, bursts.PROFILE)
+        check_route("direct", data["placement"], hosts, load.POOL + 1)
+        rejected = []
+        for number, batch in enumerate(data["observations"], 1):
+            try:
+                load.metrics(batch, data["frequency"], bursts.PROFILE)
+            except ValueError as error:
+                rejected.append((number, str(error)))
+        self.assertEqual(
+            [(30, "Non-increasing allocation counter for limited")], rejected
+        )
+
+    def test_nonmonotonic_allocations(self):
+        """Fail the entire batch even when timing and collection counters look valid."""
+        batch = {
+            "label": "control",
+            "ticks": [1, 2],
+            "elapsed": 3,
+            "start": {"allocated": 500, "ticks": 1, "collections": [1, 0, 0]},
+            "end": {"allocated": 400, "ticks": 2, "collections": [2, 1, 0]},
+        }
+        with self.assertRaisesRegex(ValueError, "allocation counter for control"):
+            load.metrics(batch, 1000, load.Load(count=2))
+        batch["end"]["allocated"] = 600
+        self.assertEqual(
+            50, load.metrics(batch, 1000, load.Load(count=2))["bytesPerRequest"]
+        )
+
+    def test_database_routes(self):
+        """Reject mixed connections, missing probes and a forwarded run filed as direct."""
+        labels = ("conventional", "leased")
+        with runner("host", labels) as host:
+            db = Database(45901, "Password='masked;value';Username=postgres")
+            self.assertEqual(
+                "Host=127.0.0.1;Port=45901;" + db.options,
+                host.connection("leased", db, None),
+            )
+            check_route("host", None, labels, 64)
+        peers = {label: {"total": 65, "direct": 65} for label in labels}
+        placement = {"route": "direct", "image": IMAGE, "connections": peers}
+        check_route("direct", placement, labels, 65)
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", placement, labels, 64)
+        peers["leased"]["direct"] = 64
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", placement, labels, 65)
+        for counts in peers.values():
+            counts["direct"] = 0
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", placement, labels, 65)
+        placement["route"] = "forwarded"
+        check_route("forwarded", placement, labels, 65)
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("host", placement, labels, 65)
+        with self.assertRaisesRegex(ValueError, "route"):
+            check_route("direct", None, labels, 65)
+
+    def test_simultaneous_idle_probes(self):
+        """Require simultaneous idle delays during the reader wait and exclude probe GC."""
+        batch = {
+            "label": "leased",
+            "elapsed": 50000,
+            "signals": {
+                "conventional": [[1000, 6000, 0]],
+                "leased": [[1500, 6000, 0]],
+                "limited": [[3000, 8000, 0]],
+            },
+            "ticks": [11000],
+            "stages": [[100, 200, 200, 9000, 100, 200, 0, 4, 1, 0, 0, 0, 0, 0]],
+        }
+        frequency = 1_000_000
+        (sample,) = bursts.observations(batch, frequency)
+        summary = bursts.describe([sample], frequency)
+        self.assertEqual(3000, summary["meanSharedUs"])
+        self.assertEqual(1200, summary["meanUs"]["delivery"])
+        self.assertEqual(9000, summary["meanUs"]["reader"])
+        named = dict(reversed(sample.stage._asdict().items()))
+        named["worker_delay"] = -10
+        batch["stages"] = [named]
+        (updated,) = bursts.observations(batch, frequency)
+        self.assertEqual(sample.stage._replace(worker_delay=-10), updated.stage)
+        self.assertEqual(summary, bursts.describe([updated], frequency))
+        for bad in (
+            sample.stage[:-1],
+            {**named, "switched": False},
+            {**named, "other": 1},
+            {**named, "start": -1},
+            {**named, "reader": 11000},
+        ):
+            batch["stages"] = [bad]
+            with self.assertRaises(ValueError):
+                list(bursts.observations(batch, frequency))
+        self.assertEqual(1, summary["bothIdle"])
+        self.assertEqual(0, summary["shifted"])
+        batch["signals"]["limited"] = [[6000, 9000, 0]]
+        self.assertEqual([], bursts.intervals(batch, frequency)[1])
+        batch["signals"]["limited"] = [[3000, 8000, 1]]
+        self.assertEqual([], bursts.intervals(batch, frequency)[1])
+        batch["signals"]["limited"] = []
+        with self.assertRaisesRegex(ValueError, "signal"):
+            bursts.intervals(batch, frequency)
+
+    def test_burst_groups_and_queued_sessions(self):
+        """Distinguish overlapping requests from independent episodes and verify measured admissions."""
+        root = HERE.parent / "burst"
+        batch = {
+            "label": "leased",
+            "elapsed": 40,
+            "ticks": [10] * 4,
+            "signals": {k: [[0, 40, 0]] for k in ("conventional", "leased", "limited")},
+            "stages": [
+                [0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, start]
+                for start in (16, 0, 8, 26)
+            ],
+        }
+        events = list(bursts.observations(batch, 1000))
+        self.assertEqual([3, 1], [g["requests"] for g in bursts.clusters(events)])
+        hosts = bursts.session_hosts(root / "serial")
+        self.assertEqual(hosts["leased"]["binaries"], hosts["queued"]["binaries"])
+        self.assertEqual(hosts["leased"]["before"], hosts["queued24"]["before"])
+        PROFILES.verify(root)
+
+    def test_socket_correlation(self):
+        """Reject duplicate ordinals, time outside a request and lost server phases."""
+        probe = runpy.run_path(str(HERE.parent / "profile_io.py"))
+        sample = [1, 1, 2, 70, 3, 1, 12, 1, 176, 777, 2, 0, 0, 0]
+        backend = {(12, 1): [5, 7, 10]}
+        event = probe["event"]
+        actual = event("split", 100, sample, 1_000_000, backend)
+        self.assertEqual(50, actual["residual"])
+        self.assertEqual(22, actual["finish"])
+        self.assertEqual(1, actual["multiple"])
+        with self.assertRaisesRegex(ValueError, "ordinal"):
+            event("split", 100, sample, 1_000_000, backend)
+        with self.assertRaisesRegex(ValueError, "boundary"):
+            event("split", 77, sample, 1_000_000, {})
+        with self.assertRaisesRegex(ValueError, "durations"):
+            event("split", 100, sample, 1_000_000, {(12, 1): [7, 10]})
+
+    def test_parallel_lease_evidence(self):
+        """Reconcile session calls with all backend executions and verify equal DLLs."""
+        import gzip
+        import json
+
+        root = HERE.parent / "io"
+        probe = runpy.run_path(str(root.parent / "profile_io.py"))
+        hosts = load.expected_hosts(root / "serial", "parallel")
+        self.assertEqual(hosts["pooled"]["binaries"], hosts["leased"]["binaries"])
+        self.assertEqual(
+            hosts["pooled"]["before"]["sql"], hosts["leased"]["before"]["sql"]
+        )
+        with gzip.open(root / "long/first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        spec = probe["COMPARISONS"]["long"]
+        load.validate(data, hosts, spec)
+        data["sessionCalls"]["leased"] -= 1
+        with self.assertRaisesRegex(ValueError, "Session read count"):
+            load.validate(data, hosts, spec)
+        probe["verify"](root)
+
+    def test_async_state_comparison(self):
+        """Reconcile the pinned baseline, execution counts, default collation and binary swap."""
+        root = HERE.parent / "tail"
+        hosts = load.expected_hosts(root / "serial", "async-state")
+        baseline = load.expected_hosts(HERE.parent / "allocation/serial")
+        for label in ("scratch", "recycled"):
+            self.assertEqual(hosts[label]["before"], baseline["scratch"]["before"])
+        for trial in TRIALS:
+            scans = partition_scans(
+                read_json(root / "serial" / trial / "plans.json"),
+                REGISTRY["async-state"].study.lookups,
+            )
+            for label in ("scratch", "recycled"):
+                self.assertIn("partition_key", scans[label]["Index Cond"])
+                self.assertIn("order_id", scans[label]["Index Cond"])
+        probe = runpy.run_path(str(root.parent / "profile_tail.py"))
+        probe["verify"](root)
+
+    def test_tail_diagnostics(self):
+        """Reject impossible intervals, swapped worker binaries and missing slow observations."""
+        import gzip
+        import json
+
+        root = HERE.parent / "tail"
+        probe = runpy.run_path(str(root.parent / "profile_tail.py"))
+        diagnostic = root / "diagnostic"
+        with gzip.open(diagnostic / "first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        batch = data["observations"][0]
+        sample = batch["stages"][0]
+        total = batch["ticks"][0]
+        spans = probe["segments"](total, sample, data["frequency"])
+        self.assertAlmostEqual(sum(spans), total * 1e6 / data["frequency"])
+        sample[3] = total
+        with self.assertRaisesRegex(ValueError, "timestamps"):
+            probe["segments"](total, sample, data["frequency"])
+        inputs = read_json(diagnostic / "inputs.json")
+        inputs["binaries"]["workers"] = inputs["binaries"]["conventional"]
+        with TemporaryDirectory() as tmp:
+            dump(Path(tmp) / "inputs.json", inputs)
+            with self.assertRaisesRegex(ValueError, "diagnostic inputs"):
+                probe["diagnostic_hosts"](Path(tmp))
+        for result in read_json(diagnostic / "stages.json").values():
+            self.assertGreaterEqual(
+                result["tail"]["count"], result["all"]["count"] * 0.01
+            )
+            self.assertGreater(
+                result["tail"]["meanTotalUs"], result["all"]["meanTotalUs"]
+            )
+        self.assertEqual(probe["percentile"](list(range(1, 101))), 99)
+
+    def test_json_allocations(self):
+        """Replay the two startup orders, byte profiles and identical primary-key plans."""
+        root = HERE.parent / "allocation"
+        hosts = load.expected_hosts(root / "serial")
+        for name in ("serial", "reverse"):
+            folder = root / name
+            self.assertEqual(load.expected_hosts(folder), hosts)
+            for trial in TRIALS:
+                data = read_json(folder / trial / "prepared.json")
+                if name == "reverse":
+                    self.assertEqual(data["startup"], list(reversed(hosts)))
+                for label in ("inline", "scratch"):
+                    self.assertEqual(
+                        data["hosts"][label]["before"], hosts["inline"]["before"]
+                    )
+                plans = read_json(folder / trial / "plans.json")
+                scans = partition_scans(plans, REGISTRY["allocation"].study.lookups)
+                for label in ("inline", "scratch"):
+                    self.assertIn("partition_key", scans[label]["Index Cond"])
+                    self.assertIn("order_id", scans[label]["Index Cond"])
+        original = read_json(EXECUTION / "execution/first/prepared.json")["hosts"]
+        inputs = {label: original[label] for label in ("conventional", "inline")}
+        self.assertEqual(
+            load.trace_summary(root / "discovery", inputs),
+            read_json(root / "discovery/summary.json"),
+        )
+        folder = root / "serial/traces"
+        self.assertEqual(
+            load.trace_summary(folder, hosts), read_json(folder / "summary.json")
+        )
+        finish = runpy.run_path(str(HERE / "compare_finish.py"))
+        self.assertEqual(
+            finish["summary"](root / "serial"),
+            read_json(root / "serial/finish-summary.json"),
+        )
+
+    def test_concurrent_samples(self):
+        """Reject unaccounted SQL and check nearest-rank tails against raw client ticks."""
+        import gzip
+        import json
+
+        root = HERE.parent / "allocation/serial"
+        hosts = load.expected_hosts(root)
+        folder = root / "concurrent"
+        self.assertEqual(
+            load.concurrent_summary(folder, hosts),
+            read_json(folder / "summary.json"),
+        )
+        with gzip.open(folder / "first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        batch = data["observations"][0]
+        freq = data["frequency"]
+        row = load.metrics(batch, freq)
+        ticks = sorted(batch["ticks"])
+        self.assertAlmostEqual(
+            row["p99Us"], ticks[-(len(ticks) // 100 + 1)] * 1e6 / freq
+        )
+        batch["end"]["collections"][0] = batch["start"]["collections"][0] - 1
+        with self.assertRaisesRegex(ValueError, "GC"):
+            load.metrics(batch, freq)
+        digest = hosts["scratch"]["before"]["statementSha256"]
+        data["after"]["scratch"][0]["plans"][digest][0] += 1
+        with self.assertRaisesRegex(ValueError, "Pool execution"):
+            load.validate(data, hosts)
+
+    def test_native_execution(self):
+        """Check both connection policies and reject a missed leased request."""
+        self.check_native_comparisons(EXECUTION, "execution")
+        self.check_native_comparisons(EXECUTION, "session")
+        data = read_json(EXECUTION / "session/first/prepared.json")
+        data["sessionCalls"]["conventional"] -= 1
+        with self.assertRaisesRegex(ValueError, "session call counts"):
+            checked_hosts(data, REGISTRY["session"].study)
+
+    def test_driver_controls(self):
+        """Recompute intervals from raw ticks and reject changes to a control or session."""
+        import gzip
+        import json
+
+        root = EXECUTION / "driver-data"
+        probe = runpy.run_path(str(EXECUTION.parent / "profile_execution.py"))
+        self.assertEqual(probe["report"](root), read_json(root / "summary.json"))
+        with gzip.open(root / "lifetime/first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        data["after"][0]["pid"] += 1
+        with self.assertRaisesRegex(ValueError, "backend"):
+            probe["check_trial"](data, "lifetime")
+        data["variants"]["padded"] += " "
+        with self.assertRaisesRegex(ValueError, "padding"):
+            probe["check_trial"](data, "lifetime")
+
+    def test_buffered_comparisons(self):
+        """Verify fresh native timings against the unchanged lookup and guard evidence."""
+        self.check_native_comparisons(FIXED, "buffered")
+
+    def test_binding_comparisons(self):
+        """Replay direct binding against the same SQL and validate the separate timers."""
+        self.check_native_comparisons(BINDING, "binding")
+        probe = runpy.run_path(str(HERE.parent / "profile_stages.py"))
+        root = BINDING / "stages"
+        trials = [read_json(root / name / "stages.json") for name in TRIALS]
+        manifest = read_json(root / "readers.json")
+        self.assertEqual(
+            probe["paired"](trials, manifest), read_json(root / "profile.json")
+        )
+        for name, data in zip(TRIALS, trials, strict=True):
+            prepared = read_json(BINDING / "binding" / name / "prepared.json")
+            self.assertEqual(data["sdk"], read_json(BINDING / "binding/sdk.json"))
+            for label, host in data["hosts"].items():
+                timed = prepared["hosts"][label]
+                self.assertNotEqual(host["binaries"], timed["binaries"])
+                for key in ("seed", "version", "layout"):
+                    self.assertEqual(host[key], timed[key])
+                self.assertEqual(host["before"]["sql"], timed["before"]["sql"])
+
+        del trials[0]["probes"]["typed-entry.patch"]
+        with self.assertRaisesRegex(ValueError, "Instrumentation"):
+            probe["paired"](trials, manifest)
+
+    def test_stage_profiles(self):
+        """Replay independent diagnostics and reject missed calls or altered timing code."""
+        probe = runpy.run_path(str(HERE.parent / "profile_stages.py"))
+        initial = read_json(FIXED / "before.json")
+        trials = [read_json(FIXED / name / "stages.json") for name in TRIALS]
+        expected = read_json(FIXED / "profile.json")
+        manifest = read_json(FIXED / "readers.json")
+        self.assertEqual(probe["summary"](initial, trials, manifest), expected)
+        with self.assertRaisesRegex(ValueError, "Wrong reader configuration"):
+            probe["paired"](trials, {})
+        baseline = read_json(FIXED / "buffered/first/prepared.json")["hosts"]
+        for record in [initial, *trials]:
+            for label, host in record["hosts"].items():
+                reference = baseline[label]
+                for key in ("seed", "version", "layout"):
+                    self.assertEqual(host[key], reference[key])
+                self.assertEqual(host["before"]["sql"], reference["before"]["sql"])
+        initial["samples"][0]["decode"]["calls"] -= 1
+        with self.assertRaisesRegex(ValueError, "Incomplete stage"):
+            probe["report"](initial)
+        trials[0]["probes"].clear()
+        with self.assertRaisesRegex(ValueError, "Instrumentation"):
+            probe["paired"](trials, manifest)
+
+    def test_partition_comparisons(self):
+        """Keep the earlier schema change reproducible from its own SDK commits."""
+        self.check_native_comparisons(HERE.parent / "final", "partition")
+
+    def test_column_comparisons(self):
+        """Verify fresh ordering and lookup results on the original default schema."""
+        self.check_native_comparisons(HERE.parent / "column", "equality")
+
+    def test_column_equality_requires_the_reviewed_predicates_and_original_schema(self):
+        """Reject either a different SQL treatment or an accidental schema change."""
+        out = HERE.parent / "column/equality"
+        study = REGISTRY["equality"].study
+        plans = read_json(out / "first/plans.json")
+        plans["column_equality"]["partitions"]["cohesive_orders"] = "C"
+        with self.assertRaisesRegex(ValueError, "collations"):
+            partition_scans(plans, study.lookups)
+        data = read_json(out / "first/prepared.json")
+        for stage in ("before", "after"):
+            data["hosts"]["column_equality"][stage] = data["hosts"]["forced_c"][stage]
+        with self.assertRaisesRegex(ValueError, "Unexpected lookup SQL"):
+            check_hosts(out, checked_hosts(data, study), "native", study)
+
+    def test_pinned_evidence(self):
+        """Verify the repeated scans and reject missing catalog evidence on a new run."""
+        out = PARTITION / "pinned"
+        self.assertEqual(report(out), read_json(out / "summary.json"))
+        reference = read_json(HERE / "validation/first/prepared.json")["hosts"]
+        hosts = read_json(out / "first/prepared.json")["hosts"]
+        for label, original in zip(COLLATIONS, PROVIDER, strict=True):
+            lookup = hosts[label]["before"]
+            self.assertEqual(
+                [lookup["sql"]], reference[original]["initial"]["statements"]
+            )
+            self.assertEqual(lookup["types"], reference[original]["before"]["types"])
+        for trial in ("first", "second", "third"):
+            plans = read_json(out / trial / "plans.json")
+            scans = partition_scans(plans, REGISTRY["partition"].study.lookups)
+            self.assertEqual(scans["default_collation"]["Node Type"], "Seq Scan")
+            for column in ("partition_key", "order_id"):
+                self.assertIn(column, scans["c_collation"]["Index Cond"])
+            plans["c_collation"]["partitions"].clear()
+            with self.assertRaisesRegex(ValueError, "collations"):
+                partition_scans(plans, REGISTRY["partition"].study.lookups)
+
+    def test_partition_evidence(self):
+        """Check the observed plan change against the original native lookup inputs."""
+        out = PARTITION / "native"
+        self.assertEqual(report(out), read_json(out / "summary.json"))
+        sdk = read_json(out / "sdk.json")
+        # These digests identify the retired patches at eval commit 1a820607.
+        previous = read_json(HERE / "native/sdk.json")
+        self.assertEqual(
+            sdk,
+            {
+                **previous,
+                "experiment": "archive-partition",
+                "schemaPatchSha256": "b34e6af1239c75f99859b3709b998ddaa5017ffb599d0331645843a078a3fdb7",
+                "planPatchSha256": "61fb268a4ac07cc95b2fd323aaf007a21cb02c137a77d15a67189993d8fa47e2",
+            },
+        )
+        self.assertEqual(
+            read_json(out / "boundaries/checked.json"),
+            read_json(HERE / "native/boundaries/checked.json"),
+        )
+        reference = read_json(HERE / "native/first/prepared.json")["hosts"]
+        contract = read_json(out / "contract.json")
+        suite = HERE.parents[2] / "conditions/cohesive/tests/contract_tests.py"
+        self.assertEqual(contract["suiteSha256"], sha(suite))
+        self.assertEqual(len(contract["observations"]), 52)
+        for trial in ("first", "second", "third"):
+            with self.subTest(trial=trial):
+                data = read_json(out / trial / "prepared.json")
+                candidate = data["hosts"]["direct"]
+                self.assertEqual(contract["image"], candidate["version"])
+                self.assertEqual(
+                    contract["applicationSha256"],
+                    candidate["binaries"]["Fulfillment.Application.dll"],
+                )
+                for label, host in data["hosts"].items():
+                    self.assertEqual(host["seed"], reference[label]["seed"])
+                    self.assertEqual(
+                        host["before"]["sql"], reference[label]["before"]["sql"]
+                    )
+                    self.assertEqual(host["after"]["custom"], host["before"]["custom"])
+                scans = partition_scans(
+                    read_json(out / trial / "plans.json"),
+                    REGISTRY["archive-partition"].study.lookups,
+                )
+                self.assertEqual(scans["conventional"]["Index Name"], "orders_pkey")
+                self.assertEqual(scans["decode"]["Node Type"], "Seq Scan")
+                self.assertEqual(
+                    scans["decode"]["Rows Removed by Filter"],
+                    expanded_counts()["parents"],
+                )
+                self.assertEqual(scans["direct"]["Index Name"], "cohesive_orders_pkey")
+                self.assertEqual(scans["decode"]["Shared Hit Blocks"], 31)
+                self.assertEqual(scans["direct"]["Shared Hit Blocks"], 3)
+                for key in ("partition_key", "order_id"):
+                    self.assertIn(key, scans["direct"]["Index Cond"])
+
+    def test_partition_mismatch(self):
+        """Reject swapped treatments and plans for the wrong result size."""
+        plans = read_json(PARTITION / "native/first/plans.json")
+        swapped = {**plans, "direct": plans["decode"]}
+        with self.assertRaisesRegex(ValueError, "collations"):
+            partition_scans(swapped, REGISTRY["archive-partition"].study.lookups)
+        plans["direct"]["plan"][0]["Plan"]["Actual Rows"] = 512
+        with self.assertRaisesRegex(ValueError, "cardinality"):
+            partition_scans(plans, REGISTRY["archive-partition"].study.lookups)
+
+    def test_native_evidence(self):
+        """Verify the exact inputs, prepared lookups and workload recorded for #208."""
+        native = HERE / "native"
+        validation = HERE / "validation"
+        for folder, engine in ((native, "native"), (validation, "pglite")):
+            summary = report(folder)
+            self.assertEqual(summary["engine"], engine)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+
+        sdk = read_json(native / "sdk.json")
+        self.assertEqual(sdk, read_json(validation / "sdk.json"))
+        self.assertEqual(
+            sdk["orderingPatchSha256"],
+            "128e3b9d53156355b8b07d17cfdd275dd3f9e257b01568194cc995ec88404997",
+        )
+        self.assertEqual(
+            read_json(native / "boundaries/checked.json")["observations"],
+            read_json(validation / "boundaries/checked.json")["observations"],
+        )
+
+        # The trial verifier already requires stable hosts across all three trials.
+        # Pin this archive to the inspected image without constraining fresh runs.
+        reference = read_json(validation / "first/prepared.json")["hosts"]
+        timed = 0
+        for trial in ("first", "second", "third"):
+            data = read_json(native / trial / "prepared.json")
+            for label, host in data["hosts"].items():
+                with self.subTest(trial=trial, reader=label):
+                    self.assertEqual(
+                        host["version"],
+                        "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+                    )
+                    captured = reference[label]
+                    self.assertEqual(host["seed"], captured["seed"])
+                    before = host["before"]
+                    self.assertEqual([before["sql"]], captured["initial"]["statements"])
+                    self.assertEqual(before["types"], captured["before"]["types"])
+                    executions = sum(
+                        host["after"][kind] - before[kind]
+                        for kind in ("generic", "custom")
+                    )
+                    self.assertEqual(executions, 10_800)
+                    timed += executions
+        self.assertEqual(timed, 97_200)
+
+
+if __name__ == "__main__":
+    unittest.main()

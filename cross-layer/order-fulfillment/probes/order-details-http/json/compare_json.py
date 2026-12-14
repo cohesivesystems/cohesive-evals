@@ -1,0 +1,119 @@
+"""Measure Web JSON versus streaming DTOs and conventional C# on the indexed fixture."""
+
+import argparse
+from pathlib import Path
+from statistics import mean, median
+
+from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details.experiments import ADAPTER, LABELS
+from cohesive_evals.order_details.fixture import COUNTS, TIMED, expanded_counts
+from cohesive_evals.order_details.indexed import KEYS, run
+from cohesive_evals.paired import batch_medians, compare
+
+
+def validate_controls(root, trial):
+    """Require identical Cohesive binaries, fixtures and wire protocol, including SQL."""
+    hosts = trial["hosts"]
+    direct = hosts["direct"]
+    if direct != hosts["cohesive"] or set(hosts) != set(LABELS):
+        raise ValueError("Mismatched Cohesive hosts")
+    for host in hosts.values():
+        if (
+            host["version"] != direct["version"]
+            or any(host["layout"][k] != v for k, v in expanded_counts().items())
+            or host["trace"]["executes"] != 1
+        ):
+            raise ValueError("Unexpected database or query")
+    guard = read_json(root / "guard/checked.json")
+    bounds = read_json(root / "boundaries/checked.json")
+    if (
+        guard["adapterSha256"] != direct["binaries"][ADAPTER]
+        or set(guard["noFallback"]) != {"missing", *COUNTS}
+        or bounds["labels"] != list(LABELS)
+        or bounds["version"] != direct["version"]
+    ):
+        raise ValueError("Reader checks did not match")
+    for name in ("details", "availability"):
+        for size, status in ((1000000, 200), (1000001, 422)):
+            if bounds["observations"][f"bytes-{name}-{size}"]["status"] != status:
+                raise ValueError("Wrong response boundary")
+
+
+def report(root):
+    """Recompute each case from process-wide allocation batches and paired HTTP medians."""
+    baseline = read_json(root / "prepared.json")
+    validate_controls(root, baseline)
+    allocations = read_json(root / "allocations/checked.json")
+    if (
+        allocations["callsPerBatch"] != 100
+        or allocations["seedSha256"] != baseline["seed"]
+        or allocations["database"] != baseline["hosts"]["direct"]["version"]
+    ):
+        raise ValueError("Different allocation fixture")
+    result = {"allocatedBytes": {}}
+    for key in TIMED:
+        sizes = {}
+        for label in ("cohesive", "direct"):
+            batches = allocations["batchBytes"][label][key]
+            if len(batches) != 5 or min(batches) <= 0:
+                raise ValueError("Missing allocation batches")
+            sizes[label] = median(batches) / 100
+        if sizes != allocations["medianBytesPerRead"][key]:
+            raise ValueError("Invalid allocation summary")
+        result["allocatedBytes"][key] = sizes
+    for mode in ("prepared", "default"):
+        trial = read_json(root / f"{mode}.json")
+        if (
+            trial["hosts"] != baseline["hosts"]
+            or trial["seed"] != baseline["seed"]
+            or trial["prepared"] != (mode == "prepared")
+            or len(trial["blocks"]) != 4
+        ):
+            raise ValueError("Inconsistent trials")
+        result[mode] = {}
+        for key in KEYS:
+            times = {label: [] for label in LABELS}
+            for block in trial["blocks"]:
+                for label in LABELS:
+                    plan = block["plans"][label][key]["Plan"]
+                    if (
+                        block["mode"] != "index"
+                        or plan["Actual Rows"] != COUNTS[key]
+                        or "reservations_by_order" not in str(plan)
+                    ):
+                        raise ValueError("Unexpected plan")
+                    times[label].extend(
+                        batch_medians(block["samples"], label, key, batches=6, count=30)
+                    )
+            result[mode][key] = {
+                "microseconds": {k: mean(v) for k, v in times.items()},
+                "winsAgainstDto": compare(times["direct"], times["cohesive"])["faster"],
+            }
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", type=Path)
+    parser.add_argument("--summarize", action="store_true")
+    parser.add_argument(
+        "--steady", action="store_true", help="Use 3,000 initial warmup calls per host"
+    )
+    args = parser.parse_args()
+    root = Path.cwd()
+    if args.verify:
+        if report(args.verify) != read_json(args.verify / "summary.json"):
+            raise ValueError("Summary mismatch")
+    elif args.summarize:
+        dump(root / "summary.json", report(root))
+    else:
+        reference = {}
+        for prepared in (True, False):
+            name = "prepared" if prepared else "default"
+            warmup = 3000 if args.steady else 120
+            trial = run(
+                root, prepared, reference, LABELS, ("index",) * 4, initial_warmup=warmup
+            )
+            trial["initialWarmup"] = warmup
+            validate_controls(root, trial)
+            dump(root / f"{name}.json", trial)

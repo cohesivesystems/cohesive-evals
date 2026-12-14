@@ -1,0 +1,55 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -46,2 +46,52 @@
+ });
++// Disposable hosts only. Run synchronous SELECT 1 probes off the worker pool
++// on independent connections. Do not touch the measured data source.
++var pulse = new System.Collections.Concurrent.ConcurrentQueue<long[]>();
++int recording = 0;
++var beat = new Thread(() =>
++{
++    var settings = new NpgsqlConnectionStringBuilder(connection)
++    {
++        Pooling = false, MinPoolSize = 0, MaxAutoPrepare = 0
++    };
++    using var db = new NpgsqlConnection(settings.ConnectionString);
++    db.Open();
++    using var command = new NpgsqlCommand("SELECT 1", db);
++    command.Prepare();
++    while (true)
++    {
++        Thread.Sleep(2);
++        if (Volatile.Read(ref recording) == 0) continue;
++        var gc = GC.GetTotalPauseDuration().Ticks;
++        long begin = System.Diagnostics.Stopwatch.GetTimestamp();
++        if (command.ExecuteScalar() is not 1) throw new InvalidOperationException();
++        long end = System.Diagnostics.Stopwatch.GetTimestamp();
++        pulse.Enqueue([begin, end, GC.GetTotalPauseDuration().Ticks - gc]);
++    }
++}) { IsBackground = true };
++beat.Start();
++app.MapPost("/__probe/pulse/{state}", (int state) =>
++{
++    Volatile.Write(ref recording, state);
++    var result = pulse.ToArray();
++    pulse.Clear();
++    return result;
++});
++// Diagnostic control only. Bound admission before the database call, including
++// the wait in HTTP latency. The service still owns 64 prepared pool slots.
++if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "limited")
++{
++    var slots = new SemaphoreSlim(16, 16);
++    app.Use(async (context, next) =>
++    {
++        if (context.Request.Path != "/orders/small/details")
++        {
++            await next(context);
++            return;
++        }
++        await slots.WaitAsync(context.RequestAborted);
++        try { await next(context); }
++        finally { slots.Release(); }
++    });
++}
+ HostSetup.Configure(app);
