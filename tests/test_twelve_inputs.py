@@ -581,6 +581,67 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertGreater(cost["queries"], 0)
                     self.assertGreater(cost["allocated"], 0)
 
+    def test_optimized_rebuild_profiles(self):
+        """Pin the optimized build and check stack samples and independent statement windows."""
+        baseline = read_json(CASE / "ordered-comparison.json")["conditions"]
+        trace = read_json(CASE / "ordered-allocations.json")
+        self.assertTrue(trace["passed"])
+        traced = trace["conditions"]
+        self.assertEqual(traced["revisions"], baseline["revisions"])
+        shared = ("compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
+                  "ordered-comparison.json")
+        paths = (*shared, "allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj")
+        self.assertEqual(traced["inputs"], {p: sha(CASE / p) for p in paths})
+        self.check_allocation_windows(traced, grouped=True)
+
+        for filename in ("rebuild-phases.json", "rebuild-phases-repeat.json"):
+            self.check_rebuild_phases(filename, baseline, shared)
+
+    def check_rebuild_phases(self, filename, baseline, shared):
+        """Verify the full paired schedule and phase counts without imposing a speed threshold."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        paths = (*shared, "rebuild_phases.py", "rebuild_index.sql", "RebuildMeter.cs", "RebuildCosts.cs",
+                 "typescript_compare.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("Conventional", "Cohesive")
+        expected = [(i, arm) for i in range(6) for arm in (arms if i % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]], expected)
+        sql = [q.replace('"', '').replace("public.", "") for q in data["statements"]]
+        self.assertFalse(any("from writes" in q for q in sql))
+        for run in data["runs"]:
+            self.assertEqual(run["roots"], 512)
+            self.assertGreater(run["ms"], 0)
+            costs = run["costs"]
+            self.assertGreater(sum(c["planMs"] for c in costs), 0)
+            grouped = run["arm"] == "Cohesive"
+            table = "cohesive_root_documents" if grouped else "documents"
+            writes = [c for c in costs if sql[c["statement"]].startswith(f"insert into {table}")]
+            self.assertEqual([(c["calls"], c["rows"]) for c in writes], [(26, 512)])
+            phases = run["phases"]
+            if not grouped:
+                self.assertIsNone(phases)
+                continue
+            dependencies = [c for c in costs if "insert into cohesive_root_dependencies" in sql[c["statement"]]]
+            self.assertEqual([(c["calls"], c["rows"]) for c in dependencies], [(26, 512)])
+            self.assertEqual(set(run["indexReplay"]), {"indexed", "plain"})
+            for replay in run["indexReplay"].values():
+                self.assertEqual(replay["pages"], 26)
+                self.assertGreater(replay["ms"], 0)
+                self.assertGreater(replay["wal"], 0)
+            self.assertLess(sum(v["bytes"] for v in phases.values()), run["allocated"])
+            for key in ("setup", "build", "indexes", "dto", "verify", "documentBatch", "dependencyBatch"):
+                self.assertEqual(phases[key]["count"], 26)
+            for key in ("parent", "finish", "validate"):
+                self.assertEqual(phases[key]["count"], 512)
+            self.assertEqual(phases["collection"]["count"], 512 * 4)
+            for key in ("childRead", "childFields", "childInsert"):
+                self.assertEqual(phases[key]["count"], 512 * 4 * 2)
+            for key in ("admit", "attach"):
+                self.assertEqual(phases[key]["count"], 26 * 11)
+
     def test_rebuild_statement_costs(self):
         """Require the actual publication, matching pages and nonempty planning and WAL observations."""
         report = read_json(CASE / "rebuild-costs.json")

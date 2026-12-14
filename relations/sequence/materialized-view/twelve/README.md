@@ -6,6 +6,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [optimized rebuild profile](#rebuild-costs-after-single-key-paging) separates GIN maintenance costs from .NET allocation sites.
+
 The [single-key optimization](#single-key-paging-in-the-sdk) on SDK #764 improved grouped reverse lookup for widely shared keys. On the optimized build grouping won five of six sustained cycles against default storage, up from two of six in the [earlier comparison](#storage-on-the-same-sdk-revision).
 
 The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Effect and Alchemy Domain. Grouped Cohesive and conventional TypeScript each won three of six incremental cycles. Conventional TypeScript rebuilt faster in five of six rounds.
@@ -14,6 +16,64 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Rebuild costs after single-key paging
+
+The [optimized comparison](#effect-of-grouping-on-the-optimized-build) measured 181.81 ms grouped versus 139.81 ms conventional on 512 loads. The rebuild never uses the new reverse lookup. Two different costs stand out on [#764 at aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495). PostgreSQL maintains a reverse index while writing the new generation. In .NET the SDK prepares lookup keys, admits inputs and assembles intermediate objects before producing the final DTOs.
+
+### What the reverse index costs
+
+The [first series](rebuild-phases.json) and [repeat](rebuild-phases-repeat.json) each alternated the order of six conventional and grouped pairs. Every process warmed all three modes, reset statement statistics and measured a replacement across 26 pages. Each verified 512 writes and compared every document. The [runner](rebuild_phases.py) snapshots top-level PostgreSQL costs before verification, including trigger and cascade time in the owning statement. Conventional C# resolves changes from source relationships and has no separate dependency table.
+
+| Paired cost per rebuild | First | Repeat |
+|---|---:|---:|
+| Client elapsed difference | +128.0 | +75.3 |
+| PostgreSQL planning and execution difference | +42.7 | +43.6 |
+| ↳ Dependency upserts | +34.9 | +35.6 |
+| ↳ Document inserts | +5.7 | +6.1 |
+| ↳ Retiring the previous generation | +5.2 | +5.1 |
+| ↳ Source SELECTs | −2.2 | −2.2 |
+| Client elapsed less tracked PostgreSQL time, difference | +82.4 | +32.1 |
+
+Times are milliseconds. Differences are medians of grouped minus conventional within each pair. Individual medians do not add. A preliminary run included a verifier read and was discarded. Before adding the index replay, a corrected development run measured a 45 ms paired gap including 28 ms in tracked PostgreSQL work. The first archived series included a 984 ms grouped outlier. Keep the uninstrumented comparison as the latency reference. These diagnostics enable planning statistics, add SDK counters and run on a shared host. The remaining elapsed time includes application work, MongoDB, network waits and untracked database work.
+
+The [index replay](rebuild_index.sql) runs after verification. It decodes the 5,696 memberships into page arrays and replays the recorded grouped upsert on two logged copies. Both have a prior generation with the same memberships, a primary key and a document foreign key. Only one has the SDK's GIN index with `fastupdate=off`. The order alternates, and both copies must reproduce all 512 key arrays. This isolates index maintenance for the statement. It excludes commits, index creation, the document writes and retiring a generation. It cannot predict the savings of a different production design.
+
+The indexed copy took 38.9 versus 18.5 ms in the first series and 35.8 versus 16.2 ms in the repeat. GIN added a median 20.3 and 18.1 ms within pairs and cost time in all twelve. Statement write-ahead log (WAL) volume was 4.58 MiB indexed and 0.64 MiB without GIN in every pair. The actual grouped dependency statements accounted for about 4.62 MiB of 5.11–5.12 MiB of total statement WAL.
+
+Keep the index for selective changes. The next storage experiment should compare immediate GIN maintenance with buffered updates, charging pending-list cleanup to the rebuild and checking rare-key latency before and after cleanup. The [earlier insert-only test](#fresh-grouped-generations) found little benefit from removing conflict handling.
+
+### Where managed allocations go
+
+An [independent EventPipe trace](ordered-allocations.json) covered 20 warmed rebuilds per arm with no lost events. Process counters averaged 5.17 MiB conventional, 13.46 MiB default SDK and 13.57 MiB grouped. Sampled stacks attributed 3.71 MiB per grouped rebuild to independent collections and nested assembly. Sampling can charge a whole allocation interval to its last allocation.
+
+The [synchronous counters](RebuildMeter.cs) in the two statement runs measure disjoint regions of a disposable SDK build. They count current-thread bytes between explicit boundaries, reject overlapping or cross-thread intervals and exclude provider awaits. The table shows gross SDK allocations per rebuild. Conventional C# also allocates while reading, mapping and serializing, so these are not individually recoverable savings. Do not add the sample estimates to the counters.
+
+| Median MiB per grouped rebuild | First | Repeat |
+|---|---:|---:|
+| Setup, lookup preparation, admission, attachment and evaluator construction | 5.18 | 5.19 |
+| Projection indexes, parent and child assembly, validation and DTO conversion | 4.03 | 4.03 |
+| Document checks and batch construction | 0.87 | 0.87 |
+| All measured synchronous regions | 10.08 | 10.08 |
+| Whole grouped process during rebuild | 13.57 | 13.62 |
+| Whole conventional process during rebuild | 5.09 | 5.09 |
+
+The largest individual regions were admitting 286 traversal batches (2.07–2.08 MiB) and preparing lookup requests and dependencies (1.76 MiB). Building 4,096 child field dictionaries cost 1.13 MiB, inserting those children into identity maps cost 0.41 MiB and finishing 512 documents cost 1.00 MiB. DTO conversion cost 0.33 MiB. Shape validation allocated no measured bytes.
+
+Start the allocation work in [RootedPage.cs](https://github.com/cohesivesystems/cohesive/blob/aec25cab6806347491498113c8ee864c04ef8495/src/Cohesive.Relations/Authoring/RootedPage.cs). Each requested key currently gets a hash set of root IDs even when only one root requests it. Test storing the first owner directly and allocating a set only when another distinct owner appears. Preserve missing-target dependencies, repeated visits, shared owners and dependency limits. The 1.76 MiB includes other work and is an upper bound on this change. Separately, evaluator construction costs 0.51 MiB before direct projection succeeds. Check which placement validations must run before deferring any fallback setup.
+
+### Reproduce the optimized rebuild profiles
+
+Run from the materialized-view directory with the benchmark prerequisites and a trusted SDK clone at `$sdk` containing `aec25cab`. For the repeat run the first command again with a new output directory. The allocation profiler reads both layouts from [the optimized comparison](ordered-comparison.json).
+
+```sh
+python3.13 twelve/rebuild_phases.py /tmp/rebuild-phases "$sdk"
+python3.13 -c 'from pathlib import Path
+import sys
+sys.path.insert(0, "twelve")
+from allocations import profile
+profile(Path("/tmp/ordered-allocations"), Path(sys.argv[1]).resolve(), "ordered")' "$sdk"
+```
 
 ## Fresh grouped generations
 
