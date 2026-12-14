@@ -151,6 +151,19 @@ def traces(root, work, hosts, analyzer_source):
         print(label, "allocation trace complete", flush=True)
 
 
+def checked_traffic(sites, allocated):
+    """Require well-formed sampled stacks covering the process counter within 5%."""
+    if not sites or any(
+        min(s["samples"], s["weight"]) <= 0 or not s["site"] or not s["type"]
+        for s in sites
+    ):
+        raise ValueError("Invalid allocation tick")
+    traffic = sum(s["weight"] for s in sites)
+    if abs(traffic / allocated - 1) > 0.05:
+        raise ValueError("Allocation samples do not cover measured traffic")
+    return traffic
+
+
 def trace_summary(folder, hosts):
     """Validate preparation and sampled traffic against independent process totals."""
     summary = {}
@@ -167,14 +180,7 @@ def trace_summary(folder, hosts):
         ):
             raise ValueError("Wrong traced service or prepared count")
         sites = record["sites"]
-        if not sites or any(
-            min(s["samples"], s["weight"]) <= 0 or not s["site"] or not s["type"]
-            for s in sites
-        ):
-            raise ValueError("Invalid allocation tick")
-        traffic = sum(s["weight"] for s in sites)
-        if abs(traffic / record["allocated"] - 1) > 0.05:
-            raise ValueError("Allocation samples do not cover measured traffic")
+        traffic = checked_traffic(sites, record["allocated"])
         summary[label] = {
             "bytesPerRequest": record["allocated"] / TRACED,
             "samples": sum(s["samples"] for s in sites),
@@ -185,6 +191,54 @@ def trace_summary(folder, hosts):
             / TRACED,
         }
     return summary
+
+
+def allocation_groups(folder, trials, study):
+    """Compare process totals with sampled stacks from one marked batch per service."""
+    result = {}
+    for trial, data in trials.items():
+        sites = read_json(folder / f"{trial}-sites.json")
+        if (
+            tuple(sites) != study.labels
+            or data.get("eventPipe") != "allocations"
+            or study.load.rounds != 1
+        ):
+            raise ValueError("Expected one marked allocation batch per reader")
+        result[trial] = {}
+        for batch_data in data["observations"]:
+            label = batch_data["label"]
+            rows = sites[label]
+            allocated = (
+                batch_data["end"]["allocated"] - batch_data["start"]["allocated"]
+            )
+            total = checked_traffic(rows, allocated)
+            by_group = {}
+            for row in rows:
+                site = row["site"]
+                if site.startswith(
+                    (
+                        "Cohesive.Adapters.AspNet.OperationContextApplicationBuilderExtensions",
+                        "Cohesive.Prelude.AmbientOperationContextAccessor",
+                    )
+                ):
+                    group = "requestContext"
+                elif site.startswith(
+                    "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters"
+                ):
+                    group = "providerBinding"
+                elif site.startswith("Cohesive.Adapters.Postgres."):
+                    group = "otherPostgresAdapter"
+                else:
+                    group = "remaining"
+                by_group[group] = by_group.get(group, 0) + row["weight"]
+            count = study.load.count
+            result[trial][label] = {
+                "bytesPerRequest": allocated / count,
+                "sampledBytesPerRequest": total / count,
+                "samples": sum(row["samples"] for row in rows),
+                "sampledBySite": {k: v / count for k, v in by_group.items()},
+            }
+    return result
 
 
 def concurrent(
@@ -202,7 +256,17 @@ def concurrent(
 
 
 def concurrent_trial(
-    root, target, trial, hosts, client, load, reference, *, native=None, placement=HOST
+    root,
+    target,
+    trial,
+    hosts,
+    client,
+    load,
+    reference,
+    *,
+    native=None,
+    placement=HOST,
+    trace=False,
 ):
     """Collect one validated trial, allowing measurements to alternate between machines."""
     labels = tuple(hosts)
@@ -220,6 +284,7 @@ def concurrent_trial(
                 "native",
                 True,
                 reference,
+                trace=trace,
                 pool_size=POOL,
                 native=native,
                 placement=placement,
@@ -251,6 +316,8 @@ def concurrent_trial(
         metadata = placement.measure(client, config, raw)
         data = read_json(raw)
         data.update(metadata)
+        if trace:
+            data["eventPipe"] = trace
         data["clientSha256"] = sha(client)
         data["hosts"] = observed
         data["bodySha256"] = sha256(reference["small"][1]).hexdigest()

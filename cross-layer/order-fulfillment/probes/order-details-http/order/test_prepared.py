@@ -10,8 +10,15 @@ from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts, dispatch, load, profiles
-from cohesive_evals.order_details.build import Builder
-from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
+from cohesive_evals.order_details.build import ASP_NET, Builder
+from cohesive_evals.order_details.experiments import (
+    COLLATIONS,
+    CONTEXT_BUILDS,
+    PROVIDER,
+    REGISTRY,
+    Comparison,
+    concurrent_studies,
+)
 from cohesive_evals.order_details.fixture import BIN, Database, expanded_counts
 from cohesive_evals.order_details.placement import IMAGE, Linux, check_route, runner
 from cohesive_evals.order_details.prepared import (
@@ -355,6 +362,70 @@ class ArchivedComparison(unittest.TestCase):
             del inputs["version"]
             with self.assertRaisesRegex(ValueError, "dispatch inputs"):
                 verify()
+
+    def test_context_allocation_evidence(self):
+        """Replay both protocols, with only the ASP.NET adapter changing across leases."""
+        folder = HERE.parent / "allocation/context"
+        PROFILES.context(folder)
+        hosts = PROFILES.context_hosts(
+            folder / "fixed",
+            HERE.parent / "burst/serial",
+            CONTEXT_BUILDS["fixed"].revision,
+        )
+        old = hosts["leased"]["binaries"]
+        new = hosts["context"]["binaries"]
+        self.assertEqual(
+            {ASP_NET},
+            {
+                name
+                for name in old.keys() | new.keys()
+                if old.get(name) != new.get(name)
+            },
+        )
+        with TemporaryDirectory() as temp:
+            changed = read_json(folder / "fixed/inputs.json")
+            changed["adapter"] = old[ASP_NET]
+            dump(Path(temp) / "inputs.json", changed)
+            with self.assertRaisesRegex(ValueError, "context build"):
+                PROFILES.context_hosts(
+                    Path(temp),
+                    HERE.parent / "burst/serial",
+                    CONTEXT_BUILDS["fixed"].revision,
+                )
+
+    def test_allocation_ticks_require_coverage(self):
+        """Reject a missing marker protocol or undercount even when all sites are named."""
+        study = concurrent_studies(Comparison.ALLOCATION)["traces"]
+        site = {
+            "site": "Cohesive.Prelude.AmbientOperationContextAccessor.Push",
+            "type": "Scope",
+            "samples": 1,
+            "weight": 100000,
+        }
+        data = {
+            "observations": [
+                {
+                    "label": label,
+                    "start": {"allocated": 0},
+                    "end": {"allocated": 100000},
+                }
+                for label in study.labels
+            ]
+        }
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            dump(root / "first-sites.json", {label: [site] for label in study.labels})
+            with self.assertRaisesRegex(ValueError, "marked allocation"):
+                load.allocation_groups(root, {"first": data}, study)
+            data["eventPipe"] = "allocations"
+            groups = load.allocation_groups(root, {"first": data}, study)
+            self.assertEqual(
+                100000 / study.load.count,
+                groups["first"]["leased"]["sampledBySite"]["requestContext"],
+            )
+            data["observations"][0]["end"]["allocated"] = 200000
+            with self.assertRaisesRegex(ValueError, "cover"):
+                load.allocation_groups(root, {"first": data}, study)
 
     def test_dispatch_schema(self):
         """Named rows survive key reordering and reject missing or misspelled fields."""

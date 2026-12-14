@@ -1,5 +1,11 @@
 # Native Order Details allocations and concurrency
 
+## Fixed request identity at 32 clients
+
+The final fixed-identity change used **3.3% fewer allocated bytes per request** than the original lease, winning 36 of 36 paired rounds. The paired allocation gap to C# went from 29.1% to 25.2%. See the [native comparison and allocation stacks](context/README.md).
+
+## Earlier JSON writer study
+
 The [32-client follow-up](../tail/README.md) replays the original p99 calculation, traces request stages and measures async state reuse.
 
 **Small Order Details reads allocated about 568 fewer bytes each, but both serial comparisons were slower.** Eight-child HTTP latency rose 9.3% against the previous SDK in the first three trials and 2.4% in three more with reversed startup. Across 1, 8, 32 and 64 clients the new reader used 5.1–6.2% fewer bytes per request and delivered 0.4–2.1% lower paired throughput.

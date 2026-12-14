@@ -12,6 +12,8 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import (
     ADAPTER,
     BUILD,
+    LEASED,
+    QUEUED,
     REGISTRY,
 )
 from cohesive_evals.order_details.fixture import (
@@ -87,6 +89,32 @@ def link_sdk(folder, sdk):
             item.attrib.pop("Version")
             item.set("Include", str(base / name / f"{name}.csproj"))
     tree.write(project)
+
+
+ASP_NET = "Cohesive.Adapters.AspNet.dll"
+
+
+def context_services(work, prepared, sdk, revision):
+    """Keep the verified services and swap only the ASP.NET adapter on the cloned lease."""
+    source = work / "sdk"
+    # Hold the entire build graph constant across the integration of SDK main.
+    export_sdk(sdk, QUEUED, source)
+    middleware = "src/adapters/Cohesive.Adapters.AspNet/OperationContextApplicationBuilderExtensions.cs"
+    contents = run(
+        "git", "show", f"{revision}:{middleware}", cwd=sdk, capture_output=True
+    ).stdout
+    (source / middleware).write_bytes(contents)
+    project = source / "src/adapters/Cohesive.Adapters.AspNet"
+    run("dotnet", "build", project, *BUILD, cwd=source, timeout=300)
+    for name in ("native.mjs", "layout.mjs", "fixture.mjs"):
+        shutil.copy2(prepared / name, work / name)
+    conditions = work / "conditions"
+    for label in LEASED:
+        shutil.copytree(prepared / "conditions" / label / BIN, conditions / label / BIN)
+    shutil.copytree(conditions / "leased", conditions / "context")
+    target = conditions / "context" / BIN / ASP_NET
+    shutil.copy2(project / "bin/Release/net10.0" / ASP_NET, target)
+    return sha(target)
 
 
 def matched_hosts(work, hosts, *, reader, variants):

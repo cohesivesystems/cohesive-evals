@@ -209,6 +209,22 @@ class Load:
 SUSTAINED = Load((32,), 8192, 12)
 
 
+@dataclass(frozen=True)
+class ContextBuild:
+    """Pin the middleware source and the measurements made on that variant."""
+
+    revision: str
+    studies: tuple[str, ...]
+
+
+CONTEXT_BUILDS = {
+    "feature": ContextBuild(
+        "7a0d5f18ba567b7a7cbe66162cfe22f67160583c", ("native", "traces")
+    ),
+    "fixed": ContextBuild("19d674595ae3987117adf1ffece4ca2a798706a7", ("native",)),
+}
+
+
 class Timing(Enum):
     """Choose the timing protocol used by the service and client."""
 
@@ -234,6 +250,7 @@ class Comparison(Enum):
 
     ROUTING = "routing"
     DISPATCH = "dispatch"
+    ALLOCATION = "allocation"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -247,6 +264,7 @@ class ConcurrentStudy:
     workload: Load = SUSTAINED
     timing: Timing = Timing.NONE
     intervention: Intervention | None = None
+    trace_allocations: bool = False
     extra_connections: int = 0
     extra_pairs: tuple[tuple[str, str], ...] = ()
 
@@ -561,6 +579,21 @@ REGISTRY = {
         ("leased", "queued"),
         ("burst/queued.patch",),
         concurrent=(
+            ConcurrentStudy(
+                name="native",
+                comparison=Comparison.ALLOCATION,
+                labels=(*LEASED, "context"),
+                candidate="context",
+                extra_pairs=(("leased", "conventional"),),
+            ),
+            ConcurrentStudy(
+                name="traces",
+                comparison=Comparison.ALLOCATION,
+                labels=(*LEASED, "context"),
+                candidate="context",
+                workload=Load((32,), 65536, 1),
+                trace_allocations=True,
+            ),
             ConcurrentStudy(
                 name="native",
                 comparison=Comparison.ROUTING,

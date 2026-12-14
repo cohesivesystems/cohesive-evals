@@ -1,6 +1,7 @@
 """Collect and replay rotated direct Linux, forwarding and HTTP dispatch comparisons."""
 
 import argparse
+import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,11 +9,18 @@ from pathlib import Path
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts as stalls
 from cohesive_evals.order_details import dispatch
-from cohesive_evals.order_details.build import Builder, matched_hosts
+from cohesive_evals.order_details.build import (
+    ASP_NET,
+    Builder,
+    context_services,
+    matched_hosts,
+)
 from cohesive_evals.order_details.experiments import (
     ADAPTER,
     BUILD,
+    CONTEXT_BUILDS,
     LEASED,
+    QUEUED,
     Comparison,
     Timing,
     concurrent_studies,
@@ -20,6 +28,7 @@ from cohesive_evals.order_details.experiments import (
 from cohesive_evals.order_details.fixture import APP, BIN, PROJECT
 from cohesive_evals.order_details.load import (
     POOL,
+    allocation_groups,
     build,
     bursts,
     concurrent,
@@ -31,7 +40,7 @@ from cohesive_evals.order_details.load import (
 )
 from cohesive_evals.order_details.placement import check_route, runner
 from cohesive_evals.paired import TRIALS
-from cohesive_evals.runtime import run
+from cohesive_evals.runtime import capture, run
 
 ROUTES = ("direct", "forwarded", "host")
 DISPATCH = tuple(concurrent_studies(Comparison.DISPATCH).values())
@@ -46,6 +55,8 @@ def reports(folder, hosts, study, route, identities):
         inputs = read_json(folder / "inputs.json")
         identities.add(inputs["client"])
     for data in trials.values():
+        if ("eventPipe" in data) != study.trace_allocations:
+            raise ValueError("Unexpected allocation tracing mode")
         check_route(route, data.get("placement"), hosts, POOL + study.extra_connections)
         identities.add(data["clientSha256"])
         if study.comparison is Comparison.DISPATCH:
@@ -53,14 +64,19 @@ def reports(folder, hosts, study, route, identities):
                 dispatch.check_batch(batch, study, inputs.get("version", 1))
     if len(identities) != 1:
         raise ValueError(f"Changed {study.name} client DLL")
+    # Validate the exact body, warm pools and batch schedules on both protocols.
+    summary = concurrent_summary(
+        trials,
+        hosts,
+        study.load,
+        candidate=study.candidate,
+        extra_pairs=study.extra_pairs,
+    )
+    if study.trace_allocations:
+        # Keep instrumented latencies out of the published comparison.
+        return {"allocations": allocation_groups(folder, trials, study)}
     values = {
-        "summary": concurrent_summary(
-            trials,
-            hosts,
-            study.load,
-            candidate=study.candidate,
-            extra_pairs=study.extra_pairs,
-        ),
+        "summary": summary,
         "sensitivity": sensitivity(trials, study.labels),
         "bursts": bursts(trials, study.labels),
     }
@@ -70,6 +86,16 @@ def reports(folder, hosts, study, route, identities):
     if reducer:
         values["stages"] = reducer(trials, values["sensitivity"]["allP99Us"])
     return values
+
+
+def check_reports(folder, hosts, study, route, identities, *, collecting):
+    """Save a fresh comparison or fail replay on the first changed report."""
+    for name, value in reports(folder, hosts, study, route, identities).items():
+        path = folder / f"{name}.json"
+        if collecting:
+            dump(path, value)
+        elif read_json(path) != value:
+            raise ValueError(f"Stale {study.name} {route} {name}")
 
 
 @dataclass(frozen=True)
@@ -150,12 +176,16 @@ class Profiles:
             path: pins[path] if path in pins else sha(self.app / path) for path in files
         }
 
-    def collect(self, work, root, hosts, study, destinations):
+    def collect(self, work, root, hosts, study, destinations, *, client=None):
         """Rotate the placements while holding the executable and workload fixed."""
         patch = (
             self.app / study.timing.client_patch if study.timing.client_patch else None
         )
-        client = build(self.client, work, patch=patch)
+        if client is None:
+            client = build(self.client, work, patch=patch)
+        analyzer = (
+            build(self.app / "cpu/Stacks", work) if study.trace_allocations else None
+        )
         reference = {}
         for folder in destinations.values():
             folder.mkdir()
@@ -183,7 +213,22 @@ class Profiles:
                         study.load,
                         reference,
                         placement=placement,
+                        trace="allocations" if analyzer else False,
                     )
+                if analyzer:
+                    directory = destinations[route]
+                    sites = {
+                        label: json.loads(
+                            capture(
+                                "dotnet",
+                                analyzer,
+                                directory / trial / label / "sample.nettrace",
+                                "--allocations",
+                            )
+                        )
+                        for label in study.labels
+                    }
+                    dump(directory / f"{trial}-sites.json", sites)
         if study.comparison is Comparison.DISPATCH:
             for folder in destinations.values():
                 dump(folder / "queues.json", dispatch.queues(folder, study))
@@ -243,14 +288,81 @@ class Profiles:
             identities = set()
             for route, destination in destinations.items():
                 hosts = self.verified_hosts(serial, study, destination)
-                for key, value in reports(
-                    destination, hosts, study, route, identities
-                ).items():
-                    path = destination / f"{key}.json"
-                    if prepared:
-                        dump(path, value)
-                    elif read_json(path) != value:
-                        raise ValueError(f"Stale {study.name} {route} {key}")
+                check_reports(
+                    destination,
+                    hosts,
+                    study,
+                    route,
+                    identities,
+                    collecting=bool(prepared),
+                )
+
+    def context_inputs(self, revision, digest):
+        """Pin the SDK pair, changed assembly and both sides of trace collection."""
+        sources = [
+            "allocation/Client/Client.csproj",
+            "allocation/Client/Program.cs",
+            "cpu/Stacks/Stacks.csproj",
+            "cpu/Stacks/AllocationStacks.cs",
+            "cpu/Stacks/Program.cs",
+        ]
+        return {
+            "baseline": QUEUED,
+            "middleware": revision,
+            "adapter": digest,
+            "sources": {name: sha(self.app / name) for name in sources},
+        }
+
+    def context_hosts(self, work, serial, revision):
+        """Authorize only a single ASP.NET DLL change against the queued serial fixture."""
+        baseline = expected_hosts(serial, "queued")
+        manifest = read_json(work / "inputs.json")
+        if (
+            manifest != self.context_inputs(revision, manifest["adapter"])
+            or read_json(serial / "sdk.json")["revision"] != QUEUED
+            or manifest["adapter"] == baseline["leased"]["binaries"][ASP_NET]
+        ):
+            raise ValueError("Unexpected request context build")
+        hosts = {label: baseline[label] for label in LEASED}
+        original = hosts["leased"]
+        hosts["context"] = {
+            **original,
+            "binaries": {**original["binaries"], ASP_NET: manifest["adapter"]},
+        }
+        return hosts
+
+    def context(self, work, prepared=None):
+        """Keep the first intervention and its traces distinct from the simplified rerun."""
+        for variant, spec in CONTEXT_BUILDS.items():
+            self.context_comparison(work / variant, spec, prepared)
+
+    def context_comparison(self, work, spec, prepared):
+        """Rebuild one pinned adapter or verify its reports against the serial control."""
+        revision = spec.revision
+        serial = prepared / "results" if prepared else self.app / "burst/serial"
+        if prepared:
+            work.mkdir()
+            digest = context_services(work, prepared, self.sdk, revision)
+            dump(work / "inputs.json", self.context_inputs(revision, digest))
+            client = build(self.client, work)
+        hosts = self.context_hosts(work, serial, revision)
+        identities = set()
+        registered = concurrent_studies(Comparison.ALLOCATION)
+        for name in spec.studies:
+            study = registered[name]
+            destination = work / study.name
+            if prepared:
+                self.collect(
+                    work, work, hosts, study, {"direct": destination}, client=client
+                )
+            check_reports(
+                destination,
+                hosts,
+                study,
+                "direct",
+                identities,
+                collecting=bool(prepared),
+            )
 
     def provenance(self, root, hosts):
         """Identify the SDK export, timing changes and binaries used by the hosts."""

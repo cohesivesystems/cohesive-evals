@@ -1,5 +1,11 @@
 # Order Details over HTTP
 
+## Fixed request identity at 32 clients
+
+The final fixed-identity change used **3.3% fewer allocated bytes per request** than the original lease, winning 36 of 36 paired rounds. The paired allocation gap to C# went from 29.1% to 25.2%. See the [native comparison and allocation stacks](allocation/context/README.md).
+
+## HTTP dispatch at 32 clients
+
 **Server GC contributed to slow HTTP dispatch at 32 clients.** Suppressing collections only during instrumented batches cut paired p99 by 16.1%. The intervention moves GC costs outside the timer. Keep Kestrel's default I/O queues, which had better throughput in the uninstrumented comparison. See the [dispatch study](dispatch/README.md), [native results](dispatch/README.md#kestrel-scheduling-without-timing-hooks) and [reproduction steps](dispatch/README.md#replay-and-collection).
 
 ## Direct Linux connections
