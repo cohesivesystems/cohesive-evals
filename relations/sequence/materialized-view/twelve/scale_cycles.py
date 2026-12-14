@@ -69,6 +69,31 @@ def compact(sample):
         sample["trace"][key] = cost
 
 
+def paired_steps(session, port, output, arms):
+    """Alternate verified steps on isolated databases, keeping the other process parked."""
+    runs = []
+    for index, shape in enumerate(("flat", "skew")):
+        with ExitStack() as stack:
+            processes = {}
+            for arm in arms:
+                session.condition = shape + arm
+                processes[arm] = stack.enter_context(worker(session, port, output / arm, shape + arm, True))
+            for step in range(BUILDS + CYCLES):
+                for arm in (processes if (step + index) % 2 == 0 else reversed(processes)):
+                    session.condition = f"{shape}-{arm}-{step}"
+                    process = processes[arm]
+                    print("run", file=process.stdin, flush=True)
+                    samples = json.loads(response(process, session.condition))
+                    if len(samples) != (1 if step < BUILDS else 7):
+                        raise ValueError("Incomplete cycle")
+                    runs.append(dict(shape=shape, arm=arm, step=step, samples=samples))
+                    print(session.condition, round(sum(s["ms"] for s in samples), 2), flush=True)
+            for process in processes.values():
+                if process.wait(timeout=30):
+                    raise ValueError("Scorer exited unsuccessfully")
+    return runs
+
+
 def measure(output, sdk):
     """Rotate first position across steps and distributions while the other SDK stays idle."""
     pair = read_json(HERE / "refresh-qualification.json")["conditions"]
@@ -81,28 +106,10 @@ def measure(output, sdk):
             pilot.mongo(session) as (port, image):
         session.condition = "build"
         prepare(output, sdk, pair)
-        runs = []
-        for index, shape in enumerate(("flat", "skew")):
-            with ExitStack() as stack:
-                processes = {}
-                for arm in ("parent", "candidate"):
-                    session.condition = shape + arm
-                    processes[arm] = stack.enter_context(worker(session, port, output / arm, shape + arm, True))
-                for step in range(BUILDS + CYCLES):
-                    for arm in (processes if (step + index) % 2 == 0 else reversed(processes)):
-                        session.condition = f"{shape}-{arm}-{step}"
-                        process = processes[arm]
-                        print("run", file=process.stdin, flush=True)
-                        samples = json.loads(response(process, session.condition))
-                        if len(samples) != (1 if step < BUILDS else 7):
-                            raise ValueError("Incomplete cycle")
-                        for sample in samples:
-                            compact(sample)
-                        runs.append(dict(shape=shape, arm=arm, step=step, samples=samples))
-                        print(session.condition, round(sum(s["ms"] for s in samples), 2), flush=True)
-                for process in processes.values():
-                    if process.wait(timeout=30):
-                        raise ValueError("Scorer exited unsuccessfully")
+        runs = paired_steps(session, port, output, ("parent", "candidate"))
+        for item in runs:
+            for sample in item["samples"]:
+                compact(sample)
         paths = ("scale_cycles.py", "ScaleCycles.cs", "Scale.cs", "PageLatency.cs", "GenerationProbe.cs",
                  "RebuildCosts.cs", "refresh-scale.json", "scale.json", "child_latency.py", "persistence.py")
         session.report(dict(revisions=pair["revisions"], mongoImageId=image, dotnet=capture("dotnet", "--version"),

@@ -116,6 +116,48 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_reference_scale(self):
+        """Match both uninstrumented references to the verified workload and page schedule."""
+        report = read_json(CASE / "reference-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "scale-cycles.json")["conditions"]
+        self.assertEqual(data["revision"], prior["revisions"]["candidate"])
+        paths = ("reference_scale.py", "scale_cycles.py", "ScaleCycles.cs", "Scale.cs", "RebuildCosts.cs",
+                 "child_latency.py", "compare.py", "qualify.py", "typescript_compare.py", "qualified.json",
+                 "refresh-qualification.json", "references/Conventional.cs", "references/Cohesive.cs")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        labels = {"parent": "conventional", "candidate": "cohesive"}
+        for step, previous in zip(data["runs"], prior["runs"], strict=True):
+            self.assertEqual((step["shape"], step["step"], step["arm"]),
+                             (previous["shape"], previous["step"], labels[previous["arm"]]))
+            for sample, expected in zip(step["samples"], previous["samples"], strict=True):
+                self.assertEqual((sample["mode"], sample["roots"]), (expected["mode"], expected["roots"]))
+                self.assertGreater(sample["allocated"], 0)
+                self.assertGreater(sample["ms"], 0)
+                self.check_reference_statements(sample, step["arm"], data["statements"])
+
+    def check_reference_statements(self, sample, arm, statements):
+        """Require the same document writes and distinguish reverse lookup from direct ownership."""
+        costs = [(statements[c["statement"]].lower(), c) for c in sample["costs"]]
+        roots = sample["roots"]
+        pages = (roots + 49) // 50
+        rebuild = sample["mode"] == "rebuild"
+        cohesive = arm == "cohesive"
+        inserts = [c for sql, c in costs if sql.startswith("insert into") and "documents" in sql]
+        self.assertEqual([(c["calls"], c["rows"]) for c in inserts], [(pages, roots)])
+        commits, = [c for sql, c in costs if sql == "commit"]
+        self.assertEqual(commits["calls"], pages + 1 + int(cohesive) if rebuild else 1)
+        if cohesive:
+            self.check_scale_sql(dict(sample, trace={"costs": sample["costs"]}), statements)
+        else:
+            self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
+            lookups = [c for sql, c in costs if sql.startswith("select distinct s.load_id")]
+            if rebuild or sample["mode"] == "move":
+                self.assertEqual(lookups, [])
+            else:
+                self.assertEqual([(c["calls"], c["rows"]) for c in lookups], [(pages + 1, roots)])
+
     def test_scale_cycles(self):
         """Require balanced order, stable generations and exact fan-out after both moves."""
         report = read_json(CASE / "scale-cycles.json")
@@ -125,7 +167,9 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["revisions"], baseline["revisions"])
         paths = ("scale_cycles.py", "ScaleCycles.cs", "Scale.cs", "PageLatency.cs", "GenerationProbe.cs",
                  "RebuildCosts.cs", "refresh-scale.json", "scale.json", "child_latency.py", "persistence.py")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["scale_cycles.py"] = HISTORY["cycleRunner"]["sha256"]
+        self.assertEqual(data["inputs"], inputs)
         arms = ("parent", "candidate")
         expected = [(shape, step, arm) for index, shape in enumerate(("flat", "skew")) for step in range(17)
                     for arm in (arms if (index + step) % 2 == 0 else arms[::-1])]
@@ -334,7 +378,8 @@ class TwelveInputTests(unittest.TestCase):
         docs, = [c for sql, c in costs if "cohesive_root_documents" in sql]
         self.assertEqual((docs["calls"], docs["rows"]), (pages, sample["roots"]))
         writes, = [c for sql, c in costs if "cohesive_root_dependencies" in sql and "insert into" in sql]
-        self.assertEqual((writes["calls"], writes["rows"]), (pages, sample["roots"] if rebuild else 0))
+        changed = sample["mode"] in ("rebuild", "move")
+        self.assertEqual((writes["calls"], writes["rows"]), (pages, sample["roots"] if changed else 0))
         if not rebuild:
             lookup, = [c for sql, c in costs if "cohesive_root_dependencies" in sql and "insert into" not in sql]
             self.assertEqual((lookup["calls"], lookup["rows"]), (pages + 1, sample["roots"]))

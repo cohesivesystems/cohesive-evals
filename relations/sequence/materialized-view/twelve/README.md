@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [100K reference comparison](#comparing-the-two-references-at-100k) found faster conventional rebuilds and similar one-root move times. Cohesive spent 5.7–6.3 seconds per replacement writing dependencies.
+
 The [interleaved rebuild and update benchmark](#interleaved-rebuilds-and-sustained-updates) measured 20 rebuilds and 336 incremental changes. Dependency WAL fell 98.6%, while the rebuild timing gap varied by distribution.
 
 The [100,000-load SDK comparison](#publication-statistics-and-unchanged-dependency-arrays) eliminated unchanged dependency WAL and sped up the busiest facility rename. Replacement rebuilds took longer.
@@ -40,6 +42,60 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Comparing the two references at 100K
+
+**Conventional C# finished all eight replacement rebuilds faster.** Across four replacements per distribution, Cohesive took 36% longer with flat demand and 70% longer with skewed demand. Incremental performance was closer. The busiest skewed rename accounted for 637 ms of the 799 ms cumulative gap over 12 cycles.
+
+The [conventional reference](references/Conventional.cs) joins SQL lookups on read and finds a facility's owners through the indexed stops table. For a stop move it already knows the owner from the change. The [Cohesive reference](references/Cohesive.cs) uses [SDK 7db37a74](https://github.com/cohesivesystems/cohesive/commit/7db37a747197dc4debd16597be0543b98386d29a) with grouped dependencies. It writes a sorted dependency array per root and maintains a GIN index for reverse lookup. Both produce the same document contract. The benchmark measures the cost of these particular implementations. The conventional reference does not implement the SDK's concurrent rebuild and change replay protocol.
+
+### Rebuilds
+
+Each pair lists conventional C# first and Cohesive second. Replacement figures are medians of four observations. The percentages above use summed elapsed time.
+
+| Distribution | Initial (s) | Replacement (s) | Replacement managed allocations (MiB) | Replacement WAL (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 19.10 / 21.67 | 17.85 / 24.98 | 742 / 1,949 | 162 / 1,062 |
+| Skewed | 12.17 / 17.32 | 11.78 / 20.62 | 735 / 1,927 | 165 / 1,069 |
+
+Cohesive allocated about 2.6 times as many managed bytes on both distributions. Compare within each distribution because the skewed run followed the flat run on the same host.
+
+### Sustained changes
+
+Pairs again list conventional C# first. Each row covers 12 cycles. The individual operation medians pool 24 moves, 48 smaller renames and 12 busiest renames per implementation. Cycle time sums the seven measured operations before taking the median.
+
+| Distribution | Move (ms) | Smaller rename (ms) | Busiest rename (ms) | Cycle (ms) | All cycles (s) | Median allocated per cycle (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat | 5.31 / 5.84 | 32.10 / 32.30 | 34.94 / 37.63 | 176 / 185 | 2.96 / 2.30 | 7.49 / 19.46 |
+| Skewed | 5.39 / 5.42 | 19.67 / 20.65 | 569 / 636 | 668 / 745 | 8.27 / 9.07 | 35.23 / 93.20 |
+
+Three conventional flat cycles took 408–505 ms with only 44–49 ms of PostgreSQL execution. Those observations reverse the ordering between median and total time. The counters cannot explain the stalls. Cohesive finished first in seven flat cycles and three skewed cycles.
+
+### Database costs
+
+The largest measured rebuild cost specific to Cohesive was writing dependencies. The median replacement spent 6.30 s on this statement with flat demand and 5.67 s with skewed demand, generating 767 and 775 MiB of write-ahead log (WAL). Retiring the previous generation took another 1.11 and 0.87 s respectively, compared with 0.10 and 0.07 s for conventional C#. These are individual PostgreSQL execution medians. Server work can overlap client work, so the differences cannot be added to predict wall time.
+
+For a skewed rename affecting 4,451 loads, both references issued 91 paged owner queries including the final empty page. Median PostgreSQL execution across those queries was 4.4 ms for the conventional join and 52.3 ms for the grouped index. Cohesive spent another 42.3 ms checking dependency arrays even though the rename generated zero dependency WAL. Across all skewed cycles, document statements accounted for 88.85 of Cohesive's 89.79 MiB of WAL and 64.66 of the conventional 64.66 MiB (rounded).
+
+The next comparison should isolate dependency writes during rebuilds and test whether a name-only change can safely skip membership checks. A fast path would need to preserve moves and any concurrent changes to related inputs.
+
+### Method
+
+The [runner](reference_scale.py) reuses the [seeded fixture](Scale.cs), [move and rename schedule](ScaleCycles.cs) and [alternating process barriers](scale_cycles.py). The synthetic distributions, key pools and child counts match the [scale study](#scale-and-key-sharing). The two processes run one at a time on separate databases on the same PostgreSQL and MongoThe largest measured rebuild cost specific to Cohesive was writing dependencies. The median replacement spent 6.30 s on this statement with flat demand and 5.67 s with skewed demand, generating 767 and 775 MiB of write-ahead log (WAL). Retiring the previous generation took another 1.11 and 0.87 s respectively, compared with 0.10 and 0.07 s for conventional C#. These are individual PostgreSQL execution medians. Server work can overlap client work, so the differences cannot be added to predict wall time.
+
+For a skewed rename affecting 4,451 loads, both references issued 91 paged owner queries including the final empty page. Median PostgreSQL execution across those queries was 4.4 ms for the conventional join and 52.3 ms for the grouped index. Cohesive spent another 42.3 ms checking dependency arrays even though the rename generated zero dependency WAL. Across all skewed cycles, document statements accounted for 88.85 of Cohesive's 89.79 MiB of WAL and 64.66 of the conventional 64.66 MiB (rounded).
+
+The next comparison should isolate dependency writes during rebuilds and test whether a name-only change can safely skip membership checks. A fast path would need to preserve moves and any concurrent changes to related inputs. servers. The starting position alternates each step and reverses for skewed demand. Both use 50-root pages, normal .NET tiering and automatic database maintenance. The runner uses the qualified SDK source without phase instrumentation. The C# application references are unchanged except for the previously qualified grouped-storage opt-in on Cohesive.
+
+Each process makes one initial publication, then four replacements and 12 cycles against the last generation. Each cycle moves a stop, renames the old and new facilities, moves the stop back, renames both facilities again and renames the busiest facility. This writes 1,002 documents per flat cycle and 4,937 per skewed cycle. The verifier checks every rebuilt document, the exact set of writes and the contents of each refreshed document after every operation. Timing excludes source mutations and verification. The [raw results](reference-scale.json) include elapsed time, managed bytes allocated during each operation and PostgreSQL statement counters.
+
+These are sequential operations on a shared host, with one process per implementation per distribution. They do not establish concurrent throughput or production latency. Allocation totals measure managed allocation volume. Peak memory was not measured. PostgreSQL WAL totals sum observed top-level statements including trigger work. They exclude source mutations, commit records and background work.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned revision.
+
+```sh
+python3.13 twelve/reference_scale.py /tmp/load-search-references "$sdk"
+```
 
 ## Interleaved rebuilds and sustained updates
 
