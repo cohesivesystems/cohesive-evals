@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Buffered text
+
+[Reusing Npgsql's buffered string](strings/README.md) reduced typed page allocation by 6.3%, from 1.90× to 1.78× hand-written C# at SDK `565be252`. The paired p99 gap widened from 5.6% in the fresh control to 7.8% and 10.6%.
+
 ## Scalar decoding
 
 [Opening text readers on the positioned column](scalars/README.md) reduced typed page allocation from 5,534 to 4,847 bytes at SDK `d5f1783e`, about 1.90× hand-written C#. Both runs saved 12.4%. Page p99 remained variable, with paired gaps of 6.9% and 15.2% versus 9.1% in the control.

@@ -2,6 +2,8 @@
 
 **Opening the text reader after the asynchronous column check saved about 684 bytes per page.** The [previous run](../materialization/README.md) measured 2.17× the allocation of hand-written Npgsql. The fresh control measured 2.16×. The new runs measured 1.896× and 1.895×. That removes 12.4% of SDK allocation and about 23% of the excess over C#.
 
+The [buffered string follow-up](../strings/README.md) tests the 304-byte copy identified here.
+
 ## Separating decoder costs from buffer costs
 
 The [earlier SDK trace](../materialization/after/sdk.json) pointed to `Task<TextReader>`. To distinguish its cost from required strings and row buffers, the [probe](profile.patch) runs two versions of a sequential Npgsql read on a disposable copy of the matrix. Each fetches the same fields, awaits the same null check, reads the text asynchronously into a reusable character buffer, builds immutable rows and checks every value. Only the call that opens the reader changes.

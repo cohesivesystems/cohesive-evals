@@ -644,18 +644,50 @@ class ArchivedComparison(unittest.TestCase):
             ):
                 pagination.scalar_report({"observations": [{**first, **change}, *rest]})
 
-    def test_scalar_native_trials(self):
-        """Verify matched strategies, lower page traffic and disappearance of reader tasks."""
-        root = HERE.parent / "scalars"
+    def check_page_allocations(self, root):
+        """Replay both builds against the control and check unchanged strategies and lower allocation."""
         source = HERE.parent / "matrix"
         control = matrix.replay(root / "control", source)
+        revision = read_json(root / "native/inputs.json")["sdk"]
+        self.assertNotEqual(revision, read_json(root / "control/inputs.json")["sdk"])
         for run in ("native", "repeat"):
             trial = matrix.replay(root / run, source)
+            self.assertEqual(read_json(root / run / "inputs.json")["sdk"], revision)
             self.assertEqual(trial["strategies"], control["strategies"])
+            self.assertEqual(trial["runtime"], control["runtime"])
             self.assertLess(
                 trial["cases"]["page"]["bytes"]["pairedRatio"],
                 control["cases"]["page"]["bytes"]["pairedRatio"],
             )
+
+    def test_buffered_text_profiles(self):
+        """Verify that the bounded copy disappears while Npgsql still decodes the field."""
+        root = HERE.parent / "strings"
+        self.check_page_allocations(root)
+        source = HERE.parent / "matrix"
+        for name, baseline in (("before", "control"), ("after", "native")):
+            folder = root / name
+            summary = matrix.materialization_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            strings = [
+                site["site"]
+                for site in read_json(folder / "sdk.json")["sites"]
+                if site["type"] == "System.String"
+            ]
+            self.assertTrue(any("PgReader+<GetTextReader>" in site for site in strings))
+            self.assertEqual(
+                any(
+                    "PostgresNpgsqlBoundedResult+<ReadTextAsync>" in site
+                    for site in strings
+                ),
+                name == "before",
+            )
+
+    def test_scalar_native_trials(self):
+        """Verify matched strategies, lower page traffic and disappearance of reader tasks."""
+        root = HERE.parent / "scalars"
+        self.check_page_allocations(root)
+        source = HERE.parent / "matrix"
         for folder, baseline, expected in (
             (HERE.parent / "materialization/after", "control", True),
             (root / "after", "native", False),
