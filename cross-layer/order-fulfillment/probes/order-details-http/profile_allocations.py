@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details import matrix, pagination
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -34,14 +34,14 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, SDK checkout for matrix or siblings, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, SDK checkout for matrix, siblings or pagination, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
     parser.add_argument(
         "--study",
-        choices=("traces", "concurrent", "matrix", "siblings", *profiles),
+        choices=("traces", "concurrent", "matrix", "siblings", "pagination", *profiles),
     )
     parser.add_argument(
         "--sdk",
@@ -51,7 +51,7 @@ def main():
     parser.add_argument(
         "--baseline",
         type=Path,
-        help="Verified archive for performance checks or matching matrix for a sibling profile",
+        help="Verified archive for performance checks or matching matrix for a diagnostic profile",
     )
     parser.add_argument(
         "--revision", help="SDK commit for a fresh matrix run (defaults to HEAD)"
@@ -60,29 +60,45 @@ def main():
     if args.revision and (args.study != "matrix" or not args.work):
         parser.error("--revision requires a fresh matrix collection")
     root = args.root.resolve()
-    if args.baseline and args.study not in ("matrix", "pooling", "siblings"):
-        parser.error("--baseline requires --study matrix, siblings or pooling")
-    if args.study in ("matrix", "siblings"):
+    if args.baseline and args.study not in (
+        "matrix",
+        "pooling",
+        "siblings",
+        "pagination",
+    ):
+        parser.error(
+            "--baseline requires --study matrix, siblings, pagination or pooling"
+        )
+    if args.study in ("matrix", "siblings", "pagination"):
         if args.sdk:
             parser.error(
                 "Pass the SDK checkout as root when collecting a matrix or profile"
             )
         source = HERE / "matrix"
-        if args.study == "siblings" and not args.baseline:
+        if args.study != "matrix" and not args.baseline:
             parser.error("Use --baseline to select the matching matrix archive")
         if args.work:
             work = args.work.resolve()
             if work.is_relative_to(HERE.parents[3]):
                 parser.error("Choose an external directory")
             work.mkdir()
-            if args.study == "siblings":
+            if args.study == "pagination":
+                root = pagination.collect(source, root, work, args.baseline)
+            elif args.study == "siblings":
                 matrix.profile(source, root, work, args.baseline)
                 root = work
             else:
                 root = matrix.collect(
                     source, root, work, revision=args.revision or "HEAD"
                 )
-        if args.study == "siblings":
+        if args.study == "pagination":
+            result = pagination.summarize(root, source, args.baseline)
+            if args.work:
+                dump(root / "summary.json", result)
+            elif result != read_json(root / "summary.json"):
+                raise ValueError("Stale pagination profile")
+            print("Verified pagination profile", result["sdkOrder"])
+        elif args.study == "siblings":
             print(
                 matrix.profile_summary(
                     read_json(root / "profile.json"), source, args.baseline

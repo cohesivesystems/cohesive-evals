@@ -5,7 +5,7 @@ The query joins eight order lines to three notes. Both implementations turn 24 r
 1. [0373899e](https://github.com/cohesivesystems/cohesive/commit/0373899e2080ae27371dc3800c9be97a42eb32f3) binds a compiled factory for each sibling. It reuses one sort buffer, rejects conflicting copies within each collection and waits for every collection to pass before invoking constructors. Explicit numeric ordering retains canonical assembly. Streaming and direct JSON still require a single collection.
 2. [2227de51](https://github.com/cohesivesystems/cohesive/commit/2227de51062189a93278b489ff1c0bfbae06d900) constructs short text from a single pooled character buffer. The bounded reader counts ASCII directly and uses the strict incremental encoder from the first non-ASCII chunk through the final flush. The same cumulative UTF-8 budget applies.
 
-**The two changes cut SDK allocations by 77.3%, from 87.9 KB to 19.9 KB per call.** The final reader allocated 2.57× as much as C# in both runs. The median latency gap was 43.1% and 41.9%. The page query now has the largest paired median gap.
+**The two changes cut SDK allocations by 77.3%, from 87.9 KB to 19.9 KB per call.** The final reader allocated 2.57× as much as C# in both runs. The median latency gap was 43.1% and 41.9%. The page query had the largest remaining paired median gap at this revision. The [pagination study](../pagination/README.md) isolates the cause and verifies the fix.
 
 ## Sibling results
 

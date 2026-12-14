@@ -1,0 +1,197 @@
+"""Isolate PostgreSQL page sorting costs using checked replays of captured Npgsql queries."""
+
+import gzip
+import json
+import re
+from statistics import median
+
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.build import export_sdk
+from cohesive_evals.order_details.load import build, read_trials
+from cohesive_evals.order_details.matrix import (
+    COUNT,
+    ROUNDS,
+    WrongResult,
+    execute,
+    replay,
+    sources,
+)
+from cohesive_evals.order_details.placement import IMAGE, runner
+from cohesive_evals.paired import compare
+from cohesive_evals.postgres import IMAGE as POSTGRES
+from cohesive_evals.postgres import verification_run
+from cohesive_evals.runtime import capture
+
+CURSORS = [512, 1021, 1024, 0]
+
+
+def collect(source, sdk, work, baseline):
+    """Replay a captured page query with only null placement changed, outside normal trials."""
+    replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    export_sdk(sdk, revision, work / "sdk")
+    patch = source.parent / "pagination/profile.patch"
+    client = build(source, work, patch=patch)
+    with (
+        runner("direct", []) as linux,
+        verification_run(work / "db", "page-profile", WrongResult) as database,
+    ):
+        record = execute(linux, database, client, "0", str(COUNT), str(ROUNDS), "page")
+        record["postgresImage"] = database.image_id
+        record["runtimes"] = capture(
+            "docker", "exec", linux.name, "dotnet", "--list-runtimes"
+        ).splitlines()
+    result = work / "results"
+    result.mkdir()
+    path = result / "page.json.gz"
+    path.write_bytes(
+        gzip.compress(json.dumps(record, separators=(",", ":")).encode(), mtime=0)
+    )
+    dump(
+        result / "inputs.json",
+        {
+            "sdk": revision,
+            "patch": sha(patch),
+            "sources": sources(source),
+            "client": sha(client),
+            "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
+            "linux": IMAGE,
+            "postgres": POSTGRES,
+            "trial": sha(path),
+        },
+    )
+    return result
+
+
+def plan_summary(plans):
+    """Extract actual scan cardinalities and sorts from every prepared EXPLAIN."""
+    summary = {label: {} for label in ("csharp", "first", "last")}
+
+    def nodes(node):
+        """Walk subqueries so projection wrappers do not change plan attribution."""
+        yield node
+        for child in node.get("Plans", ()):
+            yield from nodes(child)
+
+    for item in plans:
+        label, cursor = item["label"], item["cursor"]
+        if (
+            label not in summary
+            or cursor not in CURSORS
+            or str(cursor) in summary[label]
+        ):
+            raise ValueError("Invalid page plan identity")
+        root = item["plan"]["Plan"]
+        tree = list(nodes(root))
+        scans = [node for node in tree if node.get("Relation Name") == "orders"]
+        expected = min(8, 1024 - cursor)
+        if (
+            len(scans) != 1
+            or root["Actual Rows"] != expected
+            or scans[0]["Actual Loops"] != 1
+        ):
+            raise ValueError("Invalid page plan cardinality")
+        scan = scans[0]
+        summary[label][str(cursor)] = {
+            "scan": scan["Node Type"],
+            "index": scan.get("Index Name"),
+            "rows": scan["Actual Rows"],
+            "filtered": scan.get("Rows Removed by Filter", 0),
+            "sort": any("Sort" in node["Node Type"] for node in tree),
+        }
+    if any(len(group) != len(CURSORS) for group in summary.values()):
+        raise ValueError("Incomplete page plans")
+    return summary
+
+
+def summarize(folder, source, baseline):
+    """Verify pinned inputs, the one SQL difference, plan coverage and every timed batch."""
+    manifest = read_json(folder / "inputs.json")
+    path = folder / "page.json.gz"
+    if (
+        any(
+            not re.fullmatch("[0-9a-f]{64}", manifest[key])
+            for key in ("adapter", "client")
+        )
+        or manifest["trial"] != sha(path)
+        or manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
+        or manifest["sources"] != sources(source)
+        or manifest["patch"] != sha(source.parent / "pagination/profile.patch")
+        or manifest["linux"] != IMAGE
+        or manifest["postgres"] != POSTGRES
+    ):
+        raise ValueError("Unexpected pagination inputs")
+    data = json.loads(gzip.decompress(path.read_bytes()))
+    runtime = replay(baseline, source)["runtime"]
+    if (
+        data["count"] != COUNT
+        or data["rounds"] != ROUNDS
+        or data["cursors"] != CURSORS
+        or data["frequency"] != 1_000_000_000
+        or data["version"] != "17.10"
+        or data["postgresImage"] != runtime["postgres"]
+        or data["runtimes"] != runtime["dotnet"]
+    ):
+        raise ValueError("Unexpected page workload")
+    return report(data)
+
+
+def report(data):
+    """Compare the two SQL replays by cursor and separate them from end-to-end timings."""
+    sql = data["statements"]
+    if (
+        sql["first"] == sql["last"]
+        or sql["first"].replace("ASC NULLS FIRST", "ASC NULLS LAST") != sql["last"]
+        or sql["sdk"] not in (sql["first"], sql["last"])
+    ):
+        raise ValueError("Expected only a change in physical null placement")
+    labels = ("csharp", "sdk", "first", "last")
+    expected = (
+        (r, labels[(r + i) % len(labels)])
+        for r in range(ROUNDS)
+        for i in range(len(labels))
+    )
+    batches = {label: [] for label in labels}
+    for (r, label), row in zip(expected, data["observations"], strict=True):
+        ticks = row["ticks"]
+        if (
+            row["round"] != r
+            or row["label"] != label
+            or row["allocated"] <= 0
+            or len(ticks) != COUNT
+            or any(type(t) is not int or t <= 0 for t in ticks)
+        ):
+            raise ValueError("Invalid page batch")
+        batches[label].append(ticks)
+    return {
+        "sdkOrder": "first" if sql["sdk"] == sql["first"] else "last",
+        "plans": plan_summary(data["plans"]),
+        "byCursor": by_cursor(batches, "last", "first"),
+    }
+
+
+def native_pages(folder):
+    """Split a verified matrix by the one-based cursor rotation in Program.cs."""
+    batches = {"sdk": [], "csharp": []}
+    for trial in read_trials(folder).values():
+        for row in trial["observations"]:
+            if row["name"] == "page":
+                batches[row["reader"]].append(row["ticks"])
+    return by_cursor(batches, "sdk", "csharp")
+
+
+def by_cursor(batches, candidate, control):
+    """Compare like-sized pages using within-round ratios for each cursor."""
+    metrics = {}
+    for index, cursor in enumerate(CURSORS):
+        values = {
+            name: [median(ticks[index :: len(CURSORS)]) / 1000 for ticks in rows]
+            for name, rows in batches.items()
+        }
+        metrics[str(cursor)] = {
+            "p50Us": {name: median(times) for name, times in values.items()},
+            f"{candidate}Vs{control.title()}": compare(
+                values[candidate], values[control]
+            ),
+        }
+    return metrics

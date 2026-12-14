@@ -14,6 +14,7 @@ from cohesive_evals.order_details import (
     dispatch,
     load,
     matrix,
+    pagination,
     profiles,
     scheduler,
     tails,
@@ -604,6 +605,73 @@ class ArchivedComparison(unittest.TestCase):
                 self.assertEqual(
                     candidate["strategies"], {**control["strategies"], "detail": True}
                 )
+
+    def test_pagination_profiles(self):
+        """Check the compiler changed exactly the order clause and the fast plan stops at eight."""
+        import gzip
+        import json
+
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "pagination"
+        statements = {}
+        for name, timed, placement in (
+            ("before", "control", "first"),
+            ("after", "native", "last"),
+        ):
+            folder = root / name
+            summary = pagination.summarize(folder, source, root / timed)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            self.assertEqual(summary["sdkOrder"], placement)
+            data = json.loads(gzip.decompress((folder / "page.json.gz").read_bytes()))
+            statements[name] = data["statements"]
+            plans = summary["plans"]
+            for cursor, matches in (("0", 1024), ("512", 512)):
+                self.assertEqual(plans["first"][cursor]["rows"], matches)
+                self.assertTrue(plans["first"][cursor]["sort"])
+                self.assertEqual(plans["last"][cursor], plans["csharp"][cursor])
+                self.assertFalse(plans["last"][cursor]["sort"])
+                self.assertEqual(plans["last"][cursor]["rows"], 8)
+        for label in ("csharp", "first", "last"):
+            self.assertEqual(statements["before"][label], statements["after"][label])
+
+    def test_pagination_rejects_confounded_or_incomplete_replays(self):
+        """Detect changed SQL beyond null placement, duplicate plans and missing samples."""
+        import gzip
+        import json
+
+        path = HERE.parent / "pagination/before/page.json.gz"
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        sql = data["statements"]
+        with self.assertRaisesRegex(ValueError, "null placement"):
+            pagination.report(
+                {**data, "statements": {**sql, "last": sql["last"] + " OFFSET 1"}}
+            )
+        with self.assertRaisesRegex(ValueError, "plan identity"):
+            pagination.plan_summary([*data["plans"], data["plans"][0]])
+        with self.assertRaisesRegex(ValueError, "Incomplete page plans"):
+            pagination.plan_summary(data["plans"][1:])
+        data["observations"][0]["ticks"].pop()
+        with self.assertRaisesRegex(ValueError, "page batch"):
+            pagination.report(data)
+
+    def test_pagination_native_trials(self):
+        """Recompute the matrix and compare page ratios with the fresh control."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "pagination"
+        for name in ("control", "native", "repeat"):
+            self.assertEqual(
+                pagination.native_pages(root / name),
+                read_json(root / name / "pages.json"),
+            )
+        control = matrix.replay(root / "control", source)
+        for name in ("native", "repeat"):
+            current = matrix.replay(root / name, source)
+            self.assertEqual(current["strategies"], control["strategies"])
+            self.assertEqual(current["runtime"], control["runtime"])
+            self.assertLess(
+                current["cases"]["page"]["p50Us"]["pairedRatio"],
+                control["cases"]["page"]["p50Us"]["pairedRatio"],
+            )
 
     def test_relative_regressions(self):
         """Only repeated relative slowdowns trip the gate, including lower throughput."""

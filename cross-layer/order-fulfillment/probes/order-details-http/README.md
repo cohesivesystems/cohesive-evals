@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Pagination
+
+[Matching the index order on non-null keys](pagination/README.md) cut the paired page latency gap from 67.9% to 8.4% in two native runs at SDK `b99f030a`. For the first eight results PostgreSQL read eight qualifying rows instead of sorting 1,024. Allocation stayed near 3× hand-written Npgsql.
+
 ## Broader reads, writes and ordinary pooling
 
 [Compiling sibling collections and reducing bounded text allocations](siblings/README.md) cut the standard typed reader from 87.9 KB to 19.9 KB for eight lines and three notes. At SDK `2227de51` it allocated 2.57× as much as hand-written Npgsql. The paired median latency gap was 43.1% and 41.9% in two runs. Absolute timings varied considerably. Pagination had the largest remaining median gap.
