@@ -643,7 +643,7 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["limit"], 60000)
         self.assertEqual(data["seed"], 2542314510)
         for path, digest in data["inputs"].items():
-            self.assertEqual(sha(CASE / path), digest)
+            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, sha(CASE / path)), digest)
         self.check_size(root, data)
         rng = random.Random(data["seed"])
         order = []
@@ -694,7 +694,7 @@ class TwelveInputTests(unittest.TestCase):
         for key in ("revisions", "limit", "controller", "node", "modules"):
             self.assertEqual(data[key], pilot[key])
         for path, digest in data["inputs"].items():
-            self.assertEqual(sha(CASE / path), digest)
+            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, sha(CASE / path)), digest)
         starts = {(r["provider"], r["arm"]): r for r in pilot["runs"]}
         self.assertCountEqual([(r["trial"], r["provider"], r["arm"]) for r in data["runs"]],
                               [(i, *pair) for pair in starts for i in range(1, 4)])
@@ -765,7 +765,8 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(evidence["limit"], 60000)
         self.assertEqual(evidence["revisions"], read_json(CASE / "typescript-sdk.json")["conditions"]["revisions"])
         for path, digest in evidence["inputs"].items():
-            self.assertEqual(HISTORY["authorPilot"]["inputs"].get(path, sha(CASE / path)), digest)
+            archived = {**HISTORY["beforeReaders"]["inputs"], **HISTORY["authorPilot"]["inputs"]}
+            self.assertEqual(archived.get(path, sha(CASE / path)), digest)
         paired = {}
         providers = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
         arms = ("csharp", "parent", "candidate", "conventional", "effect", "alchemy")

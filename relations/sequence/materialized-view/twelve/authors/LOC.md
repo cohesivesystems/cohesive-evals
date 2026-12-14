@@ -24,7 +24,7 @@ Cohesive had the shortest submissions and the smallest median growth for each mo
 - **Changed lines** adds the inserted and deleted lines from Git's final diff against the starter, including whitespace and comments. Replacing one line counts twice. This misses edits the author later undid.
 - **Charged tokens** sum uncached input and output, including any budget overrun. Tool exploration and reading examples can increase this count without changing the application.
 
-LOC estimates how much application code a reader encounters. Languages differ in formatting, abstraction and what libraries hide. A reader may need substantial SDK knowledge to understand a short declaration. A direct test of comprehension would give fresh readers a frozen implementation and measure accuracy on prediction or change tasks.
+LOC estimates how much application code a reader encounters. Languages differ in formatting, abstraction and what libraries hide. A reader may need substantial SDK knowledge to understand a short declaration. The [36-session reader comparison](readers/README.md) tests predictions, dependency tracing and a small change on these frozen implementations.
 
 The earlier [12-trial pilot counts](results-loc.json) use the same method. Both archives retain their original reports. To regenerate size records from the materialized-view directory, use the [controller setup](README.md#reproduce), the offline package cache and cloc 2.08. No live model calls are needed.
 

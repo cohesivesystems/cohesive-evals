@@ -45,7 +45,8 @@ def bridge(work, source, runtime):
 HOLDOUT = ("siblings", "move-delete", "fanout-retry")
 
 
-def evaluate(arm, source, output, runtime, feed, *, holdout=False, mode="reference"):
+def evaluate(arm, source, output, runtime, feed, *, holdout=False, mode="reference", scorer=None,
+             extra_checks=()):
     """Isolate all participant code, retain logs and separate operational failures from mismatches."""
     output.mkdir()
     with ExitStack() as stack:
@@ -68,6 +69,8 @@ def evaluate(arm, source, output, runtime, feed, *, holdout=False, mode="referen
             marker = "    passed.Add(check);\n    Console.WriteLine"
             extra = Path(__file__).with_name("Holdout.cs.txt").read_text()
             substitute(work / "scorer/Program.cs", (marker, extra + marker))
+        if scorer is not None:
+            scorer(work / "scorer/Program.cs")
         mounts = []
         if arm in ARMS[3:]:
             mounts = bridge(work, source, runtime)
@@ -84,7 +87,7 @@ def evaluate(arm, source, output, runtime, feed, *, holdout=False, mode="referen
         record = dict(arm=arm, source=sha(source), images=images)
         try:
             record.update(grade.exercise(stack, work, packages, output, "Conventional", 7, node_mounts=mounts,
-                                         extra_checks=HOLDOUT if holdout else (), mode=mode))
+                                         extra_checks=(HOLDOUT if holdout else ()) + extra_checks, mode=mode))
         except Exception as error:
             dump(output / "grade.json", dict(record, kind="infrastructure", error=type(error).__name__))
             raise

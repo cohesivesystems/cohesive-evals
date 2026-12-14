@@ -28,7 +28,7 @@ def expected(arm, builds):
         return (work / "Search.cs").read_text(), request, {**files(work), **files(feed)}, SDK
 
 
-def reconcile(folder, provider, arm, baseline, destination):
+def reconcile(folder, provider, arm, baseline, destination, *, extra_checks=()):
     """Verify one frozen turn and return only reproducible counters and outcome evidence."""
     source, request, inputs, image = baseline
     dispatch = read_json(folder / "dispatch.json")
@@ -45,8 +45,9 @@ def reconcile(folder, provider, arm, baseline, destination):
         raise ValueError(f"Invalid dispatch or grade at {folder}")
     if session["stop"] not in ("completed", "wall-budget", "token-budget"):
         raise ValueError(f"Incomplete session at {folder}")
-    if grade["kind"] in ("passed", "behavior") and classify(grade["verdicts"], 7)["kind"] != grade["kind"]:
-        raise ValueError(f"Inconsistent grader result at {folder}")
+    if grade["kind"] in ("passed", "behavior"):
+        if classify(grade["verdicts"], 7, extra_checks)["kind"] != grade["kind"]:
+            raise ValueError(f"Inconsistent grader result at {folder}")
     diff = subprocess.run(["git", "diff", "--no-index", "--numstat", initial, submission],
                           capture_output=True, text=True)
     if diff.returncode not in (0, 1):

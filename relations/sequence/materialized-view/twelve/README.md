@@ -1,6 +1,6 @@
 # Load Search with twelve inputs
 
-See the [randomized guide comparison](authors/randomized/README.md) for the fixed SDK experiment and [application LOC](authors/LOC.md) for the six-arm breakdown.
+See the [reader experiment](authors/readers/README.md) for predictions, dependency tracing and a graded change across six arms, the [randomized guide comparison](authors/randomized/README.md) for the fixed SDK experiment and [application LOC](authors/LOC.md) for the six-arm breakdown.
 
 The [36-trial authoring comparison](authors/repeated/README.md) reports token usage across six configurations and a separate replay with three additional recovery and collection checks.
 
