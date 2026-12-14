@@ -252,7 +252,7 @@ The [replay](../driver/evidence/settlement-06/transactional-creation/README.md) 
 
 ```sh
 creation_feed=$(mktemp -d)
-gh release download eval-service-composition-a3d69c38 -R cohesivesystems/cohesive -D "$creation_feed"
+gh release download eval-service-composition-7820d22d -R cohesivesystems/cohesive -D "$creation_feed"
 python3.13 "$f/settlement/discovery_pair.py" replay cohesive-mcp \
   "$rebuilt/submitted/cohesive-mcp" "$creation_feed" "$rebuilt/creation" --creation --qualify
 ```

@@ -27,11 +27,13 @@ The [previous replay](https://github.com/cohesivesystems/cohesive-evals/blob/842
 
 [SettlementApplication](cohesive-mcp.patch#L201) shares one domain and mapping set with the existing backend. [SettlementStorage](cohesive-mcp.patch#L216) places orders, authorizations and settlements together. The SDK checks placement before startup and gives each command its own database transaction. GET checks the read grant and partition before lookup and authorizes the resource before calling the view projection.
 
+The restricted identities below exercise grant denial (403). A separate [SDK PostgreSQL test](https://github.com/cohesivesystems/cohesive/blob/7820d22d414121034b0b290cb964818234720118/src/Cohesive.Tests/Postgres/ServiceSubjectRegistrationTests.cs#L187) checks that a caller admitted to the operation sees the same empty 404 for a missing or inaccessible row.
+
 The [host](cohesive-mcp.patch#L255) still supplies the database, identity policy, processor client and delivery settings. Delivery uses the same mappings outside the transaction. The added model declarations make placement explicit and remove the persistence callback and separate status route.
 
 ## Verification
 
-[Rebuild and qualify](../../../../settlement/README.md#transactional-capture-replay) with the [release and tree hashes](release.json). Each schedule starts from a fresh checkpoint. The upgrade cases switch from the submitted build on `8ffeb203` to the replay on `a3d69c38` with the same rows and provider ledger.
+[Rebuild and qualify](../../../../settlement/README.md#transactional-capture-replay) with the [release and tree hashes](release.json). Each schedule starts from a fresh checkpoint. The upgrade cases switch from the submitted build on `8ffeb203` to the replay on `7820d22d` with the same rows and provider ledger.
 
 [Retained checks](retained/) include 3,452 lifecycle comparisons and payment authorization and decline. Both submitted test commands passed with the [paired-index adjustment](../cohesive-mcp/read-diagnostic.json) from the original investigation. The HTTP test used the restored search index by dropping the empty-index override. The test files were unchanged.
 
