@@ -193,6 +193,43 @@ def trace_summary(folder, hosts):
     return summary
 
 
+# EventPipe reports runtime type names, including the backing store of
+# each collection. Match whole names so execution state machines mentioning
+# NpgsqlCommand and the SDK's own parameter arrays are never charged here.
+PROVIDER_PARAMETERS = frozenset(
+    {
+        "Npgsql.NpgsqlParameter",
+        "Npgsql.NpgsqlParameterCollection",
+        "Npgsql.NpgsqlParameter[]",
+        "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+    }
+)
+PROVIDER_COMMANDS = frozenset(
+    {
+        "Npgsql.NpgsqlCommand",
+        "Npgsql.NpgsqlDataSourceCommand",
+        "Npgsql.NpgsqlBatchCommand",
+        "Npgsql.NpgsqlBatchCommand[]",
+        "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+    }
+)
+
+
+def sampled_types(rows, count):
+    """Attribute bytes per read by type across both hosts, independent of inlining."""
+    weights = {"commands": 0, "parameters": 0, "System.Byte[]": 0, "System.String": 0}
+    for row in rows:
+        kind = row["type"]
+        if kind in PROVIDER_PARAMETERS:
+            weights["parameters"] += row["weight"]
+        elif kind in PROVIDER_COMMANDS:
+            weights["commands"] += row["weight"]
+        elif kind in ("System.Byte[]", "System.String"):
+            weights[kind] += row["weight"]
+    weights["commandTotal"] = weights["commands"] + weights["parameters"]
+    return {key: weight / count for key, weight in weights.items()}
+
+
 def allocation_groups(folder, trials, study):
     """Compare process totals with sampled stacks from one marked batch per service."""
     result = {}
@@ -222,6 +259,8 @@ def allocation_groups(folder, trials, study):
                     )
                 ):
                     group = "requestContext"
+                elif site.startswith("Microsoft.AspNetCore."):
+                    group = "aspNetCore"
                 elif site.startswith(
                     "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters"
                 ):
@@ -236,6 +275,7 @@ def allocation_groups(folder, trials, study):
                 "bytesPerRequest": allocated / count,
                 "sampledBytesPerRequest": total / count,
                 "samples": sum(row["samples"] for row in rows),
+                "sampledByType": sampled_types(rows, count),
                 "sampledBySite": {k: v / count for k, v in by_group.items()},
             }
     return result

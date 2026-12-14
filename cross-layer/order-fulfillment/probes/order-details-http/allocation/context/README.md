@@ -2,6 +2,8 @@
 
 The final fixed-identity change used **3.3% fewer allocated bytes per request** than the original lease, winning 36 of 36 paired rounds. The paired allocation gap to C# went from 29.1% to 25.2%.
 
+The [follow-up profile](fixed/traces/allocations.json) measured the fixed-identity binaries from this run. See [leased command reuse](../rebind/README.md) for the paired SDK rerun and the remaining HTTP overhead.
+
 ## Final comparison
 
 The [final implementation](fixed/native/summary.json) retains the request items dictionary. It builds one immutable map for the fixed host identity and uses it when creating a fresh request context. Paired throughput was 12.1% higher (22/36 wins) and p99 was 21.6% lower (21/36 wins). Treat this as an allocation result. No general latency improvement is established.

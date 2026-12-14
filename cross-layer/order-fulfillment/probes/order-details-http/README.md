@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Reusing commands at 32 clients
+
+Reusing the command cut allocated bytes per request by **11.1%** in the paired comparison and used fewer bytes in 36 of 36 rounds. The allocation gap to C# fell from **24.9% to 11.2%** in this rerun. Paired throughput was 2.2% lower (16/36 wins) and p99 was 6.3% lower (23/36 wins) against fresh commands. See the [native comparison, allocation profiles and controls](allocation/rebind/README.md).
+
 ## Fixed request identity at 32 clients
 
 The final fixed-identity change used **3.3% fewer allocated bytes per request** than the original lease, winning 36 of 36 paired rounds. The paired allocation gap to C# went from 29.1% to 25.2%. See the [native comparison and allocation stacks](allocation/context/README.md).

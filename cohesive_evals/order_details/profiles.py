@@ -297,8 +297,8 @@ class Profiles:
                     collecting=bool(prepared),
                 )
 
-    def context_inputs(self, revision, digest):
-        """Pin the SDK pair, changed assembly and both sides of trace collection."""
+    def allocation_sources(self):
+        """Fingerprint the actual load generator and EventPipe analyzer sources."""
         sources = [
             "allocation/Client/Client.csproj",
             "allocation/Client/Program.cs",
@@ -306,11 +306,15 @@ class Profiles:
             "cpu/Stacks/AllocationStacks.cs",
             "cpu/Stacks/Program.cs",
         ]
+        return {name: sha(self.app / name) for name in sources}
+
+    def context_inputs(self, revision, digest):
+        """Pin the SDK pair, changed assembly and both sides of trace collection."""
         return {
             "baseline": QUEUED,
             "middleware": revision,
             "adapter": digest,
-            "sources": {name: sha(self.app / name) for name in sources},
+            "sources": self.allocation_sources(),
         }
 
     def context_hosts(self, work, serial, revision):
@@ -332,28 +336,39 @@ class Profiles:
         return hosts
 
     def context(self, work, prepared=None):
-        """Keep the first intervention and its traces distinct from the simplified rerun."""
-        for variant, spec in CONTEXT_BUILDS.items():
-            self.context_comparison(work / variant, spec, prepared)
-
-    def context_comparison(self, work, spec, prepared):
-        """Rebuild one pinned adapter or verify its reports against the serial control."""
-        revision = spec.revision
+        """Compare each ASP.NET change with the original queued serial fixture."""
         serial = prepared / "results" if prepared else self.app / "burst/serial"
+        for variant, revision in CONTEXT_BUILDS.items():
+            root = work / variant
+            if prepared:
+                root.mkdir()
+                digest = context_services(root, prepared, self.sdk, revision)
+                dump(root / "inputs.json", self.context_inputs(revision, digest))
+            hosts = self.context_hosts(root, serial, revision)
+            self.allocation_pair(
+                root, hosts, Comparison.ALLOCATION, root if prepared else None
+            )
+
+    def rebind(self, work, prepared=None):
+        """Use the verified serial hosts directly for both command lifetime studies."""
+        serial = prepared / "results" if prepared else work / "serial"
+        hosts = expected_hosts(serial, "rebind")
+        sources = self.allocation_sources()
         if prepared:
-            work.mkdir()
-            digest = context_services(work, prepared, self.sdk, revision)
-            dump(work / "inputs.json", self.context_inputs(revision, digest))
-            client = build(self.client, work)
-        hosts = self.context_hosts(work, serial, revision)
+            dump(work / "inputs.json", sources)
+        elif read_json(work / "inputs.json") != sources:
+            raise ValueError("Changed allocation sources")
+        self.allocation_pair(work, hosts, Comparison.REBIND, prepared)
+
+    def allocation_pair(self, work, hosts, comparison, prepared):
+        """Hold client and service binaries fixed across separate native and traced runs."""
+        client = build(self.client, work) if prepared else None
         identities = set()
-        registered = concurrent_studies(Comparison.ALLOCATION)
-        for name in spec.studies:
-            study = registered[name]
+        for study in concurrent_studies(comparison).values():
             destination = work / study.name
             if prepared:
                 self.collect(
-                    work, work, hosts, study, {"direct": destination}, client=client
+                    work, prepared, hosts, study, {"direct": destination}, client=client
                 )
             check_reports(
                 destination,

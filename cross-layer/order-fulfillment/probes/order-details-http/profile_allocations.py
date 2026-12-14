@@ -23,19 +23,23 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive or prepared workspace (--queued for context, --allocation otherwise)",
+        help="Archive or prepared workspace (--queued for context, --rebind for rebind, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
-    parser.add_argument("--study", choices=("traces", "concurrent", "context"))
+    parser.add_argument(
+        "--study", choices=("traces", "concurrent", "context", "rebind")
+    )
     parser.add_argument(
         "--sdk", type=Path, help="SDK checkout for a fresh --study context run"
     )
     args = parser.parse_args()
     root = args.root.resolve()
-    if args.study == "context":
-        if bool(args.work) != bool(args.sdk):
+    if args.study in ("context", "rebind"):
+        if args.study == "rebind" and args.sdk:
+            parser.error("Use the prepared --rebind workspace without --sdk")
+        if args.study == "context" and bool(args.work) != bool(args.sdk):
             parser.error(
                 "Collect context with both --work and --sdk, or omit both to replay"
             )
@@ -43,15 +47,16 @@ def main():
             Builder(HERE, HERE.parents[1] / "conditions"),
             args.sdk.resolve() if args.sdk else None,
         )
+        compare = profiles.context if args.study == "context" else profiles.rebind
         if args.work:
             work = args.work.resolve()
             if work.is_relative_to(HERE.parents[3]):
                 parser.error("Choose an external directory")
             work.mkdir()
-            profiles.context(work, root)
+            compare(work, root)
         else:
-            profiles.context(root)
-        print("Verified request context allocations")
+            compare(root)
+        print(f"Verified {args.study} allocations")
         return
     if args.sdk:
         parser.error("--sdk requires --study context")

@@ -22,6 +22,8 @@ BUFFERED = "5c36bcde1ba4c86125f09eed9f71ecbc61390df6"
 TYPED_BINDING = "187b3539c7d980f98638ef293b20ba094bde4671"
 EXECUTION = "9f17eda8b7f7ad34f2f4038aab6024194f8af226"
 SCRATCH = "e168de6084d35595d0f70d8c4308483aa16abd0c"
+FIXED_IDENTITY = "19d674595ae3987117adf1ffece4ca2a798706a7"
+REBOUND = "d5321f3541d78002f1ee310830c09af0447666d9"
 QUEUED = "a4818ccf6653b967c600a9fcd5bf0a18ae036994"
 PARALLEL = "7319d23869a4feb7fe058b4ba6a6c6a76c3b6059"
 ASYNC_STATE = "51b28dc41cfe16730f31d602d41f10685c02992a"
@@ -209,19 +211,9 @@ class Load:
 SUSTAINED = Load((32,), 8192, 12)
 
 
-@dataclass(frozen=True)
-class ContextBuild:
-    """Pin the middleware source and the measurements made on that variant."""
-
-    revision: str
-    studies: tuple[str, ...]
-
-
 CONTEXT_BUILDS = {
-    "feature": ContextBuild(
-        "7a0d5f18ba567b7a7cbe66162cfe22f67160583c", ("native", "traces")
-    ),
-    "fixed": ContextBuild("19d674595ae3987117adf1ffece4ca2a798706a7", ("native",)),
+    "feature": "7a0d5f18ba567b7a7cbe66162cfe22f67160583c",
+    "fixed": FIXED_IDENTITY,
 }
 
 
@@ -251,6 +243,7 @@ class Comparison(Enum):
     ROUTING = "routing"
     DISPATCH = "dispatch"
     ALLOCATION = "allocation"
+    REBIND = "rebind"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -410,8 +403,10 @@ ARCHIVE = replace(
 ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
 
-def lease_comparison(revision, control, candidate, sessions, patches=(), *, concurrent):
-    """Compare admission or pooling policies on identical prepared SDK binaries."""
+def lease_comparison(
+    revision, control, candidate, sessions, patches=(), *, concurrent, baseline=None
+):
+    """Compare leased reads on matched hosts, swapping only the adapter for an SDK pair."""
     return Experiment(
         MEASURED.extend(patches=("npgsql/direct.patch", "io/parallel.patch", *patches)),
         replace(
@@ -424,8 +419,8 @@ def lease_comparison(revision, control, candidate, sessions, patches=(), *, conc
             },
             plans=True,
             revision=revision,
-            baseline=revision,
-            same_adapter=True,
+            baseline=baseline or revision,
+            same_adapter=baseline is None,
             sessions=sessions,
             ratios=(
                 candidate + "Vs" + control.title(),
@@ -454,6 +449,28 @@ def same_lookup(
             plans=True,
             revision=revision,
             baseline=baseline,
+        ),
+    )
+
+
+def allocation_studies(comparison, candidate):
+    """Measure native counters separately from marked allocation stacks."""
+    labels = (*LEASED, candidate)
+    return (
+        ConcurrentStudy(
+            name="native",
+            comparison=comparison,
+            labels=labels,
+            candidate=candidate,
+            extra_pairs=(("leased", "conventional"),),
+        ),
+        ConcurrentStudy(
+            name="traces",
+            comparison=comparison,
+            labels=labels,
+            candidate=candidate,
+            workload=Load((32,), 65536, 1),
+            trace_allocations=True,
         ),
     )
 
@@ -572,6 +589,14 @@ REGISTRY = {
     ),
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
+    "rebind": lease_comparison(
+        REBOUND,
+        "leased",
+        "rebound",
+        ("leased", "rebound"),
+        baseline=FIXED_IDENTITY,
+        concurrent=allocation_studies(Comparison.REBIND, "rebound"),
+    ),
     "queued": lease_comparison(
         QUEUED,
         "leased",
@@ -579,21 +604,7 @@ REGISTRY = {
         ("leased", "queued"),
         ("burst/queued.patch",),
         concurrent=(
-            ConcurrentStudy(
-                name="native",
-                comparison=Comparison.ALLOCATION,
-                labels=(*LEASED, "context"),
-                candidate="context",
-                extra_pairs=(("leased", "conventional"),),
-            ),
-            ConcurrentStudy(
-                name="traces",
-                comparison=Comparison.ALLOCATION,
-                labels=(*LEASED, "context"),
-                candidate="context",
-                workload=Load((32,), 65536, 1),
-                trace_allocations=True,
-            ),
+            *allocation_studies(Comparison.ALLOCATION, "context"),
             ConcurrentStudy(
                 name="native",
                 comparison=Comparison.ROUTING,

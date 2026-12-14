@@ -44,6 +44,13 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--rebind",
+        dest="study",
+        action="store_const",
+        const="rebind",
+        help="Compare fresh and reused commands on the same leased read",
+    )
+    study.add_argument(
         "--queued",
         dest="study",
         action="store_const",

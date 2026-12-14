@@ -370,7 +370,7 @@ class ArchivedComparison(unittest.TestCase):
         hosts = PROFILES.context_hosts(
             folder / "fixed",
             HERE.parent / "burst/serial",
-            CONTEXT_BUILDS["fixed"].revision,
+            CONTEXT_BUILDS["fixed"],
         )
         old = hosts["leased"]["binaries"]
         new = hosts["context"]["binaries"]
@@ -390,8 +390,68 @@ class ArchivedComparison(unittest.TestCase):
                 PROFILES.context_hosts(
                     Path(temp),
                     HERE.parent / "burst/serial",
-                    CONTEXT_BUILDS["fixed"].revision,
+                    CONTEXT_BUILDS["fixed"],
                 )
+
+    def test_command_allocation_types(self):
+        """Own command and parameter storage but exclude SDK bindings and provider awaits."""
+        rows = [
+            {"type": "Npgsql.NpgsqlDataSourceCommand", "weight": 10},
+            {"type": "Npgsql.NpgsqlCommand", "weight": 12},
+            {
+                "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+                "weight": 4,
+            },
+            {"type": "Npgsql.NpgsqlParameter[]", "weight": 20},
+            {"type": "Npgsql.NpgsqlParameter", "weight": 50},
+            {
+                "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlParameter[]",
+                "weight": 40,
+            },
+            {"type": "StateMachineBox`1[Npgsql.NpgsqlCommand]", "weight": 60},
+        ]
+        weights = load.sampled_types(rows, 2)
+        self.assertEqual(13, weights["commands"])
+        self.assertEqual(35, weights["parameters"])
+        self.assertEqual(48, weights["commandTotal"])
+
+    def test_rebound_serial_controls(self):
+        """Preserve the original query, dataset and boundary responses across SDK builds."""
+        prior = HERE.parent / "burst/serial"
+        serial = HERE.parent / "allocation/rebind/serial"
+        self.assertEqual(
+            read_json(prior / "boundaries/checked.json")["observations"],
+            read_json(serial / "boundaries/checked.json")["observations"],
+        )
+        baseline = read_json(prior / "first/prepared.json")["hosts"]
+        for trial in TRIALS:
+            hosts = read_json(serial / trial / "prepared.json")["hosts"]
+            for label, host in hosts.items():
+                original = baseline[
+                    "conventional" if label == "conventional" else "leased"
+                ]
+                with self.subTest(trial=trial, label=label):
+                    for key in ("seed", "layout", "version"):
+                        self.assertEqual(original[key], host[key])
+                    self.assertEqual(
+                        original["binaries"]["Npgsql.dll"],
+                        host["binaries"]["Npgsql.dll"],
+                    )
+                    self.assertEqual(original["before"]["sql"], host["before"]["sql"])
+                    self.assertEqual(
+                        original["before"]["types"], host["before"]["types"]
+                    )
+
+    def test_rebound_allocation_evidence(self):
+        """Replay native timings and tracing against the same verified SDK pair."""
+        folder = HERE.parent / "allocation/rebind"
+        PROFILES.rebind(folder)
+        with TemporaryDirectory() as temp:
+            copy = Path(temp)
+            (copy / "serial").symlink_to(folder / "serial", target_is_directory=True)
+            dump(copy / "inputs.json", {})
+            with self.assertRaisesRegex(ValueError, "allocation sources"):
+                PROFILES.rebind(copy)
 
     def test_allocation_ticks_require_coverage(self):
         """Reject a missing marker protocol or undercount even when all sites are named."""
@@ -414,15 +474,23 @@ class ArchivedComparison(unittest.TestCase):
         }
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            dump(root / "first-sites.json", {label: [site] for label in study.labels})
+            web = {
+                **site,
+                "site": "Microsoft.AspNetCore.Http.DefaultHttpContext.get_User",
+                "weight": 30000,
+            }
+            scope = {**site, "weight": 70000}
+            dump(
+                root / "first-sites.json",
+                {label: [scope, web] for label in study.labels},
+            )
             with self.assertRaisesRegex(ValueError, "marked allocation"):
                 load.allocation_groups(root, {"first": data}, study)
             data["eventPipe"] = "allocations"
             groups = load.allocation_groups(root, {"first": data}, study)
-            self.assertEqual(
-                100000 / study.load.count,
-                groups["first"]["leased"]["sampledBySite"]["requestContext"],
-            )
+            traffic = groups["first"]["leased"]["sampledBySite"]
+            self.assertEqual(70000 / study.load.count, traffic["requestContext"])
+            self.assertEqual(30000 / study.load.count, traffic["aspNetCore"])
             data["observations"][0]["end"]["allocated"] = 200000
             with self.assertRaisesRegex(ValueError, "cover"):
                 load.allocation_groups(root, {"first": data}, study)
