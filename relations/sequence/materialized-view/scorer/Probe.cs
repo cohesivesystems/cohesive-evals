@@ -35,17 +35,26 @@ sealed class Probe : IDisposable
     public NpgsqlDataSource Source(string connection)
     {
         var builder = new NpgsqlDataSourceBuilder(connection);
-        builder.ConfigureTracing(t => t.ConfigureCommandEnrichmentCallback((_, command) =>
+        builder.ConfigureTracing(t => t
+            .ConfigureCommandEnrichmentCallback((_, command) => Observe(command.CommandText, command.Parameters))
+            .ConfigureBatchEnrichmentCallback((_, batch) =>
+            {
+                foreach (NpgsqlBatchCommand command in batch.BatchCommands)
+                    Observe(command.CommandText, command.Parameters);
+            }));
+        return builder.Build();
+
+        void Observe(string sql, NpgsqlParameterCollection parameters)
         {
             // Explicit public.loads and "public"."loads" refer to the same fixture table.
-            var text = Regex.Replace(command.CommandText.Replace("\"", "")
+            var text = Regex.Replace(sql.Replace("\"", "")
                 .ToLowerInvariant().Trim(), @"\s+", " ");
             text = Regex.Replace(text, @"\b(from|join|into) public\.", "$1 ");
             if (text.StartsWith("insert into documents ") || text.StartsWith("insert into cohesive_root_documents "))
                 Writes++;
             if (!text.StartsWith("select ") || !Regex.IsMatch(text, @"\b(from|join) (loads|stops|carriers)\b"))
                 return;
-            var values = command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Value).ToArray();
+            var values = parameters.Cast<NpgsqlParameter>().Select(p => p.Value).ToArray();
             if (values.FirstOrDefault() is string[] ids)
             {
                 if (!text.Contains("any($1)"))
@@ -88,8 +97,7 @@ sealed class Probe : IDisposable
                 return;
             }
             Unknown.Add(text);
-        }));
-        return builder.Build();
+        }
     }
 
     public readonly List<int> ReverseLimits = [];

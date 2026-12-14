@@ -99,6 +99,27 @@ These medians come from a separate series using each ordering of the three imple
 
 Both SDK revisions passed all eleven checks and failed both negative controls as expected. Source calls and returned row counts matched across revisions. The timed data have complete lookups. A missing forward target can send the entire page through general evaluation, so the measured gains may shrink on sparse data. The scorer exercises missing targets separately. The candidate leaves SQL batching and dependency writes unchanged.
 
+### PostgreSQL batching follow-up
+
+[SDK PR #731](https://github.com/cohesivesystems/cohesive/pull/731) batches ready PostgreSQL reads and page writes. It keeps unchanged dependency rows when replacing a document. The [six new rounds](postgres-comparison.json) compare [af089011](https://github.com/cohesivesystems/cohesive/commit/af08901184508ffac1f8fae18b85442777a84bcc) with [bc52d657](https://github.com/cohesivesystems/cohesive/commit/bc52d657c47eba2392cb4c42240095887f59c60d) and conventional C# in all six orders. Compare medians within this series. Each SDK passed all eleven checks and rejected both controls before timing.
+
+| Operation | Conventional | SDK parent | SDK candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 300.2 | 463.8 | 400.1 |
+| Refresh 1, ms | 12.4 | 16.8 | 9.9 |
+| Refresh 64, ms | 37.2 | 59.5 | 52.9 |
+| Replace 512, allocated MiB | 5.11 | 23.69 | 21.93 |
+| Refresh 1, allocated MiB | 0.13 | 0.23 | 0.23 |
+| Refresh 64, allocated MiB | 0.72 | 3.07 | 2.85 |
+
+The candidate beat its parent in all six rebuilds and all six single-owner refreshes. Median time fell 14% and 41% respectively. The 64-owner refresh was faster in four rounds, with a wide candidate range of 35–94 ms. That result is less certain. The single-owner median was below conventional C# but the candidate beat it in only four rounds. Six local samples per operation cannot establish a general latency advantage.
+
+The two SDK versions made identical source queries by count and returned the same row counts. A rebuild still issued 261 source SELECTs versus 157 for conventional C# and allocated 4.3 times as much managed memory. Both used 78 MongoDB finds.
+
+In a separate diagnostic run, we counted each Npgsql command or batch once during the call using the command and batch tracing callbacks. A rebuild went from 375 to 141 driver calls, a single-owner rename from 16 to 8 and a 64-owner rename from 55 to 23. These counts exclude transaction control and do not measure network packets. The rebuild still inserted 5,696 dependencies. For the two renames, PostgreSQL reported 12 and 768 inserted dependencies on the parent and zero on the candidate. An [SDK integration test](https://github.com/cohesivesystems/cohesive/blob/bc52d657/src/Cohesive.Tests/Storage/Conformance/PostgresRootedTablesTests.cs) separately checks inserts and deletes on rename and reassignment.
+
+The scorer now inspects each statement inside a batch with the same rules as standalone commands. Requalifying the locked packages reproduced all reference and control outcomes in both schedules. Only the observer digest changed. The original benchmark and sibling comparison use the [archived qualification](qualified-original.json) and [original observer](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/scorer/Probe.cs).
+
 ## Reproduce
 
 From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
@@ -107,6 +128,10 @@ For the reference measurements run `python3.13 twelve/benchmark.py /tmp/new-twel
 
 For agent trials follow the [pilot setup](../pilot/README.md#reproduce) from the pilot directory. Use stage `7` with `--package-only` for both arms. Grade each frozen submission with `grade.py` at stage 7 into its own `grade` directory. Reconcile with `python3.13 collect.py "$out" "$out/results" --twelve`. Use the isolated grader for submitted code. The benchmark runs trusted references only.
 
-To reproduce the follow-up with a trusted local Cohesive clone containing both commits, run
+To reproduce the sibling comparison with a trusted local Cohesive clone containing both commits, run
 `python3.13 twelve/compare.py /tmp/new-sibling-run /path/to/cohesive af08901184508ffac1f8fae18b85442777a84bcc`.
 The runner archives the two SDK revisions without changing either checkout.
+
+For the PostgreSQL comparison run
+`python3.13 twelve/compare.py /tmp/new-postgres-run /path/to/cohesive bc52d657c47eba2392cb4c42240095887f59c60d`.
+The timing runner omits the separate driver tracing diagnostic.

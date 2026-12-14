@@ -43,7 +43,7 @@ class TwelveInputTests(unittest.TestCase):
     def test_measurements(self):
         """Require all alternating pairs and complete observations against the qualified inputs."""
         report = read_json(CASE / "benchmark.json")["conditions"]
-        self.assertEqual(report["qualification"], sha(CASE / "qualified.json"))
+        self.assertEqual(report["qualification"], sha(CASE / "qualified-original.json"))
         self.assertEqual(report["runner"], sha(CASE / "benchmark.py"))
         self.assertEqual(report["workload"], sha(CASE / "benchmark/Program.cs"))
         arms = ["Conventional", "Cohesive"]
@@ -86,12 +86,28 @@ class TwelveInputTests(unittest.TestCase):
                 else:
                     self.assertIsNone(verdict)
 
+    def test_qualification_archive(self):
+        """Only the driver observer changed between the two locked qualifications."""
+        old = read_json(CASE / "qualified-original.json")
+        new = read_json(CASE / "qualified.json")
+        probe = "scorer/Probe.cs"
+        old["conditions"]["inputs"][probe] = new["conditions"]["inputs"][probe]
+        self.assertEqual(old, new)
+
     def test_sdk_comparison(self):
-        """Require qualified revisions, balanced execution and unchanged source traffic."""
-        report = read_json(CASE / "comparison.json")["conditions"]
+        """Keep the two balanced series connected at the same SDK revision."""
+        siblings = read_json(CASE / "comparison.json")["conditions"]
+        postgres = read_json(CASE / "postgres-comparison.json")["conditions"]
+        self.assertEqual(siblings["revisions"]["candidate"], postgres["revisions"]["parent"])
+        self.check_comparison(siblings, "qualified-original.json")
+        self.check_comparison(postgres, "qualified.json")
+
+    def check_comparison(self, report, qualification):
+        """Check a series against its own qualification, schedule and source traffic."""
         for path, digest in report["inputs"].items():
-            self.assertEqual(sha(CASE / path), digest)
-        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+            source = qualification if path == "qualified.json" else path
+            self.assertEqual(sha(CASE / source), digest)
+        cases = read_json(CASE / qualification)["conditions"]["cases"]
         self.assertEqual(set(report["revisions"]), {"parent", "candidate"})
         self.assertNotEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
         for arm in report["revisions"]:
