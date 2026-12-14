@@ -116,6 +116,100 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_source_routes(self):
+        """Require qualified source lookups with the same affected pages and no dependency writes."""
+        report = read_json(CASE / "source-routes.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.assertEqual(data["revision"], prior["revision"])
+        paths = ("SourceRoutes.cs", "source_routes.py", "reference_scale.py", "reference-scale.json",
+                 "scorer/Program.cs", "scorer/Schema.cs", "scale_cycles.py", "ScaleCycles.cs", "Scale.cs")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(data["cases"]["reference"], {"passed": CHECKS, "failed": None})
+        for control, failure in (("drop-type", "chain"), ("drop-move", "move")):
+            self.assertEqual(data["cases"][control]["failed"], failure)
+        labels = {"conventional": "cohesive", "cohesive": "direct"}
+        for step, baseline in zip(data["runs"], prior["runs"], strict=True):
+            self.assertEqual((step["shape"], step["step"], step["arm"]),
+                             (baseline["shape"], baseline["step"], labels[baseline["arm"]]))
+            for sample, expected in zip(step["samples"], baseline["samples"], strict=True):
+                roots = sample["roots"]
+                self.assertEqual((sample["mode"], roots), (expected["mode"], expected["roots"]))
+                self.assertGreater(sample["ms"], 0)
+                self.assertGreater(sample["allocated"], 0)
+                if step["arm"] == "cohesive":
+                    self.check_reference_statements(sample, "cohesive", data["statements"])
+                    continue
+                costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]
+                self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
+                pages = (roots + 49) // 50
+                writes = [c for sql, c in costs if "cohesive_root_documents" in sql]
+                self.assertEqual([(c["calls"], c["rows"]) for c in writes], [(pages, roots)])
+                reverse = [(sql, c) for sql, c in costs if sql.startswith("select distinct r.")]
+                if sample["mode"] == "rebuild":
+                    self.assertEqual(reverse, [])
+                else:
+                    (sql, lookup), = reverse
+                    self.assertEqual("facility_id" in sql, sample["mode"] != "move")
+                    self.assertEqual((lookup["calls"], lookup["rows"]), (pages + 1, roots))
+
+    def test_source_seek(self):
+        """Check both arms against the independently verified skew schedule and page counts."""
+        report = read_json(CASE / "source-seek.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "source-routes.json")["conditions"]
+        self.assertEqual(data["cases"], prior["cases"])
+        self.assertEqual(data["revision"], prior["revision"])
+        paths = ("source_seek.py", "source-routes.json", "delayed-owner.json", "source_routes.py", "SourceRoutes.cs")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        expected = [s for s in prior["runs"] if s["arm"] == "direct" and s["shape"] == "skew"
+                    and (s["step"] == 0 or s["step"] >= 5)]
+        schedule = [(i, arm) for i in range(13) for arm in
+                    (("grouped", "seek") if i % 2 == 0 else ("seek", "grouped"))]
+        self.assertEqual([(s["step"], s["arm"]) for s in data["runs"]], schedule)
+        for step in data["runs"]:
+            for sample, baseline in zip(step["samples"], expected[step["step"]]["samples"], strict=True):
+                roots = sample["roots"]
+                self.assertEqual((sample["mode"], roots), (baseline["mode"], baseline["roots"]))
+                if step["arm"] == "grouped":
+                    self.check_reference_statements(sample, "cohesive", data["statements"])
+                    continue
+                costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]
+                self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
+                if sample["mode"] == "busy":
+                    (sql, lookup), = [(sql, c) for sql, c in costs if "facility_id" in sql and "distinct" in sql]
+                    self.assertEqual(sql, read_json(CASE / "delayed-owner.json")["conditions"]["plans"]["bothScalar"]["sql"])
+                    self.assertEqual((lookup["calls"], lookup["rows"]), (91, 4451))
+
+    def test_delayed_owner(self):
+        """Distinguish published from current owners and require convergence after delayed delivery."""
+        report = read_json(CASE / "delayed-owner.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["build"], sha(CASE / "source-routes.json"))
+        paths = ("DelayedOwner.cs", "delayed_owner.py", "SourcePages.sql")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for arm in ("cohesive", "direct"):
+            for mode in ("move", "delete"):
+                observations = data["cases"][arm + mode]
+                moved = mode == "move"
+                direct = arm == "direct"
+                current = ["Z"] if moved else []
+                self.assertEqual(observations["early"], dict(writes=current if direct else ["A"],
+                                                             oldHasStop=direct, newHasPier=direct and moved))
+                self.assertEqual(observations["settled"], dict(writes=["A"] + current,
+                                                               oldHasStop=False, newHasPier=moved))
+        self.assertEqual(set(data["plans"]), {"rootArray", "rootScalar", "ownerArray", "ownerScalar",
+                                              "bothArray", "bothScalar"})
+        for variant in data["plans"].values():
+            self.assertEqual(len(variant["rounds"]), 6)
+            for result in variant["rounds"]:
+                self.assertEqual((result["matched"], result["calls"], result["roots"]), (True, 91, 4451))
+            for cursor, plan in variant["plans"].items():
+                self.assertEqual(plan["Plan"]["Actual Rows"], 0 if cursor == "100000" else 50)
+
     def test_reference_scale(self):
         """Match both uninstrumented references to the verified workload and page schedule."""
         report = read_json(CASE / "reference-scale.json")

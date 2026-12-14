@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [source index experiment](#deriving-reverse-lookups-from-source-indexes) cut replacement time by 41–45% and exposed a correctness tradeoff when owner changes arrive late.
+
 The [100K reference comparison](#comparing-the-two-references-at-100k) found faster conventional rebuilds and similar one-root move times. Cohesive spent 5.7–6.3 seconds per replacement writing dependencies.
 
 The [interleaved rebuild and update benchmark](#interleaved-rebuilds-and-sustained-updates) measured 20 rebuilds and 336 incremental changes. Dependency WAL fell 98.6%, while the rebuild timing gap varied by distribution.
@@ -42,6 +44,76 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Deriving reverse lookups from source indexes
+
+**Source lookups reduced rebuild time and sped up the busiest rename after tuning the query.** They also changed which documents get refreshed when source changes arrive out of order. Keep this strategy experimental until the delivery contract is explicit.
+
+The [experimental compiler](SourceRoutes.cs) walks each traversal back through its parent binding and uses the table and lookup column registered by the application. It stops on the referencing side of the final edge. This matters when the target is missing, inserted late or deleted. MongoDB hosts three leaf inputs, but their referencing rows are all in PostgreSQL. No additional index or application query was needed on the [existing schema](scorer/Schema.cs).
+
+| Changed input | How to find current loads |
+|---|---|
+| Stop, Shipment, TrackingEvent, DispatchNote | Look up the old and new load IDs from the change images against the load primary key. |
+| Carrier, Customer, Equipment | Use the corresponding foreign-key column on loads, indexed with load ID. |
+| Facility | Use the stops index on facility ID and load ID. Join to existing loads and deduplicate multiple matching stops. |
+| EquipmentType | Find equipment by type ID and join to loads by equipment ID. |
+| Profile, Preferences | Join through existing carriers or customers to loads. The intermediate row must exist. |
+
+The generated SQL pages distinct root IDs in C order using a cursor and a limit. Backfill still computes page dependencies in memory and enforces the same limits. The [runner](source_routes.py) modifies only a disposable SDK archive. It skips dependency persistence and post-publication analysis for the entire view, while retaining document writes, checkpoints and publication. The existing grouped SDK is the control. This experiment isolates the combined effect of these changes. It does not provide a production planner or change the SDK default.
+
+### Performance at 100,000 loads
+
+The source prototype won every replacement pair. Summed replacement time fell 40.8% on flat data and 45.0% on skewed data. Statement WAL fell 88.4% and 85.3% respectively. Managed allocation dropped only 1.8% on each distribution.
+
+| Median per operation | Grouped, flat | Source, flat | Grouped, skewed | Source, skewed |
+|---|---:|---:|---:|---:|
+| Replacement (s) | 25.67 | 15.81 | 22.45 | 12.28 |
+| Replacement WAL (MiB) | 1,123 | 133 | 1,060 | 168 |
+| Replacement managed allocation (MiB) | 1,949 | 1,913 | 1,927 | 1,892 |
+| Seven-change cycle (ms) | 229 | 203 | 762 | 1,285 |
+| Busiest rename (ms) | 40 | 36 | 670 | 1,186 |
+
+The first generated query lost every skewed cycle. For a single busy facility it bound a one-element array and put the cursor on loads alone. PostgreSQL scanned stops in load order and discarded other facilities. The [query diagnostic](SourcePages.sql) replayed all 91 pages against a fresh skewed fixture, rotating six variants through six positions. Each returned the same ordered 4,451 IDs including a final empty page. Times include dynamic planning and array capture. The buffer column counts shared hits for a separate EXPLAIN ANALYZE at cursor 050000.
+
+| Cursor predicate | Key predicate | Median full traversal (ms) | Middle page buffer hits |
+|---|---|---:|---:|
+| Load ID | Array | 870 | 102,505 |
+| Load ID | Equality | 33 | 381 |
+| Stop owner ID | Array | 213 | 2,756 |
+| Stop owner ID | Equality | 188 | 550 |
+| Both | Array | 36 | 2,232 |
+| Both | Equality | 18 | 26 |
+
+With equality and both cursors the merge join can seek into both the load primary key and the stops index on facility and load. Filtering on just one side can leave the other reading from the beginning on every page.
+
+The [end-to-end follow-up](source_seek.py) used scalar equality for one key and applied the cursor to both IDs on inverse joins. It repeated qualification and both controls, then alternated 12 skewed cycles per arm after one initial publication per arm. The optimized version won all 12 pairs. [Raw results](source-seek.json) cover another 168 verified changes.
+
+| Median, skewed | Grouped | Optimized source |
+|---|---:|---:|
+| Seven-change cycle | 676 ms | 501 ms |
+| Busiest rename | 597 ms | 424 ms |
+| Reverse SQL execution within that rename | 46.6 ms | 11.0 ms |
+| Managed allocation per cycle | 93.2 MiB | 91.3 MiB |
+
+Compare within each run. The follow-up used a fresh database and one generation, while the original paired workload used five generations. The follow-up measures the tuned source strategy against grouped storage. It cannot attribute the whole elapsed difference to the SQL change alone.
+
+### When a move or delete arrives late
+
+The [delayed delivery check](DelayedOwner.cs) first published stop a on load A, then moved it to Z or deleted it. The facility appeared before the stop event was delivered. Grouped storage refreshed A, the owner in the published view. Source lookup refreshed Z after the move and no load after the delete. Until the stop event arrived, the source prototype showed the stop on **both A and Z** after the move and still showed it on A after deletion. Both versions converged after the stop event, including a full check of the published documents.
+
+**Keep grouped storage as the default.** Source-derived invalidation is a candidate for explicit opt-in where consumers accept eventual convergence and reliably deliver every root and intermediate change with old and new owner keys. If the owner event is lost, current source rows alone cannot reconstruct the old owner. Applications requiring the published owner set need persisted dependencies or equivalent history. A production implementation should also fall back for opaque intermediate readers, unsupported field mappings or missing indexes and version the strategy with the generation so a writer cannot read an empty dependency store. The experiment assumes the fixture's simple string IDs, compatible collations and one intermediate table at most. Concurrent change delivery during rebuilds, switching strategies and mixed persisted and derived routes remain untested.
+
+### Reproduction
+
+The same [reference workload](#comparing-the-two-references-at-100k) alternates the two builds of SDK 7db37a74. Each has its own databases. The first development attempt hit the scorer's refresh bounds check because it classified an array in the first parameter position as a root read. Binding the cursor first and the lookup array second let the unchanged scorer observe the paged query. All 11 checks then passed, and dropping a type or shipment move delivery failed at chain or move respectively. The [measurements](source-routes.json) cover 20 verified builds and 336 changes. The [delayed delivery and query plans](delayed-owner.json) use separate fixtures.
+
+Run from the materialized-view directory with a trusted SDK clone and fresh output paths.
+
+```sh
+python3.13 twelve/source_routes.py /tmp/routes "$sdk"
+python3.13 twelve/delayed_owner.py /tmp/delayed /tmp/routes
+python3.13 twelve/source_seek.py /tmp/seek "$sdk"
+```
 
 ## Comparing the two references at 100K
 
