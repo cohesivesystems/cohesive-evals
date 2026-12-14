@@ -1,5 +1,7 @@
 # Authoring Load Search across six configurations
 
+See the [36-trial follow-up](repeated/README.md) for guided SDK authoring and a separate calibrated holdout. The original pilot follows.
+
 [Issue #232](https://github.com/cohesivesystems/cohesive-evals/issues/232) asks whether the shorter Cohesive reference also takes fewer tokens to extend. The [runtime comparison](../typescript/README.md) used hand-written implementations. This experiment grades independent model submissions and measures the work of authoring them.
 
 **All twelve frozen submissions passed all eleven checks.** Both GPT Cohesive submissions stopped at the token limit. The other ten authors completed normally. The shorter SDK reference did not produce lower charged token usage in this pilot.

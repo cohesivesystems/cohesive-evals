@@ -1,5 +1,7 @@
 # Load Search with twelve inputs
 
+The [36-trial authoring comparison](authors/repeated/README.md) reports token usage across six configurations and a separate replay with three additional recovery and collection checks.
+
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
 The [same-revision comparison](#storage-on-the-same-sdk-revision) isolates grouped storage on SDK #764. Grouping reduced rebuild time and storage size. Sustained updates were slower in four of six rounds.
@@ -9,6 +11,15 @@ The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Eff
 The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submissions. The [rebuild diagnostic](#where-rebuild-time-goes) measures PostgreSQL costs on the final replacement.
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
+
+
+## Fresh grouped generations
+
+[SDK issue #768](https://github.com/cohesivesystems/cohesive/issues/768) asked whether bulk insertion could reduce the grouped rebuild cost. The grouped adapter already packs a page with unnest and array_agg. The [experiment](fresh-grouped.patch) omits ON CONFLICT only when the returned generation UUID matches the newly proposed UUID. A resumed generation can already contain rows even with an empty cursor. Resume, replay and live updates retain reconciliation.
+
+In [six balanced pairs](fresh-grouped.json) on #749, both variants issued 103 dependency statements and stored 28,736 memberships in 2,048 rows. Both passed the original schedule and caught both omission controls. Median dependency execution fell from 93.8 to 86.8 ms, faster in all six pairs. Median statement WAL fell from 6,870,863 to 6,772,559 bytes. The measured rebuild window rose from 693 to 804 ms, with insert-only faster in one pair. Concurrent authoring and grading make wall time noisy. Keep the existing upsert path. There is no demonstrated end-to-end gain.
+
+Run `python3.13 twelve/fresh_grouped.py /tmp/fresh-comparison /path/to/cohesive` with the rebuild prerequisites. The script applies the patch in an extracted archive. For the exact measured runner use compare.py from d9329e6eecd1ded3312997b9af10048e4f1d1cba, recorded in history.json.
 
 ## Where rebuild time goes
 

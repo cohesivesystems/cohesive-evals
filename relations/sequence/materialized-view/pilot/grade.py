@@ -35,7 +35,7 @@ def ready(container, *command):
     raise RuntimeError("Database readiness deadline")
 
 
-def exercise(stack, work, feed, output, arm, stage, *, node_mounts=()):
+def exercise(stack, work, feed, output, arm, stage, *, node_mounts=(), extra_checks=(), mode="reference"):
     """Run the trusted project in tmpfs with only the submitted source substituted."""
     pg = service(stack, "--network", "none", "-e", "POSTGRES_PASSWORD=fixture-only", IMAGE)
     network = f"container:{pg}"
@@ -56,7 +56,7 @@ def exercise(stack, work, feed, output, arm, stage, *, node_mounts=()):
         "runtime": ["bin/Release/net10.0/LoadSearch.dll", "5432", "27017", "pilot"],
     }
     if stage == 7:
-        operations["runtime"].append("reference")
+        operations["runtime"].append(mode)
     if node_mounts:
         operations = {"typescript": ["/node_modules/typescript/bin/tsc", "-p", "node"], **operations}
     for kind, arguments in operations.items():
@@ -70,14 +70,14 @@ def exercise(stack, work, feed, output, arm, stage, *, node_mounts=()):
             if kind == "runtime" and "NotSupportedException: Unrecognized source instrumentation" in log.read_text():
                 return dict(kind="unsupported")
             return dict(kind=kind, exitCode=result.returncode)
-    return classify(json.loads(log.read_text()), stage)
+    return classify(json.loads(log.read_text()), stage, extra_checks)
 
 
-def classify(verdicts, stage):
+def classify(verdicts, stage, extra_checks=()):
     """Accept behavioral evidence only for the exact cumulative obligation set."""
     if stage == 7:
         from importlib import import_module
-        checks = import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS
+        checks = import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS + extra_checks
         failed = verdicts["failed"]
         prefix = checks if failed is None else checks[:checks.index(failed)]
         if verdicts["passed"] != list(prefix):

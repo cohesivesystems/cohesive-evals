@@ -42,7 +42,10 @@ def bridge(work, source, runtime):
             "-v", f"{runtime}/node/node_modules:/node_modules:ro"]
 
 
-def evaluate(arm, source, output, runtime, feed):
+HOLDOUT = ("siblings", "move-delete", "fanout-retry")
+
+
+def evaluate(arm, source, output, runtime, feed, *, holdout=False, mode="reference"):
     """Isolate all participant code, retain logs and separate operational failures from mismatches."""
     output.mkdir()
     with ExitStack() as stack:
@@ -61,6 +64,10 @@ def evaluate(arm, source, output, runtime, feed):
         packages = tmp / "feed"
         packages.mkdir()
         stage_packages(lock, root / "sdk", Path.home() / ".nuget/packages", packages)
+        if holdout:
+            marker = "    passed.Add(check);\n    Console.WriteLine"
+            extra = Path(__file__).with_name("Holdout.cs.txt").read_text()
+            substitute(work / "scorer/Program.cs", (marker, extra + marker))
         mounts = []
         if arm in ARMS[3:]:
             mounts = bridge(work, source, runtime)
@@ -76,7 +83,8 @@ def evaluate(arm, source, output, runtime, feed):
                   for name in (grade.IMAGE, grade.MONGO, SDK)}
         record = dict(arm=arm, source=sha(source), images=images)
         try:
-            record.update(grade.exercise(stack, work, packages, output, "Conventional", 7, node_mounts=mounts))
+            record.update(grade.exercise(stack, work, packages, output, "Conventional", 7, node_mounts=mounts,
+                                         extra_checks=HOLDOUT if holdout else (), mode=mode))
         except Exception as error:
             dump(output / "grade.json", dict(record, kind="infrastructure", error=type(error).__name__))
             raise

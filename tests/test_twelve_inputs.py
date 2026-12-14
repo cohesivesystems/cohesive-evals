@@ -601,6 +601,78 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual(inserts, {"cohesive_root_documents": (103, 2048),
                                            "cohesive_root_dependencies": (103, count)})
 
+    def test_repeated_authors(self):
+        """Require complete matched trials, original grades and separately pinned holdout replays."""
+        root = CASE / "authors/repeated"
+        data = read_json(root / "results.json")
+        pilot = read_json(CASE / "authors/results/results.json")
+        for key in ("revisions", "limit", "controller", "node", "modules"):
+            self.assertEqual(data[key], pilot[key])
+        for path, digest in data["inputs"].items():
+            self.assertEqual(sha(CASE / path), digest)
+        starts = {(r["provider"], r["arm"]): r for r in pilot["runs"]}
+        self.assertCountEqual([(r["trial"], r["provider"], r["arm"]) for r in data["runs"]],
+                              [(i, *pair) for pair in starts for i in range(1, 4)])
+        identities = {}
+        extra = ["siblings", "move-delete", "fanout-retry"]
+        for row in data["runs"]:
+            arm = row["arm"]
+            old = starts[row["provider"], arm]
+            for key in ("model", "initial", "image", "gradeImages"):
+                self.assertEqual(old[key], row[key])
+            identity = row["prompt"], row["inputs"]
+            self.assertEqual(identities.setdefault(arm, identity), identity)
+            self.assertEqual(identity == (old["prompt"], old["inputs"]), arm not in ("parent", "candidate"))
+            self.assertEqual(sha(root / row["filename"]), row["source"])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertEqual(row["charged"] >= data["limit"], row["stop"] == "token-budget")
+            replay = row["holdout"]
+            self.assertEqual((arm, row["source"], row["gradeImages"]),
+                             (replay["arm"], replay["source"], replay["images"]))
+            for record, checks in ((row, CHECKS), (replay, CHECKS + extra)):
+                self.assertEqual(record["kind"], "passed")
+                self.assertEqual(record["verdicts"], dict(passed=checks, failed=None))
+        records = data["calibration"]
+        for arm in identities:
+            self.assertEqual(records[arm + "-reference"]["verdicts"], dict(passed=CHECKS + extra, failed=None))
+        for i, mode in enumerate(("wide", "delete", "retry")):
+            record = records["csharp-skip-" + mode]
+            self.assertEqual(record["kind"], "behavior")
+            self.assertEqual(record["verdicts"], dict(passed=CHECKS + extra[:i], failed=extra[i],
+                                                      reason=("document A", "document C", "document A")[i]))
+        for arm in ("parent", "candidate"):
+            record = records[arm]
+            self.assertEqual(record["source"], records[arm + "-reference"]["source"])
+            self.assertEqual((record["kind"], record["exitCode"], record["diagnostic"]),
+                             ("runtime", 134, "Out of memory."))
+        libs = data["replay"]["relations"]
+        self.assertEqual(libs["parent"]["after"], libs["candidate"]["after"])
+
+    def test_fresh_grouped(self):
+        """Verify paired orders, SQL paths and layout without prescribing a timing winner."""
+        report = read_json(CASE / "fresh-grouped.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "grouped-sustained.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        for path, digest in data["inputs"].items():
+            expected = HISTORY["combinedRunner"]["sha256"] if path == "compare.py" else sha(CASE / path)
+            self.assertEqual(digest, expected)
+        for arm in ("upsert", "insert"):
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], baseline["cases"]["candidate_" + mode])
+        rows = data["runs"]
+        self.assertEqual(len(rows), 12)
+        self.assertCountEqual([r["arm"] for r in rows[::2]], ["upsert", "insert"] * 3)
+        for index, row in enumerate(rows):
+            self.assertEqual(row["round"], index // 2)
+            self.assertNotEqual(row["arm"], rows[index ^ 1]["arm"])
+            self.assertEqual(row["storage"], dict(version=4, rows=2048, memberships=28736))
+            self.assertEqual(row["verified"], 2048)
+            cost = row["dependency"]
+            self.assertEqual((cost["calls"], cost["rows"]), (103, 2048))
+            self.assertEqual("on conflict" in cost["query"], row["arm"] == "upsert")
+
     def test_six_arm_authors(self):
         """Verify frozen submissions, identical paired starts, charged tokens and ordered check prefixes."""
         root = CASE / "authors/results"
@@ -608,7 +680,7 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(evidence["limit"], 60000)
         self.assertEqual(evidence["revisions"], read_json(CASE / "typescript-sdk.json")["conditions"]["revisions"])
         for path, digest in evidence["inputs"].items():
-            self.assertEqual(sha(CASE / path), digest)
+            self.assertEqual(HISTORY["authorPilot"]["inputs"].get(path, sha(CASE / path)), digest)
         paired = {}
         providers = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
         arms = ("csharp", "parent", "candidate", "conventional", "effect", "alchemy")

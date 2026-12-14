@@ -1,0 +1,331 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "inputs": {
+      "fresh_grouped.py": "4e9d56b7af91a6c40ef038c10b6199232a454b11f57f4c446e98ec77dd5ec2a6",
+      "fresh-grouped.patch": "601e871b444289c969ecbe99ba2ddc101609424f7b7e3ffc3b1b6e93372b25e7",
+      "rebuild_costs.py": "a7899715137cacc4c5210aa43f3ef57543f0d67785625433ec5076dc5c033332",
+      "RebuildCosts.cs": "5a738d8ea5abe2d1eb528e88629b598218c28a5df86103c3768b72c47f9d9588",
+      "typescript_compare.py": "c1f30f306fb4e310b14cd8e40a091e7f43f7243410830b194b8dcaeb4f938caa",
+      "compare.py": "24ab01bcfcb8a546e55b914c6dda42a9fa2c6c4bf8d4ca29265f040ee1d4e19e",
+      "typescript/Metric.cs": "53a4ee8c90dc196faa14548c0eef038b22212addd14b3ee337ce36f17e20ee7f",
+      "benchmark/Program.cs": "482199844c3c0608058799f487c313de7e7b4e1c099081c9aae4b2ebea2a1c93",
+      "benchmark/Sustained.cs": "c1ae04dc21aad2db4a8df0d321d84c6013ce44d3b845fe6696e3dd8916343143",
+      "grouped-sustained.json": "f309ff2d73eb1168683967679cbebe629de1399d7d2e3e6bd4c71fdb2d62b53c",
+      "qualified.json": "336b2f4fc5187d958ade6fe63adbba5eff020411921e9dc04107c83c91eed999"
+    },
+    "revision": "f9d7669f83774873e34fd7e3f35ce84686ce9110",
+    "cases": {
+      "upsert_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "upsert_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "upsert_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      },
+      "insert_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "insert_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "insert_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "runs": [
+      {
+        "arm": "upsert",
+        "round": 0,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 732.1358,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.951251000000003,
+          "execMs": 96.70657800000004,
+          "walBytes": 6870863
+        }
+      },
+      {
+        "arm": "insert",
+        "round": 0,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 682.5418,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.679087,
+          "execMs": 79.16554200000002,
+          "walBytes": 6772559
+        }
+      },
+      {
+        "arm": "insert",
+        "round": 1,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 850.2436,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.429006999999998,
+          "execMs": 88.83717299999996,
+          "walBytes": 6717413
+        }
+      },
+      {
+        "arm": "upsert",
+        "round": 1,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 673.984,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.3640380000000025,
+          "execMs": 89.22866499999996,
+          "walBytes": 6812680
+        }
+      },
+      {
+        "arm": "insert",
+        "round": 2,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 897.1592,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.523287,
+          "execMs": 91.47666599999997,
+          "walBytes": 6714376
+        }
+      },
+      {
+        "arm": "upsert",
+        "round": 2,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 696.2812,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.2772159999999975,
+          "execMs": 94.69654700000002,
+          "walBytes": 6870863
+        }
+      },
+      {
+        "arm": "insert",
+        "round": 3,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 794.793,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.473703000000001,
+          "execMs": 85.01719800000005,
+          "walBytes": 7222864
+        }
+      },
+      {
+        "arm": "upsert",
+        "round": 3,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 714.1972,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.885165999999999,
+          "execMs": 93.99067000000005,
+          "walBytes": 7063901
+        }
+      },
+      {
+        "arm": "upsert",
+        "round": 4,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 690.2842,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.206084000000001,
+          "execMs": 93.62120900000002,
+          "walBytes": 6870863
+        }
+      },
+      {
+        "arm": "insert",
+        "round": 4,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 813.8913,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 7.207076000000002,
+          "execMs": 86.54199499999999,
+          "walBytes": 6772559
+        }
+      },
+      {
+        "arm": "upsert",
+        "round": 5,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 659.0281,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id\non conflict(scope,root) do update set keys=excluded.keys\nwhere stored.keys is distinct from excluded.keys",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.719084000000001,
+          "execMs": 91.37108300000003,
+          "walBytes": 6812680
+        }
+      },
+      {
+        "arm": "insert",
+        "round": 5,
+        "storage": {
+          "version": 4,
+          "rows": 2048,
+          "memberships": 28736
+        },
+        "verified": 2048,
+        "ms": 733.6883,
+        "dependency": {
+          "query": "with packed as (\n    select root collate \"C\" as root,\n        array_agg(length(input_id)::text || $6 || input_id || lookup order by input_id collate \"C\", lookup collate \"C\") as keys\n    from unnest($2::text[], $3::text[], $4::text[]) d(input_id, lookup, root)\n    group by root collate \"C\"\n)\ninsert into \"public\".cohesive_root_dependencies as stored(scope,root,keys)\nselect $1, r.id, coalesce(p.keys, array[]::text[])\nfrom unnest($5::text[]) r(id) left join packed p on p.root=r.id",
+          "calls": 103,
+          "rows": 2048,
+          "planMs": 6.577780999999999,
+          "execMs": 87.010046,
+          "walBytes": 6772559
+        }
+      }
+    ],
+    "dotnet": "10.0.402",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908"
+  }
+}

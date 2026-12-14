@@ -1,0 +1,53 @@
+    Next("siblings");
+    // Hit each independent source bound in the same page. Preserve the original
+    // order checks and the three visits, including two at the same location.
+    await Sql("""
+        insert into shipments select 's'||lpad(i::text,3,'0'),'A','parcel-'||i from generate_series(1,99) i;
+        insert into tracking_events select 't'||lpad(i::text,3,'0'),'A','scan-'||i from generate_series(1,98) i;
+        insert into dispatch_notes select 'n'||lpad(i::text,3,'0'),'A','memo-'||i from generate_series(1,98) i;
+        """);
+    static Item[] Fill(IReadOnlyList<Item> prior, string prefix, string label) =>
+        [..prior, ..Enumerable.Range(1, 100 - prior.Count).Select(i => new Item($"{prefix}{i:D3}", $"{label}-{i}"))];
+    var a = expected["A"];
+    expected["A"] = a with
+    {
+        Shipments = Fill(a.Shipments, "s", "parcel"),
+        Events = Fill(a.Events, "t", "scan"),
+        Notes = Fill(a.Notes, "n", "memo")
+    };
+    if (args[3] != "skip-wide") await Build();
+    await Verify();
+
+    Next("move-delete");
+    await Sql("update shipments set load_id='C' where id='2'");
+    expected["Z"] = expected["Z"] with { Shipments = [] };
+    expected["C"] = expected["C"] with { Shipments = [new("2", "two")] };
+    var moved = new Shipment("2", "C", "two");
+    await Change(new Shipment("2", "Z", "two"), moved, "C", "Z");
+    await Sql("delete from shipments where id='2'");
+    expected["C"] = expected["C"] with { Shipments = [] };
+    if (args[3] != "skip-delete") await Change<Shipment>(moved, null, "C");
+    await Verify();
+
+    Next("fanout-retry");
+    await Sql("insert into loads values ('F','F','x',null,null)");
+    expected["F"] = new("F", "F", "Rail", null, null, null, null, [], [], [], []);
+    await Change<Load>(null, new("F", "F", "x", null, null), "F");
+    await Sql("truncate writes; insert into faults values('F'); update carriers set name='Sea' where id='x'");
+    Carrier oldCarrier = new("x", "Rail"), newCarrier = new("x", "Sea");
+    try
+    {
+        await using var failing = await live.OpenConnectionAsync();
+        await Open(failing).ApplyAsync(oldCarrier, newCarrier);
+        throw new Mismatch("missing final-page fault");
+    }
+    catch (PostgresException error) when (error.SqlState == "P0166") { }
+    Require((await Keys("select root from writes")).Length == 0, "partial fan-out");
+    await Verify();
+    await Sql("truncate faults");
+    string[] owners = ["A", "B", "C", "E", "F"];
+    foreach (var owner in owners)
+        expected[owner] = expected[owner] with { CarrierName = "Sea" };
+    if (args[3] != "skip-retry") await Change(oldCarrier, newCarrier, owners);
+    await Verify();
+    await Change(oldCarrier, newCarrier, owners);
