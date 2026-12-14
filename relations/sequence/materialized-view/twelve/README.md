@@ -2,6 +2,18 @@
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+## Inferred source bindings
+
+The [candidate constructor](bindings.cs) on [SDK #747](https://github.com/cohesivesystems/cohesive/pull/747) removes nine repeated SQL selectors and the application’s MongoDB query helper. For example, `Children<Stop>(s => s.LoadId)` already specifies the owner. The application binds `.Table<Stop>("stops")` and the SDK resolves `load_id`. The three MongoDB sources use `db.ById<T>(collection)` with a bounded string `_id` lookup. The application still selects physical sources, page limits and the output document key.
+
+[All eleven checks passed](bindings.json). Skipping an equipment type update failed at `chain` and skipping an owner move failed at `move`, both on affected roots. This run checks behavior only. The pilot inputs, performance measurements and baseline remain unchanged.
+
+From the materialized-view directory, use a fresh output path and a local SDK clone containing `90250be98e70a41890aa8053db746890a80e493c`. The runner stages the original reference, replaces only its constructor, adds the MongoDB adapter import and builds both adapters from that commit.
+
+```sh
+python3.13 twelve/bindings.py "$output" "$sdk"
+```
+
 ## SDK comparison baseline
 
 Use [#741 at 67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) for new PostgreSQL performance comparisons on this workload. Pass the revision explicitly so later commits on an experimental branch retain the same comparison point.

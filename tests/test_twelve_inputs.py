@@ -33,6 +33,17 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual(record["failed"], target)
                 self.assertEqual(record["reason"], "affected roots")
 
+    def test_inferred_bindings(self):
+        """Require the same verdicts for the new constructor and both skipped deliveries."""
+        report = read_json(CASE / "bindings.json")
+        self.assertTrue(report["passed"])
+        result = report["conditions"]
+        self.assertEqual(result["revision"], "90250be98e70a41890aa8053db746890a80e493c")
+        files = ("bindings.py", "bindings.cs", "compare.py", "qualified.json")
+        self.assertEqual(result["inputs"], {name: sha(CASE / name) for name in files})
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        self.assertEqual(result["cases"], {k: v for k, v in cases.items() if k.startswith("cohesive_")})
+
     def test_sources(self):
         """Require fresh qualification after edits to the contract, references or scorer."""
         sources = [ROOT / "qualify.py", CASE / "qualify.py", ROOT / "scorer/Probe.cs", ROOT / "LoadSearch.csproj", ROOT / "sdk/SHA256SUMS"]
