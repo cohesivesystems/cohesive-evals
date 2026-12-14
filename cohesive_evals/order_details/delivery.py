@@ -1,0 +1,344 @@
+"""Separate database durations, socket receives and worker resumption for typed pages."""
+
+import gzip
+import json
+import re
+import shutil
+from statistics import mean, median
+from typing import NamedTuple
+
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details import matrix, pagination
+from cohesive_evals.order_details.build import export_sdk
+from cohesive_evals.order_details.load import build, percentile
+from cohesive_evals.order_details.placement import IMAGE, runner
+from cohesive_evals.order_details.server import backend_rows, logged
+from cohesive_evals.paired import TRIALS, compare
+from cohesive_evals.postgres import IMAGE as POSTGRES
+from cohesive_evals.postgres import verification_run
+from cohesive_evals.runtime import capture, run
+
+ARMS = ("csharp", "sdk", "csharpNoReset", "sdkNoReset")
+MODES = ("logged", "split", "stock")
+
+
+def hooks(source):
+    """Pin the existing socket wrapper, provider markers and disposable page client."""
+    return {
+        name: sha(source.parent / name)
+        for name in ("io/TailTiming.cs.in", "tail/sdk.patch", "socket/profile.patch")
+    }
+
+
+def collect(source, sdk, work, baseline):
+    """Build the pinned diagnostic once and repeat on isolated databases with and without logging."""
+    matrix.replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    export_sdk(sdk, revision, work / "sdk")
+    adapter = work / "sdk/src/adapters/Cohesive.Adapters.Postgres"
+    run("git", "apply", source.parent / "tail/sdk.patch", cwd=adapter)
+    shutil.copy2(source.parent / "io/TailTiming.cs.in", adapter / "TailTiming.cs")
+    client = build(source, work, patch=source.parent / "socket/profile.patch")
+    return measure(source, work, revision, client)
+
+
+def measure(source, work, revision, client):
+    """Rotate logged and unlogged fixture order and retain only normalized server timings."""
+    result = work / "results"
+    result.mkdir(exist_ok=True)
+    for index, trial in enumerate(TRIALS):
+        for mode in MODES[index:] + MODES[:index]:
+            name = f"{trial}-{mode}"
+            print(name, flush=True)
+            database = logged if mode == "logged" else verification_run
+            env = (
+                "ORDER_DETAILS_READER=" + ("recycled" if mode == "stock" else "split"),
+            )
+            with (
+                runner("direct", []) as linux,
+                database(work / name, "page-socket", matrix.WrongResult) as db,
+            ):
+                data = matrix.execute(
+                    linux,
+                    db,
+                    client,
+                    "0",
+                    str(matrix.COUNT),
+                    str(matrix.ROUNDS),
+                    "socket",
+                    env=env,
+                )
+                data["postgresImage"] = db.image_id
+                data["runtimes"] = capture(
+                    "docker", "exec", linux.name, "dotnet", "--list-runtimes"
+                ).splitlines()
+            data["mode"] = mode
+            if mode == "logged":
+                data["server"] = {}
+                for label, info in data["before"].items():
+                    (sql,) = info["plans"]
+                    data["server"][label] = backend_rows(
+                        work / name / "server.csv",
+                        sql,
+                        not label.endswith("NoReset"),
+                        backend=info["pid"],
+                    )[str(info["pid"])]
+            (result / f"{name}.json.gz").write_bytes(
+                gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
+            )
+    dump(
+        result / "inputs.json",
+        {
+            "sdk": revision,
+            "sources": matrix.sources(source),
+            "hooks": hooks(source),
+            "client": sha(client),
+            "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
+            "linux": IMAGE,
+            "postgres": POSTGRES,
+            "trials": {p.name: sha(p) for p in sorted(result.glob("*.json.gz"))},
+        },
+    )
+    return result
+
+
+class Timing(NamedTuple):
+    """Name the connector-timer fields shared with the HTTP socket study."""
+
+    entry: int
+    execute: int
+    start: int
+    received: int
+    delivered: int
+    resumed: int
+    backend: int
+    ordinal: int
+    first: int
+    size: int
+    reads: int
+    immediate: int
+    worker: int
+
+
+def observations(data, mode, runtime):
+    """Join one measured page to one execution using PID and per-connector order."""
+    if (
+        data["mode"] != mode
+        or data["count"] != matrix.COUNT
+        or data["rounds"] != matrix.ROUNDS
+        or data["version"] != "17.10"
+        or data["frequency"] != 1_000_000_000
+        or data["postgresImage"] != runtime["postgres"]
+        or data["runtimes"] != runtime["dotnet"]
+        or data["cursors"] != pagination.CURSORS
+        or set(data["before"]) != set(ARMS)
+        or set(data["after"]) != set(ARMS)
+        or len({s["pid"] for s in data["before"].values()}) != len(ARMS)
+        or set(data.get("server", {})) != (set(ARMS) if mode == "logged" else set())
+    ):
+        raise ValueError("Unexpected page socket workload")
+    statements = {}
+    for label in ARMS:
+        before, after = data["before"][label], data["after"][label]
+        (sql,) = before["plans"]
+        statements[label] = sql
+        expected = matrix.COUNT * matrix.ROUNDS
+        if (
+            before["pid"] != after["pid"]
+            or after["plans"] != {sql: before["plans"][sql] + expected}
+            or (mode == "logged" and len(data["server"][label]) != expected)
+        ):
+            raise ValueError("Unexpected prepared page executions")
+    if (
+        any(statements[k] != statements[k + "NoReset"] for k in ("sdk", "csharp"))
+        or statements["sdk"] == statements["csharp"]
+    ):
+        raise ValueError("Changed page SQL between socket controls")
+    order = (
+        (r, i, ARMS[(r + i + i // len(pagination.CURSORS) + j) % len(ARMS)])
+        for r in range(matrix.ROUNDS)
+        for i in range(matrix.COUNT)
+        for j in range(len(ARMS))
+    )
+    for (r, i, label), row in zip(order, data["observations"], strict=True):
+        fields = row["timing"].split(":")
+        if len(fields) != len(Timing._fields):
+            raise ValueError("Unexpected connector timer format")
+        point = Timing(*map(int, fields))
+        if (
+            row["arm"] != label
+            or row["round"] != r
+            or row["i"] != i
+            or point.backend != data["before"][label]["pid"]
+            or point.ordinal != r * matrix.COUNT + i + 1
+            or not 0
+            < point.entry
+            <= point.execute
+            <= point.start
+            <= point.received
+            <= point.delivered
+            <= point.resumed
+            <= row["end"]
+            or point.resumed == point.execute
+            or not 0 < point.first <= point.size
+            or point.reads < 1
+            or min(point.immediate, point.worker) < 0
+            or point.immediate + point.worker > point.reads
+        ):
+            raise ValueError("Invalid page socket timing")
+        result = {
+            "command": (point.resumed - point.execute) / 1000,
+            "dispatch": (point.start - point.execute) / 1000,
+            "socket": (point.received - point.start) / 1000,
+            "handoff": (point.delivered - point.received) / 1000,
+            "provider": (point.resumed - point.delivered) / 1000,
+            "reads": point.reads,
+            "worker": point.worker,
+            "multiple": int(point.reads > 1),
+            "size": point.size,
+        }
+        if mode == "logged":
+            values = data["server"][label][point.ordinal - 1]
+            if len(values) != (2 if label.endswith("NoReset") else 3) or any(
+                type(v) is not int or v < 0 for v in values
+            ):
+                raise ValueError("Invalid PostgreSQL page durations")
+            bind, execute = values[-2:]
+            result.update(
+                reset=values[0] if len(values) == 3 else 0, bind=bind, execute=execute
+            )
+        yield label, r, result
+
+
+def describe(batches):
+    """Compute stage means on all calls and on the same calls above each batch's p99."""
+    rows = [v for batch in batches for v in batch]
+    tail = []
+    for batch in batches:
+        limit = percentile([row["command"] for row in batch])
+        tail.extend(row for row in batch if row["command"] >= limit)
+    return {
+        "calls": len(rows),
+        "tailCalls": len(tail),
+        "multipleReads": sum(v["multiple"] for v in rows),
+        "workerCompletions": sum(v["worker"] for v in rows),
+        "mean": {k: mean(v[k] for v in rows) for k in rows[0]},
+        "tailMean": {k: mean(v[k] for v in tail) for k in rows[0]},
+    }
+
+
+def summarize(folder, source, baseline):
+    """Replay all socket modes, matching prepared statements and timing data to each binary."""
+    manifest = read_json(folder / "inputs.json")
+    runtime = matrix.replay(baseline, source)["runtime"]
+    files = {f"{trial}-{mode}.json.gz" for trial in TRIALS for mode in MODES}
+    if (
+        manifest["sdk"] != read_json(baseline / "inputs.json")["sdk"]
+        or manifest["hooks"] != hooks(source)
+        or manifest["sources"] != matrix.sources(source)
+        or manifest["linux"] != IMAGE
+        or manifest["postgres"] != POSTGRES
+        or any(
+            not re.fullmatch("[0-9a-f]{64}", manifest[key])
+            for key in ("client", "adapter")
+        )
+        or manifest["trials"] != {name: sha(folder / name) for name in files}
+    ):
+        raise ValueError("Unexpected socket inputs")
+    report = {}
+    for mode in MODES:
+        groups = {arm: [] for arm in ARMS}
+        for trial in TRIALS:
+            data = json.loads(
+                gzip.decompress((folder / f"{trial}-{mode}.json.gz").read_bytes())
+            )
+            trial_rows = {arm: [[] for _ in range(matrix.ROUNDS)] for arm in ARMS}
+            for arm, r, row in observations(data, mode, runtime):
+                trial_rows[arm][r].append(row)
+            for arm, batches in trial_rows.items():
+                groups[arm].extend(batches)
+        result = {arm: describe(batches) for arm, batches in groups.items()}
+        for metric, stat in (("p50Us", median), ("p99Us", percentile)):
+            values = {
+                arm: [stat([row["command"] for row in batch]) for batch in batches]
+                for arm, batches in groups.items()
+            }
+            for arm in ARMS:
+                result[arm][metric] = median(values[arm])
+            for arm in ("sdk", "csharp"):
+                result[arm + "NoReset"][metric + "VsPooled"] = compare(
+                    values[arm + "NoReset"], values[arm]
+                )
+        report[mode] = result
+    return report
+
+
+SESSION_ARMS = ("csharp", "sdk", "csharpSession", "sdkSession")
+
+
+def summarize_sessions(folder, source, baseline):
+    """Verify the 4-way comparison against the exact production matrix revision."""
+    data = pagination.read_probe(folder, source, baseline, "page-session")
+    if (
+        data["frequency"] != 1_000_000_000
+        or data["strategies"] != read_json(baseline / "summary.json")["strategies"]
+    ):
+        raise ValueError("Unexpected session timing inputs")
+    return session_report(data["observations"])
+
+
+def session_report(observations):
+    """Reduce the four rotated blocks to one paired observation per reader per round."""
+    groups = {arm: [[] for _ in range(matrix.ROUNDS)] for arm in SESSION_ARMS}
+    order = (
+        (r, cycle, SESSION_ARMS[(offset + cycle + r) % len(SESSION_ARMS)])
+        for r in range(matrix.ROUNDS)
+        for cycle in range(len(SESSION_ARMS))
+        for offset in range(len(SESSION_ARMS))
+    )
+    for (r, cycle, label), row in zip(order, observations, strict=True):
+        if (
+            row["round"] != r
+            or row["cycle"] != cycle
+            or row["label"] != label
+            or type(row["allocated"]) is not int
+            or row["allocated"] <= 0
+            or len(row["ticks"]) != matrix.COUNT
+            or any(type(v) is not int or v <= 0 for v in row["ticks"])
+        ):
+            raise ValueError("Invalid session comparison batch")
+        groups[label][r].append(row)
+
+    def metrics(rows):
+        """Keep p99 over all checked calls in the round, including empty pages."""
+        ticks = [t for row in rows for t in row["ticks"]]
+        return {
+            "p50Us": median(ticks) / 1000,
+            "p99Us": percentile(ticks) / 1000,
+            "bytes": sum(row["allocated"] for row in rows) / len(ticks),
+        }
+
+    return {
+        label: [metrics(rows) for rows in batches] for label, batches in groups.items()
+    }
+
+
+def session_summary(reports):
+    """Combine independent trials by within-round ratios and expose each individual run."""
+    pairs = {
+        "sdkVsCsharp": ("sdk", "csharp"),
+        "sessionVsPooled": ("sdkSession", "sdk"),
+        "sessionVsCsharp": ("sdkSession", "csharp"),
+        "matched": ("sdkSession", "csharpSession"),
+        "csharpSessionVsPooled": ("csharpSession", "csharp"),
+    }
+    result = {}
+    for key in ("p50Us", "p99Us", "bytes"):
+        values = {
+            arm: [row[key] for trial in reports for row in trial[arm]]
+            for arm in SESSION_ARMS
+        }
+        result[key] = {arm: median(samples) for arm, samples in values.items()}
+        for name, (current, baseline) in pairs.items():
+            result[key][name] = compare(values[current], values[baseline])
+    return result

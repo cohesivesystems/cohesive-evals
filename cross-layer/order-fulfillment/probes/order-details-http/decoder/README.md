@@ -2,6 +2,8 @@
 
 **The earlier page latency regression did not reproduce under matched load.** The revised SDK removes measurable decoder overhead and keeps allocation near 4,541 bytes per page, about 1.78× C#. Whole-request p99 remains variable.
 
+The [socket follow-up](../socket/README.md) measures reset work, PostgreSQL execution and worker handoff inside the command interval.
+
 ## Same-process comparison of published SDKs
 
 The separate matrix runs saw C# p50 vary from 65.6 to 148.5 µs. To reduce that confound, the [comparison client](../crossover/profile.patch) loads all three uninstrumented SDK builds in isolated assembly contexts with one Npgsql provider, connection pool and prepared statement cache. It checks the [loaded adapter hashes](crossover/inputs.json) and rotates the reader order on every page so each reader occupies every position equally often at each cursor. It warms up for eight rounds, then times 36 rounds of 512 calls per reader. All 73,728 results were checked outside the timer.

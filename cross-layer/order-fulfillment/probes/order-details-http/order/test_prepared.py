@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import (
     bursts,
+    delivery,
     dispatch,
     load,
     matrix,
@@ -659,6 +660,67 @@ class ArchivedComparison(unittest.TestCase):
                 trial["cases"]["page"]["bytes"]["pairedRatio"],
                 control["cases"]["page"]["bytes"]["pairedRatio"],
             )
+
+    def test_socket_profile(self):
+        """Replay every execution and verify the same SQL received less response traffic."""
+        root = HERE.parent / "socket"
+        source = HERE.parent / "matrix"
+        result = delivery.summarize(root / "profile", source, root / "control")
+        self.assertEqual(result, read_json(root / "profile/summary.json"))
+        for mode in result.values():
+            for label in ("csharp", "sdk"):
+                self.assertLess(
+                    mode[label + "NoReset"]["mean"]["size"], mode[label]["mean"]["size"]
+                )
+                self.assertEqual(mode[label]["calls"], mode[label + "NoReset"]["calls"])
+        with self.assertRaisesRegex(ValueError, "socket inputs"):
+            delivery.summarize(root / "profile", source, root / "native")
+
+    def test_socket_rejects_lost_durations_and_misordered_reads(self):
+        """Reject a wrong backend count, a missing duration and a duplicated receive sequence."""
+        import gzip
+        import json
+
+        root = HERE.parent / "socket"
+        data = json.loads(
+            gzip.decompress((root / "profile/first-logged.json.gz").read_bytes())
+        )
+        runtime = read_json(root / "control/summary.json")["runtime"]
+        server = data["server"]["sdk"]
+        lost = server.pop()
+        with self.assertRaisesRegex(ValueError, "executions"):
+            list(delivery.observations(data, "logged", runtime))
+        server.append(lost)
+        first = data["observations"][0]
+        before = data["before"][first["arm"]]
+        previous = before["pid"]
+        before["pid"] = -1
+        with self.assertRaisesRegex(ValueError, "executions"):
+            list(delivery.observations(data, "logged", runtime))
+        before["pid"] = previous
+        point = delivery.Timing(*map(int, first["timing"].split(":")))
+        first["timing"] = ":".join(map(str, point._replace(ordinal=point.ordinal + 1)))
+        with self.assertRaisesRegex(ValueError, "socket timing"):
+            list(delivery.observations(data, "logged", runtime))
+
+    def test_typed_sessions(self):
+        """Verify all matched session builds and recompute the cross-trial ratios."""
+        root = HERE.parent / "socket"
+        source = HERE.parent / "matrix"
+        trials = []
+        for name in ("first", "second", "third"):
+            trial = delivery.summarize_sessions(root / name, source, root / "native")
+            self.assertEqual(trial, read_json(root / name / "summary.json"))
+            trials.append(trial)
+        summary = delivery.session_summary(trials)
+        self.assertEqual(summary, read_json(root / "sessions.json"))
+        self.assertLess(summary["bytes"]["sdkSession"], summary["bytes"]["sdk"])
+        self.assertRaisesRegex(
+            ValueError,
+            "session comparison",
+            delivery.session_report,
+            [{"round": 0, "cycle": 0, "label": "sdk", "ticks": [], "allocated": 1}],
+        )
 
     def test_decoder_crossover(self):
         """Require all three production adapters and every balanced round."""

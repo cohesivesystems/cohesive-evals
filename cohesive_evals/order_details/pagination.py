@@ -29,6 +29,7 @@ PROBE_MODES = {
     "pagination": "page",
     "scalars": "scalars",
     "decoder": "decoder",
+    "page-session": "session",
     "crossover": "crossover",
 }
 
@@ -41,6 +42,11 @@ def collect(source, sdk, work, baseline):
 def collect_scalars(source, sdk, work, baseline):
     """Measure allocation sites with identical page data and two acquisition methods."""
     return collect_probe(source, sdk, work, baseline, "scalars")
+
+
+def collect_sessions(source, sdk, work, baseline):
+    """Compare independent typed statements with and without retained commands."""
+    return collect_probe(source, sdk, work, baseline, "page-session")
 
 
 def collect_decoder(source, sdk, work, baseline):

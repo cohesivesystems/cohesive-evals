@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import matrix, pagination
+from cohesive_evals.order_details import delivery, matrix, pagination
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -31,6 +31,8 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "socket": (delivery.collect, delivery.summarize),
+        "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
         "pagination": (pagination.collect, pagination.summarize),
         "crossover": (pagination.collect_crossover, pagination.summarize_crossover),
         "decoder": (pagination.collect_decoder, pagination.summarize_decoder),
@@ -44,7 +46,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, SDK checkout for matrix, siblings, pagination, scalars, crossover, decoder or materialization, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

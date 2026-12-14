@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Typed read sessions
+
+[Retaining a connection and command for a bounded sequence of pages](socket/README.md) cut paired p50 by 13.9%, p99 by 12.6% and allocation by 34.9% versus pooled SDK reads at `7627ac5d`. Against C# with the same reuse policy, the session was 8.6% slower at p50 and 1.4% slower at p99 and allocated 2.18× as many bytes. Ordinary pooling remains the default.
+
 ## Typed page latency
 
 [Interleaving three published SDKs on the same connection](decoder/README.md) did not reproduce a latency regression from string reuse. SDK `08e9fe0a` cut eight-row median decode time by 6–16% in the diagnostic and kept allocation at 1.78× C# in both native runs. Whole-page p99 remained variable.
