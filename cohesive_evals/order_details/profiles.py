@@ -553,16 +553,30 @@ class Profiles:
 
     def placement(self, work, prepared=None):
         """Alternate client location while keeping the server and SQL binaries fixed."""
+        self.client_comparison(work, prepared, (scheduler.PLACEMENTS,))
+
+    def paced(self, work, prepared=None):
+        """Repeat capped and unrestricted measurements using one client build."""
+        self.client_comparison(
+            work,
+            prepared,
+            scheduler.PACED,
+            pacing=self.app / "allocation/principal/stalls/paced/client.patch",
+        )
+
+    def client_comparison(self, work, prepared, blocks, *, pacing=None):
+        """Interleave fresh trials, reusing the heartbeat services and independent clocks."""
         source = self.app / "allocation/principal/stalls/scheduler"
         if prepared:
             for name in ("inputs.json", "monitor.json"):
                 shutil.copy2(prepared / name, work / name)
         study, hosts, _, inputs = self.monitored_hosts(work)
-        locations = ("mac", "linux")
         files = {
             name: sha(source / name)
             for name in ("Host.c", "Guest/Guest.csproj", "Guest/Program.cs")
         }
+        if pacing:
+            files["pacing"] = sha(pacing)
         if prepared:
             guest = build(source / "Guest", work)
             host = work / "vm-usage"
@@ -570,45 +584,69 @@ class Profiles:
             client = prepared / "Client/bin/Release/net10.0/Client.dll"
             if sha(client) != inputs["client"]:
                 raise ValueError("Expected original heartbeat client")
+            if pacing:
+                client = build(
+                    self.client,
+                    work,
+                    patch=self.app / study.timing.client_patch,
+                    overlay=source.parent,
+                    pacing=pacing,
+                )
             dump(
                 work / "samplers.json",
                 {
+                    "client": sha(client),
                     "host": sha(host),
                     "guest": sha(guest),
                     "sources": files,
                 },
             )
-            for location in locations:
-                (work / location).mkdir()
-            reference = {}
-            for i, trial in enumerate(TRIALS):
-                for location in locations if i % 2 == 0 else locations[::-1]:
-                    print(location, trial, flush=True)
-                    with runner("direct", hosts) as linux:
-                        concurrent_trial(
-                            prepared,
-                            work / location,
-                            trial,
-                            hosts,
-                            client,
-                            study.load,
-                            reference,
-                            placement=scheduler.Split(linux, location, host, guest),
-                        )
+            for arms in blocks:
+                self.collect_block(
+                    work, prepared, arms, hosts, study, client, host, guest
+                )
 
-        if read_json(work / "samplers.json")["sources"] != files:
+        samplers = read_json(work / "samplers.json")
+        if samplers["sources"] != files:
             raise ValueError("Changed scheduler monitor sources")
-        for location in locations:
+        arms = {name: settings for block in blocks for name, settings in block.items()}
+        for arm, (location, rate) in arms.items():
             self.placement_reports(
-                work / location,
+                work / arm,
                 location,
                 hosts,
                 study,
-                inputs["client"],
+                samplers["client"] if pacing else inputs["client"],
+                rate=rate if pacing else None,
                 collecting=bool(prepared),
             )
 
-    def placement_reports(self, folder, location, hosts, study, client, *, collecting):
+    @staticmethod
+    def collect_block(work, prepared, arms, hosts, study, client, host, guest):
+        """Reverse trial order on the middle pass, sharing the reference body."""
+        order = tuple(arms)
+        for arm in order:
+            (work / arm).mkdir()
+        reference = {}
+        for i, trial in enumerate(TRIALS):
+            for arm in order if i % 2 == 0 else order[::-1]:
+                location, rate = arms[arm]
+                print(arm, trial, flush=True)
+                with runner("direct", hosts) as linux:
+                    concurrent_trial(
+                        prepared,
+                        work / arm,
+                        trial,
+                        hosts,
+                        client,
+                        study.load,
+                        reference,
+                        placement=scheduler.Split(linux, location, host, guest, rate),
+                    )
+
+    def placement_reports(
+        self, folder, location, hosts, study, client, *, rate, collecting
+    ):
         """Verify every measured service and correlate raw timestamps once per trial."""
         trials = read_trials(folder)
         summary = verified_summary(trials, folder, hosts, study, "direct", {client})
@@ -618,11 +656,13 @@ class Profiles:
             name: scheduler.analyze(data, location, cutoffs)
             for name, data in trials.items()
         }
-        for name, value in (
-            ("summary", summary),
-            ("latency", latency),
-            ("scheduling", observations),
-        ):
+        values = {"summary": summary, "latency": latency, "scheduling": observations}
+        if rate is not None:
+            arrivals = scheduler.pacing(trials, study, rate)
+            if arrivals:
+                values["pacing"] = arrivals
+            values["near-p99"] = scheduler.stage_differences(observations, study)
+        for name, value in values.items():
             path = folder / f"{name}.json"
             if collecting:
                 dump(path, value)

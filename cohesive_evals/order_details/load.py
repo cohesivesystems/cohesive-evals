@@ -33,7 +33,7 @@ METRICS = ("requestsPerSecond", "p50Us", "p95Us", "p99Us", "bytesPerRequest")
 DEFAULT_LOAD = Load()
 
 
-def build(source, work, *, patch=None, overlay=None):
+def build(source, work, *, patch=None, overlay=None, pacing=None):
     """Build the diagnostic executable outside the checkout, ignoring prior outputs."""
     target = work / source.name
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("obj", "bin"))
@@ -42,6 +42,8 @@ def build(source, work, *, patch=None, overlay=None):
     if overlay:
         run("git", "apply", overlay / "client.patch", cwd=target)
         shutil.copy2(overlay / "Heartbeat.cs.in", target / "Heartbeat.cs")
+    if pacing:
+        run("git", "apply", pacing, cwd=target)
     run("dotnet", "build", target, *BUILD, cwd=target)
     return target / "bin/Release/net10.0" / (source.name + ".dll")
 

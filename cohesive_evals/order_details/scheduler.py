@@ -7,15 +7,99 @@ from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import pairwise
+from math import ceil
 from pathlib import Path
+from statistics import median
 
-from cohesive_evals.evidence import read_json
-from cohesive_evals.order_details import dispatch, tails
+from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.order_details import dispatch, load, tails
 from cohesive_evals.order_details.placement import HOST, Linux
 from cohesive_evals.order_details.timing import decode
+from cohesive_evals.paired import compare
 from cohesive_evals.runtime import capture
 
 GAP = 5_000_000
+PLACEMENTS = {"mac": ("mac", 0), "linux": ("linux", 0)}
+# The second block checks a common rate below Mac saturation. Keep the
+# original 24k trials intact, including every missed target.
+PACED = (
+    {"linux-capped": ("linux", 24_000), "mac-capped": ("mac", 24_000), **PLACEMENTS},
+    {"linux-18k": ("linux", 18_000), "mac-18k": ("mac", 18_000)},
+)
+
+
+def arrival_metrics(batch, frequency, rate):
+    """Verify unique arrival slots and separate admission delay from HTTP duration."""
+    ticks = batch["ticks"]
+    slots = batch["slots"]
+    if (
+        not slots
+        or any(type(slot) is not int for slot in slots)
+        or sorted(slots) != list(range(len(ticks)))
+    ):
+        raise ValueError("Missing or duplicate arrival slots")
+    delays = []
+    for slot, row in zip(slots, batch["stages"], strict=True):
+        delay = decode(dispatch.Stage, row).start - slot * frequency // rate
+        if delay < 0:
+            raise ValueError("Request began before its scheduled arrival")
+        delays.append(delay)
+    completed = [d + t for d, t in zip(delays, ticks, strict=True)]
+    return {
+        "requestsPerSecond": len(ticks) * frequency / batch["elapsed"],
+        "meanInFlight": sum(ticks) / batch["elapsed"],
+        "lateBy1ms": sum(d * 1000 >= frequency for d in delays),
+        "httpP99Us": load.percentile(ticks) * 1e6 / frequency,
+        "startDelayP99Us": load.percentile(delays) * 1e6 / frequency,
+        "scheduledP99Us": load.percentile(completed) * 1e6 / frequency,
+    }
+
+
+def pacing(trials, study, rate):
+    """Reject mixed rate settings and retain all rounds, including missed targets."""
+    batches = {label: [] for label in study.labels}
+    for data in trials.values():
+        if data.get("rate") != rate:
+            raise ValueError("Wrong arrival rate")
+        for batch in data["observations"]:
+            if rate:
+                batches[batch["label"]].append(
+                    arrival_metrics(batch, data["frequency"], rate)
+                )
+            elif batch.get("slots") is not None:
+                raise ValueError("Unexpected arrival slots")
+    if not rate:
+        return None
+
+    def on_target(row):
+        """Use achieved batch throughput to flag capacity misses on either reader."""
+        return abs(row["requestsPerSecond"] - rate) <= 0.02 * rate
+
+    summary = {}
+    for label, rows in batches.items():
+        rates = [row["requestsPerSecond"] for row in rows]
+        summary[label] = {
+            "median": {key: median(row[key] for row in rows) for key in rows[0]},
+            "withinTwoPercent": sum(map(on_target, rows)),
+            "minRate": min(rates),
+            "maxRate": max(rates),
+        }
+        if label != study.candidate:
+            # Outcome-dependent selection is only a sensitivity check. Keep the
+            # all-round comparison in summary.json regardless of rate misses.
+            pairs = [
+                (new["httpP99Us"], old["httpP99Us"])
+                for new, old in zip(batches[study.candidate], rows, strict=True)
+                if on_target(new) and on_target(old)
+            ]
+            summary[label]["onTargetHttp"] = (
+                compare(*zip(*pairs, strict=True)) if pairs else None
+            )
+            summary[label]["scheduledCandidateVsControl"] = compare(
+                [row["scheduledP99Us"] for row in batches[study.candidate]],
+                [row["scheduledP99Us"] for row in rows],
+            )
+    return {"target": rate, "summary": summary, "batches": batches}
 
 
 def clock_probe(guest):
@@ -48,6 +132,7 @@ class Split:
     location: str
     host_monitor: Path
     guest_monitor: Path
+    rate: int = 0
 
     def connection(self, *args):
         """Keep PostgreSQL on the existing direct private bridge."""
@@ -64,6 +149,8 @@ class Split:
 
     def measure(self, client, config, raw):
         """Sample host and guest independently across warmup and timed requests."""
+        if self.rate:
+            dump(config, {**read_json(config), "Rate": self.rate})
         name = self.linux.name
         path = self.linux.install(self.guest_monitor, "observer")
         # Match the disk owner rather than assuming every Apple VM is Docker.
@@ -177,7 +264,36 @@ def pauses(samples, origin, uncertainty, *, guest):
             yield start, end
 
 
-def observation(batch, host, guest, bounds, location, cutoff):
+def near_p99(points, frequency):
+    """Summarize the same HTTP-ranked requests at each stage, excluding extreme bursts."""
+    ordered = sorted(points, key=lambda point: point.total)
+    start = ceil(0.985 * len(ordered))
+    stop = ceil(0.995 * len(ordered))
+    return dispatch.describe(ordered[start:stop], frequency)
+
+
+def stage_differences(observations, study):
+    """Compare within-round stage means in the HTTP band, with each round weighted equally."""
+    result = {}
+    for label in study.labels:
+        if label == study.candidate:
+            continue
+        pairs = []
+        for trial in observations.values():
+            rows = trial["batches"]
+            for new, old in zip(rows[study.candidate], rows[label], strict=True):
+                base = old["nearP99"]["meanUs"]
+                pairs.append(
+                    {
+                        key: value - base[key]
+                        for key, value in new["nearP99"]["meanUs"].items()
+                    }
+                )
+        result[label] = {key: median(pair[key] for pair in pairs) for key in pairs[0]}
+    return result
+
+
+def observation(batch, host, guest, bounds, location, cutoff, *, frequency=None):
     """Compare long client waits with host and guest scheduler traces from one batch."""
     low, high = bounds
     offset = (low + high) // 2
@@ -257,6 +373,8 @@ def observation(batch, host, guest, bounds, location, cutoff):
         "clientGc1ms": sum(p.stage.client_gc >= 10000 for p in slow),
         "serverGc1ms": sum(p.stage.server_gc >= 10000 for p in slow),
     }
+    if frequency:
+        result["nearP99"] = near_p99(points, frequency)
     return result, [p for p in points if p.total >= cutoff], slow
 
 
@@ -296,7 +414,12 @@ def analyze(data, location, cutoffs):
     for batch in data["observations"]:
         label = batch["label"]
         stats, tail, slow = observation(
-            batch, *devices, (low, high), location, cutoffs[label] * 1000
+            batch,
+            *devices,
+            (low, high),
+            location,
+            cutoffs[label] * 1000,
+            frequency=data["frequency"] if "rate" in data else None,
         )
         rows[label].append(stats)
         tails_by_host[label].extend(tail)

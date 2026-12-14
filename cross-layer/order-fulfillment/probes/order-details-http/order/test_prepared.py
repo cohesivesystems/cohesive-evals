@@ -783,6 +783,82 @@ class ArchivedComparison(unittest.TestCase):
         check_route("direct", data["placement"], hosts, load.POOL + 1)
         self.assert_bad_counter(data, bursts.PROFILE, 30, "limited")
 
+    def test_paced_timing(self):
+        """Account for out-of-order starts without charging queueing to HTTP."""
+        batch = {
+            "slots": [1, 0],
+            "elapsed": 20,
+            "ticks": [6, 8],
+            "stages": [
+                [11, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1],
+                [4, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1],
+            ],
+        }
+        stats = scheduler.arrival_metrics(batch, 1_000_000, 100_000)
+        self.assertEqual(4, stats["startDelayP99Us"])
+        self.assertEqual(12, stats["scheduledP99Us"])
+        self.assertEqual(0.7, stats["meanInFlight"])
+        self.assertEqual(100_000, stats["requestsPerSecond"])
+        for slots in ([1, 1], [0], [True, 0], [3, 0]):
+            with self.assertRaisesRegex(ValueError, "arrival slots"):
+                scheduler.arrival_metrics({**batch, "slots": slots}, 1_000_000, 100_000)
+        with self.assertRaisesRegex(ValueError, "before"):
+            scheduler.arrival_metrics({**batch, "slots": [0, 1]}, 1_000_000, 100_000)
+
+    def test_paced_validation(self):
+        """Preserve under-target batches and reject mislabelled rate treatments."""
+        study = concurrent_studies(Comparison.STALLS)["ingress"]
+        data = {
+            "frequency": 1_000_000,
+            "rate": 100,
+            "observations": [
+                {
+                    "label": label,
+                    "ticks": [20],
+                    "elapsed": 20000,
+                    "stages": [[2000, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1]],
+                    "slots": [0],
+                }
+                for label in study.labels
+            ],
+        }
+        result = scheduler.pacing({"run": data}, study, 100)
+        summary = result["summary"][study.candidate]
+        self.assertEqual(0, summary["withinTwoPercent"])
+        self.assertEqual(50, summary["minRate"])
+        self.assertEqual(1, summary["median"]["lateBy1ms"])
+        self.assertIsNone(result["summary"]["scoped"]["onTargetHttp"])
+        for row in data["observations"]:
+            row["elapsed"] = 10000
+        matched = scheduler.pacing({"run": data}, study, 100)
+        self.assertEqual(1, matched["summary"]["scoped"]["onTargetHttp"]["pairs"])
+        with self.assertRaisesRegex(ValueError, "rate"):
+            scheduler.pacing({"run": data}, study, 120)
+        data["rate"] = 0
+        with self.assertRaisesRegex(ValueError, "slots"):
+            scheduler.pacing({"run": data}, study, 0)
+
+    def test_paced_stages(self):
+        """Rank by HTTP duration once and keep every phase from the same requests."""
+        batch = {
+            "ticks": list(range(200, 0, -1)),
+            "stages": [
+                [0, 200 - i if i < 3 else 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                for i in range(200)
+            ],
+            "elapsed": 200,
+            "concurrency": 200,
+        }
+        band = scheduler.near_p99(list(dispatch.samples(batch)), 1_000_000)
+        self.assertEqual(2, band["count"])
+        self.assertEqual(198.5, band["meanUs"]["http"])
+        self.assertEqual(198.5, band["meanUs"]["client"])
+        self.assertEqual(0, band["meanUs"]["delivery"])
+
+    def test_paced_evidence(self):
+        """Replay both rate targets and the uncapped controls with the same HTTP client and fixed SDK assemblies."""
+        PROFILES.paced(HERE.parent / "allocation/principal/stalls/paced")
+
     def test_scheduler_clocks(self):
         """Bound clock offset in both directions and reject nonoverlapping probes."""
         probes = [{"before": 100, "after": 114, "guest": 200} for _ in range(16)]
