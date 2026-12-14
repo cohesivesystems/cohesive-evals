@@ -143,3 +143,38 @@ class DeliveryRepeatTests(unittest.TestCase):
                 with self.subTest(arm=arm, path=path):
                     with self.assertRaisesRegex(ValueError, "Unexpected SDK"):
                         check_upgrade(arm, source, {**upgraded, path: "different"})
+
+
+class ReceiptControlTests(unittest.TestCase):
+    """Require positive evidence of receipt rejection after an upgrade."""
+
+    def setUp(self):
+        """Model a committed refund, a subsequent lookup and a parked matching key."""
+        self.result = dict(kind="behavioral", assertion="refund-restored", observed=[
+            200, dict(state="RefundPending", captureReference="cap", refundReference=None)])
+        before = {"POST captures": 1, "POST refunds": 1, "GET refunds": 1}
+        self.calls = dict(beforeUpgrade=before, total={**before, "GET refunds": 2}, committed=2,
+                          delivery=dict(Attempts=1, Parked=True, Eligible=True, HasPinnedKey=True, KeyMatches=True))
+
+    def test_only_matching_parked_receipt_counts(self):
+        """Rule out idle workers, wrong-key parking and setup failures."""
+        from discovery_pair import require_wrong_source
+
+        require_wrong_source(self.result, self.calls)
+        for field in self.calls["delivery"]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                changed = {**self.calls["delivery"], field: False}
+                require_wrong_source(self.result, dict(self.calls, delivery=changed))
+        with self.assertRaises(ValueError):
+            require_wrong_source(dict(kind="infrastructure"), self.calls)
+
+    def test_recovery_requires_lookup_without_a_duplicate_post(self):
+        """A deduplicated second POST or a lookup made before replacement is insufficient."""
+        from discovery_pair import require_wrong_source
+
+        for field, value in (("POST refunds", 2), ("GET refunds", 1)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                total = {**self.calls["total"], field: value}
+                require_wrong_source(self.result, dict(self.calls, total=total))
+        with self.assertRaises(ValueError):
+            require_wrong_source(self.result, dict(self.calls, committed=3))

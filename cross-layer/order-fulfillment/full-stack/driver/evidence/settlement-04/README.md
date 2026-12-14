@@ -4,6 +4,8 @@
 
 [Protocol fixed before inference](PROTOCOL.md) · [Starter](COHESIVE-EXAMPLE.md) · [Report](report.json) · [Reproduce](../../../settlement/README.md#passive-capability-index)
 
+[Post-session SDK replay](sdk-delivery/README.md) registers both effects and replaces the MCP submission’s custom worker in a separate copy.
+
 ## What changed from #233
 
 We added all 11 cards from the published CLI, in alphabetical order, to the existing guide. Within each arm the guide digest is the only dispatch difference. The [task](../../../settlement/task.md), payment application and data, application SDK and analyzer (`6d792c0b`), [development tools](../settlement-03/tools.json) (`e6cd53e7`), model and limits stayed fixed. Each session started fresh. We froze both applications before grading.
@@ -21,7 +23,7 @@ The MCP application [constructs a refund receipt](cohesive-mcp/submission.patch#
 
 In a disposable copy we tried [registering both effects](compatibility/Program.cs) against those unmodified transitions. [Capture registered and refund failed](compatibility/output.txt). The [SDK](https://github.com/cohesivesystems/cohesive/blob/6d792c0b/src/Cohesive.Transitions/Compilation/TransitionAdmissionAnalysis.cs#L29-L42) separates independent conjuncts, but this equality needs both state and the incoming receipt. Splitting the surrounding ANDs cannot remove that dependency.
 
-This check establishes a registration constraint. It does not establish why the author chose a worker. The author never attempted this registration. The check exercises no HTTP transport. A future design should let the app bind the original request reference into completion and preserve the wrong-source rejection.
+This check establishes a registration constraint. It does not establish why the author chose a worker. The author never attempted this registration. The check exercises no HTTP transport. The [subsequent replay](sdk-delivery/README.md) checks both completion with the original request reference and rejection of a wrong source.
 
 ## Qualification
 
