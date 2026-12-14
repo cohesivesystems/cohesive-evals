@@ -187,7 +187,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, node_image=None, node_task=None,
                  dotnet_test_instructions="You may use executable .NET test\nprojects.", claude=False,
-                 sdk_lookup=False, dispatch_pins=None):
+                 sdk_lookup=False, dispatch_pins=None, catalog=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
         raise ValueError("Node preview requires a TypeScript condition")
@@ -275,7 +275,19 @@ invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_i
         extra.extend(["-e", "ConnectionStrings__Scheduler=Endpoint=http://127.0.0.1:8080;TaskHub=default;Authentication=None"])
     mcp = None
     watcher = None
-    if arm == "cohesive-mcp":
+    discovery = None
+    if catalog is not None:
+        # Catalog-only discovery needs no candidate export or refresh watcher.
+        if arm != "cohesive-mcp" or dispatch_pins or sdk_lookup:
+            raise ValueError("Catalog access requires the dedicated tools arm")
+        discovery, mounts = catalog(work)
+        extra.extend(mounts)
+        packet += "The cohesive command and Cohesive MCP tools are available locally. Use the offline catalog, without an application snapshot.\n"
+        pinned_tools = discovery["tools"]
+        if not claude:
+            mcp = output / "mcp.json"
+            record(mcp, dict(mcpServers=dict(cohesive=discovery["server"])))
+    elif arm == "cohesive-mcp":
         controls = output / "control"
         controls.mkdir(mode=0o777)
         controls.chmod(0o777)
@@ -316,7 +328,7 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
            controller=version))
     if dispatch_pins is not None:
         checked(output / "dispatch.json", pins["dispatchSha256"][arm])
-    if mcp is not None:
+    if mcp is not None and catalog is None:
         watcher = asyncio.create_task(refresh_requests(work, template, published, controls))
     options = {} if claude else dict(sdk_lookup=sdk_lookup, pinned_tools=pinned_tools)
     try:
@@ -329,7 +341,8 @@ touch /semantic-refresh/request and wait for that request file to disappear. The
                     expiry=expiry, payment=payment, forecast=forecast, cosmos_tool=cosmos_tool,
                 ):
                     if claude:
-                        report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded)
+                        report = await claude_author.run(container, packet, output, policy, SECONDS, bounded=bounded,
+                                                         discovery=discovery)
                     else:
                         report = await run_codex(app, thread, env, packet, output, policy)
                     # PostgreSQL occupies a separate container and remains available for the evaluator's dump.

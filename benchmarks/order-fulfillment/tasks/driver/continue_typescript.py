@@ -54,13 +54,13 @@ def ship(host, db):
             raise ValueError("Restart changed the shipping state or ledger")
 
 
-def cancel(host, db):
+def cancel(host, db, *, runtime=NODE):
     """Install warehouse-owned tables and verify cancellation and credit across restart."""
     sql(db, (FULL / "ranked/writer.sql").read_text())
-    with serve(host, runtime=NODE):
+    with serve(host, runtime=runtime):
         if http(host, "cancel-remainder") != (200, CANCELLED):
             raise ValueError("Could not cancel the inherited order")
-    with serve(host, runtime=NODE):
+    with serve(host, runtime=runtime):
         if get(host, "/orders/legacy/reservation-balance") != (200, CANCELLED):
             raise ValueError("Cancellation lost at restart")
         if get(host, "/inventory/widget")[1]["available"] != 9:
@@ -117,13 +117,13 @@ def insert_orders(db, orders):
     sql(db, add_rows("orders(id,status,remaining)", rows))
 
 
-def grade_task(work, image, *, task, folder, tests):
+def grade_task(work, image, *, task, folder, tests, runtime=NODE, arm="conventional"):
     """Run each schedule on a fresh pre-author restore and record test results independently."""
     checkpoint = read_json(folder / "checkpoint.json")
     env = dict(POSTGRES_ENV, HOME="/tmp", npm_config_offline="true")
     if task == "dispatch-view":
         env["Shippable__PositionKey"] = checkpoint["fixturePositionKey"]
-    with compiled_host(work, image=image, runtime=NODE, environment=env) as (host, build):
+    with compiled_host(work, image=image, runtime=runtime, environment=env) as (host, build):
         if build.returncode:
             return dict(kind="build", detail=(build.stdout + build.stderr)[-2400:])
         schedules = ("cancel-first", "ship-first", "race", "race", "race") if task == "remainder" else (task,)
@@ -132,19 +132,21 @@ def grade_task(work, image, *, task, folder, tests):
             with carried_database(host, folder / "database.dump", checkpoint["databaseSha256"],
                                   logical=task == "dispatch-view") as db:
                 if tests:
-                    result = command(host, "npm", "test", check=False)
+                    test_args = (["npm", "test"] if runtime == NODE else
+                                 ["dotnet", "run", "--project", "tests/Fulfillment.Tests"])
+                    result = command(host, *test_args, check=False, timeout=120)
                     return dict(kind="passed" if not result.returncode else "failed", exitCode=result.returncode,
                                 output=(result.stdout + result.stderr)[-4000:])
                 for _ in range(2):
-                    migration = command(host, *NODE.program, "--migrate", check=False)
+                    migration = command(host, *runtime.program, "--migrate", check=False)
                     if migration.returncode:
                         return dict(kind="migration", detail=(migration.stdout + migration.stderr)[-2400:])
                 try:
                     if task == "ranked":
-                        return ranked(host, db, runtime=NODE, insert_orders=insert_orders)
+                        return ranked(host, db, runtime=runtime, insert_orders=insert_orders if runtime == NODE else None)
                     if task == "dispatch-view":
-                        return view(host, db, "conventional", runtime=NODE)
-                    records.append(scenario(host, variant, seed, runtime=NODE))
+                        return view(host, db, arm, runtime=runtime)
+                    records.append(scenario(host, variant, seed, runtime=runtime))
                 except WrongObservation as error:
                     return dict(**error.result, scenario=variant, prior=records)
                 except RuntimeError as error:

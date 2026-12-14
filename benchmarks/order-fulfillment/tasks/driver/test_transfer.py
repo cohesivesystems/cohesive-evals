@@ -1,0 +1,85 @@
+"""Check the matched sequence, parent isolation and comparable effort metrics without model calls."""
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from transfer import CALIBRATION, PARENT, PLAN, checkpoint, digest, initial, read_json, record, request, schedule, sizes
+
+
+class TransferTests(unittest.TestCase):
+    """Pin the experimental unit and protect its inherited application and data."""
+
+    def test_design(self):
+        """Each parent must precede all its descendants in one of 36 distinct trajectories."""
+        plan = read_json(PLAN)
+        rows = list(schedule(plan))
+        self.assertEqual(len(rows), 144)
+        self.assertEqual(rows, list(schedule(plan)))
+        self.assertEqual(len({row["id"] for row in rows}), len(rows))
+        counts = Counter((r["model"], r["arm"], r["task"]) for r in rows)
+        self.assertEqual(set(counts.values()), {3})
+        self.assertEqual(len(counts), 48)
+        for start in range(0, len(rows), 4):
+            cohort = rows[start:start+4]
+            self.assertEqual(len({(r["model"], r["arm"], r["repeat"]) for r in cohort}), 1)
+            self.assertEqual([r["task"] for r in cohort], list(PARENT))
+        for task in plan["tasks"]:
+            for node in (False, True):
+                packet = CALIBRATION.prompt(request(task, node, plan))
+                self.assertNotIn("100,000", packet)
+                self.assertIn("60,000", packet)
+
+    def test_shared_source(self):
+        """The tools arm can never select another tree or start on an unpinned SDK."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared = root / "dotnet/cohesive"
+            shared.mkdir(parents=True)
+            plan = dict(sources={"cohesive": digest(shared)})
+            for arm in ("cohesive", "cohesive-mcp"):
+                self.assertEqual(initial(root, arm, plan), shared)
+            (shared / "different.cs").touch()
+            with self.assertRaises(ValueError):
+                initial(root, "cohesive-mcp", plan)
+
+    def test_blocked_parent(self):
+        """A failed release must never dispatch a descendant on repaired or unrelated data."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            row = list(schedule(read_json(PLAN)))[1]
+            prior = root / "transfer" / row["id"].replace("remainder", "partial-release")
+            prior.mkdir(parents=True)
+            record(prior / "result.json", dict(grade="behavioral"))
+            folder = root / "transfer" / row["id"] / "stage/evidence" / row["arm"]
+            self.assertIsNone(checkpoint(root, row, {}, folder, None, None, None))
+
+    def test_loc(self):
+        """Separate test volume from application changes and exclude ordinary compiler output."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("src/a.ts", "src/b.cs", "migration.sql", "tests/test.js", "dist/a.js",
+                         "src/obj/a.cs", "node_modules/b.ts", "README.md"):
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("one\n  \ntwo\n")
+            self.assertEqual(sizes(root), dict(production=6, tests=2))
+
+    def test_report_incomplete(self):
+        """A blocked child and a pending child never enter the effort denominator."""
+        from transfer_report import summarize
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = read_json(PLAN)
+            row = list(schedule(plan))[1]
+            slot = root / "transfer" / row["id"]
+            slot.mkdir(parents=True)
+            record(slot / "result.json", dict(row, grade="blocked"))
+            report = summarize(root, plan)
+            self.assertEqual((report["planned"], report["resolved"]), (144, 1))
+            self.assertEqual(report["grades"], {"blocked": 1})
+            self.assertTrue(all(not group["attempts"] for group in report["groups"]))
+            record(slot / "result.json", dict(row, model="other", grade="blocked"))
+            with self.assertRaises(ValueError):
+                summarize(root, plan)

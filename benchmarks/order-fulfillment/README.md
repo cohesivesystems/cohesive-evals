@@ -1,5 +1,7 @@
 # Order fulfillment benchmark
 
+The [matched transfer study](campaigns/transfer-01/README.md) compares six stacks across four fulfillment changes using the same SDK inputs as the discovery screen.
+
 How well can a coding agent extend an existing fulfillment system while preserving what already works? Each task introduces a product request. The author inherits the application, data and commitments from the previous step on that path.
 
 | Start here | Question |
