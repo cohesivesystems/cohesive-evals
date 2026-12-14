@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode && dotnet run --project tests/Fulfillment.Tests --no-restore -- --settlement-only"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  }
+]

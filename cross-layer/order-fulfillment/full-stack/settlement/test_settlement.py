@@ -7,7 +7,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.extend([str(ROOT / "payment"), str(ROOT / "partner-reservation")])
 from processor import SCHEMA, authorize
-from audit import verify_decisions
+from audit import REPEAT, RUN, check_tool_change, check_upgrade, verify_decisions
+from cohesive_evals.evidence import read_json
 from settlement_processor import MOVES, record_attempt, transfer
 
 
@@ -63,3 +64,37 @@ class ProcessorTests(unittest.TestCase):
         decisions[1][4] = "spurious"
         with self.assertRaises(ValueError):
             verify_decisions(seed, decisions, inventory)
+
+
+class DeliveryRepeatTests(unittest.TestCase):
+    """Reject task leaks and dependency substitutions in the repeat's starter files."""
+
+    def test_discovery_repeat_changes_only_the_server(self):
+        """Changing the task, permissions or tool inventory would spoil the comparison."""
+        pins = read_json(REPEAT / "cohesive-mcp/pins.json")
+        updated = dict(pins, serverDll="new-dll", serverTreeSha256="new-tree")
+        check_tool_change(pins, updated)
+        for key in ("dispatchSha256", "execServer", "containerOptions", "tools"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "MCP server"):
+                check_tool_change(pins, {**updated, key: "changed"})
+        with self.assertRaisesRegex(ValueError, "MCP server"):
+            check_tool_change(pins, pins)
+
+    def test_conventional_must_match_exactly(self):
+        """Even project changes are out of scope for the conventional starter."""
+        path = "src/Fulfillment.Application/Fulfillment.Application.csproj"
+        with self.assertRaisesRegex(ValueError, "Conventional starter"):
+            check_upgrade("conventional", {path: "old"}, {path: "new"})
+
+    def test_only_the_published_sdk_may_replace_packages(self):
+        """Hold the original application and all external package hashes fixed."""
+        for arm in ("cohesive", "cohesive-mcp"):
+            source = read_json(RUN / arm / "input/checkpoint.json")["source"]
+            upgraded = read_json(REPEAT / arm / "dispatch.json")["source"]
+            check_upgrade(arm, source, upgraded)
+            sdk = next(path for path in upgraded if path.startswith("packages/Cohesive."))
+            other = next(path for path in upgraded if path.startswith("packages/Npgsql."))
+            for path in (sdk, other, "src/Fulfillment.Application/Program.cs", "hint.md"):
+                with self.subTest(arm=arm, path=path):
+                    with self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                        check_upgrade(arm, source, {**upgraded, path: "different"})
