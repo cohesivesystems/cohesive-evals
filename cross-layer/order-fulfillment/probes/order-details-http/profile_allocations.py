@@ -66,7 +66,7 @@ def main():
                 partial(pagination.collect_probe, study=study),
                 partial(pagination.repeated_crossover, study=study),
             )
-            for study in pagination.FIELD_STUDIES
+            for study in pagination.PAGE_STUDIES
         },
         "project-cross": (
             partial(pagination.collect_probe, study="project-cross"),

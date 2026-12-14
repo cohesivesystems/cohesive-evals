@@ -997,6 +997,46 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_stream_page_evidence(self):
+        """Verify the same candidate and controls in both distributions and timing modes."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "page-stream"
+        baseline = root / "native"
+        prior = HERE.parent / "page-wire/native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(baseline, source)
+        )
+        control = read_json(prior / "inputs.json")["sdk"]
+        for name, tag in (("repeated", "stream"), ("distinct", "stream-distinct")):
+            for folder, mode in (("loops", "pair"), ("crossover", "cross")):
+                path = root / name / folder
+                study = f"{tag}-{mode}"
+                inputs = read_json(path / "first/inputs.json")
+                self.assertEqual(inputs["builds"]["pooled"]["sdk"], control)
+                self.assertEqual("distinctPatch" in inputs, name == "distinct")
+                self.assertEqual("sdkPatch" in inputs, mode == "pair")
+                report = pagination.repeated_crossover(path, source, baseline, study)
+                self.assertEqual(report, read_json(path / "summary.json"))
+                self.assertEqual(len(report["trials"]), 3 if mode == "pair" else 6)
+
+    def test_stream_page_rejects_mislabeled_workload(self):
+        """Distinct and repeated runs cannot substitute for each other at replay."""
+        root = HERE.parent / "page-stream"
+        for name, wrong in (
+            ("repeated", "stream-distinct-cross"),
+            ("distinct", "stream-cross"),
+        ):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "pagination probe patches"),
+            ):
+                pagination.read_probe(
+                    root / name / "crossover/first",
+                    HERE.parent / "matrix",
+                    root / "native",
+                    wrong,
+                )
+
     def test_page_wire_evidence(self):
         """Replay the merged matrix, ID stages and both all-distinct rotations."""
         root = HERE.parent / "page-wire"

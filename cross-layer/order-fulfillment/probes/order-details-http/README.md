@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Npgsql column stream length
+
+[Reusing the stream length](page-stream/README.md) at SDK `391d19e9` reduced row-loop p50 by 4.9% with repeated tenants and 4.7% with distinct tenants. Whole-page p99 changed +0.66% and −0.11%, respectively, against the merged SDK. Neither workload showed a consistent end-to-end gain. The native matrix measured 36.0% fewer bytes per page than C#.
+
 ## Distinct text in pooled pages
 
 [Testing pages without repeated strings](page-wire/README.md) compared merged SDK `dadc2ea6` with `36bad54a`. Whole-page p99 changed by +0.25% in 216 paired rounds. Column stream access took the largest share of distinct ID acquisition time in all three diagnostic trials.

@@ -4,6 +4,7 @@ import gzip
 import json
 import re
 import shutil
+from dataclasses import dataclass
 from statistics import mean, median
 
 from cohesive_evals.evidence import dump, read_json, sha
@@ -28,9 +29,39 @@ CURSORS = [512, 1021, 1024, 0]
 RETURN_CROSSOVERS = ("return-cross", "return-direct-cross")
 RETURN_DIRECT = ("return-direct", "return-direct-cross")
 RETURN_STUDIES = ("return-path", "return-alloc", "return-direct", *RETURN_CROSSOVERS)
-ROW_TIMINGS = ("loop-pair", "field-pair", "distinct-pair")
-DISTINCT_STUDIES = ("distinct-pair", "distinct-cross")
-FIELD_STUDIES = ("field-pair", "field-cross", *DISTINCT_STUDIES)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PageComparison:
+    """Pin the two SDK controls, timing boundaries and data distribution."""
+
+    controls: dict[str, str]
+    rows: bool = False
+    distinct: bool = False
+
+
+FIELD_CONTROLS = {
+    "pooled": "36bad54a5189828a7d5fee1747c1835b56d7b740",
+    "folded": "26569643c7ae2c3018256cd8ebea7fe6095f5eb4",
+}
+STREAM_CONTROLS = {
+    "pooled": "dadc2ea6948838280efb9b50ecfe5a71818d8699",
+    "folded": FIELD_CONTROLS["pooled"],
+}
+PAGE_STUDIES = {
+    "field-pair": PageComparison(controls=FIELD_CONTROLS, rows=True),
+    "field-cross": PageComparison(controls=FIELD_CONTROLS),
+    "distinct-pair": PageComparison(controls=FIELD_CONTROLS, rows=True, distinct=True),
+    "distinct-cross": PageComparison(controls=FIELD_CONTROLS, distinct=True),
+    "stream-pair": PageComparison(controls=STREAM_CONTROLS, rows=True),
+    "stream-cross": PageComparison(controls=STREAM_CONTROLS),
+    "stream-distinct-pair": PageComparison(
+        controls=STREAM_CONTROLS, rows=True, distinct=True
+    ),
+    "stream-distinct-cross": PageComparison(controls=STREAM_CONTROLS, distinct=True),
+}
+ROW_TIMINGS = {"loop-pair", *(name for name, spec in PAGE_STUDIES.items() if spec.rows)}
+WHOLE_PAGE = set(PAGE_STUDIES) - ROW_TIMINGS
 PROBE_MODES = {
     "pagination": "page",
     "scalars": "scalars",
@@ -42,7 +73,7 @@ PROBE_MODES = {
     "page-finish": "page-finish",
     "page-fields": "page-fields",
     "page-wire": "page-wire",
-    **{study: study for study in FIELD_STUDIES},
+    **{study: study for study in PAGE_STUDIES},
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
     "page-cross": "page-cross",
@@ -114,19 +145,15 @@ POOLED = "6691cf695cf2dac666708d56cc7e773753c90697"
 CONFIRMATION = ("fourth", "fifth", "sixth")
 FINISH_CONTROLS = {
     "pooled": POOLED,
-    "folded": "26569643c7ae2c3018256cd8ebea7fe6095f5eb4",
+    "folded": FIELD_CONTROLS["folded"],
 }
 PROJECT_CONTROLS = {
     "inline": "fff4a042c5dfb33b5544fd77db770ae45ad796c5",
     "folded": FINISH_CONTROLS["folded"],
 }
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
-FIELD_CONTROLS = {
-    "pooled": "36bad54a5189828a7d5fee1747c1835b56d7b740",
-    "folded": FINISH_CONTROLS["folded"],
-}
 CROSSOVER_CONTROLS = {
-    **{study: FIELD_CONTROLS for study in FIELD_STUDIES},
+    **{name: spec.controls for name, spec in PAGE_STUDIES.items()},
     "project-base": FINISH_CONTROLS,
     "project-pair": PROJECT_CONTROLS,
     "project-cross": PROJECT_CONTROLS,
@@ -365,7 +392,7 @@ def probe_patches(source, study, revision):
         patches["labelsPatch"] = (
             source.parent / PROJECTION_PROBES[study] / "profile.patch"
         )
-    if study in ("field-cross", "distinct-cross"):
+    if study in WHOLE_PAGE:
         folder = source.parent / "finish-cross"
     if study in ROW_TIMINGS:
         folder = source.parent / "loop-pair"
@@ -374,7 +401,7 @@ def probe_patches(source, study, revision):
     if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
-    if study in DISTINCT_STUDIES:
+    if study in PAGE_STUDIES and PAGE_STUDIES[study].distinct:
         patches["distinctPatch"] = source.parent / "page-wire/distinct.patch"
     return patches
 
@@ -388,8 +415,7 @@ def probe_trials(study):
             "fold-cross",
             "finish-cross",
             "project-cross",
-            "field-cross",
-            "distinct-cross",
+            *WHOLE_PAGE,
             *RETURN_CROSSOVERS,
         )
         else TRIALS
