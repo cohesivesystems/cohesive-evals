@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [dependency replay](#dependency-packing-and-gin-maintenance) measured 6.5–11.8 ms for GIN maintenance and 2.9–3.6 ms for SQL packing with the index present, depending on generation history.
+
 The [persistence and round-trip comparison](#persistence-and-database-round-trips) reduced median rebuild time by 34.5% by fitting this fixture into 11 pages instead of 26.
 
 The [compact child projection](#compact-child-fields-and-collection-assembly) reduced grouped rebuild allocations by 15%. The [latency investigation](#end-to-end-latency-investigation) found substantial warmup after the first cycle. The earlier end-to-end slowdown did not recur consistently.
@@ -28,6 +30,47 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Dependency packing and GIN maintenance
+
+The [50-root comparison](#persistence-and-database-round-trips) measured about 31 ms of PostgreSQL dependency execution on later rebuilds. To isolate that work, the [runner](packing.py) first ran the same SDK on a fresh database, verifying all documents and writes. The [SQL replay](packing.sql) then read the stored memberships, reconstructed the SDK's input arrays and replayed the normalized upsert in 11 pages. Every variant produced the exact same ordered key arrays for 512 roots and 5,696 memberships.
+
+Two controls separate the costs. The **prepacked** input passes ready-made arrays of composite rows directly to PostgreSQL. This bypasses token construction, grouping, sorting and joining to root IDs. It excludes the cost of preparing or transferring such arrays in an application. The **plain** table retains the primary key and foreign key but lacks the GIN reverse lookup index. Both tables are logged. The indexed copy uses immediate maintenance (`fastupdate=off`).
+
+All copies start the measurement with one prior generation. The second history also inserts and deletes five older generations before timing, without vacuum. Each replacement precedes the previous generation's deletion. The [192 observations](packing.json) cover all 24 orders of the four combinations per history, alternating which history goes first. Each observation sums PostgreSQL `EXPLAIN (ANALYZE, WAL, TIMING OFF)` execution and WAL across a new generation. Setup, retirement and verification are excluded.
+
+### Results
+
+Median dependency execution in milliseconds per 512-root replay. Each row has 24 measurements per history.
+
+| Packing | Reverse index | One prior generation | One prior plus five retired |
+|---|---|---:|---:|
+| SDK SQL | GIN | 22.08 | 16.29 |
+| Prepacked | GIN | 18.03 | 13.13 |
+| SDK SQL | Plain | 10.02 | 9.98 |
+| Prepacked | Plain | 6.93 | 6.87 |
+
+The following effects are median differences within each four-arm round, so they can differ from subtracting column medians.
+
+| Paired cost | One prior generation | One prior plus five retired |
+|---|---:|---:|
+| GIN with SDK packing | 11.83 ms | 6.54 ms |
+| GIN with prepacked arrays | 10.98 ms | 6.23 ms |
+| SQL packing with GIN | 3.60 ms | 2.88 ms |
+| SQL packing without GIN | 2.99 ms | 2.84 ms |
+| Additional WAL from GIN with SDK packing | 4,136,796 bytes | 642,712 bytes |
+
+GIN was the larger cost in both histories. The older index was cheaper to maintain here. PostgreSQL `pageinspect` found zero GIN data pages in the first history and seven in the second, both before and after each indexed replay. Data pages hold posting trees for keys with many matching rows. This layout difference coincided with much less write-ahead logging. The histories also differ in heap and cache state, so the comparison cannot attribute the entire effect to posting trees. A preliminary run without page inspection showed the same direction (10.96 and 5.81 ms of GIN overhead with SDK packing).
+
+**Keep the indexed SQL path for now.** The plain table loses indexed reverse lookup. Moving packing to C# would have to cover its own CPU, allocation and transfer costs out of roughly 3 ms of server savings. The previous [buffering comparison](#buffered-gin-maintenance) also found little reason to defer maintenance. The history check did not explain the slower live upserts. A useful next step is to capture posting-tree pages, WAL and execution time together across real committed rebuilds, including the prior generation's retirement.
+
+The synthetic histories share one PostgreSQL transaction and one fixture. They omit per-page commits, application work, network waits and concurrent maintenance. The reconstructed inputs preserve memberships but can differ in order from the original SDK inputs. Use the paired differences to compare mechanisms within this replay. They cannot predict the end-to-end improvement from an SDK change.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing `2b6b6696`.
+
+```sh
+python3.13 twelve/packing.py /tmp/load-search-packing "$sdk"
+```
 
 ## Persistence and database round trips
 
@@ -77,7 +120,7 @@ The traced series also favored 50 roots in 29 of 30 later rebuilds. A preliminar
 | PostgreSQL dependency upsert execution | 32.70 | 30.74 | 1.79 |
 | PostgreSQL document upsert execution | 10.53 | 9.40 | 1.08 |
 
-The largest saving came from fewer provider batches. At 50 roots the write batch was the largest remaining client phase, and grouped dependency upserts still took about 31 ms on PostgreSQL. A useful next experiment would isolate the cost of packing and indexing the same memberships at this larger page size. Each saving is the median of 20-root minus 50-root elapsed times within the same pair and cycle. Medians do not add.
+The largest saving came from fewer provider batches. At 50 roots the write batch was the largest remaining client phase, and grouped dependency upserts still took about 31 ms on PostgreSQL. The [dependency replay](#dependency-packing-and-gin-maintenance) isolates packing and indexing at this page size. Each saving is the median of 20-root minus 50-root elapsed times within the same pair and cycle. Medians do not add.
 
 Each write batch already combines document upserts, dependency reconciliation and checkpoint advancement. The client checks the checkpoint row count before committing. Live refreshes commit once for the whole change, so their commit falls outside the page timer. PostgreSQL statement counters overlap client phases and omit client work, transport and some transaction completion costs. The difference between client and server time cannot be assigned entirely to the network.
 

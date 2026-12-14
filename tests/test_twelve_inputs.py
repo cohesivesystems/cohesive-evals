@@ -116,6 +116,38 @@ class TwelveInputTests(unittest.TestCase):
         self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
                                   "2b6b6696488c655adba93a7ed1782a7b8065c789")
 
+    def test_dependency_packing(self):
+        """Verify the SDK fixture and balanced packing/index controls without latency gates."""
+        report = read_json(CASE / "packing.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "persistence.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revision"])
+        paths = ("packing.py", "packing.sql", "persistence.py", "child_latency.py", "benchmark/Program.cs",
+                 "benchmark/Sustained.cs", "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        control = next(r for r in baseline["controls"] if r["size"] == 50)
+        self.assertEqual(data["storage"], control["storage"])
+        for sample, original in zip(data["samples"], control["samples"], strict=True):
+            for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
+                self.assertEqual(sample[key], original[key])
+        rows = data["rows"]
+        self.assertEqual(len(rows), 192)
+        for retired in (0, 5):
+            subset = [r for r in rows if r["retired"] == retired]
+            orders = [tuple(r["arm"] for r in subset[i:i + 4]) for i in range(0, len(subset), 4)]
+            self.assertCountEqual(orders, permutations(("sdk_plain", "sdk_gin", "ready_plain", "ready_gin")))
+        for position, row in enumerate(rows, 1):
+            self.assertEqual(row["position"], position)
+            for key in ("data_before", "data_after"):
+                if row["arm"].endswith("_gin"):
+                    self.assertGreaterEqual(row[key], 0)
+                else:
+                    self.assertIsNone(row[key])
+            self.assertEqual((row["pages"], row["roots"], row["memberships"]), (11, 512, 5696))
+            self.assertGreater(row["ms"], 0)
+            self.assertGreater(row["wal"], 0)
+
     def test_persistence_pages(self):
         """Check page coverage, durable settings and equal logical work across page sizes."""
         report = read_json(CASE / "persistence.json")
