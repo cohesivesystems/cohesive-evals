@@ -6,6 +6,8 @@ The [additional check](../../../../settlement/verify_settlement.py) restores the
 
 See the [entity-backed delivery replay](ENTITY-DELIVERY.md) for upgrades from both the original store and the [SQL worker](DISPATCH.md) with payments in flight.
 
+[Portable request effects](EFFECTS.md) reuse the receipt guard for offline inspection and work selection. The report includes the six upgrade results and a submitted test that missed its deadline once.
+
 ## Results
 
 The [recorded results](results.json) show one capture and one linked refund after 20 concurrent submissions in five groups, four of them during the refund outage. The conventional, Cohesive and Cohesive + MCP applications all recovered. So did the separate [atomic admission replay](../atomic-replay/README.md). Its transaction covers local admission. The existing worker still resolves the processor receipt asynchronously.

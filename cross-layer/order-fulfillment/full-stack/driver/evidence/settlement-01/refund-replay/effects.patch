@@ -1,0 +1,107 @@
+diff --git a/src/Fulfillment.Application/PaymentSettlement.cs b/src/Fulfillment.Application/PaymentSettlement.cs
+index e581e06..55847ae 100644
+--- a/src/Fulfillment.Application/PaymentSettlement.cs
++++ b/src/Fulfillment.Application/PaymentSettlement.cs
+@@ -54,7 +54,10 @@ internal sealed class PaymentSettlementProcessor : IntegrationModel<CapturePayme
+     public RequestHandle<CapturePayment, SettlementReceipt> Capture { get; }
+     public RequestHandle<RefundPayment, SettlementReceipt> Refund { get; }
+
+-    public PaymentSettlementProcessor() : base("payment-settlement-processor", "1")
++    public EntityRequestEffect<PaymentSettlement, CapturePayment, SettlementReceipt, bool> CaptureEffect { get; }
++    public EntityRequestEffect<PaymentSettlement, RefundPayment, SettlementReceipt, bool> RefundEffect { get; }
++
++    public PaymentSettlementProcessor(FulfillmentDomain domain) : base("payment-settlement-processor", "1")
+     {
+         Capture = Request<CapturePayment>("capture").Result<SettlementReceipt>("capture-receipt")
+             .Recovery(Recovery("keyed-capture").StableRequestIdentity()
+@@ -62,6 +65,17 @@ internal sealed class PaymentSettlementProcessor : IntegrationModel<CapturePayme
+         Refund = Request<RefundPayment>("refund").Result<SettlementReceipt>("refund-receipt")
+             .Recovery(Recovery("keyed-refund").StableRequestIdentity()
+                 .ReconcileAmbiguousOutcomes().ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
++
++        // Row admission requests capture. A refund can be requested before capture is confirmed.
++        CaptureEffect = domain.PaymentSettlements.RequestEffect(Capture,
++            key: s => s.CaptureKey, input: s => new(s.AuthorizationReference),
++            record: domain.SettlementTransitions.RecordCapture,
++            receipt: s => s.CaptureReference, reference: r => r.Reference);
++        RefundEffect = domain.PaymentSettlements.RequestEffect(Refund,
++            key: s => s.RefundKey, input: s => new(s.CaptureReference),
++            record: domain.SettlementTransitions.RecordRefund,
++            receipt: s => s.RefundReference, reference: r => r.Reference,
++            outstanding: s => s.RefundRequested);
+     }
+ }
+
+diff --git a/src/Fulfillment.Application/PaymentSettlementWorker.cs b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+deleted file mode 100644
+index 0b8bbb4..0000000
+--- a/src/Fulfillment.Application/PaymentSettlementWorker.cs
++++ /dev/null
+@@ -1,31 +0,0 @@
+-using Cohesive.Adapters.Postgres;
+-using Cohesive.Adapters.Postgres.Integrations;
+-using Cohesive.Identity;
+-using Cohesive.Integrations.Authoring;
+-using Cohesive.Prelude;
+-
+-namespace Fulfillment.Application;
+-
+-internal static class PaymentSettlementWorker
+-{
+-    public static PostgresDeliveryWorker Create(IServiceProvider services)
+-    {
+-        var storage = services.GetRequiredService<PostgresPersistenceRegistration>();
+-        var domain = services.GetRequiredService<FulfillmentDomain>();
+-        var client = services.GetRequiredKeyedService<HttpClient>("payment-processor");
+-        var processor = new PaymentSettlementProcessor();
+-        return storage.DeliverFrom(domain.PaymentSettlements, FulfillmentStoragePolicy.LocalPartition,
+-            services.GetRequiredService<ILogger<PostgresDeliveryWorker>>(), routes =>
+-            {
+-                routes.Request(processor.Capture.BindIdempotentJson(client, "captures", "captures/by-key"),
+-                    key: s => s.CaptureKey, input: s => new(s.AuthorizationReference),
+-                    record: domain.SettlementTransitions.RecordCapture,
+-                    receipt: s => s.CaptureReference, reference: r => r.Reference);
+-                routes.Request(processor.Refund.BindIdempotentJson(client, "refunds", "refunds/by-key"),
+-                    key: s => s.RefundKey, input: s => new(s.CaptureReference),
+-                    record: domain.SettlementTransitions.RecordRefund,
+-                    receipt: s => s.RefundReference, reference: r => r.Reference,
+-                    enabled: s => s.RefundRequested, prerequisite: s => s.CaptureReference);
+-            }, context: ct => OperationContext.Create(cancellationToken: ct).WithIdentityContext(FulfillmentDemoIdentity.Context));
+-    }
+-}
+diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
+index ca8dec8..71b6741 100644
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,3 +1,7 @@
++using Cohesive.Adapters.Postgres;
++using Cohesive.Adapters.Postgres.Integrations;
++using Cohesive.Identity;
++using Cohesive.Prelude;
+ using Fulfillment.Application;
+ using Npgsql;
+ using System.Text.Json.Serialization;
+@@ -29,7 +33,22 @@ builder.Services.AddHttpClient("payment-processor", client => client.BaseAddress
+     .AddHttpMessageHandler(() => new BufferedJsonContentHandler())
+     .AddAsKeyed(ServiceLifetime.Singleton);
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
+-builder.Services.AddHostedService(PaymentSettlementWorker.Create);
++builder.Services.AddHostedService(provider =>
++{
++    var domain = provider.GetRequiredService<FulfillmentDomain>();
++    var processor = new PaymentSettlementProcessor(domain);
++    var storage = provider.GetRequiredService<PostgresPersistenceRegistration>();
++    var client = provider.GetRequiredKeyedService<HttpClient>("payment-processor");
++    return storage.DeliverFrom(domain.PaymentSettlements, FulfillmentStoragePolicy.LocalPartition,
++        provider.GetRequiredService<ILogger<PostgresDeliveryWorker>>(), routes =>
++        {
++            routes.Bind(processor.CaptureEffect,
++                processor.Capture.BindIdempotentJson(client, "captures", "captures/by-key"));
++            routes.Bind(processor.RefundEffect,
++                processor.Refund.BindIdempotentJson(client, "refunds", "refunds/by-key"));
++        }, context: ct => OperationContext.Create(cancellationToken: ct)
++            .WithIdentityContext(FulfillmentDemoIdentity.Context));
++});
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ builder.Services.AddSingleton<WarehouseConsumerStore>();

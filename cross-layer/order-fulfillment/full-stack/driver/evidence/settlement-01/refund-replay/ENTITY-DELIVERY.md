@@ -14,6 +14,8 @@ routes.Request(processor.Refund.BindIdempotentJson(client, "refunds", "refunds/b
 
 The existing admission Process, schema, capture creation SQL and status endpoint stay in place. This is a maintainer replay on the frozen Cohesive + MCP submission. It measures recovery behavior and leaves the original scores unchanged.
 
+The [next replay](EFFECTS.md) moves the declarations into the model and derives eligibility from transition guards.
+
 ## Recovery checks
 
 Each [upgrade](entity-delivery.json) uses the same PostgreSQL database and independent processor ledger across three host kills. The predecessor admits the capture and the pending refund. The grader swaps binaries after the processor commits either operation but before the application learns the receipt. Four of the 20 submissions in concurrent groups arrive while the refund reply is unavailable.
