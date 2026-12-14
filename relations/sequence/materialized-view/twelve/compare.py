@@ -56,14 +56,20 @@ def storage_counts(session, database, arm, loads=512, stops=2):
     return dict(version=version, rows=rows, memberships=memberships)
 
 
-def schedule(arms, scale):
+def schedule(arms, scale, diagnose):
     """Rotate the four shapes across rounds, giving each shape all six arm orders."""
     shapes = [(512, 2), (2048, 2), (512, 5), (2048, 5)] if scale else [(512, 2)]
     for index, order in enumerate(permutations(arms)):
+        if diagnose and scale:
+            # Pair both statistics policies and reverse their order on the second pass.
+            for analyze in ((False, True) if index == 0 else (True, False)):
+                for arm in order:
+                    yield index, arm, 2048, 5, analyze
+            continue
         offset = index % len(shapes)
         for loads, stops in shapes[offset:] + shapes[:offset]:
             for arm in order:
-                yield index, arm, loads, stops
+                yield index, arm, loads, stops, False
 
 
 def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=False, scale=False):
@@ -128,20 +134,25 @@ def compare(output, sdk, revision, baseline=None, *, diagnose=False, grouped=Fal
         # Instrument only the SDK pair, once in each order. Do not mix traced
         # processes with the six uninstrumented timing rounds.
         arms = tuple(revisions) if diagnose else ("conventional", *revisions)
-        for index, arm, loads, stops in schedule(arms, scale):
+        for index, arm, loads, stops, analyze in schedule(arms, scale, diagnose):
             database = arm + str(index)
             if scale:
                 database += f"_{loads}_{stops}"
+                if analyze:
+                    database += "_analyze"
             create(database)
             if diagnose:
                 log = output / f"{database}.log"
-                pilot.run_scorer(session, port, output / arm, database, log, "--diagnose")
+                extra = ("--analyze" if analyze else "--no-analyze",) if scale else ()
+                pilot.run_scorer(session, port, output / arm, database, log, "--diagnose", *extra)
                 data = dict(samples=read_json(log))
             else:
                 options = ("--scale", str(loads), str(stops)) if scale else ()
                 data = sample(output / arm, session.port, port, database, *options)
                 if scale:
                     data.update(loads=loads, stops=stops)
+            if diagnose and scale:
+                data.update(loads=loads, stops=stops, analyze=analyze)
             if grouped and arm != "conventional":
                 data["storage"] = storage_counts(session, database, arm, loads, stops)
             observations.append(dict(arm=arm, round=index, **data))
@@ -163,7 +174,7 @@ if __name__ == "__main__":
     parser.add_argument("--grouped", action="store_true", help="opt only the candidate into grouped storage")
     parser.add_argument("--scale", action="store_true", help="measure four load and stop counts with --grouped")
     args = parser.parse_args()
-    if args.scale and (not args.grouped or args.diagnose):
-        parser.error("--scale requires --grouped without --diagnose")
+    if args.scale and not args.grouped:
+        parser.error("--scale requires --grouped")
     compare(args.output.resolve(), args.sdk.resolve(), args.revision, args.baseline, diagnose=args.diagnose,
             grouped=args.grouped, scale=args.scale)

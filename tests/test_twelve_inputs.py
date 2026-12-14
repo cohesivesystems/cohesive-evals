@@ -18,7 +18,14 @@ HISTORY = read_json(CASE / "history.json")
 def fixed_baseline_inputs(paths):
     """Resolve the archived comparison runner used before the grouped storage flag."""
     runner = HISTORY["comparisonRunners"]["fixedBaseline"]["sha256"]
-    return {path: runner if path == "compare.py" else sha(CASE / path) for path in paths}
+    return {path: runner if path == "compare.py" else grouped_input(path) for path in paths}
+
+
+def grouped_input(path):
+    """Use the frozen pre-scale scripts when verifying historical benchmark reports."""
+    if path in HISTORY["grouped"]["inputs"]:
+        return HISTORY["grouped"]["inputs"][path]
+    return sha(CASE / path)
 
 
 class TwelveInputTests(unittest.TestCase):
@@ -64,7 +71,7 @@ class TwelveInputTests(unittest.TestCase):
         """Require all alternating pairs and complete observations against the qualified inputs."""
         report = read_json(CASE / "benchmark.json")["conditions"]
         self.assertIn(report["qualification"], HISTORY["qualifications"])
-        self.assertEqual(report["runner"], sha(CASE / "benchmark.py"))
+        self.assertEqual(report["runner"], grouped_input("benchmark.py"))
         self.assertEqual(report["workload"], HISTORY["runners"]["benchmark/Program.cs"])
         arms = ["Conventional", "Cohesive"]
         expected = [(i, arm) for i in range(6) for arm in (arms[::-1] if i % 2 else arms)]
@@ -178,7 +185,7 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(data["revisions"], dict(parent=baseline,
                                                       candidate="f9d7669f83774873e34fd7e3f35ce84686ce9110"))
             self.assertEqual(data["groupedSource"], sha256(grouped.encode()).hexdigest())
-            self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in inputs})
+            self.assertEqual(data["inputs"], {path: grouped_input(path) for path in inputs})
             self.check_schedule(data, ("parent", "candidate") if traced else ("conventional", "parent", "candidate"))
             for run in data["runs"]:
                 if run["arm"] == "conventional":
@@ -198,6 +205,76 @@ class TwelveInputTests(unittest.TestCase):
                     else:
                         self.assertGreater(sample["ms"], 0)
                         self.assertGreater(sample["allocated"], 0)
+
+    def test_grouped_scale(self):
+        """Verify the crossed workloads, exact storage counts and equivalent source traffic."""
+        report = read_json(CASE / "grouped-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertFalse(data["diagnostics"])
+        original = read_json(CASE / "grouped-comparison.json")["conditions"]
+        for key in ("revisions", "groupedSource", "cases"):
+            self.assertEqual(data[key], original[key])
+        self.assertEqual(data["inputs"], {**HISTORY["scale"]["inputs"],
+                                          "qualified.json": sha(CASE / "qualified.json")})
+        # Each root has ten non-facility keys. The first 64 have two different
+        # original facilities. Extra stops reference three more unique facilities.
+        memberships = {(512, 2): 5696, (2048, 2): 22592, (512, 5): 7232, (2048, 5): 28736}
+        traffic = {}
+        self.assertEqual(len(data["runs"]), 72)
+        for (loads, stops), keys in memberships.items():
+            runs = [row for row in data["runs"] if (row["loads"], row["stops"]) == (loads, stops)]
+            modes = [("rebuild", loads), ("single", 1), ("group", 64), ("other", loads - 1)]
+            orders = permutations(("conventional", "parent", "candidate"))
+            expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
+            self.assertEqual([(row["round"], row["arm"]) for row in runs], expected)
+            for row in runs:
+                arm = row["arm"]
+                self.assertGreater(row["peakBytes"], 0)
+                if arm == "conventional":
+                    self.assertNotIn("storage", row)
+                else:
+                    version, count = (4, loads) if arm == "candidate" else (3, keys)
+                    self.assertEqual(row["storage"], dict(version=version, rows=count, memberships=keys))
+                self.assertEqual([(s["mode"], s["roots"]) for s in row["samples"]], modes)
+                for sample in row["samples"]:
+                    for field in ("ms", "allocated", "selects", "rows", "finds", "returned"):
+                        self.assertGreater(sample[field], 0)
+                    key = loads, stops, sample["mode"], arm == "conventional"
+                    counts = tuple(sample[k] for k in ("selects", "rows", "finds", "returned"))
+                    self.assertEqual(counts, traffic.setdefault(key, counts))
+
+    def test_grouped_scale_diagnostics(self):
+        """Separate planner maintenance from timing and verify matching reads on the largest fixture."""
+        report = read_json(CASE / "grouped-scale-diagnostics.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        timed = read_json(CASE / "grouped-scale.json")["conditions"]
+        for field in ("cases", "groupedSource", "revisions"):
+            self.assertEqual(data[field], timed[field])
+        self.assertTrue(data["diagnostics"])
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in timed["inputs"]})
+        expected = [(i, analyze, arm) for i, order in enumerate(permutations(("parent", "candidate")))
+                    for analyze in (bool(i), not bool(i)) for arm in order]
+        self.assertEqual([(row["round"], row["analyze"], row["arm"]) for row in data["runs"]], expected)
+        workload = {r["arm"]: r for r in timed["runs"] if (r["loads"], r["stops"]) == (2048, 5)}
+        drivers = {}
+        for row in data["runs"]:
+            self.assertEqual((row["loads"], row["stops"]), (2048, 5))
+            original = workload[row["arm"]]
+            self.assertEqual(row["storage"], original["storage"])
+            for sample, before in zip(row["samples"], original["samples"], strict=True):
+                mode = sample["mode"]
+                self.assertEqual(mode, before["mode"])
+                self.assertEqual(sample["driver"], drivers.setdefault(mode, sample["driver"]))
+                for field in ("selects", "rows"):
+                    self.assertEqual(sample["source"][field], before[field])
+                reverse = sample["reverse"]
+                self.assertEqual(reverse["rows"], 0 if mode == "rebuild" else before["roots"])
+                self.assertEqual(reverse["calls"], 0 if mode == "rebuild" else (before["roots"] + 19) // 20 + 1)
+                dependency = sample["dependency"]
+                self.assertEqual(dependency["inserted"], row["storage"]["rows"] if mode == "rebuild" else 0)
+                self.assertGreater(dependency["execMs"], 0)
 
     def test_dependency_layouts(self):
         """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
@@ -244,7 +321,7 @@ class TwelveInputTests(unittest.TestCase):
                     runner = "fixedBaseline" if fixed else "diagnostics"
                     self.assertEqual(HISTORY["comparisonRunners"][runner]["sha256"], digest)
                 else:
-                    self.assertEqual(sha(CASE / path), digest)
+                    self.assertEqual(grouped_input(path), digest)
             expected = {(run["arm"], sample["mode"]): (sample["selects"], sample["rows"])
                         for run in timed["runs"] for sample in run["samples"]}
             counts = {}

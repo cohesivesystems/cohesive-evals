@@ -5,10 +5,12 @@ using MongoDB.Driver.Core.Events;
 using Npgsql;
 
 var connection = $"Host=127.0.0.1;Port={args[0]};Username=postgres;Password=fixture-only;Database={args[2]};Pooling=false;Enlist=false";
-var diagnose = args is [_, _, _, "--diagnose"];
+var diagnose = args is [_, _, _, "--diagnose", ..];
+var analyze = diagnose && args.Length == 5 && args[4] == "--analyze";
 var scale = args is [_, _, _, "--scale", _, _];
-var loads = scale ? int.Parse(args[4]) : 512;
-var stops = scale ? int.Parse(args[5]) : 2;
+var traceLarge = diagnose && args.Length == 5;
+var loads = scale ? int.Parse(args[4]) : traceLarge ? 2048 : 512;
+var stops = scale ? int.Parse(args[5]) : traceLarge ? 5 : 2;
 if (loads is not (512 or 2048) || stops is not (2 or 5))
     throw new ArgumentException("Unsupported load or stop count.");
 int calls = 0, statements = 0;
@@ -82,7 +84,7 @@ await Exec($"""
     """);
 
 string single = "S", group = "G", other = "O";
-string[] modes = scale ? ["rebuild", "single", "group", "other"] : ["rebuild", "single", "group"];
+string[] modes = scale || traceLarge ? ["rebuild", "single", "group", "other"] : ["rebuild", "single", "group"];
 List<object> samples = [];
 foreach (var warm in new[] { true, false })
 foreach (var mode in modes)
@@ -96,6 +98,10 @@ foreach (var mode in modes)
         else if (mode == "group") group = after.Name;
         else other = after.Name;
     }
+    // Only the paired diagnostic refreshes planner statistics. Exclude the
+    // maintenance itself from the counters and never use this for client timings.
+    if (!warm && analyze)
+        await Exec("analyze cohesive_root_dependencies");
     await Exec("truncate writes; select pg_stat_statements_reset()");
     finds = returned = 0;
     calls = statements = 0;
@@ -113,14 +119,18 @@ foreach (var mode in modes)
         with work as (
             select calls, rows, total_plan_time, total_exec_time,
                 replace(query,'"','') ~* '^\s*select\s.*\mfrom\s+(public\.)?(loads|stops|customers|equipment|equipment_types|carriers|shipments|tracking_events|dispatch_notes)\M' as source,
-                replace(query,'"','') ~* '\minsert\s+into\s+(public\.)?cohesive_root_dependencies\M' as dependency
+                replace(query,'"','') ~* '\minsert\s+into\s+(public\.)?cohesive_root_dependencies\M' as dependency,
+                replace(query,'"','') ~* '^\s*select\s.*\mfrom\s+(public\.)?cohesive_root_dependencies\M' as reverse_read
             from pg_stat_statements
             where toplevel and dbid=(select oid from pg_database where datname=current_database())
         )
         select sum(calls) filter (where source)::bigint, sum(rows) filter (where source)::bigint,
             sum(total_plan_time) filter (where source), sum(total_exec_time) filter (where source),
             sum(calls) filter (where dependency)::bigint, sum(rows) filter (where dependency)::bigint,
-            sum(total_plan_time) filter (where dependency), sum(total_exec_time) filter (where dependency)
+            sum(total_plan_time) filter (where dependency), sum(total_exec_time) filter (where dependency),
+            coalesce(sum(calls) filter (where reverse_read),0)::bigint,
+            coalesce(sum(rows) filter (where reverse_read),0)::bigint,
+            coalesce(sum(total_exec_time) filter (where reverse_read),0)
         from work
         """, sql);
     await using var reader = await stats.ExecuteReaderAsync();
@@ -133,7 +143,8 @@ foreach (var mode in modes)
         var source = new { selects, rows, planMs = reader.GetDouble(2), execMs = reader.GetDouble(3) };
         var dependency = new { calls = reader.GetInt64(4), inserted = reader.GetInt64(5),
             planMs = reader.GetDouble(6), execMs = reader.GetDouble(7) };
-        samples.Add(new { mode, driver, source, dependency });
+        var reverse = new { calls = reader.GetInt64(8), rows = reader.GetInt64(9), execMs = reader.GetDouble(10) };
+        samples.Add(new { mode, driver, source, dependency, reverse });
     }
     await reader.CloseAsync();
     int roots = mode switch { "rebuild" => loads, "single" => 1, "group" => 64, _ => loads - 1 };
