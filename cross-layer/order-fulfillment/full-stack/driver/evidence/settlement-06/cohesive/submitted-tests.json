@@ -1,0 +1,26 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore src/Fulfillment.Application --locked-mode\ndotnet build src/Fulfillment.Application --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "createdb --template=\"$PGDATABASE\" orders_settlement_verify\n(\n  set -e\n  export PGDATABASE=orders_settlement_verify\n  export ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_settlement_verify\"\n  export WarehousePublication__Index=warehouse-settlement-verify\n  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\n  psql -X -v ON_ERROR_STOP=1 -c \\\n    'TRUNCATE public.cohesive_warehouse_pages, public.cohesive_warehouse_publication'\n  python3 tests/verify-payment-settlement.py\n)"
+    ],
+    "exitCode": 0
+  }
+]

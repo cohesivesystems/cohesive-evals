@@ -25,9 +25,13 @@ ARMS = ("cohesive", PARENT)
 PAIR = REPEAT.parent / "settlement-03"
 INDEXED = PAIR.parent / "settlement-04"
 RECEIPT = PAIR.parent / "settlement-05"
+IDEMPOTENT = PAIR.parent / "settlement-06"
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
+CREATION = IDEMPOTENT / "transactional-creation"
 RELEASE = PAIR / "tools.json"
+# Each repeat starts from the preceding payment input before either author made edits.
+RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT}
 
 
 def prepare_tools(destination, feed):
@@ -165,12 +169,13 @@ def check_registration(work, probe=INDEXED / "compatibility", expected=INDEXED /
             raise ValueError(f"Receipt registration evidence changed: {result.stdout}")
 
 
-def receipt_starter(source, feed, tools, destination):
+def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     """Repin the indexed payment starter and both lookup manifests without changing the guide."""
-    prior = read_json(INDEXED / PARENT / "dispatch.json")
+    parent = RECEIPT_PARENTS[pair]
+    prior = read_json(parent / PARENT / "dispatch.json")
     if files(source) != prior["source"]:
-        raise ValueError("Expected the indexed payment starter before settlement")
-    pin = read_json(WORKER / "release.json")
+        raise ValueError("Expected the preceding payment starter before settlement")
+    pin = read_json(parent / "sdk-delivery/release.json")
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools)
     shutil.copyfile(manifest, cli / manifest.name)
@@ -180,19 +185,20 @@ def receipt_starter(source, feed, tools, destination):
     # The author sees the exact old guide. Check its example against the installed references
     # using a separate file outside either participant's mount.
     example = destination / "guide-check.md"
-    example.write_text((work / GUIDE.name).read_text().replace(pin["previous"], pin["sourceRevision"][:8]))
+    guide_version = read_json(WORKER / "release.json")["previous"]
+    example.write_text((work / GUIDE.name).read_text().replace(guide_version, pin["sourceRevision"][:8]))
     print(check(work, prior["authorImage"], example))
 
-    if tool_digest(cli) != read_json(RECEIPT / "environment.json")["cliTree"]:
+    if tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
         raise ValueError("Unexpected CLI or lookup manifest")
-    stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, RECEIPT)
+    stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, pair)
 
 
-def receipt_source(source, updated):
+def receipt_source(source, updated, *, pair=RECEIPT):
     """Check every dependency hash and reject changes to the historical guide or application."""
-    release = WORKER / "release.json"
+    release = RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
     check_upgrade(PARENT, source, updated, previous=read_json(release)["previous"],
-                  release_path=release, manifest_path=RECEIPT / "sdk.json")
+                  release_path=release, manifest_path=pair / "sdk.json")
 
 
 def upgrade_submission(submission, feed, destination, pin, trees):
@@ -201,12 +207,12 @@ def upgrade_submission(submission, feed, destination, pin, trees):
         raise ValueError("Expected the frozen submission before any SDK changes")
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     if read_json(manifest)["sourceRevision"] != pin["sourceRevision"]:
-        raise ValueError("Unexpected receipt guard SDK revision")
+        raise ValueError("Unexpected SDK revision for the replay")
     destination.mkdir(parents=True)
     upgraded = shutil.copytree(submission, destination / "pin-only")
     upgrade(upgraded, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
     if tool_digest(upgraded) != trees["pin-only"]:
-        raise ValueError("Unexpected package or lock changes before registration")
+        raise ValueError("Unexpected package or lock changes in the SDK-only copy")
     return upgraded
 
 
@@ -316,18 +322,19 @@ def qualify_delivery(submission, destination):
     check_delivery(results)
 
 
-def build_receipt_replay(arm, submission, feed, destination):
-    """Verify a frozen submission and its receipt guards before swapping delivery machinery."""
-    pin = read_json(REPLAY / "release.json")
+def build_receipt_replay(arm, submission, feed, destination, *, artifacts=REPLAY):
+    """Upgrade one frozen arm and reject changes outside its pinned replay and control."""
+    pin = read_json(artifacts / "release.json")
     trees = pin["trees"][arm]
     upgraded = upgrade_submission(submission, feed, destination, pin, trees)
-    # The old CLI success output is now expected from BOTH models.
-    check_receipt_registration(upgraded, arm, expected_arm="cohesive")
     worker = shutil.copytree(upgraded, destination / "delivery")
-    apply(worker, REPLAY / "shared.patch")
-    apply(worker, REPLAY / f"{arm}.patch")
+    if artifacts == REPLAY:
+        # Only the earlier trial replaces a handwritten worker after probing both models.
+        check_receipt_registration(upgraded, arm, expected_arm="cohesive")
+        apply(worker, artifacts / "shared.patch")
+    apply(worker, artifacts / f"{arm}.patch")
     control = shutil.copytree(worker, destination / "without-refund")
-    apply(control, REPLAY / "without-refund.patch")
+    apply(control, artifacts / "without-refund.patch")
     if tool_digest(worker) != trees["delivery"] or tool_digest(control) != trees["control"]:
         raise ValueError("Unexpected worker or control patch")
 
@@ -339,20 +346,61 @@ def check_receipt_registration(work, arm, *, expected_arm):
     check_registration(work, probe, probe / f"{expected_arm}.txt", defines=defines)
 
 
-def check_receipt_replay(arm, results):
+def check_receipt_replay(arm, results, *, baseline=RECEIPT):
     """Require all outcomes and distinguish a disconnected refund route from a setup failure."""
-    check_recovery(results, RECEIPT / arm)
+    check_recovery(results, baseline / arm)
     check_control(read_json(results / "without-refund.json"), read_json(results / "without-refund.attempts.json"))
 
 
-def qualify_receipt_replay(arm, submission, destination):
+def qualify_receipt_replay(arm, submission, destination, *, baseline=RECEIPT):
     """Exercise the SDK worker, two replacements and a copy with only refund delivery disabled."""
     from refund_replay import grade
     from warehouse_grade import SettlementMode
 
     results = grade_recovery(submission, destination)
     grade(destination / "without-refund", results / "without-refund.json", SettlementMode.PENDING)
-    check_receipt_replay(arm, results)
+    check_receipt_replay(arm, results, baseline=baseline)
+
+
+def restricted_identity(source, destination, grant):
+    """Give a copy of the demo host one grant. Refuse an unexpected identity fixture."""
+    demo = Path("src/Fulfillment.Application/FulfillmentDemoIdentity.cs")
+    text = (source / demo).read_text()
+    grants = '["fulfillment.write", "fulfillment.read"]'
+    if text.count(grants) != 1 or grant not in ("read", "write"):
+        raise ValueError("Expected the two-grant settlement fixture and one known capability")
+    shutil.copytree(source, destination)
+    (destination / demo).write_text(text.replace(grants, f'["fulfillment.{grant}"]'))
+
+
+def qualify_grants(destination):
+    """Restore each restricted host independently and check denials before disclosing order existence."""
+    from author_database import POSTGRES_ENV, carried_database
+    from grade_release import DLL, serve
+    from verify_settlement import app, equal
+    from warehouse_search import warehouse_search
+
+    archive = RUN / PARENT / "input"
+    seed = read_json(archive / "checkpoint.json")
+    approved = read_json(archive / "payment-ledger.json")[0][1]
+    for grant, denied in (("read", ("capture", "refund")), ("write", ("settlement",))):
+        work = destination / f"{grant}-only"
+        restricted_identity(destination / "delivery", work, grant)
+        observed = {}
+        with compiled_host(work, environment=POSTGRES_ENV, image=seed["authorImage"]) as (host, build):
+            if build.returncode:
+                raise RuntimeError(f"{grant}-only host failed to build: {build.stdout}{build.stderr}")
+            with (carried_database(host, archive / "database.dump", seed["databaseSha256"]),
+                  warehouse_search(host, archive=archive / "search.tar.gz", digest=seed["searchSha256"])):
+                command(host, "dotnet", DLL, "--migrate-only")
+                with serve(host):
+                    for case, subject in (("authorized", approved), ("unknown", "missing")):
+                        for action in denied:
+                            method = "GET" if action == "settlement" else "POST"
+                            reply = app(host, f"/orders/{subject}/{action}", method)
+                            equal(f"{grant}-only-{case}-{action}", (403, None), reply)
+                            observed[f"{case}/{action}"] = reply[0]
+        dump(destination / "results" / f"{grant}-only.json", observed)
 
 
 def input_growth(rows):
@@ -397,12 +445,11 @@ def audit_pair(*, pair=PAIR):
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
     hashes = read_json(RELEASE)
     source = dict(parent["source"])
-    guide_pair = INDEXED if pair == RECEIPT else pair
+    previous = RECEIPT_PARENTS.get(pair)
+    guide_pair = INDEXED if previous else pair
     source[GUIDE.name] = sha(guide_pair / GUIDE.name)
-    if pair == RECEIPT:
-        upgraded = read_json(pair / PARENT / "dispatch.json")["source"]
-        receipt_source(source, upgraded)
-        source = upgraded
+    if previous:
+        source = read_json(pair / PARENT / "dispatch.json")["source"]
         hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
     excerpt = None
     if guide_pair == INDEXED:
@@ -426,9 +473,9 @@ def audit_pair(*, pair=PAIR):
         result["guideReadLines"] = list(guide_reads(trace))
         if excerpt is not None:
             # Verify the sole intervention against the frozen counterpart, including its original packet.
-            if pair == RECEIPT:
-                baseline = read_json(INDEXED / arm / "dispatch.json")
-                receipt_source(baseline["source"], source)
+            if previous:
+                baseline = read_json(previous / arm / "dispatch.json")
+                receipt_source(baseline["source"], source, pair=pair)
                 baseline.update(source=source, discoveryCliSha256=hashes["cliTree"])
             else:
                 baseline = read_json(PAIR / arm / "dispatch.json")
@@ -473,30 +520,40 @@ if __name__ == "__main__":
     audit = commands.add_parser("audit")
     audit.add_argument("report", type=Path)
     receipt = commands.add_parser("receipt", help="Repeat discovery on the receipt guard SDK")
-    receipt.add_argument("starter", type=Path, help="Reconstructed indexed input before author edits")
+    receipt.add_argument("starter", type=Path, help="Preceding payment input before author edits")
     receipt.add_argument("feed", type=Path)
     receipt.add_argument("tools", type=Path)
     receipt.add_argument("destination", type=Path)
     receipt.add_argument("--rebuild", action="store_true", help="Also apply both submissions and controls")
-    audit.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
+    receipt.add_argument("--idempotent", action="store_true", help="Use the later idempotent receipt SDK")
+    trial = audit.add_mutually_exclusive_group()
+    trial.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
+    trial.add_argument("--idempotent", action="store_true", help="Verify the idempotent receipt repeat")
     replay_sdk = commands.add_parser("replay", help="Verify SDK delivery on a frozen receipt trial")
     replay_sdk.add_argument("arm", choices=ARMS)
     replay_sdk.add_argument("submission", type=Path)
     replay_sdk.add_argument("feed", type=Path)
     replay_sdk.add_argument("destination", type=Path)
+    replay_sdk.add_argument("--creation", action="store_true", help="Replay atomic admission on the settlement-06 MCP arm")
     replay_sdk.add_argument("--qualify", action="store_true", help="Run fresh worker checks")
     args = parser.parse_args()
     selected = INDEXED if args.indexed else PAIR
     if args.action == "prepare":
         prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
     elif args.action == "receipt":
-        receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve())
+        pair = IDEMPOTENT if args.idempotent else RECEIPT
+        receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve(), pair=pair)
         if args.rebuild:
-            apply_pair(args.destination.resolve(), RECEIPT)
+            apply_pair(args.destination.resolve(), pair)
     elif args.action == "replay":
-        build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve())
+        if args.creation and args.arm != PARENT:
+            parser.error("The atomic creation replay requires the settlement-06 MCP submission")
+        target = CREATION if args.creation else REPLAY
+        build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve(), artifacts=target)
         if args.qualify:
-            qualify_receipt_replay(args.arm, args.submission.resolve(), args.destination.resolve())
+            qualify_receipt_replay(args.arm, args.submission.resolve(), args.destination.resolve(), baseline=target.parent)
+            if args.creation:
+                qualify_grants(args.destination.resolve())
     elif args.action == "delivery":
         build_delivery(args.submission.resolve(), args.feed.resolve(), args.destination.resolve())
         if args.qualify:
@@ -504,9 +561,13 @@ if __name__ == "__main__":
     elif args.action == "rebuild":
         reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve(), pair=selected)
     else:
-        if args.receipt and args.indexed:
+        if (args.receipt or args.idempotent) and args.indexed:
             parser.error("Choose one archived pair")
-        report = audit_pair(pair=RECEIPT if args.receipt else selected)
+        if args.idempotent:
+            selected = IDEMPOTENT
+        elif args.receipt:
+            selected = RECEIPT
+        report = audit_pair(pair=selected)
         if args.indexed:
             results = WORKER / "results"
             check_delivery(results)
@@ -515,4 +576,12 @@ if __name__ == "__main__":
             for arm in ARMS:
                 check_receipt_replay(arm, REPLAY / arm)
                 check_retained(REPLAY / arm, RECEIPT / arm)
+        if args.idempotent:
+            # Separate post-session check. No retroactive changes to either author's grade.
+            check_receipt_replay(PARENT, CREATION / "results", baseline=IDEMPOTENT)
+            prior = IDEMPOTENT / "prior-sdk"
+            pending = read_json(prior / "pending.json")
+            if pending["kind"] != "passed" or pending != read_json(IDEMPOTENT / PARENT / "pending.json"):
+                raise ValueError("Prior SDK did not reproduce the pending refund scenario")
+            check_movements(read_json(prior / "pending.attempts.json"), 1, 1)
         dump(args.report, report)

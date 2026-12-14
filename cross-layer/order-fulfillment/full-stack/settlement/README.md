@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Idempotent receipt discovery and SDK delivery](../driver/evidence/settlement-06/README.md)
+
 [Passive capability index and delivery adoption](../driver/evidence/settlement-04/README.md)
 
 [Shared SDK discovery with and without MCP](../driver/evidence/settlement-03/README.md)
@@ -198,3 +200,64 @@ python3.13 "$f/settlement/discovery_pair.py" receipt --rebuild \
 The rebuild checks the dispatches and registered effects in disposable containers. It also reconstructs both refund-disabled copies. Use `rebuilt="$fresh"` in the [grading loop](#shared-sdk-discovery) starting at `input=`. Each run restores the original MCP payment checkpoint. Check the submitted commands separately in disposable author containers. The archived `report.json` records observed results. The registration check is a post-session diagnostic and contributes no credit to either author.
 
 [Replay SDK delivery on the two frozen submissions](../driver/evidence/settlement-05/sdk-delivery/README.md#reproduce) using the same `fresh` directory and a separate SDK feed.
+
+## Idempotent receipt discovery
+
+[What changed after #243](../driver/evidence/settlement-06/README.md) compares two fresh sessions. Use `fresh` from the [preceding rebuild](#receipt-guard-discovery-repeat) and the same `tools` directory. Each input is the payment starter before settlement edits.
+
+```sh
+pair06="$d/evidence/settlement-06"
+python3.13 "$f/settlement/discovery_pair.py" audit --idempotent /tmp/idempotent-report.json
+diff -u "$pair06/report.json" /tmp/idempotent-report.json
+
+feed06=$(mktemp -d)
+gh release download eval-idempotent-receipts-8ffeb203 -R cohesivesystems/cohesive -D "$feed06"
+rebuilt=$(mktemp -d)
+python3.13 "$f/settlement/discovery_pair.py" receipt --idempotent --rebuild \
+  "$fresh/inputs/cohesive-mcp/work" "$feed06" "$tools" "$rebuilt"
+```
+
+Continue the [shared grading loop](#shared-sdk-discovery) at `input=`. The CLI control removes the refund branch from the pending query. The MCP control removes the refund binding. Both leave capture and admission intact.
+
+For the separate compatibility check, use the earlier `00c46d9c` feed from #243. Change packages and locks in a copy of the new MCP submission and run the pending-refund schedule on a fresh restore.
+
+```sh
+previous=$(mktemp -d)
+gh release download eval-receipt-guards-00c46d9c -R cohesivesystems/cohesive -D "$previous"
+PYTHONPATH="$PWD/$f/settlement:$PYTHONPATH" python3.13 - "$rebuilt" "$previous" <<'PY'
+"""Restore the prior SDK without editing the submitted C# sources."""
+from pathlib import Path
+from shutil import copytree
+import sys
+
+from discovery_pair import REPLAY, WORKER
+from cohesive_evals.evidence import read_json
+from sdk_release import upgrade
+
+root, feed = map(Path, sys.argv[1:])
+work = copytree(root / "submitted/cohesive-mcp", root / "prior-sdk")
+revision = read_json(REPLAY / "release.json")["sourceRevision"][:8]
+digest = read_json(WORKER / "release.json")["manifestSha256"]
+upgrade(work, feed, revision, digest, include_tests=True)
+PY
+python3.13 "$d/warehouse_grade.py" settlement "$rebuilt/prior-sdk" \
+  "$d/evidence/settlement-01/settlement/cohesive-mcp/input" "$rebuilt/prior.json" \
+  --migration-arg=--migrate-only --settlement-mode pending
+```
+
+### Transactional capture replay
+
+Use the frozen MCP submission under `rebuilt` from the [idempotent receipt trial](#idempotent-receipt-discovery).
+The [replay](../driver/evidence/settlement-06/transactional-creation/README.md) verifies the original tree, pin-only upgrade, application patch and disabled-refund control before grading.
+
+```sh
+creation_feed=$(mktemp -d)
+gh release download eval-service-composition-7820d22d -R cohesivesystems/cohesive -D "$creation_feed"
+python3.13 "$f/settlement/discovery_pair.py" replay cohesive-mcp \
+  "$rebuilt/submitted/cohesive-mcp" "$creation_feed" "$rebuilt/creation" --creation --qualify
+```
+
+Omit `--qualify` for a reconstruction only. The full run restores the original checkpoint for each schedule.
+Both upgrades start the original submission and swap binaries on the same stores after a lost processor reply.
+The composition replay also restores separate copies with read-only and write-only grants. Each must deny
+the other capability with 403 for a known order and an unknown order.

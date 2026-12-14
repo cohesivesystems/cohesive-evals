@@ -82,6 +82,28 @@ class DeliveryRepeatTests(unittest.TestCase):
             with self.subTest(grade=grade, calls=calls), self.assertRaises(ValueError):
                 check_control(grade, calls)
 
+    def test_restricted_identity_removes_only_the_other_grant(self):
+        """Reject drift in the demo fixture before running a grant control on a copied host."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import restricted_identity
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture = Path("src/Fulfillment.Application/FulfillmentDemoIdentity.cs")
+            source = root / "source"
+            demo = source / fixture
+            demo.parent.mkdir(parents=True)
+            original = 'grants = ["fulfillment.write", "fulfillment.read"]'
+            demo.write_text(original)
+            for grant in ("read", "write"):
+                restricted_identity(source, root / grant, grant)
+                self.assertEqual(f'grants = ["fulfillment.{grant}"]', (root / grant / fixture).read_text())
+                self.assertEqual(original, demo.read_text())
+            demo.write_text(original * 2)
+            with self.assertRaises(ValueError):
+                restricted_identity(source, root / "unexpected", "read")
+            self.assertFalse((root / "unexpected").exists())
+
     def test_growth_keeps_concurrent_actions_together(self):
         """Repeated lookups share a bucket. Shell plus MCP results stay unattributed."""
         from discovery_pair import input_growth
@@ -127,16 +149,17 @@ class DeliveryRepeatTests(unittest.TestCase):
 
     def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
         """Reject helpful hints, unrelated package changes and a substituted SDK package."""
-        from discovery_pair import GUIDE, INDEXED, PARENT, RECEIPT, receipt_source
+        from discovery_pair import GUIDE, PARENT, RECEIPT_PARENTS, receipt_source
 
-        previous = read_json(INDEXED / PARENT / "dispatch.json")["source"]
-        updated = read_json(RECEIPT / PARENT / "dispatch.json")["source"]
-        receipt_source(previous, updated)
-        external = next(path for path in updated if path.startswith("packages/Npgsql."))
-        sdk = next(path for path in updated if path.startswith("packages/Cohesive.Integrations."))
-        for path in (GUIDE.name, external, sdk, "extra-example.md"):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
-                receipt_source(previous, {**updated, path: "edited"})
+        for pair, parent in RECEIPT_PARENTS.items():
+            previous = read_json(parent / PARENT / "dispatch.json")["source"]
+            updated = read_json(pair / PARENT / "dispatch.json")["source"]
+            receipt_source(previous, updated, pair=pair)
+            external = next(path for path in updated if path.startswith("packages/Npgsql."))
+            sdk = next(path for path in updated if path.startswith("packages/Cohesive.Integrations."))
+            for path in (GUIDE.name, external, sdk, "extra-example.md"):
+                with self.subTest(pair=pair.name, path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                    receipt_source(previous, {**updated, path: "edited"}, pair=pair)
 
     def test_conventional_must_match_exactly(self):
         """Even project changes are out of scope for the conventional starter."""
@@ -191,6 +214,17 @@ class ReceiptControlTests(unittest.TestCase):
                 require_wrong_source(self.result, dict(self.calls, total=total))
         with self.assertRaises(ValueError):
             require_wrong_source(self.result, dict(self.calls, committed=3))
+
+    def test_creation_replay_rejects_a_different_submission_before_relocking(self):
+        """The creation patch applies only to the frozen settlement-06 MCP tree."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import CREATION, PARENT, build_receipt_replay
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(ValueError, "frozen submission"):
+                build_receipt_replay(PARENT, root, root / "feed", root / "work", artifacts=CREATION)
+            self.assertFalse((root / "work").exists())
 
     def test_capture_upgrade_requires_a_new_capture_lookup(self):
         """A refund lookup or a lookup before the crash cannot recover a lost capture reply."""
