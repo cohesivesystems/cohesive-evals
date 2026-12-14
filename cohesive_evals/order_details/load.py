@@ -10,8 +10,8 @@ from hashlib import sha256
 from math import ceil
 from statistics import median
 
-from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details.experiments import BUILD
+from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.experiments import BUILD, REGISTRY
 from cohesive_evals.order_details.fixture import COUNTS, fixture
 from cohesive_evals.order_details.prepared import report
 from cohesive_evals.order_details.sampling import (
@@ -39,6 +39,7 @@ class Load:
     levels: tuple[int, ...] = LEVELS
     count: int = COUNT
     rounds: int = ROUNDS
+    sessions: tuple[str, ...] = ()
 
 
 DEFAULT_LOAD = Load()
@@ -66,6 +67,86 @@ def expected_hosts(results, experiment="allocation"):
     ) != read_json(results / "summary.json"):
         raise ValueError("Expected verified serial comparison")
     return read_json(results / "first/prepared.json")["hosts"]
+
+
+def build_profile(work, sdk, source_dir, study, baseline, labels, *, pool_patch=None):
+    """Add measurement points in clean exports and clone one SDK host for a matched control."""
+    import prepare
+
+    tail = prepare.HERE / "tail"
+
+    source = prepare.build_inputs(work, sdk, study)
+    prepare.stage_files(work, REGISTRY[study].build)
+    adapter = source / "src/adapters/Cohesive.Adapters.Postgres"
+    run("git", "apply", tail / "sdk.patch", cwd=adapter)
+    shutil.copy2(source_dir / "TailTiming.cs.in", adapter / "TailTiming.cs")
+    hosts = expected_hosts(baseline, study)
+    control, original, variant = labels
+    for label in (control, original):
+        prepare.build_service(work, study, label, source)
+        service = work / "conditions" / label
+        project = service / prepare.PROJECT
+        run("git", "apply", source_dir / "program.patch", cwd=project.parent)
+        if pool_patch:
+            run("git", "apply", pool_patch, cwd=project.parent)
+        if label == control:
+            run("git", "apply", tail / "control.patch", cwd=project.parent)
+            shutil.copy2(
+                source_dir / "TailTiming.cs.in", project.parent / "TailTiming.cs"
+            )
+        run(
+            "dotnet",
+            "build",
+            project,
+            "--no-restore",
+            *prepare.BUILD,
+            cwd=service,
+            timeout=300,
+        )
+        hosts[label]["binaries"] = {
+            f.name: sha(f) for f in sorted((service / prepare.BIN).glob("*.dll"))
+        }
+    conditions = work / "conditions"
+    shutil.copytree(conditions / original, conditions / variant)
+    return {
+        **{label: hosts[label] for label in (control, original)},
+        variant: hosts[original],
+    }
+
+
+def percentile(values):
+    """Nearest-rank p99 used for both full trials and the per-batch selection."""
+    return sorted(values)[ceil(len(values) * 0.99) - 1]
+
+
+def sensitivity(folder, labels):
+    """Compare matched batch p99s to nearest-rank tails of all requests, by trial."""
+    result = {}
+    pooled = {label: [] for label in labels}
+    for trial in TRIALS:
+        with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
+            data = json.load(stream)
+        trial_data = {}
+        for label in labels:
+            batches = [
+                b["ticks"]
+                for b in data["observations"]
+                if b["label"] == label and b["concurrency"] == 32
+            ]
+            pooled[label].extend(
+                v * 1e6 / data["frequency"] for b in batches for v in b
+            )
+            trial_data[label] = {
+                "batchP99Us": [
+                    percentile(b) * 1e6 / data["frequency"] for b in batches
+                ],
+                "combinedP99Us": percentile([v for b in batches for v in b])
+                * 1e6
+                / data["frequency"],
+            }
+        result[trial] = trial_data
+    result["allP99Us"] = {label: percentile(values) for label, values in pooled.items()}
+    return result
 
 
 def traces(root, work, hosts, analyzer_source):
@@ -139,7 +220,9 @@ def trace_summary(folder, hosts):
     return summary
 
 
-def concurrent(root, work, hosts, client_source, load=DEFAULT_LOAD, *, patch=None):
+def concurrent(
+    root, work, hosts, client_source, load=DEFAULT_LOAD, *, patch=None, native=None
+):
     """Run a closed-loop client against three matched pools per fresh trial."""
     labels = tuple(hosts)
     target = work / "concurrent"
@@ -154,7 +237,15 @@ def concurrent(root, work, hosts, client_source, load=DEFAULT_LOAD, *, patch=Non
             observed = {}
             for label in labels:
                 conn, host = opened(
-                    stack, root, path, label, "native", True, reference, pool_size=POOL
+                    stack,
+                    root,
+                    path,
+                    label,
+                    "native",
+                    True,
+                    reference,
+                    pool_size=POOL,
+                    native=native,
                 )
                 observed[label] = identity(host)
                 if observed[label] != identity(hosts[label]):
@@ -165,6 +256,7 @@ def concurrent(root, work, hosts, client_source, load=DEFAULT_LOAD, *, patch=Non
                 config,
                 {
                     "Urls": urls,
+                    "Sessions": load.sessions,
                     "Pool": POOL,
                     "Warm": WARM,
                     "Count": load.count,
@@ -194,6 +286,11 @@ def concurrent(root, work, hosts, client_source, load=DEFAULT_LOAD, *, patch=Non
 def validate(data, hosts, load=DEFAULT_LOAD):
     """Account for every measured lookup across all pooled PostgreSQL sessions."""
     labels = tuple(hosts)
+    calls = load.count * load.rounds * len(load.levels)
+    if not set(load.sessions).issubset(labels) or data.get("sessionCalls", {}) != {
+        label: calls for label in load.sessions
+    }:
+        raise ValueError("Session read count mismatch")
     if data["frequency"] <= 0 or data["hosts"] != {
         k: identity(v) for k, v in hosts.items()
     }:
@@ -217,8 +314,7 @@ def validate(data, hosts, load=DEFAULT_LOAD):
         if (
             before.keys() != after.keys()
             or any(after[k][0] < v[0] or after[k][1] != v[1] for k, v in before.items())
-            or sum(after[k][0] - v[0] for k, v in before.items())
-            != load.count * load.rounds * len(load.levels)
+            or sum(after[k][0] - v[0] for k, v in before.items()) != calls
         ):
             raise ValueError("Pool execution mismatch")
     batches = data["observations"]

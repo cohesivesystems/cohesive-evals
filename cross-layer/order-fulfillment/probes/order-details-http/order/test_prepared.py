@@ -246,6 +246,44 @@ class ArchivedComparison(unittest.TestCase):
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
 
+    def test_socket_correlation(self):
+        """Reject duplicate ordinals, time outside a request and lost server phases."""
+        probe = runpy.run_path(str(HERE.parent / "profile_io.py"))
+        sample = [1, 1, 2, 70, 3, 1, 12, 1, 176, 777, 2, 0, 0, 0]
+        backend = {(12, 1): [5, 7, 10]}
+        event = probe["event"]
+        actual = event("split", 100, sample, 1_000_000, backend)
+        self.assertEqual(50, actual["residual"])
+        self.assertEqual(22, actual["finish"])
+        self.assertEqual(1, actual["multiple"])
+        with self.assertRaisesRegex(ValueError, "ordinal"):
+            event("split", 100, sample, 1_000_000, backend)
+        with self.assertRaisesRegex(ValueError, "boundary"):
+            event("split", 77, sample, 1_000_000, {})
+        with self.assertRaisesRegex(ValueError, "durations"):
+            event("split", 100, sample, 1_000_000, {(12, 1): [7, 10]})
+
+    def test_parallel_lease_evidence(self):
+        """Reconcile session calls with all backend executions and verify equal DLLs."""
+        import gzip
+        import json
+
+        root = HERE.parent / "io"
+        probe = runpy.run_path(str(root.parent / "profile_io.py"))
+        hosts = load.expected_hosts(root / "serial", "parallel")
+        self.assertEqual(hosts["pooled"]["binaries"], hosts["leased"]["binaries"])
+        self.assertEqual(
+            hosts["pooled"]["before"]["sql"], hosts["leased"]["before"]["sql"]
+        )
+        with gzip.open(root / "long/first.json.gz", "rt") as stream:
+            data = json.load(stream)
+        spec = probe["COMPARISONS"]["long"]
+        load.validate(data, hosts, spec)
+        data["sessionCalls"]["leased"] -= 1
+        with self.assertRaisesRegex(ValueError, "Session read count"):
+            load.validate(data, hosts, spec)
+        probe["verify"](root)
+
     def test_async_state_comparison(self):
         """Reconcile the pinned baseline, execution counts, default collation and binary swap."""
         root = HERE.parent / "tail"

@@ -1,5 +1,7 @@
 # Order Details at 32 clients
 
+The [socket follow-up](../io/README.md) separates server durations and worker handoffs and tests concurrent connection reuse.
+
 **The earlier 60.8% p99 gap to C# did not repeat under sustained load.** With unchanged binaries, longer 32-client batches put Cohesive 1.2% ahead of C# on paired p99. The slowest requests in both readers spent about 83% of their time awaiting the PostgreSQL reader. The evidence does not establish a persistent SDK scheduling problem.
 
 [SDK #686](https://github.com/cohesivesystems/cohesive/pull/686) now reuses suspended async state for two internal operations. At 32 clients that saved **205 allocated bytes per request** and won the allocation comparison in all 36 rounds. There was no clear p99 win. Against the previous SDK the median paired p99 fell 1.6%, while p99 across all individual observations rose 2.5%. Against C#, paired p99 was 5.1% higher in this run.

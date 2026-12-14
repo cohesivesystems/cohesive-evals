@@ -44,6 +44,13 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", type=Path, required=True)
     study = parser.add_mutually_exclusive_group()
     study.add_argument(
+        "--parallel",
+        dest="study",
+        action="store_const",
+        const="parallel",
+        help="Compare ordinary pooling with a bounded group of leased connections",
+    )
+    study.add_argument(
         "--async-state",
         dest="study",
         action="store_const",

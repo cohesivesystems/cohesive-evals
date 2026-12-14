@@ -4,22 +4,23 @@ import argparse
 import gzip
 import json
 import shutil
-from math import ceil
 from pathlib import Path
 from statistics import mean
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY
+from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.load import (
     Load,
+    build_profile,
     concurrent,
     concurrent_summary,
     expected_hosts,
+    percentile,
+    sensitivity,
     trace_summary,
     traces,
 )
 from cohesive_evals.paired import TRIALS
-from cohesive_evals.runtime import run
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "tail"
@@ -27,43 +28,6 @@ LONG = Load((32,), 8192, 12)
 TRACE = Load((32,), 4096, 6)
 BASELINE = HERE / "allocation/serial"
 CLIENT = HERE / "allocation/Client"
-
-
-def build_profile(work, sdk):
-    """Add measurement points in clean exports and clone one SDK host for the worker control."""
-    import prepare
-
-    study = "allocation"
-    source = prepare.build_inputs(work, sdk, study)
-    prepare.stage_files(work, REGISTRY[study].build)
-    adapter = source / "src/adapters/Cohesive.Adapters.Postgres"
-    run("git", "apply", SOURCE / "sdk.patch", cwd=adapter)
-    shutil.copy2(SOURCE / "TailTiming.cs.in", adapter / "TailTiming.cs")
-    hosts = expected_hosts(BASELINE)
-    labels = ("conventional", "scratch")
-    for label in labels:
-        prepare.build_service(work, study, label, source)
-        service = work / "conditions" / label
-        project = service / prepare.PROJECT
-        run("git", "apply", SOURCE / "program.patch", cwd=project.parent)
-        if label == "conventional":
-            run("git", "apply", SOURCE / "control.patch", cwd=project.parent)
-            shutil.copy2(SOURCE / "TailTiming.cs.in", project.parent / "TailTiming.cs")
-        run(
-            "dotnet",
-            "build",
-            project,
-            "--no-restore",
-            *prepare.BUILD,
-            cwd=service,
-            timeout=300,
-        )
-        hosts[label]["binaries"] = {
-            f.name: sha(f) for f in sorted((service / prepare.BIN).glob("*.dll"))
-        }
-    conditions = work / "conditions"
-    shutil.copytree(conditions / "scratch", conditions / "workers")
-    return {**{label: hosts[label] for label in labels}, "workers": hosts["scratch"]}
 
 
 def probe_hashes():
@@ -78,7 +42,14 @@ def probe_hashes():
 def profile(work, sdk):
     """Run the same ordered schedule for both defaults and a minimum-worker control."""
     work.mkdir()
-    hosts = build_profile(work, sdk)
+    hosts = build_profile(
+        work,
+        sdk,
+        SOURCE,
+        "allocation",
+        BASELINE,
+        ("conventional", "scratch", "workers"),
+    )
     dump(
         work / "inputs.json",
         {
@@ -92,11 +63,6 @@ def profile(work, sdk):
     dump(folder / "summary.json", concurrent_summary(folder, hosts, TRACE))
     shutil.copy2(work / "inputs.json", folder / "inputs.json")
     dump(folder / "stages.json", stage_summary(folder))
-
-
-def percentile(values):
-    """Nearest-rank p99 used for both full trials and the per-batch selection."""
-    return sorted(values)[ceil(len(values) * 0.99) - 1]
 
 
 def segments(total, row, frequency):
@@ -187,36 +153,6 @@ def stage_summary(folder):
                     if total >= cutoff:
                         slow.append(point)
         result[label] = {"all": describe(events), "tail": describe(slow)}
-    return result
-
-
-def sensitivity(folder, labels):
-    """Compare matched batch p99s to nearest-rank tails of all requests, by trial."""
-    result = {}
-    pooled = {label: [] for label in labels}
-    for trial in TRIALS:
-        with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
-            data = json.load(stream)
-        trial_data = {}
-        for label in labels:
-            batches = [
-                b["ticks"]
-                for b in data["observations"]
-                if b["label"] == label and b["concurrency"] == 32
-            ]
-            pooled[label].extend(
-                v * 1e6 / data["frequency"] for b in batches for v in b
-            )
-            trial_data[label] = {
-                "batchP99Us": [
-                    percentile(b) * 1e6 / data["frequency"] for b in batches
-                ],
-                "combinedP99Us": percentile([v for b in batches for v in b])
-                * 1e6
-                / data["frequency"],
-            }
-        result[trial] = trial_data
-    result["allP99Us"] = {label: percentile(values) for label, values in pooled.items()}
     return result
 
 

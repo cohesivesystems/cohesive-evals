@@ -10,6 +10,7 @@ var clients = config.Urls.ToDictionary(entry => entry.Key, entry => new HttpClie
     { BaseAddress = new Uri(entry.Value), Timeout = TimeSpan.FromSeconds(20) });
 var observations = new List<object>();
 var warmups = new Dictionary<string, int>();
+var sessionCalls = new Dictionary<string, int>();
 var before = new Dictionary<string, Backend[]>();
 var after = new Dictionary<string, Backend[]>();
 foreach (var (label, client) in clients)
@@ -23,6 +24,15 @@ foreach (var (label, client) in clients)
         if (backends.Length == config.Pool &&
             backends.All(b => b.Plans.TryGetValue(config.Sql[label], out var counts) && counts[0] > 0))
         {
+            // After auto-prepare, exercise each final treatment once at full
+            // concurrency. Release all connections for the initial snapshot.
+            if (config.Sessions.Length != 0)
+            {
+                await Sessions(client, label, "start", 0);
+                await Read(client, config.Pool, config.Warm);
+                await Sessions(client, label, "end", config.Warm);
+                backends = await Pool(client);
+            }
             warmups.Add(label, attempt * config.Warm);
             before.Add(label, backends);
             break;
@@ -30,6 +40,8 @@ foreach (var (label, client) in clients)
     }
     if (!before.ContainsKey(label)) throw new InvalidDataException($"Incomplete prepared pool for {label}.");
 }
+foreach (var label in config.Sessions)
+    await Sessions(clients[label], label, "start", 0);
 foreach (var (label, concurrency) in config.Schedule)
 {
     var client = clients[label];
@@ -40,12 +52,17 @@ foreach (var (label, concurrency) in config.Schedule)
 }
 foreach (var (label, client) in clients)
 {
+    if (config.Sessions.Contains(label))
+    {
+        int count = config.Schedule.Count(batch => batch.Label == label) * config.Count;
+        sessionCalls.Add(label, await Sessions(client, label, "end", count));
+    }
     after.Add(label, await Pool(client));
     client.Dispose();
 }
 File.WriteAllText(args[1], JsonSerializer.Serialize(new
 {
-    frequency = Stopwatch.Frequency, warmups, before, after, observations
+    frequency = Stopwatch.Frequency, warmups, before, after, observations, sessionCalls
 }, JsonSerializerOptions.Web));
 
 async Task<(long, long[])> Read(HttpClient client, int concurrency, int count)
@@ -74,6 +91,15 @@ async Task<(long, long[])> Read(HttpClient client, int concurrency, int count)
     }
 }
 
+async Task<int> Sessions(HttpClient client, string label, string action, int expected)
+{
+    if (!config.Sessions.Contains(label)) return 0;
+    using var response = await client.PostAsync($"/__probe/session/{action}", null);
+    response.EnsureSuccessStatusCode();
+    var actual = await response.Content.ReadFromJsonAsync<int>();
+    return actual == expected ? actual : throw new InvalidDataException("Session read count mismatch.");
+}
+
 static async Task<Backend[]> Pool(HttpClient client) =>
     await client.GetFromJsonAsync<Backend[]>("/__probe/pool") ?? throw new InvalidDataException();
 static async Task<Snapshot> Counters(HttpClient client) =>
@@ -83,4 +109,4 @@ record Backend(int Pid, Dictionary<string, long[]> Plans);
 record Snapshot(int Pid, long Ticks, long Allocated, int[] Collections);
 record Batch(string Label, int Concurrency);
 record Config(Dictionary<string, string> Urls, Dictionary<string, string> Sql, int Pool,
-    int Warm, int Count, byte[] Body, Batch[] Schedule);
+    int Warm, int Count, byte[] Body, Batch[] Schedule, string[] Sessions);

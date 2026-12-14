@@ -1,0 +1,98 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Npgsql;
+
+// Disposable diagnostic builds only. Wrap the provider's streams once per
+// physical connection while the pool snapshot owns all slots. No payloads
+// are inspected. Missing .NET or Npgsql hooks fail the build's warmup.
+public sealed class TailTiming
+{
+    static readonly AsyncLocal<TailTiming?> Current = new();
+    static readonly bool Split = Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") != "recycled";
+    const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    readonly long entry = Stopwatch.GetTimestamp();
+    long execute, started, waiting, queued, resumed;
+    int pid, ordinal, bytesIn, firstBytes, reads, sync, pool;
+
+    public static void Attach(NpgsqlConnection connection)
+    {
+        object Property(object target, string name) =>
+            target.GetType().GetProperty(name, Instance)!.GetValue(target)!;
+        var connector = Property(connection, "Connector");
+        var input = Property(connector, "ReadBuffer");
+        if (Property(input, "Underlying") is Tap tap)
+        {
+            tap.Sequence = 0;
+            return;
+        }
+        var socket = (Socket)connector.GetType().GetField("_socket", Instance)!.GetValue(connector)!;
+        typeof(Socket).GetProperty("PreferInlineCompletions", Instance)!.SetValue(socket, Split);
+        if ((bool)Property(Property(socket, "InternalSafeHandle"), "PreferInlineCompletions") != Split) throw new InvalidOperationException();
+        var stream = (NetworkStream)Property(input, "Underlying");
+        input.GetType().GetField("<Underlying>k__BackingField", Instance)!
+            .SetValue(input, new Tap(stream, connection.ProcessID));
+    }
+
+    public static TailTiming Begin() => Current.Value = new();
+    public static void Execute() { if (Current.Value is { } t) t.execute = Stopwatch.GetTimestamp(); }
+    public static void Pending(bool complete) { }
+    public static void Resumed() { if (Current.Value is { } t) t.resumed = Stopwatch.GetTimestamp(); }
+    public static void Rows() { }
+    // Emit cumulative boundaries for the existing interval client. Sum every
+    // receive, then every handoff, leaving inter-read provider work in the remainder.
+    public string Header() =>
+        $"{entry}:{execute}:{started}:{started + waiting}:{started + waiting + queued}:{resumed}:{pid}:{ordinal}:{firstBytes}:{bytesIn}:{reads}:{sync}:{pool}";
+
+    sealed class Tap(NetworkStream inner, int backend) : Stream
+    {
+        public int Sequence;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> data, CancellationToken token = default)
+        {
+            var timing = Current.Value;
+            var begin = Stopwatch.GetTimestamp();
+            var pending = inner.ReadAsync(data, token);
+            var immediate = pending.IsCompleted;
+            var count = await pending.ConfigureAwait(false);
+            var now = Stopwatch.GetTimestamp();
+            var onPool = Thread.CurrentThread.IsThreadPoolThread;
+            // With inline socket completions, timestamp on the socket engine
+            // and explicitly hand off to a worker before Npgsql parses anything.
+            if (Split && !immediate)
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            if (timing != null && timing.resumed == 0)
+            {
+                var end = Stopwatch.GetTimestamp();
+                timing.waiting += now - begin;
+                timing.queued += end - now;
+                timing.sync += immediate ? 1 : 0;
+                timing.pool += !immediate && onPool ? 1 : 0;
+                timing.bytesIn += count;
+                if (++timing.reads == 1)
+                {
+                    timing.started = begin;
+                    timing.firstBytes = count;
+                    timing.pid = backend;
+                    timing.ordinal = ++Sequence;
+                }
+            }
+            return count;
+        }
+
+        public override int Read(byte[] b, int i, int n) => inner.Read(b, i, n);
+        public override void Write(byte[] b, int i, int n) => inner.Write(b, i, n);
+        public override void Flush() => inner.Flush();
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void SetLength(long length) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    }
+}

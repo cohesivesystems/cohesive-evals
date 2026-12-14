@@ -83,10 +83,12 @@ def fixture(counts):
 
 
 @contextmanager
-def database(output, engine, work, *, pool_size=1):
+def database(output, engine, work, *, pool_size=1, native=None):
     """Start the pinned Docker image or the explicitly selected disposable PGlite server."""
     if engine == "native":
-        with verification_run(output / "postgres", "order-details", ()) as db:
+        with (native or verification_run)(
+            output / "postgres", "order-details", ()
+        ) as db:
             yield (
                 (
                     f"Host=127.0.0.1;Port={db.port};Username=postgres;Database=postgres;"
@@ -131,6 +133,7 @@ def application(
     setup=None,
     trace_samples=False,
     pool_size=1,
+    native=None,
 ):
     """Use the application's seeder, then serve its unchanged endpoints on loopback."""
     output.mkdir()
@@ -139,7 +142,9 @@ def application(
         / "src/Fulfillment.Application/bin/Release/net10.0/Fulfillment.Application.dll"
     )
     # Timed, guarded and allocation hosts sit two levels under the scratch root.
-    with database(output, engine, folder.parents[1], pool_size=pool_size) as (
+    with database(
+        output, engine, folder.parents[1], pool_size=pool_size, native=native
+    ) as (
         connection,
         pg,
         version,

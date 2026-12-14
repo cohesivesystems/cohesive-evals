@@ -1,0 +1,20 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -7,2 +7,5 @@
+     ?? throw new InvalidOperationException("Set ConnectionStrings__Orders to a dedicated PostgreSQL database.");
++// Disposable single-principal fixture only. Never set on the benchmark or SDK pool.
++if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "noreset")
++    connection += ";No Reset On Close=true";
+ builder.Services.ConfigureHttpJsonOptions(options =>
+@@ -32,2 +35,11 @@
+ }
++app.Use((context, next) =>
++{
++    if (context.Request.Path == "/orders/small/details")
++    {
++        var timer = TailTiming.Begin();
++        context.Response.OnStarting(() => { context.Response.Headers["X-Stages"] = timer.Header(); return Task.CompletedTask; });
++    }
++    return next(context);
++});
+ HostSetup.Configure(app);
