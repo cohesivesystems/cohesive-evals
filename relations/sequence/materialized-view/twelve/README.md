@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [single-owner and evaluator changes](#single-owner-tracking-and-deferred-evaluator-binding) reduced grouped rebuild allocations by about 8% across two series. Rebuild timing was mixed.
+
 The [buffered GIN comparison](#buffered-gin-maintenance) supports keeping immediate index maintenance.
 
 The [optimized rebuild profile](#rebuild-costs-after-single-key-paging) separates GIN maintenance costs from .NET allocation sites.
@@ -22,6 +24,55 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Single-owner tracking and deferred evaluator binding
+
+[SDK #764 at 2236b0a0](https://github.com/cohesivesystems/cohesive/commit/2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f) stores the first owner inline and adds a list only for additional distinct roots. The dependency set deduplicates repeated visits, including visits to absent targets. The SDK still checks source coverage and prepares placement before projection. It creates the fallback readers and evaluator only when needed, using the already admitted page.
+
+Both arms use grouped storage with immediate GIN maintenance and the same application binding. The comparison measures both code changes together against [aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495). Each SDK passed all eleven checks and failed both omission controls as expected. Each timing series used all six orders of conventional C#, previous SDK and new SDK.
+
+### Rebuilds and short refreshes
+
+[First run](owners-comparison.json) and [repeat](owners-repeat.json) on 512 loads with two stops each. Cells show medians for the first run / repeat. Paired wins count the lower value against the previous SDK.
+
+| Workload | Conventional | Previous SDK | New SDK | Paired wins |
+|---|---:|---:|---:|---:|
+| Rebuild, MiB | 5.405 / 5.421 | 13.811 / 13.810 | 12.733 / 12.709 | 12/12 |
+| Refresh 1, MiB | 0.137 / 0.137 | 0.211 / 0.211 | 0.191 / 0.191 | 12/12 |
+| Refresh 64, MiB | 0.769 / 0.769 | 1.875 / 1.876 | 1.722 / 1.722 | 12/12 |
+| Rebuild, ms | 160.10 / 151.15 | 234.37 / 184.62 | 204.11 / 190.40 | 6/12 |
+| Refresh 1, ms | 5.97 / 5.29 | 6.20 / 5.53 | 6.45 / 5.94 | 5/12 |
+| Refresh 64, ms | 21.79 / 20.32 | 25.69 / 25.20 | 25.58 / 24.70 | 7/12 |
+
+**Keep both changes for the allocation savings.** Grouped rebuild allocations fell 7.8% and 8.0%. Rebuild time fell 12.9% in the first series and rose 3.1% in the repeat. The single-owner refresh median rose in both runs. Conventional C# still won 11 of 12 rebuilds and allocated about 42% as much.
+
+The [separate trace](owners-allocations.json) measured 20 rebuilds per arm with no lost events. Mean process allocations were 5.13 MiB conventional, 13.48 MiB on the parent and 12.40 MiB on the candidate, an 8.0% SDK reduction. The existing stack classifier counts the new `Request` helper under other rooted relation work. Including that site (1.11 MiB) with lookup preparation (0.12 MiB) gives about 1.24 MiB versus 2.04 MiB previously, using unrounded values. These are sampled estimates. The trace does not separate the causal contributions of the two changes.
+
+### Repeated updates
+
+The [sustained run](owners-sustained.json) used 2,048 loads with five stops each and eight 63-change cycles after warmup and analysis. Every process checked 17,216 writes and all documents before and after a final replacement. Both SDKs retained 28,736 memberships in 2,048 rows. Times are milliseconds, taking the median of six process means.
+
+| Operation | Conventional | Previous SDK | New SDK | Change | Faster than previous |
+|---|---:|---:|---:|---:|---:|
+| Reassign stop | 8.11 | 7.99 | 7.20 | −9.9% | 6/6 |
+| Rename vacated facility | 1.72 | 1.99 | 1.79 | −10.2% | 6/6 |
+| Rename new facility | 9.44 | 7.74 | 7.00 | −9.5% | 6/6 |
+| Fixed single owner | 9.39 | 7.46 | 6.68 | −10.5% | 5/6 |
+| 64 owners | 40.99 | 31.84 | 26.93 | −15.4% | 5/6 |
+| 2,047 owners | 897.27 | 771.91 | 736.21 | −4.6% | 5/6 |
+| Full cycle | 1,320.03 | 1,178.26 | 1,090.77 | −7.4% | 5/6 |
+
+The new SDK finished the cycle faster than conventional C# in all six pairs in this run. However, the vacated-facility path also sped up in all six pairs against the parent. That path has no roots to project and skips both optimizations. Host variability is a plausible contributor. Treat the elapsed differences as observations on this machine.
+
+Run from the materialized-view directory with the benchmark prerequisites and a trusted SDK clone containing both commits. Each output directory must be new.
+
+```sh
+revision=2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f
+python3.13 twelve/compare.py /tmp/owners-short "$sdk" "$revision" --grouped --grouped-baseline
+python3.13 twelve/compare.py /tmp/owners-long "$sdk" "$revision" --grouped --grouped-baseline --sustained
+python3.13 twelve/allocations.py /tmp/owners-alloc "$sdk" --owners
+python3.13 twelve/compare.py /tmp/owners-repeat "$sdk" "$revision" --grouped --grouped-baseline
+```
 
 ## Buffered GIN maintenance
 
@@ -111,7 +162,7 @@ The [synchronous counters](RebuildMeter.cs) in the two statement runs measure di
 
 The largest individual regions were admitting 286 traversal batches (2.07–2.08 MiB) and preparing lookup requests and dependencies (1.76 MiB). Building 4,096 child field dictionaries cost 1.13 MiB, inserting those children into identity maps cost 0.41 MiB and finishing 512 documents cost 1.00 MiB. DTO conversion cost 0.33 MiB. Shape validation allocated no measured bytes.
 
-Start the allocation work in [RootedPage.cs](https://github.com/cohesivesystems/cohesive/blob/aec25cab6806347491498113c8ee864c04ef8495/src/Cohesive.Relations/Authoring/RootedPage.cs). Each requested key currently gets a hash set of root IDs even when only one root requests it. Test storing the first owner directly and allocating a set only when another distinct owner appears. Preserve missing-target dependencies, repeated visits, shared owners and dependency limits. The 1.76 MiB includes other work and is an upper bound on this change. Separately, evaluator construction costs 0.51 MiB before direct projection succeeds. Check which placement validations must run before deferring any fallback setup.
+The [follow-up](#single-owner-tracking-and-deferred-evaluator-binding) tests two changes suggested by this profile. In [RootedPage.cs](https://github.com/cohesivesystems/cohesive/blob/aec25cab6806347491498113c8ee864c04ef8495/src/Cohesive.Relations/Authoring/RootedPage.cs), each requested key originally got a hash set of root IDs even when only one root requested it. The 1.76 MiB includes other work and is an upper bound on savings from lookup preparation. Separately, evaluator construction cost 0.51 MiB before direct projection succeeded. Some of that work validates placement and must still run.
 
 ### Reproduce the optimized rebuild profiles
 

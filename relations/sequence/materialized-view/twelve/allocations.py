@@ -42,7 +42,9 @@ def profile(output, sdk, experiment):
     """Read the qualified pair and storage choice from its checked-in comparison."""
     comparison = f"{experiment}-comparison.json"
     pair = read_json(HERE / comparison)["conditions"]
-    grouped = "groupedSource" in pair
+    grouped_arms = []
+    if "groupedSource" in pair:
+        grouped_arms = ["parent", "candidate"] if pair.get("groupedBaseline") else ["candidate"]
     inputs = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
               "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json", comparison)
     for path, digest in read_json(HERE / "qualified.json")["conditions"]["inputs"].items():
@@ -60,14 +62,18 @@ def profile(output, sdk, experiment):
             if arm == "Conventional":
                 capture("dotnet", "build", "-c", "Release", "--no-restore", "-p:Variant=Conventional", cwd=folder)
         revisions = pair["revisions"]
-        for arm, commit in revisions.items():
+        # Each compiled arm gets an independent copy. Switch the template before
+        # the first grouped arm and retain that binding for the rest of the pair.
+        for arm in ("parent", "candidate"):
+            commit = revisions[arm]
             source = output / (arm + "-sdk")
             source.mkdir()
             archive = output / "sdk.tar"
             run("git", "archive", "-o", archive, commit, "Directory.Build.props", "src", cwd=sdk)
             run("tar", "-xf", archive, cwd=source)
-            if arm == "candidate" and grouped:
-                group_dependencies(output / "Cohesive")
+            if grouped_arms and arm == grouped_arms[0]:
+                if group_dependencies(output / "Cohesive") != pair["groupedSource"]:
+                    raise ValueError("Grouped arm differs from the qualified binding")
             compile_sdk(output / arm, output / "Cohesive",
                         source / "src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj")
         runs = []
@@ -86,7 +92,7 @@ def profile(output, sdk, experiment):
                 raise pilot.VerdictError(database, "Incomplete rebuild schedule")
             layout = None
             if arm != "Conventional":
-                layout = storage_counts(session, database, grouped=grouped and arm == "candidate")
+                layout = storage_counts(session, database, grouped=arm in grouped_arms)
             profile = json.loads(capture("dotnet", analyzer, trace))
             if len(profile["windows"]) != REBUILDS:
                 raise ValueError("Missing allocation markers")
@@ -104,6 +110,7 @@ if __name__ == "__main__":
     choice.add_argument("--projection", dest="experiment", action="store_const", const="projection")
     choice.add_argument("--inputs", dest="experiment", action="store_const", const="inputs")
     choice.add_argument("--combined", dest="experiment", action="store_const", const="combined")
+    choice.add_argument("--owners", dest="experiment", action="store_const", const="owners")
     parser.set_defaults(experiment="grouped")
     args = parser.parse_args()
     profile(args.output.resolve(), args.sdk.resolve(), args.experiment)

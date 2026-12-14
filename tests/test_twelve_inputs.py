@@ -106,6 +106,15 @@ class TwelveInputTests(unittest.TestCase):
         timed = read_json(CASE / "layout-comparison.json")["conditions"]
         self.check_large_diagnostics("layout-diagnostics.json", timed, timed["inputs"])
 
+    def test_single_owner_and_deferred_binding(self):
+        """Require the optimized SDK and its parent to use the same grouped layout throughout."""
+        revisions = dict(parent="aec25cab6806347491498113c8ee864c04ef8495",
+                         candidate="2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f")
+        self.check_short_series(["owners-comparison.json", "owners-repeat.json"], revisions, {},
+                                grouped=True, grouped_baseline=True)
+        self.check_sustained("owners", grouped=True, grouped_baseline=True)
+        self.check_profile("owners", revisions, {}, grouped=True, grouped_baseline=True)
+
     def test_single_key_paging(self):
         """Separate the grouped SDK change from the layout choice on the optimized build."""
         previous = "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177"
@@ -153,7 +162,8 @@ class TwelveInputTests(unittest.TestCase):
         baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
         revisions = dict(parent=baseline, candidate=candidate)
         history = {"projection": "directProjection", "inputs": "inputs"}
-        archived = {"compare.py": HISTORY["combinedRunner"]["sha256"]}
+        archived = {"compare.py": HISTORY["combinedRunner"]["sha256"],
+                    "allocations.py": HISTORY["preOwnersProfiler"]["sha256"]}
         if experiment in history:
             archived.update(HISTORY[history[experiment]]["inputs"])
         comparison = f"{experiment}-comparison.json"
@@ -161,6 +171,11 @@ class TwelveInputTests(unittest.TestCase):
         if repeat:
             series.append(f"{experiment}-repeat.json")
         self.check_short_series(series, revisions, archived, grouped=grouped)
+        self.check_profile(experiment, revisions, archived, grouped=grouped)
+
+    def check_profile(self, experiment, revisions, archived, *, grouped, grouped_baseline=False):
+        """Check input provenance and allocations for the same pair as the timing series."""
+        comparison = f"{experiment}-comparison.json"
         profile = read_json(CASE / f"{experiment}-allocations.json")
         self.assertTrue(profile["passed"])
         traced = profile["conditions"]
@@ -169,7 +184,7 @@ class TwelveInputTests(unittest.TestCase):
                  "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
                  comparison)
         self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
-        self.check_allocation_windows(traced, grouped=grouped)
+        self.check_allocation_windows(traced, grouped=grouped, grouped_baseline=grouped_baseline)
 
     def check_short_series(self, series, revisions, archived, *, grouped, grouped_baseline=False):
         """Check balanced timing runs, identical reads and physical storage for the expected pair."""
@@ -201,7 +216,7 @@ class TwelveInputTests(unittest.TestCase):
                         counts = tuple(sample[key] for key in ("selects", "rows", "finds", "returned"))
                         self.assertEqual(counts, reads.setdefault(sample["mode"], counts))
 
-    def check_allocation_windows(self, data, *, grouped):
+    def check_allocation_windows(self, data, *, grouped, grouped_baseline=False):
         """Check all marked rebuild windows and the expected storage layout of each SDK arm."""
         order = ["Conventional", "parent", "candidate"]
         self.assertEqual([r["arm"] for r in data["runs"]], order + order[::-1])
@@ -221,7 +236,8 @@ class TwelveInputTests(unittest.TestCase):
             if run["arm"] == "Conventional":
                 self.assertIsNone(run["storage"])
             else:
-                version, rows = (4, 512) if grouped and run["arm"] == "candidate" else (3, 5696)
+                uses_groups = grouped_baseline or (grouped and run["arm"] == "candidate")
+                version, rows = (4, 512) if uses_groups else (3, 5696)
                 self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
 
     def test_measurements(self):
@@ -633,7 +649,9 @@ class TwelveInputTests(unittest.TestCase):
         shared = ("compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
                   "ordered-comparison.json")
         paths = (*shared, "allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj")
-        self.assertEqual(traced["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["allocations.py"] = HISTORY["preOwnersProfiler"]["sha256"]
+        self.assertEqual(traced["inputs"], inputs)
         self.check_allocation_windows(traced, grouped=True)
 
         for filename in ("rebuild-phases.json", "rebuild-phases-repeat.json"):
