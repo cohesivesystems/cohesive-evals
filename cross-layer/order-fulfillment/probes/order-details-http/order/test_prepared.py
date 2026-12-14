@@ -707,9 +707,64 @@ class ArchivedComparison(unittest.TestCase):
         """Rebuild each allocation profile and all six paired session trials offline."""
         self.check_session_evidence(HERE.parent / "retained")
 
+    def test_command_evidence(self):
+        """Replay all command profiles, unmodified sessions and three-commit crossover."""
+        root = HERE.parent / "command"
+        self.check_tiered_evidence(root)
+        source = HERE.parent / "matrix"
+        for arm, baseline in (("prior", "control"), ("current", "native")):
+            folder = root / arm
+            summary = delivery.summarize_command(
+                folder, source, HERE.parent / "boxing" / baseline
+            )
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+        folder = root / "bound"
+        self.assertEqual(
+            delivery.summarize_command(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+        folder = root / "crossover"
+        self.assertEqual(
+            pagination.summarize_command_cross(folder, source, root / "native"),
+            read_json(folder / "summary.json"),
+        )
+
+    def test_command_accounting(self):
+        """Reject negative phases, misattributed bytes and totals beyond process deltas."""
+        root = HERE.parent / "command"
+        data = pagination.read_probe(
+            root / "current",
+            HERE.parent / "matrix",
+            HERE.parent / "boxing/native",
+            "command",
+        )
+        rows = data["observations"]
+        sample = rows[0]["samples"][0]
+        for change in ({"Setup": -1}, {"Slots": 8}, {"Execute": 0}):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "command sample"),
+            ):
+                delivery.command_report(
+                    [
+                        {
+                            **rows[0],
+                            "samples": [sample | change, *rows[0]["samples"][1:]],
+                        }
+                    ],
+                    copied=True,
+                )
+        with self.assertRaisesRegex(ValueError, "exceed process"):
+            delivery.command_report([rows[0] | {"allocated": 1}], copied=True)
+        with self.assertRaisesRegex(ValueError, "command batch"):
+            delivery.command_report(rows[1:], copied=True)
+
     def test_boxing_evidence(self):
         """Replay typed array allocation profiles and both sets of matched sessions."""
-        root = HERE.parent / "boxing"
+        self.check_tiered_evidence(HERE.parent / "boxing")
+
+    def check_tiered_evidence(self, root):
+        """Replay captures with and without tiering and reject misplaced runtime flags."""
         self.check_session_evidence(root)
         source = HERE.parent / "matrix"
         for arm, baseline in (("before", "control"), ("after", "native")):
@@ -867,8 +922,9 @@ class ArchivedComparison(unittest.TestCase):
                 result[key]["direct"]["vsReuse"]["pairs"], 3 * matrix.ROUNDS
             )
         with self.assertRaisesRegex(ValueError, "crossover batch"):
-            pagination.crossover_report(
-                [{"round": 0, "arm": "copy", "ticks": [1] * matrix.COUNT}]
+            pagination.checked_crossover(
+                [{"round": 0, "arm": "copy", "ticks": [1] * matrix.COUNT}],
+                pagination.CONTROLS,
             )
 
     def test_decoder_timing_profiles(self):

@@ -2,6 +2,8 @@
 
 **Retained page allocation fell from 1,735 to 1,533 bytes per SDK call.** Hand-written C# stayed at 1,364 bytes with both readers retaining a connection and command. The allocation ratio fell from 1.27× to 1.12× C#. This saved 11.6% of SDK allocation and closed 54.4% of the excess. About 169 B/page remain. The paired p50 gap barely changed and the p99 gap widened.
 
+The [follow-up command study](../command/README.md) compares these SDK versions in the same process, checks the p99 movement and measures the remaining parameter allocations.
+
 ## From the decoder to the DTO
 
 The [previous integer study](../integers/README.md) measured 114 bytes per page to box the integer in each result row. The fixture has one integer per row and returns 4.75 rows on average, so a 24-byte box per row accounts for those 114 bytes. The old reader also allocated a temporary array of object references per call.

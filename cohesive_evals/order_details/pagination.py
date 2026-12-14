@@ -18,7 +18,7 @@ from cohesive_evals.order_details.matrix import (
     sources,
 )
 from cohesive_evals.order_details.placement import IMAGE, runner
-from cohesive_evals.paired import compare
+from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.postgres import IMAGE as POSTGRES
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
@@ -32,7 +32,9 @@ PROBE_MODES = {
     "page-session": "session",
     "buffers": "buffers",
     "integers": "integers",
+    "command": "command",
     "crossover": "crossover",
+    "command-cross": "command-cross",
 }
 
 
@@ -73,17 +75,38 @@ CONTROLS = {
 }
 
 
+COMMAND_CONTROLS = {
+    "boxed": "535505c83af4662c71b5b14fd773a3a257929955",
+    "unboxed": "da9f30dcf7b521566187de306b9a5389c09d0a6f",
+}
+
+
+def copies_command(revision):
+    """The two pre-optimization builds have distinct slot-copy and descriptor sites."""
+    return revision in COMMAND_CONTROLS.values()
+
+
+def collect_command(source, sdk, work, baseline):
+    """Measure command allocations and the four phases of each retained read."""
+    return collect_probe(source, sdk, work, baseline, "command")
+
+
+def collect_command_cross(source, sdk, work, baseline):
+    """Rotate three unmodified SDK revisions against a retained C# reader."""
+    return collect_probe(source, sdk, work, baseline, "command-cross")
+
+
 def collect_crossover(source, sdk, work, baseline):
     """Compare the published adapters on the same provider without internal probes."""
     return collect_probe(source, sdk, work, baseline, "crossover")
 
 
-def stage_adapters(source, sdk, work, client, revision):
+def stage_adapters(source, sdk, work, client, revision, controls):
     """Stage isolated Cohesive dependencies while requiring one shared Npgsql build."""
     builds = {}
-    for label, commit in {**CONTROLS, "direct": revision}.items():
+    for label, commit in {**controls, "direct": revision}.items():
         binary = client
-        if label in CONTROLS:
+        if label in controls:
             export_sdk(sdk, commit, work / label / "sdk")
             binary = build(source, work / label)
         if sha(binary.parent / "Npgsql.dll") != sha(client.parent / "Npgsql.dll"):
@@ -99,31 +122,61 @@ def stage_adapters(source, sdk, work, client, revision):
     return builds
 
 
-def probe_patches(source, study):
+def probe_patches(source, study, revision):
     """List each diagnostic input once, in client application order after any SDK patch."""
     folder = source.parent / study
     patches = {}
     if study in ("decoder", "buffers", "integers"):
         patches["sdkPatch"] = folder / "sdk.patch"
-    if study in ("buffers", "integers"):
+    if study == "command":
+        patches["sdkPatch"] = folder / (
+            "sdk.patch" if copies_command(revision) else "bound.patch"
+        )
+    if study in ("buffers", "integers", "command"):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
+    if study == "command-cross":
+        patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
     patches["patch"] = folder / "profile.patch"
     return patches
 
 
 def collect_probe(source, sdk, work, baseline, study):
     """Run a diagnostic against the exact revision and environment of a verified matrix."""
-    mode = PROBE_MODES[study]
     replay(baseline, source)
     revision = read_json(baseline / "inputs.json")["sdk"]
     export_sdk(sdk, revision, work / "sdk")
-    patches = probe_patches(source, study)
+    patches = probe_patches(source, study, revision)
     instrumentation = {key: sha(path) for key, path in patches.items()}
     if sdk_patch := patches.pop("sdkPatch", None):
         run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=tuple(patches.values()))
-    if study == "crossover":
-        instrumentation["builds"] = stage_adapters(source, sdk, work, client, revision)
+    if study in ("crossover", "command-cross"):
+        controls = COMMAND_CONTROLS if study == "command-cross" else CONTROLS
+        instrumentation["builds"] = stage_adapters(
+            source, sdk, work, client, revision, controls
+        )
+    result = work / "results"
+    if study == "command-cross":
+        result.mkdir()
+        for trial in TRIALS:
+            measure_probe(
+                source,
+                work / trial,
+                result / trial,
+                client,
+                revision,
+                instrumentation,
+                study,
+            )
+    else:
+        measure_probe(source, work, result, client, revision, instrumentation, study)
+    return result
+
+
+def measure_probe(source, work, result, client, revision, instrumentation, study):
+    """Start fresh client and database processes with the already staged binaries."""
+    work.mkdir(exist_ok=True)
+    mode = PROBE_MODES[study]
     with (
         runner("direct", []) as linux,
         verification_run(work / "db", "page-profile", WrongResult) as database,
@@ -133,7 +186,6 @@ def collect_probe(source, sdk, work, baseline, study):
         record["runtimes"] = capture(
             "docker", "exec", linux.name, "dotnet", "--list-runtimes"
         ).splitlines()
-    result = work / "results"
     result.mkdir()
     path = result / f"{mode}.json.gz"
     path.write_bytes(
@@ -152,7 +204,6 @@ def collect_probe(source, sdk, work, baseline, study):
             "trial": sha(path),
         },
     )
-    return result
 
 
 def plan_summary(plans):
@@ -224,7 +275,7 @@ def read_probe(folder, source, baseline, study):
         or manifest["sources"] != sources(source)
         or any(
             manifest.get(key) != sha(diff)
-            for key, diff in probe_patches(source, study).items()
+            for key, diff in probe_patches(source, study, manifest["sdk"]).items()
         )
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
@@ -247,18 +298,55 @@ def read_probe(folder, source, baseline, study):
 DECODERS = ("Copy", "Reuse", "NoLength", "OneCount", "Both", "Direct", "Csharp")
 
 
+def summarize_command_cross(folder, source, baseline):
+    """Require identical binaries across independent processes and pool paired rounds."""
+    trials = {}
+    binaries = []
+    captures = set()
+    for trial in TRIALS:
+        path = folder / trial
+        trials[trial] = crossover_batches(
+            path, source, baseline, "command-cross", COMMAND_CONTROLS
+        )
+        inputs = read_json(path / "inputs.json")
+        binaries.append((inputs["client"], inputs["builds"]))
+        captures.add(inputs["trial"])
+    if len(captures) != len(TRIALS) or any(pair != binaries[0] for pair in binaries):
+        raise ValueError(
+            "Expected independent trials with identical crossover binaries"
+        )
+    combined = {
+        label: [batch for groups in trials.values() for batch in groups[label]]
+        for label in (*COMMAND_CONTROLS, "direct", "csharp")
+    }
+    return {
+        "trials": {
+            trial: compare_crossover(groups, COMMAND_CONTROLS)
+            for trial, groups in trials.items()
+        },
+        "combined": compare_crossover(combined, COMMAND_CONTROLS),
+    }
+
+
 def summarize_crossover(folder, source, baseline):
+    """Compare the original decoder crossover using its registered controls."""
+    batches = crossover_batches(folder, source, baseline, "crossover", CONTROLS)
+    return compare_crossover(batches, CONTROLS)
+
+
+def crossover_batches(folder, source, baseline, study, controls):
     """Verify the loaded adapters against their staged binaries before comparing timings."""
-    data = read_probe(folder, source, baseline, "crossover")
+    data = read_probe(folder, source, baseline, study)
     inputs = read_json(folder / "inputs.json")
     if (
         data["frequency"] != 1_000_000_000
-        or len(set(data["adapters"].values())) != 3
+        or set(data["adapters"]) != {*controls, "direct"}
+        or len(set(data["adapters"].values())) != len(controls) + 1
         or data["adapters"].get("direct") != inputs["adapter"]
         or inputs["builds"]
         != {
             name: {"sdk": revision, "adapter": data["adapters"][name]}
-            for name, revision in {**CONTROLS, "direct": inputs["sdk"]}.items()
+            for name, revision in {**controls, "direct": inputs["sdk"]}.items()
         }
         or any(
             not re.fullmatch("[0-9a-f]{64}", digest)
@@ -266,12 +354,12 @@ def summarize_crossover(folder, source, baseline):
         )
     ):
         raise ValueError("Unexpected crossover builds")
-    return crossover_report(data["observations"])
+    return checked_crossover(data["observations"], controls)
 
 
-def crossover_report(observations):
-    """Compare unmodified builds by paired round and reject partial or reordered batches."""
-    labels = (*CONTROLS, "direct", "csharp")
+def checked_crossover(observations, controls):
+    """Reject partial or reordered batches before combining independent trials."""
+    labels = (*controls, "direct", "csharp")
     expected = ((r, label) for r in range(3 * ROUNDS) for label in labels)
     batches = {label: [] for label in labels}
     for (r, label), row in zip(expected, observations, strict=True):
@@ -285,6 +373,11 @@ def crossover_report(observations):
         ):
             raise ValueError("Invalid crossover batch")
         batches[label].append(ticks)
+    return batches
+
+
+def compare_crossover(batches, controls):
+    """Compute each latency percentile within a round, then pair readers in that round."""
     results = {}
     for key, statistic in (("p50Us", median), ("p99Us", percentile)):
         samples = {
@@ -295,8 +388,10 @@ def crossover_report(observations):
             label: {
                 "median": median(values),
                 "vsCsharp": compare(values, samples["csharp"]),
-                "vsReuse": compare(values, samples["reuse"]),
-                "vsCopy": compare(values, samples["copy"]),
+                **{
+                    "vs" + name.title(): compare(values, samples[name])
+                    for name in reversed(controls)
+                },
             }
             for label, values in samples.items()
             if label != "csharp"

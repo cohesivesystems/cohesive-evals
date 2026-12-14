@@ -38,6 +38,11 @@ def main():
         "socket": (delivery.collect, delivery.summarize),
         "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
         "pagination": (pagination.collect, pagination.summarize),
+        "command": (pagination.collect_command, delivery.summarize_command),
+        "command-cross": (
+            pagination.collect_command_cross,
+            pagination.summarize_command_cross,
+        ),
         "crossover": (pagination.collect_crossover, pagination.summarize_crossover),
         "decoder": (pagination.collect_decoder, pagination.summarize_decoder),
         "scalars": (pagination.collect_scalars, pagination.summarize_scalars),

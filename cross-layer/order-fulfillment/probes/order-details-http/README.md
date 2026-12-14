@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Scalar command binding
+
+[Sharing immutable command metadata](command/README.md) at SDK `9c9cec04` cut retained page allocation from 1,533 to 1,373 bytes, 0.7% above C#. Three interleaved trials put the SDK 4.1% behind C# at p50 and 5.1% at p99. The binding change alone showed no clear p99 effect.
+
 ## Unboxed page results
 
 [Keeping integers typed through DTO construction](boxing/README.md) at SDK `da9f30dc` cut retained allocation by 11.6%, from 1.27× to 1.12× C#. With both readers retaining a connection and command, the paired p50 gap was 9.1% and the p99 gap widened from 7.7% to 10.4%.

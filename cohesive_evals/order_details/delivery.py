@@ -315,6 +315,111 @@ def counter_batches(folder, source, baseline, study):
     return data["observations"]
 
 
+COMMAND_TIMES = ("Setup", "Execute", "Read", "Finish")
+COMMAND_BYTES = ("Input", "Conversion", "Slots", "Descriptor", "Binding")
+
+
+def summarize_command(folder, source, baseline):
+    """Verify retained command probe provenance, clock and strategies before attribution."""
+    data = pagination.read_probe(folder, source, baseline, "command")
+    if (
+        data["frequency"] != 1_000_000_000
+        or data["strategies"] != read_json(baseline / "summary.json")["strategies"]
+    ):
+        raise ValueError("Unexpected command profile clock or strategy")
+    return command_report(
+        data["observations"],
+        copied=pagination.copies_command(read_json(baseline / "inputs.json")["sdk"]),
+    )
+
+
+def command_report(observations, *, copied):
+    """Require complete rotations and reconcile synchronous counters against process totals."""
+    labels = ("csharpSession", "sdkSession")
+    rounds = 3 * matrix.ROUNDS
+    groups = {label: [[] for _ in range(rounds)] for label in labels}
+    expected = (
+        (r, cycle, labels[(offset + cycle + r) % len(labels)])
+        for r in range(rounds)
+        for cycle in range(4)
+        for offset in range(len(labels))
+    )
+    fields = set(COMMAND_TIMES + COMMAND_BYTES)
+    for (r, cycle, label), batch in zip(expected, observations, strict=True):
+        if (
+            (batch["round"], batch["cycle"], batch["label"]) != (r, cycle, label)
+            or len(batch["samples"]) != matrix.COUNT
+            or type(batch["allocated"]) is not int
+        ):
+            raise ValueError("Invalid command batch")
+        accounted = 0
+        for sample in batch["samples"]:
+            if (
+                sample.keys() != fields
+                or any(type(v) is not int or v < 0 for v in sample.values())
+                or not sample["Execute"]
+                or (
+                    label == "csharpSession"
+                    and any(sample[k] for k in COMMAND_BYTES if k != "Binding")
+                )
+                or (
+                    label == "sdkSession"
+                    and (
+                        (copied and not (sample["Slots"] and sample["Descriptor"]))
+                        or (not copied and sample["Slots"])
+                    )
+                )
+            ):
+                raise ValueError("Invalid command sample")
+            accounted += sum(sample[k] for k in COMMAND_BYTES)
+        if accounted > batch["allocated"]:
+            raise ValueError("Command counters exceed process allocation")
+        groups[label][r].extend(batch["samples"])
+
+    def duration(sample):
+        """Sum disjoint wall-clock intervals for a single page."""
+        return sum(sample[k] for k in COMMAND_TIMES)
+
+    report = {}
+    for label, batches in groups.items():
+        pages = sorted((s for batch in batches for s in batch), key=duration)
+        # Select the same slow requests for every phase, never add marginal percentiles.
+        tail = pages[-(len(pages) // 100) :]
+        report[label] = {
+            "pages": len(pages),
+            "tailPages": len(tail),
+            "longestInTail": {
+                k: sum(max(COMMAND_TIMES, key=s.__getitem__) == k for s in tail)
+                for k in COMMAND_TIMES
+            },
+            "roundP99Us": {
+                k: median(percentile([s[k] for s in batch]) for batch in batches) / 1000
+                for k in COMMAND_TIMES
+            },
+            "outsideExecuteP99Us": median(
+                percentile([duration(s) - s["Execute"] for s in batch])
+                for batch in batches
+            )
+            / 1000,
+            "bytes": {k: mean(s[k] for s in pages) for k in COMMAND_BYTES},
+            "meanUs": {k: mean(s[k] for s in pages) / 1000 for k in COMMAND_TIMES},
+            "tailMeanUs": {k: mean(s[k] for s in tail) / 1000 for k in COMMAND_TIMES},
+            "tailMedianUs": {
+                k: median(s[k] for s in tail) / 1000 for k in COMMAND_TIMES
+            },
+        }
+    for key, stat in (("p50Us", median), ("p99Us", percentile)):
+        samples = {
+            label: [stat([duration(s) for s in batch]) / 1000 for batch in batches]
+            for label, batches in groups.items()
+        }
+        report[key] = {label: median(values) for label, values in samples.items()}
+        report[key]["matched"] = compare(
+            samples["sdkSession"], samples["csharpSession"]
+        )
+    return report
+
+
 def rows_per_batch():
     """Count fixture rows independently from the SDK, including the partial page."""
     return sum(
