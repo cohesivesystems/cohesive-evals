@@ -1,6 +1,6 @@
 # Authoring Load Search across six configurations
 
-The [blind multi-defect benchmark](blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged. The [Gemini 4 Neon extension](neon/README.md) uses the same 18 cases.
+The [blind multi-defect benchmark](blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged. The [Gemini 4 Neon extension](neon/README.md) uses the same 18 cases. The [matched 200K comparison](matched/README.md) pairs both Cohesive layouts on each of six inputs.
 
 The [diagnosis and repair experiment](repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
 
