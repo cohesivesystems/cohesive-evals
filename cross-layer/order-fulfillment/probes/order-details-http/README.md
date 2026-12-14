@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Unboxed page results
+
+[Keeping integers typed through DTO construction](boxing/README.md) at SDK `da9f30dc` cut retained allocation by 11.6%, from 1.27× to 1.12× C#. With both readers retaining a connection and command, the paired p50 gap was 9.1% and the p99 gap widened from 7.7% to 10.4%.
+
 ## Typed page integer decoding
 
 [Reading a positioned binary integer asynchronously](integers/README.md) at SDK `535505c8` cut retained allocation by 9.9%, from 1.41× to 1.27× C#. With both readers retaining a connection and command, the p50 gap widened from 6.0% to 6.3% and the p99 gap from 1.5% to 2.8%.

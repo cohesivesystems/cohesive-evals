@@ -707,6 +707,18 @@ class ArchivedComparison(unittest.TestCase):
         """Rebuild each allocation profile and all six paired session trials offline."""
         self.check_session_evidence(HERE.parent / "retained")
 
+    def test_boxing_evidence(self):
+        """Replay typed array allocation profiles and both sets of matched sessions."""
+        root = HERE.parent / "boxing"
+        self.check_session_evidence(root)
+        source = HERE.parent / "matrix"
+        for arm, baseline in (("before", "control"), ("after", "native")):
+            folder = root / arm / "untiered"
+            summary = matrix.untiered_summary(folder, source, root / baseline)
+            self.assertEqual(summary, read_json(folder / "summary.json"))
+            with self.assertRaisesRegex(ValueError, "runtime settings"):
+                matrix.retained_summary(folder, source, root / baseline)
+
     def test_integer_evidence(self):
         """Replay the integer study and reject a counter run pinned to the other SDK."""
         self.check_counter_evidence("integers", delivery.summarize_integers)

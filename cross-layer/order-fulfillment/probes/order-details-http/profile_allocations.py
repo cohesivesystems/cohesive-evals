@@ -34,6 +34,7 @@ def main():
         "integers": (pagination.collect_integers, delivery.summarize_integers),
         "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
         "retained": (matrix.collect_retained, matrix.retained_summary),
+        "retained-untiered": (matrix.collect_untiered, matrix.untiered_summary),
         "socket": (delivery.collect, delivery.summarize),
         "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
         "pagination": (pagination.collect, pagination.summarize),
@@ -49,7 +50,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

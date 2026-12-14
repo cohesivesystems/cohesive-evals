@@ -2,6 +2,8 @@
 
 **Retained page allocation fell 9.9%, from 1,925 to 1,735 bytes per SDK call.** Hand-written C# stayed at 1,364 bytes with both readers retaining a connection and command. The ratio fell from 1.41× to 1.27×, closing 33.9% of the excess. About 371 bytes per page remain. The paired p50 and p99 gaps widened slightly in the retained runs.
 
+The [unboxed projection follow-up](../boxing/README.md) keeps decoded integers typed through construction and repeats the native comparison at SDK `da9f30dc`.
+
 ## Separating task allocation from boxing
 
 The [previous profile](../buffers/README.md) sampled about 208 B/page in `Task<int>` allocations. We tested [bfffabf0](https://github.com/cohesivesystems/cohesive/commit/bfffabf0754a48ef366922186d81aba7270a052a) with two [thread-local counter windows](sdk.patch) in a disposable SDK build. The first measures the call that returns Npgsql’s task. The second measures boxing the decoded integer into the object row. Neither crosses an await. Separately, the probe checks whether each task has completed by the time it inspects it. It cannot measure allocations during an asynchronous suspension.

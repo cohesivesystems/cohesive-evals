@@ -46,7 +46,12 @@ def build(source, work, *, patch=None, overlay=None, pacing=None):
     if pacing:
         run("git", "apply", pacing, cwd=target)
     run("dotnet", "build", target, *BUILD, cwd=target)
-    return target / "bin/Release/net10.0" / (source.name + ".dll")
+    return build_output(target)
+
+
+def build_output(project):
+    """Locate a previously built diagnostic in its isolated project directory."""
+    return project / "bin/Release/net10.0" / (project.name + ".dll")
 
 
 def identity(host):

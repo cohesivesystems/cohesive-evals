@@ -9,6 +9,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.build import export_sdk
 from cohesive_evals.order_details.load import (
     build,
+    build_output,
     checked_traffic,
     percentile,
     read_trials,
@@ -250,7 +251,7 @@ def allocation_profiles(source, sdk, work, baseline, study, labels):
         )
 
 
-def capture_allocations(trace, client, analyzer, label):
+def capture_allocations(trace, client, analyzer, label, *, settings=()):
     """Run a marked batch and reduce its EventPipe ticks to aggregate allocation sites."""
     with (
         runner("direct", []) as linux,
@@ -267,6 +268,7 @@ def capture_allocations(trace, client, analyzer, label):
             "0",
             label,
             env=(
+                *settings,
                 "DOTNET_EnableEventPipe=1",
                 "DOTNET_EventPipeOutputPath=/tmp/alloc.nettrace",
                 "DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:0x11:5,ReaderProbe:0xffffffffffffffff:5",
@@ -383,6 +385,49 @@ def collect_retained(source, sdk, work, baseline):
     return work
 
 
+UNTIERED = ("DOTNET_TieredCompilation=0",)
+CAPTURE_PINS = ("sdk", "patch", "sessionPatch", "client", "adapter")
+
+
+def collect_untiered(source, original, work, baseline):
+    """Repeat a retained capture on the same binaries with tiered compilation off."""
+    retained_summary(original, source, baseline)
+    if work != original / "untiered":
+        raise ValueError(
+            "Use the untiered subdirectory of the retained profile as --work"
+        )
+    client = build_output(original / "profile" / source.name)
+    analyzer = build_output(original / "profile/Stacks")
+    for label in READERS:
+        prior = read_json(original / f"{label}.json")
+        if (
+            sha(client) != prior["client"]
+            or sha(client.parent / "Cohesive.Adapters.Postgres.dll") != prior["adapter"]
+        ):
+            raise ValueError("Changed retained binaries")
+        capture = capture_allocations(work, client, analyzer, label, settings=UNTIERED)
+        dump(
+            work / f"{label}.json",
+            {
+                **capture,
+                **{key: prior[key] for key in CAPTURE_PINS},
+                "settings": list(UNTIERED),
+            },
+        )
+    return work
+
+
+def untiered_summary(folder, source, baseline):
+    """Require matching default captures, both build identities and the runtime switch."""
+    retained_summary(folder.parent, source, baseline)
+    for label in READERS:
+        prior = read_json(folder.parent / f"{label}.json")
+        current = read_json(folder / f"{label}.json")
+        if any(prior[key] != current[key] for key in CAPTURE_PINS):
+            raise ValueError("Changed retained binaries")
+    return retained_summary(folder, source, baseline, settings=UNTIERED)
+
+
 def retained_group(type_name):
     """Identify suspended operations by allocated type, even with inlined frames."""
     if type_name.startswith("AsyncStateMachineBox"):
@@ -411,7 +456,7 @@ def retained_group(type_name):
     }.get(type_name, "other")
 
 
-def retained_summary(folder, source, baseline):
+def retained_summary(folder, source, baseline, *, settings=()):
     """Report sampled byte weights separately from exact marked allocation counters."""
     reference = replay(baseline, source)
     revision = read_json(baseline / "inputs.json")["sdk"]
@@ -420,6 +465,8 @@ def retained_summary(folder, source, baseline):
     for label, record, total in checked_pages(
         captures, source, reference, revision, "retained"
     ):
+        if record.get("settings", []) != list(settings):
+            raise ValueError("Unexpected retained runtime settings")
         costs = {}
         for site in record["sites"]:
             group = retained_group(site["type"])
