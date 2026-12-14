@@ -274,6 +274,16 @@ To reproduce the timed series, use the following command from the materialized-v
 python3.13 twelve/compare.py /tmp/grouped-run /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped
 ```
 
+### Independent grouped implementation
+
+[SDK #751](https://github.com/cohesivesystems/cohesive/pull/751) independently tested the same storage idea using a single array overlap predicate for all changed keys and the unchanged application binding. Use [#749](https://github.com/cohesivesystems/cohesive/pull/749) for further evaluation. Its explicit migration preserves table grants and leaves existing stores on v3. The #751 prototype replaces the dependency table automatically at initialization. Neither migration ran on a deployed store.
+
+In [six balanced rounds](overlap-owners.json), #751 rebuilt 512 loads faster than #741 in every pair. Median latency dropped 20.4% from 232.56 to 185.14 ms. Conventional C# took 133.44 ms. Both SDKs allocated 16.82 MiB. Single-owner medians moved from 5.51 to 5.34 ms and 64-owner medians from 24.04 to 23.46 ms, with only three wins in six pairs for 64 owners. Both SDKs passed the eleven checks and failed both controls as expected.
+
+The [separate diagnostic](overlap-owners-diagnostics.json) recorded 115 driver calls per rebuild for both SDKs. Across 26 dependency statements, inserted rows fell from 5,696 to 512 and execution fell from 61.4–61.7 to 24.4–24.6 ms. This runner predates the post-run membership count. Compare each prototype against its paired baseline. These runs do not isolate the effect of the reverse query or establish that either prototype is faster than the other.
+
+To reproduce, use the [runner at 1c1f5c8](https://github.com/cohesivesystems/cohesive-evals/tree/1c1f5c8f7ba8aa136b8a2664d4f63f9d876c4797/relations/sequence/materialized-view/twelve) with the baseline command above, candidate `a854723863958b889e7506f749d254680a439a44` and no `--grouped` flag. Append `--diagnose` in a fresh output directory for the traced run.
+
 ## Reproduce
 
 The [original timing runner and evidence](https://github.com/cohesivesystems/cohesive-evals/tree/105ff938f13ca8c66ea8d739602d4a8778d83d34/relations/sequence/materialized-view/twelve) predate the diagnostic flag. [History](history.json) stores the runner hashes and only the scorer hashes needed to reconstruct each historical qualification digest. Tests rebuild those digests from the unchanged cases and fixture inputs. They compare traffic across repetitions of each SDK revision and against independently collected diagnostic samples. The reduction in SQL calls is a measurement, not a pass criterion.

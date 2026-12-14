@@ -170,22 +170,32 @@ class TwelveInputTests(unittest.TestCase):
         traffic = {}
         drivers = {}
         for series, traced in (("grouped-comparison", False), ("grouped-repeat", False),
-                               ("grouped-diagnostics", True)):
+                               ("grouped-diagnostics", True), ("overlap-owners", False),
+                               ("overlap-owners-diagnostics", True)):
             report = read_json(CASE / f"{series}.json")
             self.assertTrue(report["passed"])
             data = report["conditions"]
             self.assertIs(data["diagnostics"], traced)
-            self.assertEqual(data["revisions"], dict(parent=baseline,
-                                                      candidate="f9d7669f83774873e34fd7e3f35ce84686ce9110"))
-            self.assertEqual(data["groupedSource"], sha256(grouped.encode()).hexdigest())
-            self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in inputs})
+            overlap = series.startswith("overlap-owners")
+            expected = {path: sha(CASE / path) for path in inputs}
+            if overlap:
+                # The independent prototype used the original binding and pre-opt-in runner.
+                candidate = "a854723863958b889e7506f749d254680a439a44"
+                expected["compare.py"] = HISTORY["comparisonRunners"]["fixedBaseline"]["sha256"]
+                self.assertNotIn("groupedSource", data)
+            else:
+                candidate = "f9d7669f83774873e34fd7e3f35ce84686ce9110"
+                self.assertEqual(data["groupedSource"], sha256(grouped.encode()).hexdigest())
+            self.assertEqual(data["revisions"], dict(parent=baseline, candidate=candidate))
+            self.assertEqual(data["inputs"], expected)
             self.check_schedule(data, ("parent", "candidate") if traced else ("conventional", "parent", "candidate"))
             for run in data["runs"]:
                 if run["arm"] == "conventional":
                     self.assertNotIn("storage", run)
                     continue
                 version, rows = (4, 512) if run["arm"] == "candidate" else (3, 5696)
-                self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
+                if not overlap:
+                    self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
                 for sample in run["samples"]:
                     mode = sample["mode"]
                     source = sample["source"] if traced else sample
