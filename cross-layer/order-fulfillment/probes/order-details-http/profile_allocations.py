@@ -34,14 +34,14 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, SDK checkout for matrix, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, SDK checkout for matrix or siblings, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
     )
     parser.add_argument(
         "--study",
-        choices=("traces", "concurrent", "matrix", *profiles),
+        choices=("traces", "concurrent", "matrix", "siblings", *profiles),
     )
     parser.add_argument(
         "--sdk",
@@ -51,28 +51,48 @@ def main():
     parser.add_argument(
         "--baseline",
         type=Path,
-        help="Verified matrix or pooling archive for performance checks",
+        help="Verified archive for performance checks or matching matrix for a sibling profile",
+    )
+    parser.add_argument(
+        "--revision", help="SDK commit for a fresh matrix run (defaults to HEAD)"
     )
     args = parser.parse_args()
+    if args.revision and (args.study != "matrix" or not args.work):
+        parser.error("--revision requires a fresh matrix collection")
     root = args.root.resolve()
-    if args.baseline and args.study not in ("matrix", "pooling"):
-        parser.error("--baseline requires --study matrix or pooling")
-    if args.study == "matrix":
+    if args.baseline and args.study not in ("matrix", "pooling", "siblings"):
+        parser.error("--baseline requires --study matrix, siblings or pooling")
+    if args.study in ("matrix", "siblings"):
+        if args.sdk:
+            parser.error(
+                "Pass the SDK checkout as root when collecting a matrix or profile"
+            )
         source = HERE / "matrix"
+        if args.study == "siblings" and not args.baseline:
+            parser.error("Use --baseline to select the matching matrix archive")
         if args.work:
-            if args.sdk or args.work.resolve().is_relative_to(HERE.parents[3]):
-                parser.error(
-                    "Use the SDK checkout as root and an external --work directory"
-                )
             work = args.work.resolve()
+            if work.is_relative_to(HERE.parents[3]):
+                parser.error("Choose an external directory")
             work.mkdir()
-            root = matrix.collect(source, root, work)
-        elif args.sdk:
-            parser.error("Replay needs only the matrix archive")
-        result = matrix.replay(root, source)
-        if args.baseline:
-            matrix.regression_checks(matrix.replay(args.baseline, source), result)
-        print("Verified matrix study")
+            if args.study == "siblings":
+                matrix.profile(source, root, work, args.baseline)
+                root = work
+            else:
+                root = matrix.collect(
+                    source, root, work, revision=args.revision or "HEAD"
+                )
+        if args.study == "siblings":
+            print(
+                matrix.profile_summary(
+                    read_json(root / "profile.json"), source, args.baseline
+                )
+            )
+        else:
+            result = matrix.replay(root, source)
+            if args.baseline:
+                matrix.regression_checks(matrix.replay(args.baseline, source), result)
+            print("Verified matrix study")
         return
     if args.study in profiles:
         uses_prepared = args.study in (

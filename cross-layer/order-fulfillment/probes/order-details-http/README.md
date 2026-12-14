@@ -2,6 +2,8 @@
 
 ## Broader reads, writes and ordinary pooling
 
+[Compiling sibling collections and reducing bounded text allocations](siblings/README.md) cut the standard typed reader from 87.9 KB to 19.9 KB for eight lines and three notes. At SDK `2227de51` it allocated 2.57× as much as hand-written Npgsql. The paired median latency gap was 43.1% and 41.9% in two runs. Absolute timings varied considerably. Pagination had the largest remaining median gap.
+
 The [native typed query and write trials](matrix/README.md) compare the standard SDK APIs at `060e7db1` with hand-written Npgsql. Across a warmed baseline and a fresh repeat, writes were within 3.3% on paired median latency. Typed reads took 31–80% longer. Two sibling collections showed the largest gap, with 11.4× the allocations in both runs. See the [regression checks](matrix/README.md#regression-checks) for repeatable comparisons.
 
 At 32 clients the [HTTP pooling study](pooling/README.md) kept the specialized JSON projection and varied connection lifetime. Ordinary pooling delivered 3.2% less paired throughput than C# and the bounded lease delivered 7.6% more. A reversed allocation counter prevents a byte comparison in this run.

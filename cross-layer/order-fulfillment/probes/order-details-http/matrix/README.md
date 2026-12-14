@@ -2,6 +2,8 @@
 
 **Two sibling collections showed the largest median read gap.** At SDK [060e7db1](https://github.com/cohesivesystems/cohesive/commit/060e7db17f81b8ec42c68c1a489b5e2841cd4bd9), the SDK took 72.7% longer and allocated 11.4 times as many bytes per call as hand-written Npgsql in the baseline. Median write gaps were 0.5–2.6%, with 1.8–1.9 times the allocations. These are single-client database operations. The [32-client HTTP comparison](../pooling/README.md) measures a different path with specialized JSON projection.
 
+The [sibling follow-up](../siblings/README.md) profiles this baseline, tests the compiled multi-collection reader and repeats all nine operations after optimizing bounded text decoding.
+
 ## Measurements
 
 Both paths issue SQL against the same tables, use ordinary connection pooling and return the same checked result values or concurrency tokens. The [baseline](../matrix-results/summary.json) uses 36 paired rounds per case. Times are medians of batch medians. The change and allocation factor are medians of within-round SDK/C# ratios. The [repeat](../matrix-repeat/summary.json) uses fresh builds, databases and processes.
@@ -52,7 +54,7 @@ python3.13 -B "$probe/profile_allocations.py" "$probe/matrix-repeat" --study mat
 python3.13 -B "$probe/order/test_prepared.py" -k native_matrix -k relative_regressions -k pooling_evidence
 ```
 
-For a new collection, point `COHESIVE_SDK` at an SDK checkout. The launcher exports committed HEAD only. Use .NET 10, Docker and the [pinned images](../matrix-results/inputs.json). The work directory must be new and outside this checkout.
+For a new collection, point `COHESIVE_SDK` at an SDK checkout. The launcher exports committed HEAD by default. Pass `--revision` to pin a different SDK commit. Use .NET 10, Docker and the [pinned images](../matrix-results/inputs.json). The work directory must be new and outside this checkout.
 
 ```sh
 work=$(mktemp -d)

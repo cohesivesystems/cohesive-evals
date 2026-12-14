@@ -7,7 +7,12 @@ from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.build import export_sdk
-from cohesive_evals.order_details.load import build, percentile, read_trials
+from cohesive_evals.order_details.load import (
+    build,
+    checked_traffic,
+    percentile,
+    read_trials,
+)
 from cohesive_evals.order_details.placement import IMAGE, address, runner
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.postgres import IMAGE as POSTGRES
@@ -28,6 +33,7 @@ CASES = (
 READERS = ("csharp", "sdk")
 COUNT = 128
 ROUNDS = 12
+PROFILE_CALLS = 16384
 
 
 class WrongResult(ValueError):
@@ -46,9 +52,39 @@ def sources(folder):
     }
 
 
-def collect(source, sdk, work):
+def execute(linux, database, client, *arguments, env=()):
+    """Run one matrix client inside the fixture network and classify failed assertions."""
+    capture("docker", "network", "connect", linux.name, database.container)
+    host = address(database.container, linux.name)
+    folder = linux.install(client, "matrix")
+    options = [arg for setting in env for arg in ("-e", setting)]
+    raw = capture(
+        "docker",
+        "exec",
+        *options,
+        linux.name,
+        "dotnet",
+        f"{folder}/{client.name}",
+        host,
+        *arguments,
+        timeout=420,
+    )
+    data = json.loads(raw)
+    if "failure" in data:
+        raise WrongResult(data["failure"])
+    return data
+
+
+def collect(source, sdk, work, *, revision="HEAD"):
     """Build committed sources and launch a fresh process and database per trial."""
-    revision = capture("git", "rev-parse", "HEAD", cwd=sdk)
+    revision = capture(
+        "git",
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        f"{revision}^{{commit}}",
+        cwd=sdk,
+    )
     export_sdk(sdk, revision, work / "sdk")
     client = build(source, work)
     result = work / "results"
@@ -68,24 +104,7 @@ def collect(source, sdk, work):
             runner("direct", []) as linux,
             verification_run(work / name, "order-matrix", WrongResult) as database,
         ):
-            capture("docker", "network", "connect", linux.name, database.container)
-            host = address(database.container, linux.name)
-            folder = linux.install(client, "matrix")
-            raw = capture(
-                "docker",
-                "exec",
-                linux.name,
-                "dotnet",
-                f"{folder}/{client.name}",
-                host,
-                str(index),
-                str(COUNT),
-                str(ROUNDS),
-                timeout=420,
-            )
-            data = json.loads(raw)
-            if "failure" in data:
-                raise WrongResult(data["failure"])
+            data = execute(linux, database, client, str(index), str(COUNT), str(ROUNDS))
             data["postgresImage"] = database.image_id
             data["runtimes"] = capture(
                 "docker", "exec", linux.name, "dotnet", "--list-runtimes"
@@ -194,6 +213,99 @@ def replay(folder, source):
     if result != read_json(folder / "summary.json"):
         raise ValueError("Stale native operation report")
     return result
+
+
+def profile(source, sdk, work, baseline):
+    """Measure managed allocation sites between two markers on a separate build."""
+    trace = work / "profile"
+    trace.mkdir()
+    replay(baseline, source)
+    manifest = read_json(baseline / "inputs.json")
+    export_sdk(sdk, manifest["sdk"], trace / "sdk")
+    patch = source.parent / "siblings/profile.patch"
+    client = build(source, trace, patch=patch)
+    analyzer = build(source.parent / "cpu/Stacks", trace)
+    with (
+        runner("direct", []) as linux,
+        verification_run(trace / "db", "sibling-profile", WrongResult) as database,
+    ):
+        observed = execute(
+            linux,
+            database,
+            client,
+            "0",
+            str(PROFILE_CALLS),
+            "0",
+            "profile",
+            env=(
+                "DOTNET_EnableEventPipe=1",
+                "DOTNET_EventPipeOutputPath=/tmp/alloc.nettrace",
+                "DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:0x11:5,ReaderProbe:0xffffffffffffffff:5",
+            ),
+        )
+        capture(
+            "docker",
+            "cp",
+            f"{linux.name}:/tmp/alloc.nettrace",
+            trace / "alloc.nettrace",
+        )
+    sites = json.loads(
+        capture("dotnet", analyzer, trace / "alloc.nettrace", "--allocations")
+    )
+    dump(
+        work / "profile.json",
+        {
+            **observed,
+            "sdk": manifest["sdk"],
+            "sites": sites,
+            "patch": sha(patch),
+            "client": sha(client),
+            "adapter": sha(client.parent / "Cohesive.Adapters.Postgres.dll"),
+        },
+    )
+
+
+def profile_summary(record, source, baseline):
+    """Match diagnostic pins and reader selection to a verified uninstrumented run."""
+    reference = replay(baseline, source)
+    if (
+        record["count"] != PROFILE_CALLS
+        or record["allocated"] <= 0
+        or record["version"] != "17.10"
+        or record["strategies"] != reference["strategies"]
+        or record["sdk"] != read_json(baseline / "inputs.json")["sdk"]
+        or record["patch"] != sha(source.parent / "siblings/profile.patch")
+        or any(
+            not re.fullmatch("[0-9a-f]{64}", record[key])
+            for key in ("adapter", "client")
+        )
+    ):
+        raise ValueError("Unexpected sibling profile inputs")
+    sites = record["sites"]
+    traffic = checked_traffic(sites, record["allocated"])
+    assembly = sum(
+        site["weight"]
+        for site in sites
+        if site["site"].startswith(
+            (
+                "Cohesive.Model.ObservationValue",
+                "Cohesive.Relations.Execution.NestedQueryResultAssembler",
+            )
+        )
+    )
+    text = sum(
+        site["weight"]
+        for site in sites
+        if site["site"].startswith(
+            "Cohesive.Adapters.Postgres.PostgresNpgsqlBoundedResult+<ReadTextAsync>"
+        )
+    )
+    return {
+        "textShare": text / traffic,
+        "bytesPerCall": record["allocated"] / PROFILE_CALLS,
+        "coverage": traffic / record["allocated"],
+        "assemblyShare": assembly / traffic,
+    }
 
 
 def regression_checks(reference, current, *, http=False):

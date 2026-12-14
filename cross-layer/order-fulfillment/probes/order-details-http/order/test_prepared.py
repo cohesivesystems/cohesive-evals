@@ -567,6 +567,44 @@ class ArchivedComparison(unittest.TestCase):
                     matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
                 )
 
+    def test_sibling_profiles(self):
+        """Bind each allocation capture to its actual SDK and independently measured traffic."""
+        root = HERE.parent / "siblings"
+        source = HERE.parent / "matrix"
+        for name in ("control", "projection", "native"):
+            with self.subTest(name=name):
+                folder = root / name
+                record = read_json(folder / "profile.json")
+                result = matrix.profile_summary(record, source, folder)
+                timed = read_json(folder / "summary.json")["cases"]["siblings"][
+                    "bytes"
+                ]["sdk"]
+                self.assertAlmostEqual(result["bytesPerCall"] / timed, 1, delta=0.05)
+                self.assertEqual(record["strategies"]["detail"], name != "control")
+        folder = root / "native"
+        record = read_json(folder / "profile.json")
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.profile_summary(record, source, root / "projection")
+        with self.assertRaisesRegex(ValueError, "traffic"):
+            matrix.profile_summary(
+                {**record, "allocated": record["allocated"] * 2}, source, folder
+            )
+        with self.assertRaisesRegex(ValueError, "profile inputs"):
+            matrix.profile_summary({**record, "patch": "0" * 64}, source, folder)
+
+    def test_sibling_trials(self):
+        """Recompute the paired results against the same-session unmodified SDK."""
+        root = HERE.parent / "siblings"
+        source = HERE.parent / "matrix"
+        control = matrix.replay(root / "control", source)
+        for name in ("projection", "projection-repeat", "native", "repeat"):
+            with self.subTest(name=name):
+                candidate = matrix.replay(root / name, source)
+                matrix.regression_checks(control, candidate)
+                self.assertEqual(
+                    candidate["strategies"], {**control["strategies"], "detail": True}
+                )
+
     def test_relative_regressions(self):
         """Only repeated relative slowdowns trip the gate, including lower throughput."""
         from copy import deepcopy
