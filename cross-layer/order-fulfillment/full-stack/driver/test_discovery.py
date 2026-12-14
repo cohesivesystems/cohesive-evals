@@ -6,12 +6,56 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from discovery import GUIDE, snippet
+from discovery import GUIDE, render_guide, snippet
+from author_session import cli_mounts, tool_digest
+from cohesive_evals.evidence import sha
 from discovery_report import PILOT, guide_reads, observations, report
 
 
 class DiscoveryTests(unittest.TestCase):
     """Keep the example, trial intervention and test labels independently auditable."""
+
+    def test_guide_uses_the_verified_release(self):
+        """Update both guide pins together and reject altered packages before an author starts."""
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / GUIDE.name).write_bytes(GUIDE.read_bytes())
+            (work / "packages").mkdir()
+            inventory = []
+            for name in ("Cohesive.Transitions.Assurance", "Cohesive.Simulation"):
+                package = work / "packages" / f"{name}.1.2.3.nupkg"
+                package.write_text(name)
+                inventory.append(dict(file=package.name, sha256=sha(package)))
+            release = dict(packageVersion="1.2.3", packages=inventory)
+            guide = render_guide(work, release)
+            self.assertEqual(snippet(guide, "xml").count("[1.2.3]"), 2)
+            self.assertEqual(snippet(guide, "csharp"), snippet(GUIDE.read_text(), "csharp"))
+            self.assertIn("cohesive capabilities", guide)
+            (work / GUIDE.name).write_text(guide)
+            self.assertEqual(guide, render_guide(work, release))
+            package.write_text("different")
+            with self.assertRaisesRegex(ValueError, "Wrong verification package"):
+                render_guide(work, release)
+
+    def test_cli_mount_is_shared_and_pinned(self):
+        """Keep the executable read-only in both arms and refuse drift or a conventional mount."""
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            launcher = folder / "cohesive"
+            launcher.write_text("validated")
+            digest = tool_digest(folder)
+            shared = cli_mounts("cohesive", folder, digest)
+            self.assertEqual(shared, cli_mounts("cohesive-mcp", folder, digest))
+            self.assertTrue(all(arg.endswith(":ro") for arg in shared[1::2]))
+            with self.assertRaises(ValueError):
+                cli_mounts("conventional", folder, digest)
+            launcher.write_text("replaced")
+            with self.assertRaises(ValueError):
+                cli_mounts("cohesive", folder, digest)
+            launcher.unlink()
+            launcher.symlink_to(GUIDE)
+            with self.assertRaises(ValueError):
+                cli_mounts("cohesive", folder, tool_digest(folder))
 
     def test_exact_example(self):
         """Ambiguous or unfinished snippets must fail before dispatch."""

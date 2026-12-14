@@ -69,6 +69,41 @@ class ProcessorTests(unittest.TestCase):
 class DeliveryRepeatTests(unittest.TestCase):
     """Reject task leaks and dependency substitutions in the repeat's starter files."""
 
+    def test_missing_refund_requires_a_confirmed_capture(self):
+        """A setup failure, an earlier stall or even one processor refund call spoils the control."""
+        from discovery_pair import check_control
+        result = dict(kind="behavioral", assertion="commit-refunds")
+        counts = {"POST captures": 1, "GET refunds": 0, "POST refunds": 0}
+        attempts = dict(committed=1, total=counts)
+        self.assertEqual("commit-refunds", check_control(result, attempts))
+        for grade, calls in [(dict(kind="setup"), attempts), (dict(result, assertion="commit-captures"), attempts),
+                             (result, dict(attempts, committed=0)),
+                             (result, dict(attempts, total={**counts, "POST refunds": 1}))]:
+            with self.subTest(grade=grade, calls=calls), self.assertRaises(ValueError):
+                check_control(grade, calls)
+
+    def test_growth_keeps_concurrent_actions_together(self):
+        """Repeated lookups share a bucket. Shell plus MCP results stay unattributed."""
+        from discovery_pair import input_growth
+        lookup = dict(type="mcpToolCall", tool="lookup")
+        shell = dict(type="commandExecution")
+        rows = [dict(actions=[lookup, lookup], inputGrowth=2),
+                dict(actions=[shell, lookup], inputGrowth=5),
+                dict(actions=[lookup], inputGrowth=-3),
+                dict(actions=[], inputGrowth=1)]
+        self.assertEqual(dict(lookup=2, mixed=5, noAction=1), input_growth(rows))
+
+    def test_cli_arms_share_the_same_parent_and_task(self):
+        """Only the MCP refresh instructions and condition name may differ in the packet."""
+        from discovery_pair import PARENT, dispatch_for
+        parent = read_json(REPEAT / PARENT / "dispatch.json")
+        code = dispatch_for("cohesive", parent["source"], "shared")
+        mcp = dispatch_for(PARENT, parent["source"], "shared")
+        self.assertEqual(parent["packet"], mcp["packet"])
+        self.assertEqual(mcp["packet"], code["packet"] + "\nSemantic MCP tools inspect" +
+                         parent["packet"].split("\nSemantic MCP tools inspect")[1])
+        self.assertEqual(mcp, dict(code, packet=mcp["packet"], arm=PARENT))
+
     def test_discovery_repeat_changes_only_the_server(self):
         """Changing the task, permissions or tool inventory would spoil the comparison."""
         pins = read_json(REPEAT / "cohesive-mcp/pins.json")
