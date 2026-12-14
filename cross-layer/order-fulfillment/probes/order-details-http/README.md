@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+**Server GC contributed to slow HTTP dispatch at 32 clients.** Suppressing collections only during instrumented batches cut paired p99 by 16.1%. The intervention moves GC costs outside the timer. Keep Kestrel's default I/O queues, which had better throughput in the uninstrumented comparison. See the [dispatch study](dispatch/README.md), [native results](dispatch/README.md#kestrel-scheduling-without-timing-hooks) and [reproduction steps](dispatch/README.md#replay-and-collection).
+
+## Direct Linux connections
+
 **At 32 clients, running the HTTP workload and PostgreSQL together on Linux reached 66,302 leased requests/s.** The Mac host reached 28,690. Direct Linux access cut typical batch p99 from 2.272 to 1.281 ms. Bursts persisted on both paths. See the [controlled routing comparison](linux/README.md), [raw trials](linux/README.md#evidence) and [reproduction steps](linux/README.md#reproduce).
 
 ## Shared stalls and admission control

@@ -6,6 +6,8 @@ The [independent probes](#independent-stall-probes) found simultaneous database 
 
 [Native results](#native-comparison) · [Trial variability](#burst-sensitivity) · [Evidence](#evidence) · [Reproduce](#reproduce)
 
+The [HTTP dispatch follow-up](../dispatch/README.md) traces the pre-middleware delay and tests Kestrel scheduling and server GC separately.
+
 ## Native comparison
 
 The uninstrumented runs used [a4818ccf](https://github.com/cohesivesystems/cohesive/commit/a4818ccf6653b967c600a9fcd5bf0a18ae036994) from [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686). The conventional reader pools connections. The SDK reader uses the existing unrestricted parallel lease. Both use the same Npgsql version and execute the prepared lookup once per request.

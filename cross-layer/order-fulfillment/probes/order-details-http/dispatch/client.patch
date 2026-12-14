@@ -1,0 +1,95 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -8,3 +8,4 @@
+ var clients = config.Urls.ToDictionary(entry => entry.Key, entry => new HttpClient(
+-    new SocketsHttpHandler { UseProxy = false, MaxConnectionsPerServer = config.Pool })
++    new SocketsHttpHandler { UseProxy = false, MaxConnectionsPerServer = config.Pool,
++        PlaintextStreamFilter = (ctx, _) => ValueTask.FromResult<Stream>(new Tap(ctx.PlaintextStream)) })
+     { BaseAddress = new Uri(entry.Value), Timeout = TimeSpan.FromSeconds(20) });
+@@ -48,5 +49,5 @@
+     var start = await Counters(client);
+-    var (elapsed, ticks) = await Read(client, concurrency, config.Count);
++    var (elapsed, ticks, stages) = await Read(client, concurrency, config.Count);
+     var end = await Counters(client);
+-    observations.Add(new { label, concurrency, start, end, elapsed, ticks });
++    observations.Add(new { label, concurrency, start, end, elapsed, ticks, stages });
+ }
+@@ -67,3 +68,3 @@
+
+-async Task<(long, long[])> Read(HttpClient client, int concurrency, int count)
++async Task<(long, long[], long[][])> Read(HttpClient client, int concurrency, int count)
+ {
+@@ -71,8 +72,10 @@
+     var times = new long[count];
++    var stages = new long[count][];
+     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++    long start = 0;
+     var workers = Enumerable.Range(0, concurrency).Select(Loop).ToArray();
+-    long start = Stopwatch.GetTimestamp();
++    start = Stopwatch.GetTimestamp();
+     gate.SetResult();
+     await Task.WhenAll(workers);
+-    return (Stopwatch.GetTimestamp() - start, times);
++    return (Stopwatch.GetTimestamp() - start, times, stages);
+
+@@ -83,2 +86,5 @@
+         {
++            var stamp = new Stamp();
++            Stamp.Current.Value = stamp;
++            var gc = GC.GetTotalPauseDuration().Ticks;
+             var begin = Stopwatch.GetTimestamp();
+@@ -87,2 +93,10 @@
+             times[i] = Stopwatch.GetTimestamp() - begin;
++            var pauses = GC.GetTotalPauseDuration().Ticks - gc;
++            Stamp.Current.Value = null;
++            var s = response.Headers.GetValues("X-Ingress").Single().Split(':').Select(long.Parse).ToArray();
++            if (s.Length != 7 || stamp.Writes != 1 || response.Version.Major != 1)
++                throw new InvalidDataException("Expected one HTTP/1.1 request write.");
++            stages[i] = [begin - start, stamp.Begin - begin, s[0] - stamp.Begin, s[1] - s[0],
++                s[2] - s[1], s[5] - s[2], s[3], s[4], s[6], pauses,
++                stamp.Returned == 0 ? -1 : stamp.Returned - stamp.Begin];
+             if ((int)response.StatusCode != 200 || !bytes.AsSpan().SequenceEqual(config.Body))
+@@ -112 +126,43 @@
+     int Warm, int Count, byte[] Body, Batch[] Schedule, string[] Sessions);
++
++// The async context follows the request when HttpClient leases a different
++// connection. Reject a missing write or a retry instead of guessing its time.
++sealed class Stamp
++{
++    public static readonly AsyncLocal<Stamp?> Current = new();
++    public long Begin, Returned;
++    public int Writes;
++}
++
++sealed class Tap(Stream inner) : Stream
++{
++    public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token = default)
++    {
++        var stamp = Stamp.Current.Value;
++        if (stamp == null) return inner.WriteAsync(data, token);
++        stamp.Writes++;
++        stamp.Begin = Stopwatch.GetTimestamp();
++        var pending = inner.WriteAsync(data, token);
++        if (pending.IsCompletedSuccessfully) stamp.Returned = Stopwatch.GetTimestamp();
++        return pending;
++    }
++
++    public override ValueTask<int> ReadAsync(Memory<byte> data, CancellationToken token = default) =>
++        inner.ReadAsync(data, token);
++    public override int Read(byte[] b, int i, int n) => inner.Read(b, i, n);
++    public override void Write(byte[] b, int i, int n) => inner.Write(b, i, n);
++    public override void Flush() => inner.Flush();
++    public override Task FlushAsync(CancellationToken token) => inner.FlushAsync(token);
++    protected override void Dispose(bool disposing)
++    {
++        if (disposing) inner.Dispose();
++        base.Dispose(disposing);
++    }
++    public override bool CanRead => true;
++    public override bool CanWrite => true;
++    public override bool CanSeek => false;
++    public override long Length => throw new NotSupportedException();
++    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
++    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
++    public override void SetLength(long length) => throw new NotSupportedException();
++}

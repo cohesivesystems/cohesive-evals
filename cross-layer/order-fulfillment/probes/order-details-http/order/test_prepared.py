@@ -247,6 +247,82 @@ class ArchivedComparison(unittest.TestCase):
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
 
+    def test_dispatch_timeline(self):
+        """Require another request to observe a server pause during a slow entry."""
+        probe = runpy.run_path(str(HERE.parent / "profile_dispatch.py"))
+        batch = {
+            "concurrency": 2,
+            "elapsed": 20000,
+            "ticks": [2800, 2500],
+            "stages": [
+                [0, 50, 2400, 10, 40, 100, 3, 1, 0, 0, 20],
+                [0, 10, 20, 5, 20, 2200, 0, 0, 15000, 0, 10],
+            ],
+        }
+        points = list(probe["samples"](batch))
+        self.assertEqual(
+            [(points[0], True, False)],
+            list(probe["coincident"](batch, points, 1_000_000)),
+        )
+        summary = probe["describe"](points[:1], 1_000_000)
+        self.assertEqual(2380, summary["afterWriteUs"])
+        self.assertEqual(200, summary["meanUs"]["delivery"])
+        batch["stages"][1][8] = 0
+        batch["stages"][0][8] = 15000
+        points = list(probe["samples"](batch))
+        self.assertEqual(
+            [(points[0], False, False)],
+            list(probe["coincident"](batch, points, 1_000_000)),
+        )
+        batch["concurrency"] = 1
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            list(probe["samples"](batch))
+        batch["concurrency"] = 2
+        batch["ticks"][0] = 2400
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            list(probe["samples"](batch))
+
+    def test_rejected_dispatch_trials(self):
+        """Keep the nonmonotonic C# counters reproducible on the original samples."""
+        import gzip
+        import json
+
+        root = HERE.parent / "dispatch"
+        probe = runpy.run_path(str(root.parent / "profile_dispatch.py"))
+        for study in (probe["NATIVE"], probe["PAUSE"]):
+            with gzip.open(root / "excluded" / f"{study.name}.json.gz", "rt") as stream:
+                data = json.load(stream)
+            rejected = []
+            for number, batch in enumerate(data["observations"], 1):
+                try:
+                    load.metrics(batch, data["frequency"], study.load)
+                except ValueError as error:
+                    rejected.append((number, str(error)))
+            self.assertEqual(
+                [(35, "Non-increasing allocation counter for conventional")], rejected
+            )
+
+    def test_dispatch_controls(self):
+        """Detect ineffective Kestrel configuration and collections in the no-GC arm."""
+        probe = runpy.run_path(str(HERE.parent / "profile_dispatch.py"))
+        counts = {k: {"conventional": 4, "leased": 4, "threadpool": 0} for k in TRIALS}
+        probe["check_queues"](counts, probe["NATIVE"])
+        counts["second"]["threadpool"] = 4
+        with self.assertRaisesRegex(ValueError, "queue"):
+            probe["check_queues"](counts, probe["NATIVE"])
+        batch = {
+            "label": "nogc",
+            "start": {"collections": [2, 1, 0]},
+            "end": {"collections": [2, 1, 0]},
+            "stages": [[0] * 11],
+        }
+        probe["check_batch"](batch, probe["PAUSE"])
+        batch["end"]["collections"][0] += 1
+        with self.assertRaisesRegex(ValueError, "collected"):
+            probe["check_batch"](batch, probe["PAUSE"])
+        with self.assertRaisesRegex(ValueError, "instrumentation"):
+            probe["check_batch"](batch, probe["NATIVE"])
+
     def test_rejected_route_trial(self):
         """Keep the reason for excluding the original diagnostic trial reproducible."""
         import gzip
