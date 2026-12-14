@@ -587,7 +587,23 @@ The [PostgreSQL diagnostic](layout-diagnostics.json) ran the 2,048-load fixture 
 
 The extra lookup time exceeded the reconciliation savings in both analyzed pairs. Without explicit statistics the results varied sharply. Default reconciliation took 328 and 4,270 ms, and grouped lookups took 44.4 and 2.5 ms. All observations are retained. The sustained run analyzed once after warmup and included repeated changes, so the diagnostic identifies a likely bottleneck without accounting for the exact cycle difference.
 
-**Keep grouping opt-in.** It helps rebuilds and storage footprint. For update-heavy views, the next experiment should inspect the grouped reverse lookup plan across pages of a widely shared key.
+**Keep grouping opt-in.** It helps rebuilds and storage footprint. The [reverse lookup plans](#why-a-shared-key-is-expensive) explain the cost for a widely shared key.
+
+### Why a shared key is expensive
+
+On #764, the grouped query puts the facility key behind `unnest` and a lateral join. PostgreSQL sees a variable in the array containment test. Even after `ANALYZE`, it estimated **10 matches for a key with 2,047 owners**. On the first page it used the GIN index, visited 820 heap blocks and sorted the matches to return 20 roots. Halfway through, at cursor `1041`, it still touched the same 820 heap blocks and rejected 1,040 rows already passed. Near the end it switched to the ordered primary key.
+
+The [SQL probe](reverse_plans.sql) also tried supplying the one key directly to the same containment test. PostgreSQL could then estimate 2,047 matches and walk the existing `(scope, root)` primary key in order. It stopped after 20 matches. For the 1- and 64-owner keys it kept using the GIN index. Both SDK queries and the alternative returned exactly the expected ordered roots for every page of all three keys, including the empty final page.
+
+| 2,047 owners, 104 calls | Shared buffer hits | Execution, ms | Planning, ms |
+|---|---:|---:|---:|
+| Default SDK | 2,102 | 2.26 | 2.90 |
+| Grouped SDK | 67,272 | 47.15 | 4.06 |
+| Grouped, direct single key | 731 | 1.51 | 1.45 |
+
+[Captured plans](reverse-plans.json) include the first, middle, last populated and empty pages. Totals sum the top-level counters across every page. Hits count repeated accesses and all shared reads were zero. This is one warm PostgreSQL replay with value-specific plans, using the statements recorded by `pg_stat_statements` after a verified refresh. The probe restores the normalized colon in the grouped key and executes each page again to verify the roots. It excludes network time, writes and application work. Generic prepared plans may behave differently.
+
+The next SDK experiment is a grouped single-key branch. Keep the existing ordered merge and deduplication for multiple keys, including moves between owners. Measure the full sustained workload again before drawing conclusions about update latency.
 
 ### Reproduction
 
@@ -605,6 +621,7 @@ python3.13 twelve/allocations.py /tmp/combined-trace "$sdk" --combined
 python3.13 twelve/compare.py /tmp/layout-long "$sdk" "$candidate" --baseline "$candidate" --grouped --sustained
 python3.13 twelve/compare.py /tmp/layout-short "$sdk" "$candidate" --baseline "$candidate" --grouped
 python3.13 twelve/compare.py /tmp/layout-diagnostics "$sdk" "$candidate" --baseline "$candidate" --grouped --scale --diagnose
+python3.13 twelve/reverse_plans.py /tmp/reverse-plans /tmp/layout-diagnostics
 ```
 
 ## Reproduce

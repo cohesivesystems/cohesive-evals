@@ -105,6 +105,35 @@ class TwelveInputTests(unittest.TestCase):
         timed = read_json(CASE / "layout-comparison.json")["conditions"]
         self.check_large_diagnostics("layout-diagnostics.json", timed, timed["inputs"])
 
+    def test_reverse_plans(self):
+        """Verify both stores and exact cursor samples without fixing planner choices or timings."""
+        report = read_json(CASE / "reverse-plans.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "layout-diagnostics.json")["conditions"]
+        self.assertEqual(data["revisions"], baseline["revisions"])
+        paths = ("reverse_plans.py", "reverse_plans.sql", "layout-diagnostics.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertEqual([r["arm"] for r in data["runs"]], ["parent", "candidate"])
+        fixtures = {"single": range(1, 2), "group": range(1, 65), "other": range(2, 2049)}
+        for run in data["runs"]:
+            original = next(r for r in baseline["runs"] if r["arm"] == run["arm"])
+            self.assertEqual(run["storage"], original["storage"])
+            variants = ["sdk", "direct"] if run["arm"] == "candidate" else ["sdk"]
+            self.assertCountEqual([(r["variant"], r["key"]) for r in run["probes"]],
+                                  [(v, key) for v in variants for key in fixtures])
+            for probe in run["probes"]:
+                ids = [f"{n:04d}" for n in fixtures[probe["key"]]]
+                calls = (len(ids) + 19) // 20 + 1
+                self.assertEqual((probe["roots"], probe["calls"]), (len(ids), calls))
+                self.assertGreater(probe["hits"] + probe["reads"], 0)
+                indices = sorted({0, calls // 2, calls - 2, calls - 1})
+                for i, page in zip(indices, probe["examples"], strict=True):
+                    offset = min(20 * i, len(ids))
+                    self.assertEqual(page["cursor"], ids[offset - 1] if offset else "")
+                    self.assertEqual(page["roots"], ids[offset:offset + 20])
+                    self.assertEqual(page["plan"]["Plan"]["Actual Rows"], len(page["roots"]))
+
     def check_sdk_pair(self, experiment, candidate, *, repeat=False, grouped=False):
         """Match qualification, traffic and allocation windows to one pinned comparison."""
         baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
