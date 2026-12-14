@@ -2,13 +2,15 @@
 
 import argparse
 import shutil
-from functools import partial
+from dataclasses import dataclass
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts as stalls
 from cohesive_evals.order_details import dispatch
+from cohesive_evals.order_details.build import Builder, matched_hosts
 from cohesive_evals.order_details.experiments import (
+    ADAPTER,
     BUILD,
     LEASED,
     Comparison,
@@ -20,6 +22,7 @@ from cohesive_evals.order_details.load import (
     POOL,
     build,
     bursts,
+    concurrent,
     concurrent_summary,
     concurrent_trial,
     expected_hosts,
@@ -33,114 +36,6 @@ from cohesive_evals.runtime import run
 ROUTES = ("direct", "forwarded", "host")
 DISPATCH = tuple(concurrent_studies(Comparison.DISPATCH).values())
 ROUTING = tuple(concurrent_studies(Comparison.ROUTING).values())
-
-
-def prepare_pair(app, root, prepared, study):
-    """Rebuild disposable services, leaving the serial controls and their SDK untouched."""
-    source = app / "dispatch"
-
-    root.mkdir()
-    for script in ("native.mjs", "layout.mjs", "fixture.mjs"):
-        shutil.copy2(prepared / script, root)
-    hosts = expected_hosts(prepared / "results", "queued")
-    for label in LEASED:
-        service = root / "conditions" / label
-        shutil.copytree(
-            prepared / "conditions" / label,
-            service,
-            ignore=shutil.ignore_patterns("bin", "obj"),
-        )
-        folder = service / PROJECT.parent
-        run("git", "apply", source / "queue.patch", cwd=folder)
-        if study.traced:
-            run("git", "apply", source / "ingress.patch", cwd=folder)
-            shutil.copy2(source / "Ingress.cs.in", folder / "Ingress.cs")
-        if study.no_gc:
-            run("git", "apply", source / "pause.patch", cwd=folder)
-        run("dotnet", "build", PROJECT, *BUILD, cwd=service, timeout=300)
-        files = {p.name: sha(p) for p in sorted((service / BIN).glob("*.dll"))}
-        original = hosts[label]["binaries"]
-        if files != {**original, APP: files[APP]} or original[APP] == files[APP]:
-            raise ValueError("Expected only the service entry point to change")
-        hosts[label]["binaries"] = files
-    shutil.copytree(root / "conditions/leased", root / "conditions" / study.candidate)
-    hosts[study.candidate] = hosts["leased"]
-    return {key: hosts[key] for key in study.labels}
-
-
-def sources(app, study, pins=None):
-    """Hash live inputs except for superseded files pinned by the archive protocol."""
-    files = ["dispatch/queue.patch", "allocation/Client/Program.cs"]
-    if study.traced:
-        files.extend(["dispatch/ingress.patch", "dispatch/Ingress.cs.in"])
-    if study.client_patch:
-        files.append(study.client_patch)
-    if study.no_gc:
-        files.append("dispatch/pause.patch")
-    pins = pins or {}
-    return {path: pins[path] if path in pins else sha(app / path) for path in files}
-
-
-def collect(app, work, root, hosts, study, destinations):
-    """Rotate the placements while holding the executable and workload fixed."""
-    patch = app / study.client_patch if study.client_patch else None
-    client = build(app / "allocation/Client", work, patch=patch)
-    reference = {}
-    for folder in destinations.values():
-        folder.mkdir()
-        if study.comparison is Comparison.DISPATCH:
-            dump(
-                folder / "inputs.json",
-                {
-                    "version": 2,
-                    "sources": sources(app, study),
-                    "client": sha(client),
-                    "services": {k: v["binaries"][APP] for k, v in hosts.items()},
-                },
-            )
-    routes = tuple(destinations)
-    for i, trial in enumerate(TRIALS):
-        for route in routes[i:] + routes[:i]:
-            print(study.name, trial, route, flush=True)
-            with runner(route, hosts) as placement:
-                concurrent_trial(
-                    root,
-                    destinations[route],
-                    trial,
-                    hosts,
-                    client,
-                    study.load,
-                    reference,
-                    placement=placement,
-                )
-    if study.comparison is Comparison.DISPATCH:
-        for folder in destinations.values():
-            dump(folder / "queues.json", dispatch.queues(folder, study))
-
-
-def verified_hosts(app, serial, study, folder):
-    """Recover service identities from the serial baseline and the optional rebuilt entry point."""
-    if study.timing is Timing.IDLE:
-        return stalls.diagnostic_hosts(app, folder.parent.parent)
-    baseline = expected_hosts(serial, "queued")
-    hosts = {k: baseline[k] for k in LEASED}
-    if study.comparison is Comparison.DISPATCH:
-        inputs = read_json(folder / "inputs.json")
-        files = inputs["services"]
-        version = inputs.get("version", 1)
-        archive = read_json(app / "dispatch/source-pins.json").get(str(version), {})
-        if (
-            version not in (1, 2)
-            or inputs["sources"] != sources(app, study, archive.get("sha256"))
-            or tuple(files) != study.labels
-            or files["leased"] != files[study.candidate]
-            or any(files[k] == hosts[k]["binaries"][APP] for k in LEASED)
-        ):
-            raise ValueError("Changed dispatch inputs")
-        for name, host in hosts.items():
-            host["binaries"][APP] = files[name]
-        hosts[study.candidate] = hosts["leased"]
-    return {key: hosts[key] for key in study.labels}
 
 
 def reports(folder, hosts, study, route, identities):
@@ -177,53 +72,286 @@ def reports(folder, hosts, study, route, identities):
     return values
 
 
-def workspace(app, work, study, prepared, build_probes):
-    """Return the build root with its matching host fingerprints for this collection."""
-    folder = work / study.name
-    if study.comparison is Comparison.DISPATCH:
-        return folder, prepare_pair(app, folder, prepared, study)
-    folder.mkdir()
-    if study.timing is Timing.IDLE:
-        root = work / "probe"
-        hosts = build_probes(root)
-        dump(work / "inputs.json", stalls.provenance(app, root, hosts))
-        return root, hosts
-    return prepared, verified_hosts(app, prepared / "results", study, folder)
+@dataclass(frozen=True)
+class Profiles:
+    """Collect or replay studies against one fixture and optional SDK checkout."""
 
+    builder: Builder
+    sdk: Path | None = None
 
-def compare(app, work, studies, prepared=None, build_probes=None):
-    """Collect fresh workspaces or replay the corresponding compact published archive."""
-    serial = prepared / "results" if prepared else app / "burst/serial"
-    for study in studies:
-        folder = work / study.name
-        destinations = (
-            {"direct": folder / "results" if prepared else folder}
-            if study.comparison is Comparison.DISPATCH
-            else {route: folder / route for route in ROUTES}
+    @property
+    def app(self):
+        """Locate the same sources for building, fingerprinting and replay."""
+        return self.builder.app
+
+    @property
+    def client(self):
+        """Return the HTTP load generator shared by all studies."""
+        return self.app / "allocation/Client"
+
+    def build_idle(self, root):
+        """Instrument the pinned parallel reader and clone its bounded control."""
+        if not self.sdk:
+            raise ValueError("The idle probe requires an SDK checkout")
+        root.mkdir()
+        return self.builder.build_profile(
+            root,
+            self.sdk,
+            source_dir=self.app / "tail",
+            study="parallel",
+            baseline=self.app / "io/serial",
+            reader="leased",
+            variants=("limited",),
+            pool_patch=self.app / "burst/pulse.patch",
         )
-        if prepared:
-            root, hosts = workspace(app, work, study, prepared, build_probes)
-            collect(app, folder, root, hosts, study, destinations)
-        identities = set()
-        for route, destination in destinations.items():
-            hosts = verified_hosts(app, serial, study, destination)
-            for key, value in reports(
-                destination, hosts, study, route, identities
-            ).items():
-                path = destination / f"{key}.json"
-                if prepared:
-                    dump(path, value)
-                elif read_json(path) != value:
-                    raise ValueError(f"Stale {study.name} {route} {key}")
+
+    def prepare_pair(self, root, prepared, study):
+        """Rebuild disposable services, leaving the serial controls and their SDK untouched."""
+        source = self.app / "dispatch"
+
+        root.mkdir()
+        for script in ("native.mjs", "layout.mjs", "fixture.mjs"):
+            shutil.copy2(prepared / script, root)
+        hosts = expected_hosts(prepared / "results", "queued")
+        for label in LEASED:
+            service = root / "conditions" / label
+            shutil.copytree(
+                prepared / "conditions" / label,
+                service,
+                ignore=shutil.ignore_patterns("bin", "obj"),
+            )
+            folder = service / PROJECT.parent
+            run("git", "apply", source / "queue.patch", cwd=folder)
+            if study.traced:
+                run("git", "apply", source / "ingress.patch", cwd=folder)
+                shutil.copy2(source / "Ingress.cs.in", folder / "Ingress.cs")
+            if study.no_gc:
+                run("git", "apply", source / "pause.patch", cwd=folder)
+            run("dotnet", "build", PROJECT, *BUILD, cwd=service, timeout=300)
+            files = {p.name: sha(p) for p in sorted((service / BIN).glob("*.dll"))}
+            original = hosts[label]["binaries"]
+            if files != {**original, APP: files[APP]} or original[APP] == files[APP]:
+                raise ValueError("Expected only the service entry point to change")
+            hosts[label]["binaries"] = files
+        hosts = matched_hosts(root, hosts, reader="leased", variants=(study.candidate,))
+        return {key: hosts[key] for key in study.labels}
+
+    def sources(self, study, pins=None):
+        """Hash live inputs except for superseded files pinned by the archive protocol."""
+        files = ["dispatch/queue.patch", "allocation/Client/Program.cs"]
+        if study.traced:
+            files.extend(["dispatch/ingress.patch", "dispatch/Ingress.cs.in"])
+        if study.timing.client_patch:
+            files.append(study.timing.client_patch)
+        if study.no_gc:
+            files.append("dispatch/pause.patch")
+        pins = pins or {}
+        return {
+            path: pins[path] if path in pins else sha(self.app / path) for path in files
+        }
+
+    def collect(self, work, root, hosts, study, destinations):
+        """Rotate the placements while holding the executable and workload fixed."""
+        patch = (
+            self.app / study.timing.client_patch if study.timing.client_patch else None
+        )
+        client = build(self.client, work, patch=patch)
+        reference = {}
+        for folder in destinations.values():
+            folder.mkdir()
+            if study.comparison is Comparison.DISPATCH:
+                dump(
+                    folder / "inputs.json",
+                    {
+                        "version": 2,
+                        "sources": self.sources(study),
+                        "client": sha(client),
+                        "services": {k: v["binaries"][APP] for k, v in hosts.items()},
+                    },
+                )
+        routes = tuple(destinations)
+        for i, trial in enumerate(TRIALS):
+            for route in routes[i:] + routes[:i]:
+                print(study.name, trial, route, flush=True)
+                with runner(route, hosts) as placement:
+                    concurrent_trial(
+                        root,
+                        destinations[route],
+                        trial,
+                        hosts,
+                        client,
+                        study.load,
+                        reference,
+                        placement=placement,
+                    )
+        if study.comparison is Comparison.DISPATCH:
+            for folder in destinations.values():
+                dump(folder / "queues.json", dispatch.queues(folder, study))
+
+    def verified_hosts(self, serial, study, folder):
+        """Recover service identities from the serial baseline and the optional rebuilt entry point."""
+        if study.timing is Timing.IDLE:
+            return self.diagnostic_hosts(folder.parent.parent)
+        baseline = expected_hosts(serial, "queued")
+        hosts = {k: baseline[k] for k in LEASED}
+        if study.comparison is Comparison.DISPATCH:
+            inputs = read_json(folder / "inputs.json")
+            files = inputs["services"]
+            version = inputs.get("version", 1)
+            archive = read_json(self.app / "dispatch/source-pins.json").get(
+                str(version), {}
+            )
+            if (
+                version not in (1, 2)
+                or inputs["sources"] != self.sources(study, archive.get("sha256"))
+                or tuple(files) != study.labels
+                or files["leased"] != files[study.candidate]
+                or any(files[k] == hosts[k]["binaries"][APP] for k in LEASED)
+            ):
+                raise ValueError("Changed dispatch inputs")
+            for name, host in hosts.items():
+                host["binaries"][APP] = files[name]
+            hosts[study.candidate] = hosts["leased"]
+        return {key: hosts[key] for key in study.labels}
+
+    def workspace(self, work, study, prepared):
+        """Return the build root with its matching host fingerprints for this collection."""
+        folder = work / study.name
+        if study.comparison is Comparison.DISPATCH:
+            return folder, self.prepare_pair(folder, prepared, study)
+        folder.mkdir()
+        if study.timing is Timing.IDLE:
+            root = work / "probe"
+            hosts = self.build_idle(root)
+            dump(work / "inputs.json", self.provenance(root, hosts))
+            return root, hosts
+        return prepared, self.verified_hosts(prepared / "results", study, folder)
+
+    def compare(self, work, studies, prepared=None):
+        """Collect fresh workspaces or replay the corresponding compact published archive."""
+        serial = prepared / "results" if prepared else self.app / "burst/serial"
+        for study in studies:
+            folder = work / study.name
+            destinations = (
+                {"direct": folder / "results" if prepared else folder}
+                if study.comparison is Comparison.DISPATCH
+                else {route: folder / route for route in ROUTES}
+            )
+            if prepared:
+                root, hosts = self.workspace(work, study, prepared)
+                self.collect(folder, root, hosts, study, destinations)
+            identities = set()
+            for route, destination in destinations.items():
+                hosts = self.verified_hosts(serial, study, destination)
+                for key, value in reports(
+                    destination, hosts, study, route, identities
+                ).items():
+                    path = destination / f"{key}.json"
+                    if prepared:
+                        dump(path, value)
+                    elif read_json(path) != value:
+                        raise ValueError(f"Stale {study.name} {route} {key}")
+
+    def provenance(self, root, hosts):
+        """Identify the SDK export, timing changes and binaries used by the hosts."""
+        files = [
+            self.app / "tail" / name
+            for name in (
+                "TailTiming.cs.in",
+                "program.patch",
+                "sdk.patch",
+                "control.patch",
+            )
+        ]
+        files.extend(
+            (
+                self.app / "burst/pulse.patch",
+                self.app / stalls.ROUTE_PROFILE.timing.client_patch,
+                self.app / "allocation/Client/Program.cs",
+            )
+        )
+        return {
+            "sdk": read_json(root / "sdk.json"),
+            "probes": {str(p.relative_to(self.app)): sha(p) for p in files},
+            "binaries": {label: host["binaries"] for label, host in hosts.items()},
+        }
+
+    def bench(self, work, prepared):
+        """Compare two admission limits with unrestricted leases at the published revision."""
+        hosts = stalls.session_hosts(prepared / "results")
+        # The fixture selects the policy from the launcher-provided host label.
+        conditions = prepared / "conditions"
+        if not (conditions / "queued24").exists():
+            shutil.copytree(conditions / "queued", conditions / "queued24")
+        for name, load in stalls.SCHEDULES.items():
+            destination = work / name
+            destination.mkdir()
+            concurrent(prepared, destination, hosts, self.client, load)
+            folder = destination / "concurrent"
+            for report, value in stalls.reports(folder, hosts, load).items():
+                dump(folder / f"{report}.json", value)
+
+    def profile(self, work):
+        """Build the previous SDK with timing headers, independent probes and an admission control."""
+        root = work / "probe"
+        hosts = self.build_idle(root)
+        destination = work / "profile"
+        destination.mkdir()
+        concurrent(
+            root,
+            destination,
+            hosts,
+            self.client,
+            stalls.PROFILE,
+            patch=self.app / stalls.ROUTE_PROFILE.timing.client_patch,
+        )
+        folder = destination / "concurrent"
+        dump(folder / "inputs.json", self.provenance(root, hosts))
+        for key, value in stalls.signal_reports(folder, hosts).items():
+            dump(folder / f"{key}.json", value)
+
+    def diagnostic_hosts(self, folder):
+        """Check the instrumented builds against the pinned SDK and probe sources."""
+        inputs = read_json(folder / "inputs.json")
+        baseline = expected_hosts(self.app / "io/serial", "parallel")
+        bins = inputs["binaries"]
+        if (
+            tuple(bins) != stalls.LABELS
+            or bins["limited"] != bins["leased"]
+            or bins["leased"][ADAPTER] == baseline["leased"]["binaries"][ADAPTER]
+        ):
+            raise ValueError("Mismatched admission controls")
+        hosts = {}
+        for label, files in bins.items():
+            original = baseline["leased" if label == "limited" else label]
+            if files["Npgsql.dll"] != original["binaries"]["Npgsql.dll"]:
+                raise ValueError("Changed driver")
+            hosts[label] = {**original, "binaries": files}
+        if inputs != self.provenance(self.app / "io/serial", hosts):
+            raise ValueError("Changed timing inputs")
+        return hosts
+
+    def verify(self, root):
+        """Validate the pinned diagnostic controls and replay every session comparison."""
+        folder = root / "profile"
+        hosts = self.diagnostic_hosts(folder)
+        for key, value in stalls.signal_reports(folder, hosts).items():
+            if read_json(folder / f"{key}.json") != value:
+                raise ValueError("Stale diagnostic timings")
+        hosts = stalls.session_hosts(root / "serial")
+        for name, load in stalls.SCHEDULES.items():
+            for report, value in stalls.reports(root / name, hosts, load).items():
+                if value != read_json(root / name / f"{report}.json"):
+                    raise ValueError(f"Stale {name} {report}")
 
 
-def main(app, checkout, studies=(), *, build_probes=None):
+def main(builder, checkout, studies=()):
     """Keep existing entry points and reject incomplete collection requests before setup."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--prepared", type=Path, help="Completed --queued workspace")
     parser.set_defaults(sdk=None, studies=studies)
-    if build_probes:
+    if not studies:
         parser.add_argument(
             "--sdk", type=Path, help="SDK repository for diagnostic exports"
         )
@@ -247,14 +375,13 @@ def main(app, checkout, studies=(), *, build_probes=None):
         elif sdk and prepared:
             parser.error("Use --routes to combine --sdk and --prepared")
         folder.mkdir()
-    if sdk:
-        build_probes = partial(build_probes, sdk=sdk)
+    profiles = Profiles(builder, sdk)
     if args.studies:
-        compare(app, folder, args.studies, prepared, build_probes)
+        profiles.compare(folder, args.studies, prepared)
     elif sdk:
-        stalls.profile(app, folder, build_probes)
+        profiles.profile(folder)
     elif prepared:
-        stalls.bench(app, folder, prepared)
+        profiles.bench(folder, prepared)
     else:
-        stalls.verify(app, folder)
+        profiles.verify(folder)
     print("Verified", folder)

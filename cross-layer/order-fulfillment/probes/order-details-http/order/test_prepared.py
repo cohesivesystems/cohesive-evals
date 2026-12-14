@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts, dispatch, load, profiles
+from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
 from cohesive_evals.order_details.fixture import BIN, Database, expanded_counts
 from cohesive_evals.order_details.placement import IMAGE, Linux, check_route, runner
@@ -21,10 +22,12 @@ from cohesive_evals.order_details.prepared import (
     report,
 )
 from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
+from cohesive_evals.order_details.timing import decode
 from cohesive_evals.paired import TRIALS
 
 DISPATCH = {s.name: s for s in profiles.DISPATCH}
 HERE = Path(__file__).resolve().parent
+PROFILES = profiles.Profiles(Builder(HERE.parent, HERE.parents[2] / "conditions"))
 PARTITION = HERE.parent / "partition"
 FIXED = HERE.parent / "fixed-cost/native"
 BINDING = HERE.parent / "parameters"
@@ -258,7 +261,7 @@ class ArchivedComparison(unittest.TestCase):
         """Run real services and verify observed DLLs, timing payloads and unchanged controls."""
         prepared = Path(os.environ["ORDER_DETAILS_PREPARED"]).resolve()
         study = DISPATCH["profile"]
-        study = replace(study, load=replace(study.load, count=512, rounds=3))
+        study = replace(study, workload=replace(study.workload, count=512, rounds=3))
         controls = {
             label: prepared / "conditions" / label / BIN / profiles.APP
             for label in ("conventional", "leased")
@@ -266,7 +269,7 @@ class ArchivedComparison(unittest.TestCase):
         before = {label: sha(path) for label, path in controls.items()}
         with TemporaryDirectory() as scratch:
             work = Path(scratch)
-            profiles.compare(HERE.parent, work, [study], prepared)
+            PROFILES.compare(work, [study], prepared)
             folder = work / study.name
             built = {
                 label: sha(folder / "conditions" / label / BIN / profiles.APP)
@@ -286,7 +289,9 @@ class ArchivedComparison(unittest.TestCase):
                 )
                 for batch in trial["observations"]:
                     self.assertEqual(study.load.count, len(batch["stages"]))
-                    self.assertGreater(dispatch.decode(batch["stages"][0]).service, 0)
+                    self.assertGreater(
+                        decode(dispatch.Stage, batch["stages"][0]).service, 0
+                    )
                     self.assertIsInstance(batch["stages"][0], dict)
 
     def test_concurrent_recipe(self):
@@ -296,7 +301,12 @@ class ArchivedComparison(unittest.TestCase):
             study, labels=("threadpool", "leased", "conventional"), intervention=None
         )
         self.assertEqual(study.candidate, reordered.candidate)
-        self.assertEqual(study.load, reordered.load)
+        self.assertCountEqual(study.load.sessions, reordered.load.sessions)
+        changed = replace(study, labels=(*study.labels, "other"))
+        self.assertEqual(("leased", "threadpool", "other"), changed.load.sessions)
+        clean = replace(study, timing=profiles.Timing.NONE)
+        self.assertNotIn("dispatch/client.patch", PROFILES.sources(clean))
+        self.assertIn("dispatch/client.patch", PROFILES.sources(study))
         self.assertEqual(study.comparison, reordered.comparison)
         app = HERE.parent
         inputs = read_json(app / "dispatch/profile/inputs.json")
@@ -304,15 +314,13 @@ class ArchivedComparison(unittest.TestCase):
         with TemporaryDirectory() as scratch:
             folder = Path(scratch)
             dump(folder / "inputs.json", inputs)
-            hosts = profiles.verified_hosts(
-                app, app / "burst/serial", reordered, folder
-            )
+            hosts = PROFILES.verified_hosts(app / "burst/serial", reordered, folder)
             self.assertEqual(reordered.labels, tuple(hosts))
             self.assertEqual(hosts["leased"], hosts["threadpool"])
         with self.assertRaisesRegex(ValueError, "candidate"):
             replace(study, candidate="unknown")
         with self.assertRaisesRegex(ValueError, "sessions"):
-            replace(study, load=replace(study.load, sessions=("missing",)))
+            replace(study, workload=replace(study.workload, sessions=("missing",)))
 
     def test_dispatch_source_pins(self):
         """Reject a modern client substituted into a frozen capture and vice versa."""
@@ -322,6 +330,7 @@ class ArchivedComparison(unittest.TestCase):
         with TemporaryDirectory() as scratch:
             folder = Path(scratch)
             app = folder / "relocated"
+            relocated = profiles.Profiles(Builder(app, folder / "conditions"))
             for name in (*inputs["sources"], "dispatch/source-pins.json"):
                 path = app / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -330,7 +339,7 @@ class ArchivedComparison(unittest.TestCase):
             def verify():
                 """Replay the temporary manifest using the published serial control."""
                 dump(folder / "inputs.json", inputs)
-                profiles.verified_hosts(app, source / "burst/serial", study, folder)
+                relocated.verified_hosts(source / "burst/serial", study, folder)
 
             verify()
             queue = app / "dispatch/queue.patch"
@@ -341,7 +350,7 @@ class ArchivedComparison(unittest.TestCase):
             inputs["version"] = 2
             with self.assertRaisesRegex(ValueError, "dispatch inputs"):
                 verify()
-            inputs["sources"] = profiles.sources(app, study)
+            inputs["sources"] = relocated.sources(study)
             verify()
             del inputs["version"]
             with self.assertRaisesRegex(ValueError, "dispatch inputs"):
@@ -363,17 +372,25 @@ class ArchivedComparison(unittest.TestCase):
             "dispatch": 20,
             "clientGc": 3,
         }
-        self.assertEqual(dispatch.decode(old), dispatch.decode(row))
-        self.assertEqual(80, dispatch.decode(row).entry)
+        self.assertEqual(decode(dispatch.Stage, old), decode(dispatch.Stage, row))
+        self.assertEqual(80, decode(dispatch.Stage, row).entry)
         batch = {"label": "leased", "stages": [row]}
         dispatch.check_batch(batch, DISPATCH["profile"], version=2)
         with self.assertRaisesRegex(ValueError, "manifest version"):
             dispatch.check_batch(batch, DISPATCH["profile"], version=1)
+        self.assertEqual(45, decode(dispatch.Stage, row).write_to_pipe)
+        for bad in (
+            {**row, "server_gc": 1},
+            {**row, "write": True},
+            {**row, "client": 1.5},
+        ):
+            with self.assertRaisesRegex(ValueError, "fields"):
+                decode(dispatch.Stage, bad)
         row["unknown"] = row.pop("write")
         with self.assertRaisesRegex(ValueError, "fields"):
-            dispatch.decode(row)
+            decode(dispatch.Stage, row)
         with self.assertRaisesRegex(ValueError, "fields"):
-            dispatch.decode(old[:-1])
+            decode(dispatch.Stage, old[:-1])
 
     def test_route_endpoints(self):
         """Route a named database endpoint without splitting quoted option values."""
@@ -406,9 +423,7 @@ class ArchivedComparison(unittest.TestCase):
 
         folder = HERE.parent / "dispatch/native"
         study = DISPATCH["native"]
-        hosts = profiles.verified_hosts(
-            HERE.parent, HERE.parent / "burst/serial", study, folder
-        )
+        hosts = PROFILES.verified_hosts(HERE.parent / "burst/serial", study, folder)
         with patch.object(gzip, "open", wraps=gzip.open) as reads:
             reports = profiles.reports(folder, hosts, study, "direct", set())
         self.assertEqual(len(TRIALS), reads.call_count)
@@ -493,7 +508,7 @@ class ArchivedComparison(unittest.TestCase):
         import json
 
         root = HERE.parent / "linux"
-        hosts = bursts.diagnostic_hosts(HERE.parent, root)
+        hosts = PROFILES.diagnostic_hosts(root)
         with gzip.open(root / "rejected/third.json.gz", "rt") as stream:
             data = json.load(stream)
         load.validate(data, hosts, bursts.PROFILE)
@@ -580,6 +595,7 @@ class ArchivedComparison(unittest.TestCase):
         self.assertEqual(summary, bursts.describe([updated], frequency))
         for bad in (
             sample.stage[:-1],
+            {**named, "switched": False},
             {**named, "other": 1},
             {**named, "start": -1},
             {**named, "reader": 11000},
@@ -615,7 +631,7 @@ class ArchivedComparison(unittest.TestCase):
         hosts = bursts.session_hosts(root / "serial")
         self.assertEqual(hosts["leased"]["binaries"], hosts["queued"]["binaries"])
         self.assertEqual(hosts["leased"]["before"], hosts["queued24"]["before"])
-        bursts.verify(HERE.parent, root)
+        PROFILES.verify(root)
 
     def test_socket_correlation(self):
         """Reject duplicate ordinals, time outside a request and lost server phases."""

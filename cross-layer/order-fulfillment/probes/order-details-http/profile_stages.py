@@ -9,8 +9,14 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import REGISTRY, ROUNDS, TYPED_BINDING
-from cohesive_evals.order_details.fixture import indexed_layout
+from cohesive_evals.order_details.build import Builder
+from cohesive_evals.order_details.experiments import (
+    BUILD,
+    REGISTRY,
+    ROUNDS,
+    TYPED_BINDING,
+)
+from cohesive_evals.order_details.fixture import PROJECT, indexed_layout
 from cohesive_evals.order_details.prepared import check_readers, checked_hosts
 from cohesive_evals.order_details.sampling import (
     BATCH,
@@ -62,19 +68,19 @@ def rotation(labels):
 
 def build(work, sdk, study):
     """Export clean SDK code and instrument only disposable diagnostic hosts."""
-    import prepare
+    builder = Builder(HERE, HERE.parents[1] / "conditions")
 
     if work.is_relative_to(HERE.parents[3]):
         raise ValueError("Select a working directory outside the evaluation checkout")
     work.mkdir()
     spec = REGISTRY[study]
-    source = prepare.build_inputs(work, sdk, study)
-    prepare.stage_files(work, spec.build)
+    source = builder.build_inputs(work, sdk, study)
+    builder.stage_files(work, spec.build)
     instrument(source, revision=spec.study.revision)
     for label in ("conventional", spec.study.labels[-1]):
-        prepare.build_service(work, study, label, source)
+        builder.build_service(work, study, label, source)
         service = work / "conditions" / label
-        project = service / prepare.PROJECT
+        project = service / PROJECT
         if label == "conventional":
             run("git", "apply", PROBES / "control.patch", cwd=project.parent)
             shutil.copyfile(
@@ -86,7 +92,7 @@ def build(work, sdk, study):
             "build",
             project,
             "--no-restore",
-            *prepare.BUILD,
+            *BUILD,
             cwd=service,
             timeout=300,
         )
@@ -94,7 +100,7 @@ def build(work, sdk, study):
     if readers(spec.study) == spec.study.labels:
         _, control, candidate = spec.study.labels
         shutil.copytree(work / "conditions" / candidate, work / "conditions" / control)
-        prepare.adapters(work, sdk, spec, instrument=instrument)
+        builder.adapters(work, sdk, spec, instrument=instrument)
 
 
 def snapshot(client):

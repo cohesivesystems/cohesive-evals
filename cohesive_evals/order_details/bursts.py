@@ -1,49 +1,27 @@
 """Correlate slow Order Details reads with independent database and runtime pauses."""
 
-import shutil
 from collections import defaultdict
+from dataclasses import dataclass
 from statistics import mean
 from typing import NamedTuple
 
-from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details.experiments import (
-    ADAPTER,
     Comparison,
     concurrent_studies,
 )
 from cohesive_evals.order_details.load import (
     Load,
     bursts,
-    concurrent,
     concurrent_summary,
     expected_hosts,
     read_trials,
     sensitivity,
 )
+from cohesive_evals.order_details.timing import Sample, decode
 
 ROUTE_PROFILE = concurrent_studies(Comparison.ROUTING)["profile"]
 LABELS = ROUTE_PROFILE.labels
 PROFILE = ROUTE_PROFILE.load
-
-
-def provenance(app, root, hosts):
-    """Identify the SDK export, timing changes and binaries used by the hosts."""
-    files = [
-        app / "tail" / name
-        for name in ("TailTiming.cs.in", "program.patch", "sdk.patch", "control.patch")
-    ]
-    files.extend(
-        (
-            app / "burst/pulse.patch",
-            app / ROUTE_PROFILE.client_patch,
-            app / "allocation/Client/Program.cs",
-        )
-    )
-    return {
-        "sdk": read_json(root / "sdk.json"),
-        "probes": {str(p.relative_to(app)): sha(p) for p in files},
-        "binaries": {label: host["binaries"] for label, host in hosts.items()},
-    }
 
 
 def intervals(batch, frequency):
@@ -92,6 +70,8 @@ def overlap(start, end, spans):
 class Stage(NamedTuple):
     """Decode the original client array once in TailTiming header order."""
 
+    wire_names = ()
+
     entry: int
     setup: int
     dispatch: int
@@ -117,42 +97,20 @@ class Stage(NamedTuple):
         """Return the resumption timestamp relative to batch start."""
         return self.reader_start + self.reader
 
-
-def decode(row):
-    """Reject incomplete or negative timings except the signed worker handoff."""
-    try:
-        stage = Stage(**row) if isinstance(row, dict) else Stage(*row)
-    except TypeError as error:
-        raise ValueError("Invalid burst fields") from error
-    # An outstanding work item reports the negative elapsed time since enqueue.
-    if (
-        any(type(v) is not int for v in stage)
-        or min(stage._replace(worker_delay=0)) < 0
-    ):
-        raise ValueError("Invalid HTTP timeline")
-    return stage
+    @property
+    def response_start(self):
+        """Return the end of server processing relative to batch start."""
+        return self.reader_end + self.rows + self.finish
 
 
-class Observation(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class Observation(Sample[Stage]):
     """Relate a timed request to the independent PostgreSQL probe intervals."""
 
-    total: int
-    stage: Stage
     active: bool
     both_idle: bool
     shifted: bool
     shared: int
-
-    @property
-    def delivery(self):
-        """Return the request duration left after server processing."""
-        return (
-            self.stage.start
-            + self.total
-            - self.stage.reader_end
-            - self.stage.rows
-            - self.stage.finish
-        )
 
 
 def observations(batch, frequency):
@@ -165,7 +123,10 @@ def observations(batch, frequency):
         for offset in (shift, shift - batch["elapsed"])
     ]
     for total, row in zip(batch["ticks"], batch["stages"], strict=True):
-        stage = decode(row)
+        stage = decode(Stage, row)
+        # An outstanding work item reports the negative elapsed time since enqueue.
+        if min(stage._replace(worker_delay=0)) < 0:
+            raise ValueError("Invalid HTTP timeline")
         if stage.start + total > batch["elapsed"]:
             raise ValueError("Request outside batch")
         begin, finish = stage.reader_start, stage.reader_end
@@ -319,42 +280,6 @@ def reports(folder, hosts, load):
     }
 
 
-def bench(app, work, prepared):
-    """Compare two admission limits with unrestricted leases at the published revision."""
-    hosts = session_hosts(prepared / "results")
-    # The fixture selects the policy from the launcher-provided host label.
-    conditions = prepared / "conditions"
-    if not (conditions / "queued24").exists():
-        shutil.copytree(conditions / "queued", conditions / "queued24")
-    for name, load in SCHEDULES.items():
-        destination = work / name
-        destination.mkdir()
-        concurrent(prepared, destination, hosts, app / "allocation/Client", load)
-        folder = destination / "concurrent"
-        for report, value in reports(folder, hosts, load).items():
-            dump(folder / f"{report}.json", value)
-
-
-def profile(app, work, build_probes):
-    """Build the previous SDK with timing headers, independent probes and an admission control."""
-    root = work / "probe"
-    hosts = build_probes(root)
-    destination = work / "profile"
-    destination.mkdir()
-    concurrent(
-        root,
-        destination,
-        hosts,
-        app / "allocation/Client",
-        PROFILE,
-        patch=app / ROUTE_PROFILE.client_patch,
-    )
-    folder = destination / "concurrent"
-    dump(folder / "inputs.json", provenance(app, root, hosts))
-    for key, value in signal_reports(folder, hosts).items():
-        dump(folder / f"{key}.json", value)
-
-
 def signal_reports(folder, hosts):
     """Reuse the same validated samples for percentile cutoffs and stall analysis."""
     trials = read_trials(folder)
@@ -362,39 +287,3 @@ def signal_reports(folder, hosts):
         "summary": concurrent_summary(trials, hosts, PROFILE),
         "stages": stages(trials, sensitivity(trials, LABELS)["allP99Us"]),
     }
-
-
-def diagnostic_hosts(app, folder):
-    """Check the instrumented builds against the pinned SDK and probe sources."""
-    inputs = read_json(folder / "inputs.json")
-    baseline = expected_hosts(app / "io/serial", "parallel")
-    bins = inputs["binaries"]
-    if (
-        tuple(bins) != LABELS
-        or bins["limited"] != bins["leased"]
-        or bins["leased"][ADAPTER] == baseline["leased"]["binaries"][ADAPTER]
-    ):
-        raise ValueError("Mismatched admission controls")
-    hosts = {}
-    for label, files in bins.items():
-        original = baseline["leased" if label == "limited" else label]
-        if files["Npgsql.dll"] != original["binaries"]["Npgsql.dll"]:
-            raise ValueError("Changed driver")
-        hosts[label] = {**original, "binaries": files}
-    if inputs != provenance(app, app / "io/serial", hosts):
-        raise ValueError("Changed timing inputs")
-    return hosts
-
-
-def verify(app, root):
-    """Validate the pinned diagnostic controls and replay every session comparison."""
-    folder = root / "profile"
-    hosts = diagnostic_hosts(app, folder)
-    for key, value in signal_reports(folder, hosts).items():
-        if read_json(folder / f"{key}.json") != value:
-            raise ValueError("Stale diagnostic timings")
-    hosts = session_hosts(root / "serial")
-    for name, load in SCHEDULES.items():
-        for report, value in reports(root / name, hosts, load).items():
-            if value != read_json(root / name / f"{report}.json"):
-                raise ValueError(f"Stale {name} {report}")

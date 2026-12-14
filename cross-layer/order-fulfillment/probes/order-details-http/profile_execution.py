@@ -10,9 +10,11 @@ from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import COLUMN_LOOKUP, ROUNDS
+from cohesive_evals.order_details.experiments import BUILD, COLUMN_LOOKUP, ROUNDS
 from cohesive_evals.order_details.fixture import (
+    APP,
     AUTO_PREPARE_MIN_USAGES,
+    BIN,
     COUNTS,
     database,
     fixture,
@@ -144,8 +146,6 @@ def report(root):
 
 def collect(work, prepared):
     """Use a fresh --execution workspace for the verified provider and fixture seeder."""
-    from prepare import BIN, BUILD
-
     if work.is_relative_to(HERE.parents[4]):
         raise ValueError("Choose a fresh output directory outside the checkout")
     service = prepared / "conditions/typed_binding"
@@ -193,7 +193,7 @@ def collect(work, prepared):
                 )
                 run(
                     "dotnet",
-                    service / BIN / "Fulfillment.Application.dll",
+                    service / BIN / APP,
                     "--seed",
                     seed,
                     cwd=service,

@@ -1,6 +1,5 @@
 """Exercise the Order Details recipes and statistics without a live database."""
 
-import runpy
 import shutil
 import tempfile
 import unittest
@@ -9,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from cohesive_evals.evidence import dump
+from cohesive_evals.order_details.build import Builder, matched_hosts
 from cohesive_evals.order_details.experiments import (
     COLLATIONS,
     REGISTRY,
@@ -134,9 +134,30 @@ class OrderDetailsTests(unittest.TestCase):
             for position in range(5):
                 self.assertCountEqual(labels[position::5], list(study.labels) * 2)
 
+    def test_profile_variants(self):
+        """Clone each variant from the named reader and leave unrelated controls out."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            conditions = root / "conditions"
+            hosts = {"old": 1, "reader": 2, "conventional": 3}
+            for label in hosts:
+                (conditions / label).mkdir(parents=True)
+                (conditions / label / "binary").write_text(label)
+            selected = matched_hosts(
+                root, hosts, reader="reader", variants=("slow", "fast")
+            )
+            self.assertEqual(
+                {"reader": 2, "conventional": 3, "slow": 2, "fast": 2}, selected
+            )
+            (conditions / "slow/binary").write_text("changed")
+            self.assertEqual("reader", (conditions / "fast/binary").read_text())
+            self.assertEqual("reader", (conditions / "reader/binary").read_text())
+            with self.assertRaisesRegex(ValueError, "Duplicate profile host"):
+                matched_hosts(root, hosts, reader="reader", variants=("conventional",))
+
     def test_service_recipes(self):
         """Apply every registered service and rendered guard to fresh frozen sources."""
-        render_guard = runpy.run_path(str(PROBE / "prepare.py"))["render_guard"]
+        builder = Builder(PROBE, PROBE.parents[1] / "conditions")
         for name, spec in REGISTRY.items():
             build = spec.build
             if build is None:
@@ -158,7 +179,7 @@ class OrderDetailsTests(unittest.TestCase):
                         run("git", "apply", PROBE / patch, cwd=work)
                     if label == candidate and build.guard:
                         shutil.copy2(PROBE / "generated/guard.patch", work)
-                        render_guard(work, name)
+                        builder.render_guard(work, name)
                         guard = (work / "ReadGuard.cs").read_text()
                         self.assertNotIn("$", guard)
                         self.assertIn("persistence." + build.guard.query + "(", guard)

@@ -4,13 +4,13 @@ import argparse
 import csv
 import gzip
 import json
-import shutil
 from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 from statistics import mean
 
 from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.experiments import ADAPTER, REGISTRY
 from cohesive_evals.order_details.load import (
     Load,
@@ -77,20 +77,19 @@ def probes():
 
 def prepare_hosts(work, sdk):
     """Use identical DLLs for the SDK and both socket controls."""
-    from prepare import build_profile
+    builder = Builder(HERE, HERE.parents[1] / "conditions")
 
     work.mkdir()
-    hosts = build_profile(
+    hosts = builder.build_profile(
         work,
         sdk,
         source_dir=SOURCE,
         study="async-state",
         baseline=TAIL / "serial",
-        labels=LABELS[:3],
+        reader="recycled",
+        variants=("split", "noreset"),
         pool_patch=SOURCE / "pool.patch",
     )
-    shutil.copytree(work / "conditions/recycled", work / "conditions/noreset")
-    hosts["noreset"] = hosts["recycled"]
     dump(work / "hosts.json", hosts)
     dump(
         work / "inputs.json",

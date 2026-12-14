@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean
 
 from cohesive_evals.evidence import dump, read_json, sha
+from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.experiments import ADAPTER
 from cohesive_evals.order_details.load import (
     Load,
@@ -40,16 +41,17 @@ def probe_hashes():
 
 def profile(work, sdk):
     """Run the same ordered schedule for both defaults and a minimum-worker control."""
-    from prepare import build_profile
+    builder = Builder(HERE, HERE.parents[1] / "conditions")
 
     work.mkdir()
-    hosts = build_profile(
+    hosts = builder.build_profile(
         work,
         sdk,
-        SOURCE,
-        "allocation",
-        BASELINE,
-        ("conventional", "scratch", "workers"),
+        source_dir=SOURCE,
+        study="allocation",
+        baseline=BASELINE,
+        reader="scratch",
+        variants=("workers",),
     )
     dump(
         work / "inputs.json",
