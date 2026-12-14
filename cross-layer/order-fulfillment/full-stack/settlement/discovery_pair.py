@@ -362,6 +362,47 @@ def qualify_receipt_replay(arm, submission, destination, *, baseline=RECEIPT):
     check_receipt_replay(arm, results, baseline=baseline)
 
 
+def restricted_identity(source, destination, grant):
+    """Give a copy of the demo host one grant. Refuse an unexpected identity fixture."""
+    demo = Path("src/Fulfillment.Application/FulfillmentDemoIdentity.cs")
+    text = (source / demo).read_text()
+    grants = '["fulfillment.write", "fulfillment.read"]'
+    if text.count(grants) != 1 or grant not in ("read", "write"):
+        raise ValueError("Expected the two-grant settlement fixture and one known capability")
+    shutil.copytree(source, destination)
+    (destination / demo).write_text(text.replace(grants, f'["fulfillment.{grant}"]'))
+
+
+def qualify_grants(destination):
+    """Restore each restricted host independently and check denials before disclosing order existence."""
+    from author_database import POSTGRES_ENV, carried_database
+    from grade_release import DLL, serve
+    from verify_settlement import app, equal
+    from warehouse_search import warehouse_search
+
+    archive = RUN / PARENT / "input"
+    seed = read_json(archive / "checkpoint.json")
+    approved = read_json(archive / "payment-ledger.json")[0][1]
+    for grant, denied in (("read", ("capture", "refund")), ("write", ("settlement",))):
+        work = destination / f"{grant}-only"
+        restricted_identity(destination / "delivery", work, grant)
+        observed = {}
+        with compiled_host(work, environment=POSTGRES_ENV, image=seed["authorImage"]) as (host, build):
+            if build.returncode:
+                raise RuntimeError(f"{grant}-only host failed to build: {build.stdout}{build.stderr}")
+            with (carried_database(host, archive / "database.dump", seed["databaseSha256"]),
+                  warehouse_search(host, archive=archive / "search.tar.gz", digest=seed["searchSha256"])):
+                command(host, "dotnet", DLL, "--migrate-only")
+                with serve(host):
+                    for case, subject in (("authorized", approved), ("unknown", "missing")):
+                        for action in denied:
+                            method = "GET" if action == "settlement" else "POST"
+                            reply = app(host, f"/orders/{subject}/{action}", method)
+                            equal(f"{grant}-only-{case}-{action}", (403, None), reply)
+                            observed[f"{case}/{action}"] = reply[0]
+        dump(destination / "results" / f"{grant}-only.json", observed)
+
+
 def input_growth(rows):
     """Group positive input growth by preceding actions. Mixed intervals cannot isolate a tool."""
     growth = Counter()
@@ -511,6 +552,8 @@ if __name__ == "__main__":
         build_receipt_replay(args.arm, args.submission.resolve(), args.feed, args.destination.resolve(), artifacts=target)
         if args.qualify:
             qualify_receipt_replay(args.arm, args.submission.resolve(), args.destination.resolve(), baseline=target.parent)
+            if args.creation:
+                qualify_grants(args.destination.resolve())
     elif args.action == "delivery":
         build_delivery(args.submission.resolve(), args.feed.resolve(), args.destination.resolve())
         if args.qualify:

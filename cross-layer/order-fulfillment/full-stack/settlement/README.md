@@ -252,10 +252,12 @@ The [replay](../driver/evidence/settlement-06/transactional-creation/README.md) 
 
 ```sh
 creation_feed=$(mktemp -d)
-gh release download eval-atomic-services-0d3fb066 -R cohesivesystems/cohesive -D "$creation_feed"
+gh release download eval-service-composition-a3d69c38 -R cohesivesystems/cohesive -D "$creation_feed"
 python3.13 "$f/settlement/discovery_pair.py" replay cohesive-mcp \
   "$rebuilt/submitted/cohesive-mcp" "$creation_feed" "$rebuilt/creation" --creation --qualify
 ```
 
 Omit `--qualify` for a reconstruction only. The full run restores the original checkpoint for each schedule.
 Both upgrades start the original submission and swap binaries on the same stores after a lost processor reply.
+The composition replay also restores separate copies with read-only and write-only grants. Each must deny
+the other capability with 403 for a known order and an unknown order.

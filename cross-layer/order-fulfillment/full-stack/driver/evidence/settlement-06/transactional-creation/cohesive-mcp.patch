@@ -1,3 +1,25 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -16,9 +16,9 @@
+
+ namespace Fulfillment.Application;
+
+-public sealed class FulfillmentBackend(NpgsqlDataSource database) : IFulfillmentBackend
++public sealed class FulfillmentBackend(NpgsqlDataSource database, FulfillmentDomain domain,
++    FulfillmentPostgresMappings mappings) : IFulfillmentBackend
+ {
+-    readonly FulfillmentDomain domain = new();
+     IEntityRepository<Order> orders = null!;
+     IEntityRepository<InventoryItem> inventory = null!;
+     IEntityRepository<Reservation> reservations = null!;
+@@ -34,7 +34,6 @@
+
+     public async Task Initialize(bool prepareSchema = true)
+     {
+-        var mappings = new FulfillmentPostgresMappings(domain);
+         var bindings = PostgresPersistenceBindings.Define(new("orders"), storage =>
+         {
+             storage.Schema(PostgresSchemaInitialization.CreateIfMissing, schema =>
 --- a/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
 +++ b/src/Fulfillment.Application/FulfillmentPostgresMappings.cs
 @@ -1,3 +1,4 @@
@@ -154,8 +176,7 @@
 +}
 --- a/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
 +++ b/src/Fulfillment.Application/PaymentSettlementEndpoints.cs
-@@ -1,22 +1,92 @@
-+using Cohesive.Adapters.AspNet.Entities;
+@@ -1,22 +1,99 @@
 +using Cohesive.Adapters.AspNet.Services;
 +using Cohesive.Adapters.Postgres;
 +using Cohesive.Adapters.Postgres.Integrations;
@@ -164,7 +185,9 @@
 +using Cohesive.Identity;
 +using Cohesive.Integrations.Authoring;
 +using Cohesive.Prelude;
-+using Cohesive.Processes.Authoring;
++using Cohesive.Application;
++using Cohesive.Model.Serialization;
++using Cohesive.Storage;
 +using Npgsql;
 +
  namespace Fulfillment.Application;
@@ -172,10 +195,10 @@
  internal static class PaymentSettlementEndpoints
  {
 -    public static void MapPaymentSettlements(this WebApplication app)
-+    const string Write = "fulfillment.write";
++    const string Authority = "fulfillment";
 +    const string Partition = FulfillmentStoragePolicy.LocalPartition;
 +
-+    public static void AddPaymentSettlements(this IServiceCollection services)
++    sealed class SettlementApplication : ApplicationModel
      {
 -        app.MapPost("/orders/{id}/capture", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
 -            Admission(await store.Capture(id, ct)));
@@ -183,57 +206,63 @@
 -            Admission(await store.Refund(id, ct)));
 -        app.MapGet("/orders/{id}/settlement", async (string id, PaymentSettlementStore store, CancellationToken ct) =>
 -            await store.Read(id, ct) is { } settlement ? Results.Ok(settlement) : Results.NotFound());
-+        var domain = new FulfillmentDomain();
-+        var mappings = new FulfillmentPostgresMappings(domain);
-+        var bindings = PostgresPersistenceBindings.Define(new("orders"), storage =>
-+        {
-+            storage.Entity(domain.Orders, mappings.Orders);
-+            storage.Entity(domain.PaymentAuthorizations, mappings.PaymentAuthorizations);
-+            storage.Entity(domain.PaymentSettlements, mappings.PaymentSettlements);
-+        });
-+        services.AddSingleton(domain);
-+        services.AddSingleton(provider => bindings.Bind(
-+            provider.GetRequiredService<NpgsqlDataSource>(), authority: "fulfillment"));
-+        services.AddHostedService(provider => Delivery(domain, provider.GetRequiredService<PostgresPersistenceRegistration>(),
-+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("payment-processor"),
-+            provider.GetRequiredService<ILoggerFactory>().CreateLogger("PaymentSettlementDelivery")));
-+
-+        services.AddCohesiveServices(new SettlementApi(domain), (provider, _) =>
-+            new(provider.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
++        public required FulfillmentDomain Domain { get; init; }
++        public required FulfillmentPostgresMappings Mappings { get; init; }
++        public required SettlementStorage Storage { get; init; }
++        public required SettlementApi Api { get; init; }
      }
 
 -    static IResult Admission(PaymentAdmission admission) => admission switch
-+    sealed class SettlementApi : ApiBindingModel
++    sealed class SettlementStorage : StorageModel
      {
 -        PaymentAdmission.Accepted => Results.StatusCode(StatusCodes.Status202Accepted),
 -        PaymentAdmission.Conflict => Results.Conflict(),
 -        PaymentAdmission.UnknownOrder => Results.NotFound(),
 -        _ => throw new InvalidOperationException("Unknown settlement admission outcome.")
 -    };
-+        public SettlementApi(FulfillmentDomain domain) =>
-+            Bindings.BindAtomic(new("fulfillment", Partition),
-+                new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)),
-+                Command("capture", new CaptureAdmission(domain)),
-+                Command("refund", new RefundAdmission(domain)));
++        public PostgresPersistenceBindings Bindings { get; }
++
++        public SettlementStorage(FulfillmentDomain domain, FulfillmentPostgresMappings mappings) =>
++            Bindings = Storage.Postgres(new("orders"), b =>
++            {
++                b.Entity(domain.Orders, mappings.Orders);
++                b.Entity(domain.PaymentAuthorizations, mappings.PaymentAuthorizations);
++                b.Entity(domain.PaymentSettlements, mappings.PaymentSettlements);
++            }, Authority);
 +    }
 +
-+    static ServiceSubjectApi<PaymentAdmission> Command(string name, ProcessModel<string, PaymentAdmission> process) =>
-+        Service.Define(new($"settlement/{name}"), new("1"), process.Provenance)
-+            .Operation(name).Require(new(Write)).RunEphemerally(process, TimeSpan.FromSeconds(5))
-+            .PostSubject($"/orders/{{id}}/{name}", r => r
-+                .Accepted(PaymentAdmission.Accepted)
-+                .Conflict(PaymentAdmission.Conflict)
-+                .NotFound(PaymentAdmission.UnknownOrder));
-+
-+    public static async Task MapPaymentSettlements(this WebApplication app)
++    sealed class SettlementApi : ApiBindingModel
 +    {
-+        await app.MapServicesAsync<SettlementApi>();
-+        var domain = app.Services.GetRequiredService<FulfillmentDomain>();
-+        var storage = app.Services.GetRequiredService<PostgresPersistenceRegistration>();
-+        var settlements = storage.Repository(domain.PaymentSettlements);
-+        app.MapEntityApi<PaymentSettlement>(domain.PaymentSettlements.Definition, settlements, Partition,
-+            api => api.Get("settlement", "/orders/{id}/settlement",
-+                row => TypedResults.Ok(SettlementView.From(row))));
++        public SettlementApi(FulfillmentDomain domain)
++        {
++            var settlement = Service.Define(new("settlement"), new("1"),
++                    new(new(Authority), new("settlement"), DocumentOrigin.Generated))
++                .Subjects<PaymentAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
++                    .Accepted(PaymentAdmission.Accepted)
++                    .Conflict(PaymentAdmission.Conflict)
++                    .NotFound(PaymentAdmission.UnknownOrder))
++                .Post("capture", "/orders/{id}/capture", new CaptureAdmission(domain))
++                .Post("refund", "/orders/{id}/refund", new RefundAdmission(domain))
++                .Get("status", "/orders/{id}/settlement", domain.PaymentSettlements,
++                    new("fulfillment.read"), SettlementView.From)
++                .Build();
++
++            Bindings.BindAtomic(new(Authority, Partition),
++                new IdentityServiceInvocationAuthorization("demo", new(FulfillmentDomain.PartitionField)), settlement);
++        }
++    }
++
++    public static void AddPaymentSettlements(this IServiceCollection services, NpgsqlDataSource database)
++    {
++        var model = ModelActivator.Create<SettlementApplication>();
++        var bindings = model.Storage.Bindings;
++        services.AddSingleton(model.Domain);
++        services.AddSingleton(model.Mappings);
++        services.AddKeyedSingleton(bindings.Database.Value, database);
++        services.AddCohesiveServices(model);
++        services.AddHostedService(provider => Delivery(model.Domain, bindings.Bind(database, Authority),
++            provider.GetRequiredService<IHttpClientFactory>().CreateClient("payment-processor"),
++            provider.GetRequiredService<ILoggerFactory>().CreateLogger("PaymentSettlementDelivery")));
 +    }
 +
 +    static PostgresDeliveryWorker Delivery(FulfillmentDomain domain, PostgresPersistenceRegistration persistence,
@@ -424,7 +453,22 @@
 -internal sealed record SettlementView(string State, string? CaptureReference, string? RefundReference);
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -27,10 +27,7 @@
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.AspNet.Services;
+ using Fulfillment.Application;
+ using Npgsql;
+ using System.Text.Json.Serialization;
+@@ -10,7 +11,8 @@
+     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++await using var database = NpgsqlDataSource.Create(connection);
++builder.Services.AddSingleton(database);
+ builder.Services.AddSingleton<FulfillmentBackend>();
+ builder.Services.AddSingleton<IFulfillmentBackend>(provider => provider.GetRequiredService<FulfillmentBackend>());
+ builder.Services.AddSingleton<OperationQueue>();
+@@ -27,10 +29,7 @@
      .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
      .AddHttpMessageHandler(() => new BufferedJsonContentHandler());
  builder.Services.AddHostedService<PaymentAuthorizationWorker>();
@@ -432,11 +476,11 @@
 -builder.Services.AddHostedService(provider => provider.GetRequiredService<PaymentSettlementStore>().Deliver(
 -    provider.GetRequiredService<IHttpClientFactory>().CreateClient("payment-processor"),
 -    provider.GetRequiredService<ILoggerFactory>().CreateLogger("PaymentSettlementDelivery")));
-+builder.Services.AddPaymentSettlements();
++builder.Services.AddPaymentSettlements(database);
  builder.Services.AddHostedService<PickingImportWorker>();
  builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
  builder.Services.AddSingleton<WarehouseConsumerStore>();
-@@ -63,7 +60,7 @@
+@@ -63,7 +62,7 @@
      await app.Services.GetRequiredService<PickingImportStore>().Initialize();
      await app.Services.GetRequiredService<PartnerReservationStore>().Initialize();
      await app.Services.GetRequiredService<PaymentAuthorizationStore>().Initialize();
@@ -445,12 +489,12 @@
      await app.Services.GetRequiredService<WarehousePublicationStore>().Initialize();
      await app.Services.GetRequiredService<WarehouseConsumerStore>().Initialize();
  }
-@@ -110,7 +107,7 @@
+@@ -110,7 +109,7 @@
  app.MapPickingImports();
  app.MapPartnerReservations();
  app.MapPaymentAuthorizations();
 -app.MapPaymentSettlements();
-+await app.MapPaymentSettlements();
++await app.MapServicesAsync();
  app.MapWarehouseConsumers();
  app.MapPost("/fulfillment", (FulfillmentRequest request, OperationQueue queue) => queue.Admit(request));
  app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQueue queue) => queue.Result(operationId));

@@ -82,6 +82,28 @@ class DeliveryRepeatTests(unittest.TestCase):
             with self.subTest(grade=grade, calls=calls), self.assertRaises(ValueError):
                 check_control(grade, calls)
 
+    def test_restricted_identity_removes_only_the_other_grant(self):
+        """Reject drift in the demo fixture before running a grant control on a copied host."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import restricted_identity
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture = Path("src/Fulfillment.Application/FulfillmentDemoIdentity.cs")
+            source = root / "source"
+            demo = source / fixture
+            demo.parent.mkdir(parents=True)
+            original = 'grants = ["fulfillment.write", "fulfillment.read"]'
+            demo.write_text(original)
+            for grant in ("read", "write"):
+                restricted_identity(source, root / grant, grant)
+                self.assertEqual(f'grants = ["fulfillment.{grant}"]', (root / grant / fixture).read_text())
+                self.assertEqual(original, demo.read_text())
+            demo.write_text(original * 2)
+            with self.assertRaises(ValueError):
+                restricted_identity(source, root / "unexpected", "read")
+            self.assertFalse((root / "unexpected").exists())
+
     def test_growth_keeps_concurrent_actions_together(self):
         """Repeated lookups share a bucket. Shell plus MCP results stay unattributed."""
         from discovery_pair import input_growth

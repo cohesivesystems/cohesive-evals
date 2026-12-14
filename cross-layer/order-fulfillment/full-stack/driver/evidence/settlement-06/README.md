@@ -35,4 +35,4 @@ The task, guide, checkpoint, model, tool executables and limits match #243 withi
 
 ## Post-session prototype
 
-[Transactional capture](transactional-creation/README.md) applies transactional entity creation and automatic service authorization to a copy of the MCP submission. The authored code and grades above remain frozen.
+[Transactional capture](transactional-creation/README.md) replays a copy of the MCP submission with one service for capture, refund and protected status reads. The authored code and grades above remain frozen.
