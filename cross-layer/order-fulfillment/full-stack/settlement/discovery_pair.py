@@ -3,12 +3,13 @@ import argparse
 from collections import Counter
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 from audit import DELIVERY, REPEAT, ROOT, RUN, checkpoint, grades, rebuild, validate_dispatch
 from author_session import record, tool_digest
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
-from discovery import GUIDE, check, render_guide
+from discovery import GUIDE, check, render_guide, with_capabilities
 from discovery_report import guide_reads
 from participant import files
 from transcripts import intervals
@@ -21,6 +22,7 @@ from mounts import configure, extract_tool
 PARENT = "cohesive-mcp"
 ARMS = ("cohesive", PARENT)
 PAIR = REPEAT.parent / "settlement-03"
+INDEXED = PAIR.parent / "settlement-04"
 RELEASE = PAIR / "tools.json"
 
 
@@ -63,7 +65,7 @@ def dispatch_for(arm, source, digest):
     return result
 
 
-def prepare(source, destination, feed):
+def prepare(source, destination, feed, *, pair=PAIR):
     """Fork the reconstructed starter, cold-test its guide and pin the dispatch before inference."""
     previous = read_json(REPEAT / PARENT / "dispatch.json")
     if files(source) != previous["source"]:
@@ -75,6 +77,13 @@ def prepare(source, destination, feed):
     guide = render_guide(source, read_json(REPEAT / "sdk.json"))
     if guide != (PAIR / GUIDE.name).read_text():
         raise ValueError("Generated guide no longer matches the paired trial")
+    if pair == INDEXED:
+        # Use the verified tool's complete output. Never select topics using participant requirements.
+        catalog = subprocess.run(["dotnet", cli / "Cohesive.Sdk.Cli.dll", "capabilities"],
+                                 text=True, stdout=subprocess.PIPE, check=True).stdout
+        if with_capabilities(guide, catalog) != (pair / GUIDE.name).read_text():
+            raise ValueError("The published index differs from the archived starter")
+        guide = (pair / GUIDE.name).read_text()
     stage = destination / "stage"
     stage.mkdir()
     shutil.copyfile(ROOT / "settlement/task.md", stage / "task.md")
@@ -96,7 +105,7 @@ def prepare(source, destination, feed):
         record(archive / "pins.json", pins)
         # After the author sessions are frozen, reconstruction must reproduce
         # every pin, including the complete pre-inference dispatch digest.
-        frozen = PAIR / arm / "pins.json"
+        frozen = pair / arm / "pins.json"
         if frozen.exists() and read_json(frozen) != pins:
             raise ValueError(f"Cannot reproduce original pins for {arm}")
     if files(destination / "inputs/cohesive/work") != files(work):
@@ -104,14 +113,14 @@ def prepare(source, destination, feed):
     print(check(work, previous["authorImage"], work / GUIDE.name))
 
 
-def reconstruct(parents, packages, delivery, tools, destination):
+def reconstruct(parents, packages, delivery, tools, destination, *, pair=PAIR):
     """Rebuild both submissions from their common payment parent without starting a new author."""
     starter = destination / "starter"
     rebuild(PARENT, parents, packages, starter, submitted=False, delivery_feed=delivery)
-    prepare(starter / PARENT, destination, tools)
+    prepare(starter / PARENT, destination, tools, pair=pair)
     for arm in ARMS:
         work = destination / "inputs" / arm / "work"
-        frozen = PAIR / arm
+        frozen = pair / arm
         if files(work) != read_json(frozen / "dispatch.json")["source"]:
             raise ValueError(f"Starter does not match dispatch for {arm}")
         application = destination / "submitted" / arm
@@ -144,17 +153,17 @@ def check_control(result, attempts):
     return result["assertion"]
 
 
-def audit_pair():
+def audit_pair(*, pair=PAIR):
     """Validate both arms against a single parent before replaying transcripts and checking grades."""
     parent = read_json(REPEAT / PARENT / "dispatch.json")
     seed = checkpoint(PARENT)
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
     hashes = read_json(RELEASE)
     source = dict(parent["source"])
-    source[GUIDE.name] = sha(PAIR / GUIDE.name)
+    source[GUIDE.name] = sha(pair / GUIDE.name)
     results = []
     for arm in ARMS:
-        run = PAIR / arm
+        run = pair / arm
         pins = read_json(run / "pins.json")
         actual = read_json(checked(run / "dispatch.json", pins["dispatchSha256"][arm]))
         if actual != dispatch_for(arm, source, hashes["cliTree"]):
@@ -181,6 +190,7 @@ def audit_pair():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--indexed", action="store_true", help="Use the complete printed capability index")
     commands = parser.add_subparsers(dest="action", required=True)
     stage = commands.add_parser("prepare")
     stage.add_argument("starter", type=Path)
@@ -195,9 +205,10 @@ if __name__ == "__main__":
     audit = commands.add_parser("audit")
     audit.add_argument("report", type=Path)
     args = parser.parse_args()
+    selected = INDEXED if args.indexed else PAIR
     if args.action == "prepare":
-        prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve())
+        prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
     elif args.action == "rebuild":
-        reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve())
+        reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve(), pair=selected)
     else:
-        dump(args.report, audit_pair())
+        dump(args.report, audit_pair(pair=selected))
