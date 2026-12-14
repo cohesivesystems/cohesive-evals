@@ -120,9 +120,14 @@ class TwelveInputTests(unittest.TestCase):
         joins = read_json(CASE / "joins-comparison.json")["conditions"]
         self.assertEqual(scan["revisions"]["candidate"], joins["revisions"]["parent"])
         # Four shared SQL targets each used one SELECT and one result row per page.
-        self.check_comparison(joins, "qualified.json", {
+        savings = {
             "rebuild": (104, 104), "single": (4, 4), "group": (16, 16)
-        })
+        }
+        self.check_comparison(joins, "qualified.json", savings)
+        revised = read_json(CASE / "joins-review.json")["conditions"]
+        self.assertEqual(revised["revisions"]["parent"], joins["revisions"]["parent"])
+        self.assertEqual(revised["revisions"]["candidate"], "46e8753d5294ffc56c329d2c2b9c71a996d73b87")
+        self.check_comparison(revised, "qualified.json", savings, explicit_baseline=True)
 
         fresh = read_json(CASE / "fresh-comparison.json")["conditions"]
         self.assertEqual(scan["revisions"]["candidate"], fresh["revisions"]["parent"])
@@ -131,9 +136,15 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(fresh["revisions"], repeat["revisions"])
         self.check_comparison(repeat, "qualified.json")
 
-    def check_comparison(self, report, qualification, savings=None):
+    def check_comparison(self, report, qualification, savings=None, *, explicit_baseline=False):
         """Check a series against its own qualification, schedule and source traffic."""
+        # Earlier series used the runner at 075eb5d7 before explicit baseline selection.
+        runner = sha(CASE / "compare.py") if explicit_baseline else (
+            "d8804b01dc57a7579f2f780fa614bd3f61a7d8b201f1f28694eaea3cbaebbdba")
+        self.assertEqual(report["inputs"]["compare.py"], runner)
         for path, digest in report["inputs"].items():
+            if path == "compare.py":
+                continue
             source = qualification if path == "qualified.json" else path
             self.assertEqual(sha(CASE / source), digest)
         cases = read_json(CASE / qualification)["conditions"]["cases"]
