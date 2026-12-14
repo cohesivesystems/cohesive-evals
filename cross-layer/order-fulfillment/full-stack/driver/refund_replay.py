@@ -11,7 +11,8 @@ from xml.etree import ElementTree
 
 from cohesive_evals.evidence import dump, read_json
 from sdk_release import upgrade
-from grade_release import DLL, PROJECT, command
+from author_database import POSTGRES_ENV, carried_database
+from grade_release import DLL, PROJECT, command, compiled_host
 from reservation_partner import Movement
 from warehouse_grade import SettlementMode, main as run_grade
 from warehouse_replay import EVIDENCE, apply
@@ -59,8 +60,8 @@ STEPS = (
          Release("eval-effects-1edab867", "5ab746ae",
                  "c694806b8280c586b107633da90fc7816f850a4af8f0004a95244eb6b11de937")),
     Step("recovery", FILES / "recovery.patch",
-         Release("eval-delivery-inspection-eec3907b", "1edab867",
-                 "8395d9e6dd7441ad9020a3d2e26f9c558eb223f2b00bf551e7db9d5ae5ae3998")),
+         Release("eval-delivery-isolation-6d792c0b", "1edab867",
+                 "fb941d6567a97b7744eacbfb071bc620b5f36f406e39bd3ae69e74e6281ccd9a")),
 )
 WORKERS = tuple(step.name for step in STEPS)
 
@@ -176,6 +177,53 @@ def run_matrix(trial, target, results):
     dump(results / "matrix.json", rows)
 
 
+def check_missing_key(app, destination):
+    """Run only the migration on a damaged disposable schema. Require a specific refusal and a safe retry."""
+    from rollback import scalar, sql
+
+    archive = ROOT / "settlement" / ARM / "input"
+    seed = read_json(archive / "checkpoint.json")
+    with compiled_host(app, image=seed["authorImage"], environment=POSTGRES_ENV) as (host, build):
+        if build.returncode:
+            raise RuntimeError("Migration control build failed: " + (build.stdout + build.stderr)[-1200:])
+        with carried_database(host, archive / "database.dump", seed["databaseSha256"]) as pg:
+            command(host, "dotnet", DLL, "--migrate-only")
+            # These are synthetic pending rows. No payment processor or delivery worker runs here.
+            sql(pg, """
+                ALTER TABLE cohesive_payment_settlements ALTER COLUMN capture_key DROP NOT NULL;
+                INSERT INTO cohesive_payment_settlements
+                    (order_id, partition_key, authorization_reference, capture_key, refund_key)
+                SELECT order_id, partition_key, 'fixture',
+                       CASE WHEN state = 'Authorized' THEN NULL ELSE 'capture-' || order_id END,
+                       'refund-' || order_id
+                FROM cohesive_payment_authorizations;
+            """)
+            counts = "SELECT count(*), count(capture_key), count(delivery_key) FROM cohesive_payment_settlements"
+            if scalar(pg, counts) != "2|1|0":
+                raise RuntimeError("Expected two pending fixture rows with one missing capture key")
+            failed = command(host, "dotnet", DLL, "--migrate-only", check=False)
+            reason = "Reconcile missing original settlement keys before starting delivery."
+            if not failed.returncode or reason not in failed.stderr + failed.stdout:
+                raise AssertionError(("missing-key-refusal", failed.returncode, failed.stderr[-1000:]))
+            if scalar(pg, counts) != "2|1|0":
+                raise AssertionError("partial-key-backfill")
+            sql(pg, """
+                UPDATE cohesive_payment_settlements SET capture_key = 'capture-' || order_id
+                WHERE capture_key IS NULL;
+                ALTER TABLE cohesive_payment_settlements ALTER COLUMN capture_key SET NOT NULL;
+            """)
+            pinned = []
+            for _ in range(2):
+                command(host, "dotnet", DLL, "--migrate-only")
+                pinned.append(int(scalar(pg, """
+                    SELECT count(*) FROM cohesive_payment_settlements
+                    WHERE delivery_key = 'capture-' || order_id AND delivery_attempts = 0
+                """)))
+            if pinned != [2, 2]:
+                raise AssertionError(("repaired-key-backfill", pinned))
+            dump(destination, dict(refusal=reason, pinnedAtRefusal=0, pinnedAfterRepair=pinned))
+
+
 def controls(trial, results):
     """Require both an observable duplicate on the old SDK and blocked delivery on the new SDK."""
     results.mkdir(parents=True, exist_ok=False)
@@ -237,6 +285,7 @@ def main():
         run_matrix(trial, args.target, trial / f"to-{args.target}")
     if args.controls:
         controls(trial, trial / "controls")
+        check_missing_key(trial / "recovery", trial / "controls" / "missing-key.json")
         check_effects(trial / "recovery", trial / "inspection")
         check_missing_guard(trial / "recovery", trial / "missing-guard")
 

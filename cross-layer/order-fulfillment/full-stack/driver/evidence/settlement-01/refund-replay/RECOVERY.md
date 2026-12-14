@@ -1,12 +1,14 @@
 # Recovering outstanding refunds
 
-The [application patch](recovery.patch) uses [SDK eec3907b](https://github.com/cohesivesystems/cohesive/releases/tag/eval-delivery-inspection-eec3907b). The processor and both request DTOs remain internal. The declarations are identical to the [portable worker](EFFECTS.md).
+The [application patch](recovery.patch) uses [SDK 6d792c0b](https://github.com/cohesivesystems/cohesive/releases/tag/eval-delivery-isolation-6d792c0b). The processor and both request DTOs remain internal. The declarations are identical to the [portable worker](EFFECTS.md).
 
 ## Key migration
 
-Before changing selectors, export `worker.KeyBackfillSql` from the original routes. The [driver](../../../refund_replay.py) compares that export with the [reviewed SQL](pin-original-keys.sql) before staging a replacement. The migration binds the partition to `$1` after stopping the old host. It pins eligible rows even during a lease and preserves any earlier pin. New requests pin their keys on first claim.
+Export `worker.KeyBackfillSql` with the original routes, mapping and route order. Use the updated SDK in a temporary checkout of the predecessor if necessary. Regenerate older exports that return no counts. Only the [saved SQL](pin-original-keys.sql) ships with the replacement. The [driver](../../../refund_replay.py) checks the export before applying the wrong-key mutation.
 
-This migration assumes the original routes still describe outstanding work. A selector changed in the replacement must never generate the historical backfill.
+Pause admission and drain old workers. Run `--migrate-only` before starting delivery. The SQL binds the partition to `$1` and returns `missing_keys` and `pinned_rows`. The app requires a zero missing-key count. The migration includes leased rows, preserves existing pins and skips the whole partition if any eligible unpinned row lacks its original key. New requests pin on first claim.
+
+The `--controls` run also damages a disposable schema to allow a null capture key. With one missing key among two eligible rows, migration refused to proceed and pinned neither. After restoring the original key, two successive migrations each left both correct pins and zero attempts. This check runs without a provider or worker. The normal schema requires non-null keys.
 
 ## Changing the refund key
 
@@ -17,7 +19,7 @@ After the portable worker loses a refund reply, the [same planted edit](wrong-ke
 | Previous SDK | 1 | 2 | `recovered-retry-ledger` detected a duplicate |
 | Updated SDK and migration | 0 | 1 | `refund-restored` expired with `RefundPending` |
 
-The updated control made **zero provider calls** after the swap. The independent HTTP grade still fails its five-second deadline. After shutdown, a separate process calls `worker.InspectAsync(orderId)` without starting delivery. It found **one attempt, a parked row, an eligible route, an existing pin and a mismatched key**. An idle worker fails this control even with the same ledger. The [SDK tests](https://github.com/cohesivesystems/cohesive/blob/eec3907bb09bafc00adc2f720d41d09df726a605/src/Cohesive.Tests/Postgres/PostgresEntityDeliveryTests.cs) also verify repair and requeue.
+The updated control made **zero provider calls** after the swap. The independent HTTP grade still fails its five-second deadline. After shutdown, a separate process calls `worker.InspectAsync(orderId)` without starting delivery. It found **one attempt, a parked row, an eligible route, an existing pin and a mismatched key**. An idle worker fails this control even with the same ledger. The [SDK tests](https://github.com/cohesivesystems/cohesive/blob/6d792c0b53435a2b5538c430aad07b51f07002a7/src/Cohesive.Tests/Postgres/PostgresEntityDeliveryTests.cs) also verify repair and requeue.
 
 ## Recovery with unchanged keys
 

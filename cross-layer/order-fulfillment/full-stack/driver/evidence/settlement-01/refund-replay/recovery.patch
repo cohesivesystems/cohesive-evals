@@ -64,7 +64,7 @@
  if (!migrate && seedFile is null)
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -87,6 +87,12 @@
+@@ -87,6 +87,13 @@
  }
  if (migrate)
  {
@@ -73,7 +73,8 @@
 +    var database = app.Services.GetRequiredService<NpgsqlDataSource>();
 +    await using var pin = database.CreateCommand(await File.ReadAllTextAsync(path));
 +    pin.Parameters.AddWithValue(FulfillmentStoragePolicy.LocalPartition);
-+    await pin.ExecuteNonQueryAsync();
++    if (await pin.ExecuteScalarAsync() is not 0L)
++        throw new InvalidOperationException("Reconcile missing original settlement keys before starting delivery.");
      await app.DisposeAsync();
      return;
  }
