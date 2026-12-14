@@ -1,5 +1,7 @@
 # Authoring Load Search across six configurations
 
+The [diagnosis and repair experiment](repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
+
 See the [reader experiment](readers/README.md) for predictions, dependency tracing and a graded change across six arms, the [randomized guide comparison](randomized/README.md) for the fixed SDK experiment and [application LOC](LOC.md) for the six-arm breakdown.
 
 See the [36-trial follow-up](repeated/README.md) for guided SDK authoring and a separate calibrated holdout. The original pilot follows.

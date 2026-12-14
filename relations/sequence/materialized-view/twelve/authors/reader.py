@@ -80,20 +80,20 @@ def prepare(folder, cell, runtime, calibration):
     return work, request, image, mounts, {**files(work), **extra}, filename
 
 
-async def attempt(args, cell):
+async def attempt(args, cell, stage=prepare):
     """Freeze the code through the common controller and retain the separate prediction file."""
     args.folder = folder_for(args.root, cell)
     args.stage = 7
     args.arm = cell["arm"]
     args.provider = cell["provider"]
-    inputs = prepare(args.folder, cell, args.runtime, args.calibration)
+    inputs = stage(args.folder, cell, args.runtime, args.calibration)
     await author.dispatch(args, *inputs)
     answer = inputs[0] / "answer.json"
     if answer.is_file() and not answer.is_symlink() and answer.stat().st_size <= 16384:
         shutil.copyfile(answer, args.folder / "answer.json")
 
 
-def launch(args):
+def launch(args, script=HERE / "reader.py"):
     """Persist assignments before dispatch and keep each randomized block isolated."""
     plan = args.root / "assignment.json"
     if plan.exists():
@@ -107,7 +107,7 @@ def launch(args):
             folder.parent.mkdir(exist_ok=True)
             with folder.with_suffix(".log").open("w") as log:
                 workers.append(subprocess.Popen(
-                    [sys.executable, HERE / "reader.py", args.root, args.runtime, args.calibration,
+                    [sys.executable, script, args.root, args.runtime, args.calibration,
                      args.binary, "--slot", str(index), str(slot)], stdout=log, stderr=subprocess.STDOUT))
             print(index, folder.name, flush=True)
         statuses = [worker.wait() for worker in workers]

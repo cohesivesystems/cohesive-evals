@@ -1,5 +1,7 @@
 # Load Search with twelve inputs
 
+The [diagnosis and repair experiment](authors/repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
+
 See the [reader experiment](authors/readers/README.md) for predictions, dependency tracing and a graded change across six arms, the [randomized guide comparison](authors/randomized/README.md) for the fixed SDK experiment and [application LOC](authors/LOC.md) for the six-arm breakdown.
 
 The [36-trial authoring comparison](authors/repeated/README.md) reports token usage across six configurations and a separate replay with three additional recovery and collection checks.

@@ -1,0 +1,31 @@
+    // Exercise participant-specified deliveries from the normal published fixture.
+    // Only validated literal digits and A/B/C enter this typed test table.
+    (string Id, string To, string[] Want)[] steps = [STEPS];
+    var testOwners = new Dictionary<string,string> { ["1"] = "A", ["2"] = "A" };
+    var observations = new List<string>();
+    int firstMismatch = 0;
+    foreach (var step in steps)
+    {
+        var previous = new Shipment(step.Id, testOwners[step.Id], step.Id == "1" ? "one" : "two");
+        await using var update = new NpgsqlCommand("update shipments set load_id=$1 where id=$2", admin);
+        update.Parameters.AddWithValue(step.To);
+        update.Parameters.AddWithValue(step.Id);
+        await update.ExecuteNonQueryAsync();
+        testOwners[step.Id] = step.To;
+        await using var delivery = await live.OpenConnectionAsync();
+        var consumer = Open(delivery);
+        await consumer.ApplyAsync(previous, previous with { LoadId = step.To });
+        var actual = new List<string>();
+        foreach (var key in new[] { "A", "B", "C" })
+        {
+            var current = await consumer.GetAsync(key);
+            actual.Add(current == null ? "missing" : string.Concat(current.Shipments.Select(item => item.Id)));
+        }
+        observations.Add(string.Join("|", actual));
+        if (firstMismatch == 0 && !actual.SequenceEqual(step.Want)) firstMismatch = observations.Count;
+    }
+    if (firstMismatch != 0)
+        throw new Mismatch($"regression step {firstMismatch}: {string.Join("/", observations)}");
+    await Sql("update shipments set load_id='A'");
+    await Build();
+    await Verify();
