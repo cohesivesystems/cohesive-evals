@@ -26,7 +26,7 @@ Run from the materialized-view directory with a fresh output path and a trusted 
 
 - [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
 - [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
-- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. The [opt-in SDK prototype](#opt-in-grouped-sdk-storage) then tests it end to end. Compare diagnostic counts separately from end-to-end timing.
+- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. The [opt-in SDK prototype](#opt-in-grouped-sdk-storage) then tests it end to end. The [larger workloads](#grouped-storage-at-larger-scale) test the tradeoff at up to 2,048 loads and five stops per load.
 
 ## Graph and contract
 
@@ -272,6 +272,67 @@ To reproduce the timed series, use the following command from the materialized-v
 
 ```sh
 python3.13 twelve/compare.py /tmp/grouped-run /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped
+```
+
+### Independent grouped implementation
+
+[SDK #751](https://github.com/cohesivesystems/cohesive/pull/751) independently tested the same storage idea using a single array overlap predicate for all changed keys and the unchanged application binding. Use [#749](https://github.com/cohesivesystems/cohesive/pull/749) for further evaluation. Its explicit migration preserves table grants and leaves existing stores on v3. The #751 prototype replaces the dependency table automatically at initialization. Neither migration ran on a deployed store.
+
+In [six balanced rounds](overlap-owners.json), #751 rebuilt 512 loads faster than #741 in every pair. Median latency dropped 20.4% from 232.56 to 185.14 ms. Conventional C# took 133.44 ms. Both SDKs allocated 16.82 MiB. Single-owner medians moved from 5.51 to 5.34 ms and 64-owner medians from 24.04 to 23.46 ms, with only three wins in six pairs for 64 owners. Both SDKs passed the eleven checks and failed both controls as expected.
+
+The [separate diagnostic](overlap-owners-diagnostics.json) recorded 115 driver calls per rebuild for both SDKs. Across 26 dependency statements, inserted rows fell from 5,696 to 512 and execution fell from 61.4–61.7 to 24.4–24.6 ms. This runner predates the post-run membership count. Compare each prototype against its paired baseline. These runs do not isolate the effect of the reverse query or establish that either prototype is faster than the other.
+
+To reproduce, use the [runner at 1c1f5c8](https://github.com/cohesivesystems/cohesive-evals/tree/1c1f5c8f7ba8aa136b8a2664d4f63f9d876c4797/relations/sequence/materialized-view/twelve) with the baseline command above, candidate `a854723863958b889e7506f749d254680a439a44` and no `--grouped` flag. Append `--diagnose` in a fresh output directory for the traced run.
+
+### Grouped storage at larger scale
+
+[Issue #228](https://github.com/cohesivesystems/cohesive-evals/issues/228) crosses load count with stops per load. At five stops, a full 20-load page hits the 100-row source limit. Each additional stop has a distinct facility. The first 64 loads share one facility, the first load alone uses another, and every load except the first uses the broad refresh target. Repeated visits to that target still require one refresh per owner.
+
+**Grouped storage rebuilt faster in 22 of 24 pairs and refreshed the broad target faster in 21 of 24.** The largest workload had 28,736 logical memberships in both stores. V4 stored them in 2,048 rows. Conventional C# had the lowest median latency for every operation and shape. Rebuild allocations on the largest shape were 24.71 MiB for conventional C#, 81.51 MiB for #741 and 81.48 MiB for #749.
+
+The [72 timed runs](grouped-scale.json) use all six orders of the three arms per shape. The table shows median milliseconds. The last column counts paired rounds where #749 was faster than #741. The broad refresh updates 511 or 2,047 loads.
+
+| Loads | Stops per load | Operation | Conventional | #741 v3 | #749 v4 | Faster pairs |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | 2 | Rebuild | 141.44 | 244.26 | 204.51 | 6/6 |
+| 512 | 2 | Refresh 1 | 5.29 | 6.99 | 5.79 | 4/6 |
+| 512 | 2 | Refresh 64 | 18.49 | 49.55 | 22.85 | 6/6 |
+| 512 | 2 | Broad refresh | 131.60 | 257.31 | 136.97 | 5/6 |
+| 512 | 5 | Rebuild | 172.63 | 262.63 | 222.78 | 4/6 |
+| 512 | 5 | Refresh 1 | 5.36 | 8.36 | 7.77 | 3/6 |
+| 512 | 5 | Refresh 64 | 21.03 | 66.20 | 26.94 | 6/6 |
+| 512 | 5 | Broad refresh | 126.44 | 399.75 | 171.58 | 6/6 |
+| 2,048 | 2 | Rebuild | 459.02 | 808.03 | 642.80 | 6/6 |
+| 2,048 | 2 | Refresh 1 | 4.58 | 5.02 | 5.36 | 3/6 |
+| 2,048 | 2 | Refresh 64 | 16.39 | 25.29 | 18.09 | 5/6 |
+| 2,048 | 2 | Broad refresh | 459.05 | 694.96 | 477.82 | 4/6 |
+| 2,048 | 5 | Rebuild | 468.11 | 1,024.75 | 579.57 | 6/6 |
+| 2,048 | 5 | Refresh 1 | 4.51 | 14.75 | 5.78 | 5/6 |
+| 2,048 | 5 | Refresh 64 | 16.17 | 147.00 | 19.18 | 6/6 |
+| 2,048 | 5 | Broad refresh | 432.91 | 4,137.37 | 478.63 | 6/6 |
+
+Each fresh process warms all four operations, then measures them in order. Each step checks exactly which documents were written and compares every document to independently generated expected values. SQL and MongoDB source traffic matched across the SDK layouts within each shape and operation. Both SDKs passed the original eleven checks and rejected both controls before timing. Migration is outside this workload.
+
+The new broad refresh also runs during warmup. This changes database history relative to the earlier three-operation series. Compare within this series. The six v3 broad refreshes on the largest shape ranged from 648 to 4,330 ms. The v4 range was 408 to 711 ms. The measurements cover fresh local databases.
+
+#### Planner sensitivity at 2,048 loads and five stops
+
+The [separate diagnostic](grouped-scale-diagnostics.json) ran each SDK twice per policy in opposite orders. One policy let PostgreSQL maintain its own statistics. The other ran `ANALYZE cohesive_root_dependencies` before each measured operation, excluding that maintenance from the counters. Both layouts used 104 reverse queries to return 2,047 owners and 103 reconciliation statements. Neither rewrote any unchanged dependencies. The table gives PostgreSQL execution time ranges in milliseconds for that broad refresh.
+
+| Statistics policy | #741 find owners | #749 find owners | #741 reconcile | #749 reconcile |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic | 2.09–2.29 | 30.21–31.79 | 241.43–242.08 | 30.05–30.60 |
+| Explicit ANALYZE | 2.20 | 48.75–50.95 | 37.21–39.01 | 29.81–30.14 |
+
+With refreshed statistics the v3 reconciliation cost fell substantially, and v3 spent less time across these two statements combined. The v4 reverse lookup cost more under both policies. For rebuilds, v4 dependency writes took 91–94 ms across policies versus 366–507 ms on v3. The trace did not reproduce the full multi-second gap in the uninstrumented runs. It measures a subset of server work and cannot establish how much of the client latency difference planner statistics explain.
+
+Keep grouping opt-in. Rebuild-heavy workloads are the strongest candidates. For workloads dominated by shared-key changes, measure end-to-end latency on a long-lived store with representative planner statistics before switching.
+
+From the materialized-view directory use a fresh path for each invocation. The [timing revision](https://github.com/cohesivesystems/cohesive-evals/commit/2040e31981df448af8843de52f898475aff7141d) predates the extra diagnostic counters. The current runner supports both schedules.
+
+```sh
+python3.13 twelve/compare.py /tmp/grouped-scale /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale
+python3.13 twelve/compare.py /tmp/grouped-trace /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale --diagnose
 ```
 
 ## Reproduce
