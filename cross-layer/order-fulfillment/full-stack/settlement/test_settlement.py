@@ -7,7 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.extend([str(ROOT / "payment"), str(ROOT / "partner-reservation")])
 from processor import SCHEMA, authorize
-from audit import REPEAT, RUN, check_upgrade, verify_decisions
+from audit import REPEAT, RUN, check_tool_change, check_upgrade, verify_decisions
 from cohesive_evals.evidence import read_json
 from settlement_processor import MOVES, record_attempt, transfer
 
@@ -68,6 +68,17 @@ class ProcessorTests(unittest.TestCase):
 
 class DeliveryRepeatTests(unittest.TestCase):
     """Reject task leaks and dependency substitutions in the repeat's starter files."""
+
+    def test_discovery_repeat_changes_only_the_server(self):
+        """Changing the task, permissions or tool inventory would spoil the comparison."""
+        pins = read_json(REPEAT / "cohesive-mcp/pins.json")
+        updated = dict(pins, serverDll="new-dll", serverTreeSha256="new-tree")
+        check_tool_change(pins, updated)
+        for key in ("dispatchSha256", "execServer", "containerOptions", "tools"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "MCP server"):
+                check_tool_change(pins, {**updated, key: "changed"})
+        with self.assertRaisesRegex(ValueError, "MCP server"):
+            check_tool_change(pins, pins)
 
     def test_conventional_must_match_exactly(self):
         """Even project changes are out of scope for the conventional starter."""

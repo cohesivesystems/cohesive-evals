@@ -80,3 +80,31 @@ python3.13 "$f/settlement/audit.py" /tmp/rebuilt-repeat.json --delivery \
 The rebuild verifies the predecessor, regenerates application and test locks, checks the dispatched source and MCP package, then applies each frozen patch. For the grading loop above, keep the original `case_dir/input`, use `$fresh/$arm` for the work tree and load migration arguments from `$repeat/$arm/migration-args.json`. Include a third run with `--settlement-mode pending`. Use the recorded commands in each `submitted-tests.json` only in the disposable participant environment.
 
 For the [post-session discovery control](../driver/evidence/settlement-02/discovery.json), rebuild the MCP starter with `submitted=False` before applying the patch. Use the [query exporter](../driver/evidence/growth-02/export.patch) with the [search adjustment](../driver/evidence/warehouse-01/search-export.patch) and the same SDK. Call `lookup` with each recorded symbol at default limits. In a copy add `Cohesive.Adapters.Postgres.Integrations` at `[0.1.0-eval.6d792c0b]`, restore the application and exporter locks, refresh and repeat. The control runs after authoring.
+
+## MCP discovery repeat
+
+The application still uses `6d792c0b`. Download the [MCP-only release](https://github.com/cohesivesystems/cohesive/releases/tag/eval-mcp-delivery-6f24314b) to a **separate** directory `tool`. Only the server DLL and server tree hashes may differ from the first MCP run. The audit compares the entire dispatch including model, task, starter digests, database hash, time and token limits. It recomputes the charge from the frozen events.
+
+```sh
+python3.13 "$f/settlement/audit.py" /tmp/mcp-repeat.json --mcp-repeat
+diff -u "$repeat/mcp-repeat/report.json" /tmp/mcp-repeat.json
+fresh=$(mktemp -d)
+python3.13 "$f/settlement/audit.py" /tmp/mcp-rebuilt.json --mcp-repeat \
+  --rebuild "$parents" "$packages" "$fresh" --delivery-feed "$delivery" --tool-feed "$tool"
+```
+
+Grade `$fresh/cohesive-mcp` with the same three runs above. Use the original payment checkpoint for settlement and the new [migration arguments](../driver/evidence/settlement-02/mcp-repeat/migration-args.json). For the lookup control, keep the original starter, manifest, locks and exporter untouched. Configure [mounts.py](../mcp/mounts.py) with the separate tool directory, then run [refresh.py](../driver/refresh.py) with the original template and query the same symbols. The control has its own server session and never enters the author's conversation.
+
+For the separate control, use a disposable copy of the reconstructed application and remove only the two effect declarations. Run from the repository root with `fresh` from the rebuild above.
+
+```sh
+control=$(mktemp -d)
+cp -R "$fresh/cohesive-mcp" "$control/work"
+git -C "$control/work" apply --no-index "$PWD/$repeat/mcp-repeat/control/without-effects.patch"
+python3.13 "$d/warehouse_grade.py" settlement "$control/work" \
+  "$d/evidence/settlement-01/settlement/cohesive-mcp/input" "$control/pending.json" \
+  --migration-arg=--migrate-only --settlement-mode pending
+diff -u "$repeat/mcp-repeat/control/pending.json" "$control/pending.json"
+```
+
+Compare committed effects and retry outcomes. The number of provider lookups can vary with scheduling.

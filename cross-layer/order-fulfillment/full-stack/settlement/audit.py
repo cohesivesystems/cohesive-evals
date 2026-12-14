@@ -16,6 +16,7 @@ from warehouse_replay import EVIDENCE, ROOT, apply, check_stores, copy_with_prov
 
 RUN = EVIDENCE / "settlement-01" / "settlement"
 REPEAT = EVIDENCE / "settlement-02"
+TOOL_REPEAT = REPEAT / "mcp-repeat"
 DELIVERY = RUN.parent / "refund-replay/recovery.json"
 ORIGINAL_SDK = read_json(EVIDENCE / "provider-01/sdk.json")["sourceRevision"][:8]
 PAYMENT = EVIDENCE / "integrations-01" / "payment"
@@ -67,7 +68,7 @@ def verify_tool(feed, pins):
         raise ValueError("Different MCP package")
 
 
-def rebuild(arm, parents, packages, output, *, submitted=True, delivery_feed=None):
+def rebuild(arm, parents, packages, output, *, submitted=True, delivery_feed=None, tool_feed=None):
     """Apply SDK-only edits to the reconstructed payment parent, then optionally the frozen submission."""
     archive = RUN / arm / "input"
     source = parents / "payment" / arm
@@ -90,6 +91,11 @@ def rebuild(arm, parents, packages, output, *, submitted=True, delivery_feed=Non
             verify_tool(delivery_feed, read_json(run / "pins.json"))
         if files(target) != read_json(run / "dispatch.json")["source"]:
             raise ValueError(f"Different delivery starter for {arm}")
+    if tool_feed is not None:
+        if arm != "cohesive-mcp" or delivery_feed is None:
+            raise ValueError("The MCP repeat needs the original delivery starter")
+        run = TOOL_REPEAT
+        verify_tool(tool_feed, read_json(run / "pins.json"))
     if submitted:
         apply(target, run / "submission.patch")
 
@@ -119,10 +125,28 @@ def check_upgrade(arm, source, updated):
         raise ValueError(f"Unexpected SDK or inherited source change for {arm}")
 
 
-def validate_dispatch(arm, seed, session, *, repeat=False):
+def check_tool_change(previous, current):
+    """Require the same dispatch digest, runtime and capabilities, changing only the server build."""
+    server = ("serverDll", "serverTreeSha256")
+    expected = {**previous, **{key: current[key] for key in server}}
+    if current != expected or any(previous[key] == current[key] for key in server):
+        raise ValueError("Expected only a new MCP server build")
+
+
+def validate_dispatch(arm, seed, session, run):
     """Reconstruct the participant packet, retaining the exact original model, tools and budget."""
-    run = REPEAT / arm if repeat else RUN / arm / "session"
-    pins = read_json(run / "pins.json" if repeat else RUN / arm / "input/pins.json")
+    delivery = run.parent == REPEAT
+    pins = read_json(run / "pins.json" if delivery else RUN / arm / "input/pins.json")
+    if run == TOOL_REPEAT:
+        # The independent server probe must use the same pre-authoring export.
+        control = read_json(run / "discovery.json")
+        original = read_json(REPEAT / "discovery.json")["afterAuthoring"]["original"]
+        if control["beforeAuthoring"]["snapshot"] != original["snapshot"]:
+            raise ValueError("Discovery control used a different application snapshot")
+        checked(run / "events.jsonl.gz", control["traceSha256"])
+        baseline = REPEAT / arm
+        check_tool_change(read_json(baseline / "pins.json"), pins)
+        checked(run / "dispatch.json", sha(baseline / "dispatch.json"))
     prior = PAYMENT / arm
     previous = read_json(prior / "input/pins.json")
     for key in ("execServer", "containerOptions", "tools"):
@@ -141,20 +165,19 @@ def validate_dispatch(arm, seed, session, *, repeat=False):
         task = task.replace("{" + field + "}", seed[field])
     expected.update(source=seed["source"], databaseSha256=seed["databaseSha256"],
                     packet=task + expected["packet"].removeprefix(old))
-    if repeat:
+    if delivery:
         check_upgrade(arm, seed["source"], dispatch["source"])
         expected["source"] = dispatch["source"]
     if dispatch != expected:
         raise ValueError(f"Unexpected dispatch for {arm}")
 
 
-def audit(arm, *, repeat=False):
+def audit(arm, run):
     """Recompute the budget and retain separate labels for each independent qualification."""
-    run = REPEAT / arm if repeat else RUN / arm / "session"
     seed = checkpoint(arm)
     check_stores(run, True)
     session = read_json(run / "session.json")
-    validate_dispatch(arm, seed, session, repeat=repeat)
+    validate_dispatch(arm, seed, session, run)
     counts = measurements(run, arm, session, GROWTH)
     main = read_json(run / "grade.json")
     wire = read_json(run / "wire.json")
@@ -180,7 +203,7 @@ def audit(arm, *, repeat=False):
         wireAssertion=wire.get("assertion"), submitted=submitted,
         payment=prior["kind"], lifecycle=lifecycle["compared"], patch=sha(run / "submission.patch"),
     )
-    if repeat:
+    if run.parent == REPEAT:
         pending = read_json(run / "pending.json")
         expected = dict(recovery, crashes=3, racingPosts=20, pendingRetries=4)
         if pending["kind"] == "passed" and pending != expected:
@@ -201,14 +224,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--rebuild", nargs=3, type=Path, metavar=("PAYMENT_ROOT", "SDK_FEED", "OUTPUT"))
-    parser.add_argument("--delivery", action="store_true", help="Audit the fresh delivery SDK sessions")
-    parser.add_argument("--delivery-feed", type=Path, help="Published SDK for rebuilding the delivery repeat")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--delivery", action="store_true", help="Audit the fresh delivery SDK sessions")
+    mode.add_argument("--mcp-repeat", action="store_true", help="Audit only the discovery tool repeat")
+    parser.add_argument("--delivery-feed", type=Path, help="Application SDK for rebuilding either repeat")
+    parser.add_argument("--tool-feed", type=Path, help="Separate development tool for the MCP repeat")
     args = parser.parse_args()
-    if args.delivery_feed and not (args.delivery and args.rebuild):
-        parser.error("--delivery-feed requires --delivery and --rebuild")
-    if args.delivery and args.rebuild and not args.delivery_feed:
-        parser.error("Rebuilding the delivery repeat requires --delivery-feed")
+    delivery = args.delivery or args.mcp_repeat
+    if bool(args.delivery_feed) != bool(delivery and args.rebuild):
+        parser.error("--delivery-feed is required exactly when rebuilding a repeat")
+    if bool(args.tool_feed) != bool(args.mcp_repeat and args.rebuild):
+        parser.error("--tool-feed is required exactly when rebuilding the MCP repeat")
+
+    runs = {arm: REPEAT / arm if delivery else RUN / arm / "session" for arm in ARMS}
+    if args.mcp_repeat:
+        runs = {"cohesive-mcp": TOOL_REPEAT}
+    report = [audit(arm, run) for arm, run in runs.items()]
     if args.rebuild:
-        for name in ARMS:
-            rebuild(name, *args.rebuild, delivery_feed=args.delivery_feed)
-    dump(args.report, [audit(name, repeat=args.delivery) for name in ARMS])
+        for arm in runs:
+            rebuild(arm, *args.rebuild, delivery_feed=args.delivery_feed, tool_feed=args.tool_feed)
+    dump(args.report, report)
