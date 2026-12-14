@@ -4,15 +4,16 @@ import base64
 import gzip
 import json
 import shutil
+from collections.abc import Mapping
 from contextlib import ExitStack
-from dataclasses import dataclass
 from hashlib import sha256
 from math import ceil
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details.experiments import BUILD, REGISTRY
+from cohesive_evals.order_details.experiments import BUILD, LEVELS, REGISTRY, Load
 from cohesive_evals.order_details.fixture import COUNTS, fixture
+from cohesive_evals.order_details.placement import HOST
 from cohesive_evals.order_details.prepared import report
 from cohesive_evals.order_details.sampling import (
     batch,
@@ -23,23 +24,10 @@ from cohesive_evals.order_details.sampling import (
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.runtime import capture, run
 
-LEVELS = (1, 8, 32, 64)
 POOL = max(LEVELS)
 WARM = 8192
-COUNT = 2048
-ROUNDS = 6
 TRACED = 24000
 METRICS = ("requestsPerSecond", "p50Us", "p95Us", "p99Us", "bytesPerRequest")
-
-
-@dataclass(frozen=True)
-class Load:
-    """Describe the client counts and fixed number of requests in a balanced trial."""
-
-    levels: tuple[int, ...] = LEVELS
-    count: int = COUNT
-    rounds: int = ROUNDS
-    sessions: tuple[str, ...] = ()
 
 
 DEFAULT_LOAD = Load()
@@ -119,12 +107,21 @@ def percentile(values):
     return sorted(values)[ceil(len(values) * 0.99) - 1]
 
 
+def read_trials(source):
+    """Read each gzip once per comparison and share its samples across all reducers."""
+    if isinstance(source, Mapping):
+        return source
+    trials = {}
+    for trial in TRIALS:
+        with gzip.open(source / f"{trial}.json.gz", "rt") as stream:
+            trials[trial] = json.load(stream)
+    return trials
+
+
 def bursts(folder, labels):
     """Count waits over 10 ms per 32-client batch without discarding any requests."""
     result = {}
-    for trial in TRIALS:
-        with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
-            data = json.load(stream)
+    for trial, data in read_trials(folder).items():
         result[trial] = {
             label: [
                 sum(ticks * 100 > data["frequency"] for ticks in batch["ticks"])
@@ -140,9 +137,7 @@ def sensitivity(folder, labels):
     """Compare matched batch p99s to nearest-rank tails of all requests, by trial."""
     result = {}
     pooled = {label: [] for label in labels}
-    for trial in TRIALS:
-        with gzip.open(folder / f"{trial}.json.gz", "rt") as stream:
-            data = json.load(stream)
+    for trial, data in read_trials(folder).items():
         trial_data = {}
         for label in labels:
             batches = [
@@ -252,7 +247,7 @@ def concurrent(
 
 
 def concurrent_trial(
-    root, target, trial, hosts, client, load, reference, *, native=None, placement=None
+    root, target, trial, hosts, client, load, reference, *, native=None, placement=HOST
 ):
     """Collect one validated trial, allowing measurements to alternate between machines."""
     labels = tuple(hosts)
@@ -277,9 +272,7 @@ def concurrent_trial(
             observed[label] = identity(host)
             if observed[label] != identity(hosts[label]):
                 raise ValueError("Changed concurrency fixture")
-            urls[label] = (
-                placement.url(label) if placement else f"http://127.0.0.1:{conn.port}/"
-            )
+            urls[label] = placement.url(label, conn)
         config = path / "input.json"
         dump(
             config,
@@ -300,14 +293,10 @@ def concurrent_trial(
             },
         )
         raw = path / "samples.json"
-        if placement:
-            placement.measure(client, config, raw)
-        else:
-            run("dotnet", client, config, raw, timeout=420)
+        metadata = placement.measure(client, config, raw)
         data = read_json(raw)
+        data.update(metadata)
         data["clientSha256"] = sha(client)
-        if placement:
-            data["placement"] = placement.evidence()
         data["hosts"] = observed
         data["bodySha256"] = sha256(reference["small"][1]).hexdigest()
         validate(data, hosts, load)
@@ -403,7 +392,9 @@ def metrics(batch, frequency, load=DEFAULT_LOAD):
     }
 
 
-def concurrent_summary(folder, hosts, load=DEFAULT_LOAD, *, candidate=None):
+def concurrent_summary(
+    folder, hosts, load=DEFAULT_LOAD, *, candidate=None, extra_pairs=()
+):
     """Replay the raw timings and compare readers within the same rotated round."""
     labels = tuple(hosts)
     rows = {str(level): {label: [] for label in labels} for level in load.levels}
@@ -411,9 +402,7 @@ def concurrent_summary(folder, hosts, load=DEFAULT_LOAD, *, candidate=None):
         fixture(COUNTS)[1]["small"][1], separators=(",", ":")
     ).encode()
     expected_hash = sha256(expected).hexdigest()
-    for trial in TRIALS:
-        with gzip.open(folder / f"{trial}.json.gz", "rt") as f:
-            data = json.load(f)
+    for data in read_trials(folder).values():
         validate(data, hosts, load)
         if data["bodySha256"] != expected_hash:
             raise ValueError("Wrong client reference body")
@@ -429,11 +418,12 @@ def concurrent_summary(folder, hosts, load=DEFAULT_LOAD, *, candidate=None):
         for label, batches in group.items():
             summary[label] = {key: median(b[key] for b in batches) for key in METRICS}
             summary[label]["gc"] = [sum(b["gc"][i] for b in batches) for i in range(3)]
-            if label == candidate:
-                continue
+        pairs = [(candidate, label) for label in labels if label != candidate]
+        for treatment, label in [*pairs, *extra_pairs]:
+            batches = group[label]
             ratios = {}
             for key in METRICS:
-                new = [b[key] for b in group[candidate]]
+                new = [b[key] for b in group[treatment]]
                 old = [b[key] for b in batches]
                 paired = compare(new, old)
                 ratios[key] = {
@@ -449,6 +439,6 @@ def concurrent_summary(folder, hosts, load=DEFAULT_LOAD, *, candidate=None):
                         for start in range(0, len(new), load.rounds)
                     ],
                 }
-            summary[f"{candidate}Vs{label.title()}"] = ratios
+            summary[f"{treatment}Vs{label.title()}"] = ratios
         result[level] = summary
     return result

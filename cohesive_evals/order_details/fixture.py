@@ -1,19 +1,18 @@
 """Compare serialized Order Details reads with one isolated PostgreSQL instance per host."""
 
-import http.client
 import json
-import os
 import random
 import selectors
 import subprocess
 import time
 from contextlib import contextmanager
-from urllib.parse import urlsplit
+from dataclasses import dataclass
 
 from cohesive_evals.evidence import read_json
 from cohesive_evals.order_details.experiments import LABELS, REGISTRY
+from cohesive_evals.order_details.placement import HOST, local_env
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture, host, kestrel_url, run
+from cohesive_evals.runtime import capture, run
 
 AUTO_PREPARE_MIN_USAGES = 12
 COUNTS = {
@@ -82,6 +81,18 @@ def fixture(counts):
     return data, expected
 
 
+@dataclass(frozen=True)
+class Database:
+    """Retain endpoint and Npgsql settings separately until the service is placed."""
+
+    port: int
+    options: str
+
+    def dsn(self, host="127.0.0.1", port=None):
+        """Render the selected database address without parsing option values."""
+        return f"Host={host};Port={self.port if port is None else port};{self.options}"
+
+
 @contextmanager
 def database(output, engine, work, *, pool_size=1, native=None):
     """Start the pinned Docker image or the explicitly selected disposable PGlite server."""
@@ -90,10 +101,11 @@ def database(output, engine, work, *, pool_size=1, native=None):
             output / "postgres", "order-details", ()
         ) as db:
             yield (
-                (
-                    f"Host=127.0.0.1;Port={db.port};Username=postgres;Database=postgres;"
+                Database(
+                    db.port,
+                    "Username=postgres;Database=postgres;"
                     f"Password=fixture-only;Maximum Pool Size={pool_size}"
-                    + (f";Minimum Pool Size={pool_size}" if pool_size > 1 else "")
+                    + (f";Minimum Pool Size={pool_size}" if pool_size > 1 else ""),
                 ),
                 None,
                 db.image_id,
@@ -111,9 +123,10 @@ def database(output, engine, work, *, pool_size=1, native=None):
         try:
             meta = control(pg)
             port = meta["address"].split(":")[-1]
-            connection = (
-                f"Host=127.0.0.1;Port={port};Username=postgres;Database=postgres;"
-                "GSS Encryption Mode=Disable;SSL Mode=Disable;Maximum Pool Size=1"
+            connection = Database(
+                int(port),
+                "Username=postgres;Database=postgres;"
+                "GSS Encryption Mode=Disable;SSL Mode=Disable;Maximum Pool Size=1",
             )
             yield connection, pg, meta["version"], None
         finally:
@@ -134,7 +147,7 @@ def application(
     trace_samples=False,
     pool_size=1,
     native=None,
-    placement=None,
+    placement=HOST,
 ):
     """Use the application's seeder, then serve its unchanged endpoints on loopback."""
     output.mkdir()
@@ -152,7 +165,7 @@ def application(
         container,
     ):
         env = {
-            "ConnectionStrings__Orders": connection,
+            "ConnectionStrings__Orders": connection.dsn(),
             "ASPNETCORE_ENVIRONMENT": "Production",
             "DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE": "false",
             "DOTNET_USE_POLLING_FILE_WATCHER": "1",
@@ -168,7 +181,7 @@ def application(
                 "--seed",
                 seed,
                 cwd=folder,
-                env=dict(os.environ, **env, FULFILLMENT_SETUP="1"),
+                env=local_env(**env, FULFILLMENT_SETUP="1"),
                 stdout=seedlog,
                 stderr=seedlog,
                 timeout=180,
@@ -198,26 +211,15 @@ def application(
                 if trace_samples == "allocations"
                 else "Microsoft-DotNETCore-SampleProfiler:0x0:4,Microsoft-Windows-DotNETRuntime:0x10:4,ReaderProbe:0xffffffffffffffff:5",
             )
+        env["ConnectionStrings__Orders"] = placement.connection(
+            folder.name, connection, container
+        )
         if prepare:
             env["ConnectionStrings__Orders"] += (
                 f";Max Auto Prepare=32;Auto Prepare Min Usages={AUTO_PREPARE_MIN_USAGES}"
             )
-        if placement is not None:
-            with placement.application(folder, output, dll, env, container) as conn:
-                yield conn, pg, version
-            return
-        with host(
-            ["dotnet", dll, "--urls", "http://127.0.0.1:0"],
-            folder,
-            output,
-            dict(os.environ, **env),
-        ) as proc:
-            url = urlsplit(kestrel_url(proc, output / "host.log", 0))
-            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=20)
-            try:
-                yield conn, pg, version
-            finally:
-                conn.close()
+        with placement.application(folder, output, dll, env) as conn:
+            yield conn, pg, version
 
 
 def request(conn, key):

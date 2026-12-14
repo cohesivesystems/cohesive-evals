@@ -17,11 +17,11 @@
 @@ -67,3 +68,3 @@
 
 -async Task<(long, long[])> Read(HttpClient client, int concurrency, int count)
-+async Task<(long, long[], long[][])> Read(HttpClient client, int concurrency, int count)
++async Task<(long, long[], Stage[])> Read(HttpClient client, int concurrency, int count)
  {
 @@ -71,8 +72,10 @@
      var times = new long[count];
-+    var stages = new long[count][];
++    var stages = new Stage[count];
      var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 +    long start = 0;
      var workers = Enumerable.Range(0, concurrency).Select(Loop).ToArray();
@@ -38,19 +38,36 @@
 +            Stamp.Current.Value = stamp;
 +            var gc = GC.GetTotalPauseDuration().Ticks;
              var begin = Stopwatch.GetTimestamp();
-@@ -87,2 +93,10 @@
+@@ -87,2 +93,15 @@
              times[i] = Stopwatch.GetTimestamp() - begin;
 +            var pauses = GC.GetTotalPauseDuration().Ticks - gc;
 +            Stamp.Current.Value = null;
-+            var s = response.Headers.GetValues("X-Ingress").Single().Split(':').Select(long.Parse).ToArray();
-+            if (s.Length != 7 || stamp.Writes != 1 || response.Version.Major != 1)
++            if (stamp.Writes != 1 || response.Version != System.Net.HttpVersion.Version11)
 +                throw new InvalidDataException("Expected one HTTP/1.1 request write.");
-+            stages[i] = [begin - start, stamp.Begin - begin, s[0] - stamp.Begin, s[1] - s[0],
-+                s[2] - s[1], s[5] - s[2], s[3], s[4], s[6], pauses,
-+                stamp.Returned == 0 ? -1 : stamp.Returned - stamp.Begin];
++            var header = response.Headers.GetValues("X-Ingress").Single();
++            var ingress = JsonSerializer.Deserialize<Ingress>(header, Ingress.Options)
++                ?? throw new InvalidDataException("Missing ingress timestamps.");
++            stages[i] = new Stage(
++                Start: begin - start, Client: stamp.Begin - begin,
++                WriteToPipe: ingress.Ready - stamp.Begin, TcpInfo: ingress.Sampled - ingress.Ready,
++                Dispatch: ingress.Entry - ingress.Sampled, Service: ingress.Now - ingress.Entry,
++                Age: ingress.Age, Pending: ingress.Pending, ServerGc: ingress.ServerGc, ClientGc: pauses,
++                Write: stamp.Returned == 0 ? -1 : stamp.Returned - stamp.Begin);
              if ((int)response.StatusCode != 200 || !bytes.AsSpan().SequenceEqual(config.Body))
-@@ -112 +126,43 @@
+@@ -112 +131,55 @@
      int Warm, int Count, byte[] Body, Batch[] Schedule, string[] Sessions);
++
++record Ingress(long Ready, long Sampled, long Entry, long Age, long Pending, long Now, long ServerGc)
++{
++    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
++    {
++        RespectRequiredConstructorParameters = true,
++        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
++    };
++}
++
++record Stage(long Start, long Client, long WriteToPipe, long TcpInfo, long Dispatch, long Service,
++    long Age, long Pending, long ServerGc, long ClientGc, long Write);
 +
 +// The async context follows the request when HttpClient leases a different
 +// connection. Reject a missing write or a retry instead of guessing its time.

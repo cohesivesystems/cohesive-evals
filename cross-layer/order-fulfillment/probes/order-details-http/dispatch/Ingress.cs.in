@@ -30,11 +30,14 @@ internal sealed class Ingress(PipeReader input, Socket socket) : PipeReader
         var items = context.Features.Get<IConnectionItemsFeature>()!.Items;
         var tap = (Ingress)items[typeof(Ingress)]!;
         var gc = tap.collected;
-        var prefix = $"{tap.ready}:{tap.sampled}:{entry}:{tap.age}:{tap.pending}";
         context.Response.OnStarting(() =>
         {
             var now = Stopwatch.GetTimestamp();
-            context.Response.Headers["X-Ingress"] = $"{prefix}:{now}:{GC.GetTotalPauseDuration().Ticks - gc}";
+            context.Response.Headers["X-Ingress"] = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                tap.ready, tap.sampled, entry, tap.age, tap.pending, now,
+                serverGc = GC.GetTotalPauseDuration().Ticks - gc
+            });
             return Task.CompletedTask;
         });
         return next(context);

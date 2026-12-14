@@ -193,6 +193,70 @@ class Build:
         return patches
 
 
+LEVELS = (1, 8, 32, 64)
+
+
+@dataclass(frozen=True)
+class Load:
+    """Describe the client counts and requests in a balanced trial."""
+
+    levels: tuple[int, ...] = LEVELS
+    count: int = 2048
+    rounds: int = 6
+    sessions: tuple[str, ...] = ()
+
+
+class Timing(Enum):
+    """Choose the timing protocol used by the service and client."""
+
+    NONE = auto()
+    IDLE = auto()
+    INGRESS = auto()
+
+
+class Intervention(Enum):
+    """Describe the one setting changed on the second leased host."""
+
+    THREAD_POOL = auto()
+    NO_GC = auto()
+
+
+@dataclass(frozen=True)
+class ConcurrentStudy:
+    """Extend a serial fixture with explicit scheduling and replay settings."""
+
+    name: str
+    labels: tuple[str, ...]
+    timing: Timing = Timing.NONE
+    intervention: Intervention | None = None
+    extra_connections: int = 0
+    extra_pairs: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def load(self):
+        """Use the same balanced workload on every route, leasing the SDK hosts."""
+        return Load((32,), 8192, 12, self.labels[1:])
+
+    @property
+    def candidate(self):
+        """Choose the final reader for interventions and the unrestricted lease for routes."""
+        return self.labels[-1] if self.intervention else self.labels[1]
+
+    @property
+    def traced(self):
+        """Enable the HTTP ingress instrumentation in both service and client."""
+        return self.timing is Timing.INGRESS
+
+    @property
+    def no_gc(self):
+        """Require the same GC policy in service construction and verification."""
+        return self.intervention is Intervention.NO_GC
+
+
+LEASED = ("conventional", "leased")
+SCHEDULED = (*LEASED, "threadpool")
+
+
 @dataclass(frozen=True)
 class Experiment:
     """Pair fully resolved build and measurement recipes. Archives have no build."""
@@ -200,6 +264,7 @@ class Experiment:
     build: Build | None
     study: Study
     selectable: bool = True
+    concurrent: tuple[ConcurrentStudy, ...] = ()
 
 
 # Resolve the build tree at import. Replacing a reader never stacks competing readers.
@@ -301,7 +366,7 @@ ARCHIVE = replace(
 ARCHIVE_ORDER = replace(ARCHIVE, keys=ALL_KEYS)
 
 
-def lease_comparison(revision, control, candidate, sessions, patches=()):
+def lease_comparison(revision, control, candidate, sessions, patches=(), *, concurrent):
     """Compare admission or pooling policies on identical prepared SDK binaries."""
     return Experiment(
         MEASURED.extend(patches=("npgsql/direct.patch", "io/parallel.patch", *patches)),
@@ -324,6 +389,7 @@ def lease_comparison(revision, control, candidate, sessions, patches=()):
                 control + "VsConventional",
             ),
         ),
+        concurrent=concurrent,
     )
 
 
@@ -463,9 +529,38 @@ REGISTRY = {
     "buffered": same_lookup("column_equality", COLUMN_EQUALITY, "buffered", BUFFERED),
     "binding": same_lookup("buffered", BUFFERED, "typed_binding", TYPED_BINDING),
     "queued": lease_comparison(
-        QUEUED, "leased", "queued", ("leased", "queued"), ("burst/queued.patch",)
+        QUEUED,
+        "leased",
+        "queued",
+        ("leased", "queued"),
+        ("burst/queued.patch",),
+        concurrent=(
+            ConcurrentStudy("native", LEASED),
+            ConcurrentStudy(
+                "profile", SCHEDULED, Timing.INGRESS, Intervention.THREAD_POOL
+            ),
+            ConcurrentStudy(
+                "native",
+                SCHEDULED,
+                intervention=Intervention.THREAD_POOL,
+                extra_pairs=(("leased", "conventional"),),
+            ),
+            ConcurrentStudy(
+                "pause", (*LEASED, "nogc"), Timing.INGRESS, Intervention.NO_GC
+            ),
+        ),
     ),
-    "parallel": lease_comparison(PARALLEL, "pooled", "leased", ("leased",)),
+    "parallel": lease_comparison(
+        PARALLEL,
+        "pooled",
+        "leased",
+        ("leased",),
+        concurrent=(
+            ConcurrentStudy(
+                "profile", (*LEASED, "limited"), Timing.IDLE, extra_connections=1
+            ),
+        ),
+    ),
     "async-state": same_lookup(
         "scratch",
         SCRATCH,

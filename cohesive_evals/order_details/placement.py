@@ -1,13 +1,15 @@
-"""Place the timed HTTP pair in one Linux container and verify its PostgreSQL route."""
+"""Launch HTTP workloads on the host or in Linux and verify the database route."""
 
 import http.client
 import json
 import os
 import uuid
 from contextlib import closing, contextmanager
+from random import SystemRandom
+from urllib.parse import urlsplit
 
 from cohesive_evals.evidence import sha
-from cohesive_evals.runtime import capture, host, run, wait
+from cohesive_evals.runtime import capture, host, kestrel_url, run, wait
 
 IMAGE = "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
 
@@ -20,6 +22,42 @@ def address(container, network):
     return json.loads(networks)[network]["IPAddress"]
 
 
+def local_env(**settings):
+    """Inherit the launcher environment only for local processes."""
+    return {**os.environ, **settings}
+
+
+class Host:
+    """Run Kestrel and the load client on the local loopback interface."""
+
+    def connection(self, label, database, container):
+        """Reuse the seeder's published database endpoint."""
+        return database.dsn()
+
+    @contextmanager
+    def application(self, folder, output, dll, env):
+        """Use a fresh Kestrel-assigned port, closing the connection before teardown."""
+        command = ["dotnet", dll, "--urls", "http://127.0.0.1:0"]
+        with host(command, folder, output, local_env(**env)) as proc:
+            url = urlsplit(kestrel_url(proc, output / "host.log", 0))
+            with closing(
+                http.client.HTTPConnection(url.hostname, url.port, timeout=20)
+            ) as conn:
+                yield conn
+
+    def url(self, label, conn):
+        """Keep measured HTTP traffic on the setup listener."""
+        return f"http://127.0.0.1:{conn.port}/"
+
+    def measure(self, client, config, raw):
+        """Run the client locally, retaining the original host archive format."""
+        run("dotnet", client, config, raw, timeout=420)
+        return {}
+
+
+HOST = Host()
+
+
 class Linux:
     """Run Kestrel and its load client together with direct or forwarded DB traffic."""
 
@@ -30,7 +68,7 @@ class Linux:
         self.ports = ports
         self.databases = {}
 
-    def url(self, label):
+    def url(self, label, conn):
         """Use Linux loopback for all measured HTTP requests."""
         return f"http://127.0.0.1:{self.ports[label]}/"
 
@@ -43,18 +81,18 @@ class Linux:
             raise ValueError("Changed executable")
         return path
 
-    @contextmanager
-    def application(self, folder, output, dll, env, container):
-        """Publish only the untimed setup connection on host loopback."""
-        label = folder.name
+    def connection(self, label, database, container):
+        """Attach the database to this trial and select its endpoint before rendering the DSN."""
         self.databases[label] = container
         capture("docker", "network", "connect", self.name, container)
-        _, port, rest = env["ConnectionStrings__Orders"].split(";", 2)
-        peer = "host.docker.internal"
         if self.route == "direct":
-            peer = address(container, self.name)
-            port = "Port=5432"
-        env["ConnectionStrings__Orders"] = f"Host={peer};{port};{rest}"
+            return database.dsn(address(container, self.name), 5432)
+        return database.dsn("host.docker.internal")
+
+    @contextmanager
+    def application(self, folder, output, dll, env):
+        """Publish only the untimed setup connection on host loopback."""
+        label = folder.name
         work = self.install(dll, label)
         port = self.ports[label]
         command = ["docker", "exec", "-w", work]
@@ -64,7 +102,7 @@ class Linux:
             (self.name, "dotnet", dll.name, "--urls", f"http://0.0.0.0:{port}")
         )
         published = capture("docker", "port", self.name, f"{port}/tcp")
-        with host(command, folder, output, os.environ.copy()) as process:
+        with host(command, folder, output, None) as process:
             wait(
                 process,
                 lambda: "Now listening on:" in (output / "host.log").read_text(),
@@ -92,6 +130,7 @@ class Linux:
             timeout=420,
         )
         capture("docker", "cp", f"{self.name}:/tmp/samples.json", raw)
+        return {"placement": self.evidence()}
 
     def evidence(self):
         """Count connections arriving from the runner itself after the timed batches."""
@@ -121,12 +160,15 @@ class Linux:
 def runner(route, labels):
     """Own one disposable network and runtime per trial, or use the ordinary host."""
     if route == "host":
-        yield None
+        yield HOST
         return
     if route not in ("direct", "forwarded"):
         raise ValueError("Unknown database route")
     name = "details-" + uuid.uuid4().hex
-    ports = {key: 8100 + i for i, key in enumerate(labels)}
+    # Docker needs container ports before Kestrel starts. Allocate distinct
+    # dynamic ports in this fresh namespace and let Docker assign host ports.
+    selected = SystemRandom().sample(range(49152, 65536), len(labels))
+    ports = dict(zip(labels, selected, strict=True))
     publish = [arg for port in ports.values() for arg in ("-p", f"127.0.0.1::{port}")]
     capture("docker", "network", "create", name)
     try:

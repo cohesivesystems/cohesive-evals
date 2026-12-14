@@ -16,6 +16,7 @@ from cohesive_evals.order_details.fixture import (
     fixture,
     guard_limits,
 )
+from cohesive_evals.order_details.placement import HOST
 from cohesive_evals.runtime import capture
 
 BATCH = 300
@@ -79,7 +80,7 @@ def opened(
     leased=False,
     pool_size=1,
     native=None,
-    placement=None,
+    placement=HOST,
 ):
     """Start one disposable indexed fixture and verify both the layout and result contract."""
     folder = root / "conditions" / label

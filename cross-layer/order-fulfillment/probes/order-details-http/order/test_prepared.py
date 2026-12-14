@@ -7,10 +7,10 @@ from hashlib import sha256
 from pathlib import Path
 
 from cohesive_evals.evidence import read_json, sha
-from cohesive_evals.order_details import load
+from cohesive_evals.order_details import bursts, dispatch, load, profiles
 from cohesive_evals.order_details.experiments import COLLATIONS, PROVIDER, REGISTRY
-from cohesive_evals.order_details.fixture import expanded_counts
-from cohesive_evals.order_details.placement import IMAGE, check_route, runner
+from cohesive_evals.order_details.fixture import Database, expanded_counts
+from cohesive_evals.order_details.placement import IMAGE, Linux, check_route, runner
 from cohesive_evals.order_details.prepared import (
     SERVER_VERSION,
     check_hosts,
@@ -21,6 +21,7 @@ from cohesive_evals.order_details.prepared import (
 from cohesive_evals.order_details.sampling import BATCH, WARM, schedule
 from cohesive_evals.paired import TRIALS
 
+DISPATCH = {s.name: s for s in profiles.DISPATCH}
 HERE = Path(__file__).resolve().parent
 PARTITION = HERE.parent / "partition"
 FIXED = HERE.parent / "fixed-cost/native"
@@ -247,9 +248,93 @@ class ArchivedComparison(unittest.TestCase):
             for column in ("partition_key", "order_id"):
                 self.assertIn(column, scans[candidate]["Index Cond"])
 
+    def test_dispatch_launches_instrumented_copy(self):
+        """Run the newly built entry point and keep the serial control untouched."""
+        from unittest.mock import patch
+
+        work = Path("capture")
+        serial = Path("serial")
+        study = DISPATCH["profile"]
+        with (
+            patch.object(
+                profiles, "prepare_pair", return_value={"instrumented": True}
+            ) as build,
+            patch.object(profiles, "collect") as collect,
+            patch.object(profiles, "verified_hosts"),
+            patch.object(profiles, "reports", return_value={}),
+        ):
+            profiles.compare(work, [study], serial)
+        build.assert_called_once_with(work / "profile", serial, study)
+        self.assertEqual(work / "profile", collect.call_args.args[1])
+        self.assertEqual(build.return_value, collect.call_args.args[2])
+
+    def test_dispatch_schema(self):
+        """Named rows survive key reordering and reject missing or misspelled fields."""
+        old = [0, 10, 45, 5, 20, 50, 2, 4, 15000, 3, 6]
+        row = {
+            "write": 6,
+            "start": 0,
+            "serverGc": 15000,
+            "age": 2,
+            "pending": 4,
+            "service": 50,
+            "client": 10,
+            "writeToPipe": 45,
+            "tcpInfo": 5,
+            "dispatch": 20,
+            "clientGc": 3,
+        }
+        self.assertEqual(dispatch.decode(old), dispatch.decode(row))
+        self.assertEqual(80, dispatch.decode(row).entry)
+        batch = {"label": "leased", "stages": [row]}
+        dispatch.check_batch(batch, DISPATCH["profile"], version=2)
+        with self.assertRaisesRegex(ValueError, "manifest version"):
+            dispatch.check_batch(batch, DISPATCH["profile"], version=1)
+        row["unknown"] = row.pop("write")
+        with self.assertRaisesRegex(ValueError, "fields"):
+            dispatch.decode(row)
+        with self.assertRaisesRegex(ValueError, "fields"):
+            dispatch.decode(old[:-1])
+
+    def test_route_endpoints(self):
+        """Route a named database endpoint without splitting quoted option values."""
+        from unittest.mock import patch
+
+        db = Database(43117, "Password='masked;value';Username=postgres")
+        with (
+            patch("cohesive_evals.order_details.placement.capture"),
+            patch(
+                "cohesive_evals.order_details.placement.address",
+                return_value="172.18.0.3",
+            ),
+        ):
+            direct = Linux("app", "direct", {"leased": 46322})
+            forwarded = Linux("app", "forwarded", {"leased": 46322})
+            self.assertEqual(
+                "Host=172.18.0.3;Port=5432;" + db.options,
+                direct.connection("leased", db, "pg"),
+            )
+            self.assertEqual(
+                "Host=host.docker.internal;Port=43117;" + db.options,
+                forwarded.connection("leased", db, "pg"),
+            )
+            self.assertEqual("http://127.0.0.1:46322/", direct.url("leased", None))
+
+    def test_dispatch_replay_reads_once(self):
+        """Compute both baseline ratios and the intervention from one read per trial."""
+        import gzip
+        from unittest.mock import patch
+
+        folder = HERE.parent / "dispatch/native"
+        study = DISPATCH["native"]
+        hosts = profiles.verified_hosts(HERE.parent / "burst/serial", study, folder)
+        with patch.object(gzip, "open", wraps=gzip.open) as reads:
+            reports = profiles.reports(folder, hosts, study, "direct", set())
+        self.assertEqual(len(TRIALS), reads.call_count)
+        self.assertEqual(read_json(folder / "summary.json"), reports["summary"])
+
     def test_dispatch_timeline(self):
         """Require another request to observe a server pause during a slow entry."""
-        probe = runpy.run_path(str(HERE.parent / "profile_dispatch.py"))
         batch = {
             "concurrency": 2,
             "elapsed": 20000,
@@ -259,28 +344,28 @@ class ArchivedComparison(unittest.TestCase):
                 [0, 10, 20, 5, 20, 2200, 0, 0, 15000, 0, 10],
             ],
         }
-        points = list(probe["samples"](batch))
+        points = list(dispatch.samples(batch))
         self.assertEqual(
             [(points[0], True, False)],
-            list(probe["coincident"](batch, points, 1_000_000)),
+            list(dispatch.coincident(batch, points, 1_000_000)),
         )
-        summary = probe["describe"](points[:1], 1_000_000)
+        summary = dispatch.describe(points[:1], 1_000_000)
         self.assertEqual(2380, summary["afterWriteUs"])
         self.assertEqual(200, summary["meanUs"]["delivery"])
         batch["stages"][1][8] = 0
         batch["stages"][0][8] = 15000
-        points = list(probe["samples"](batch))
+        points = list(dispatch.samples(batch))
         self.assertEqual(
             [(points[0], False, False)],
-            list(probe["coincident"](batch, points, 1_000_000)),
+            list(dispatch.coincident(batch, points, 1_000_000)),
         )
         batch["concurrency"] = 1
         with self.assertRaisesRegex(ValueError, "timeline"):
-            list(probe["samples"](batch))
+            list(dispatch.samples(batch))
         batch["concurrency"] = 2
         batch["ticks"][0] = 2400
         with self.assertRaisesRegex(ValueError, "timeline"):
-            list(probe["samples"](batch))
+            list(dispatch.samples(batch))
 
     def test_rejected_dispatch_trials(self):
         """Keep the nonmonotonic C# counters reproducible on the original samples."""
@@ -288,8 +373,7 @@ class ArchivedComparison(unittest.TestCase):
         import json
 
         root = HERE.parent / "dispatch"
-        probe = runpy.run_path(str(root.parent / "profile_dispatch.py"))
-        for study in (probe["NATIVE"], probe["PAUSE"]):
+        for study in (DISPATCH["native"], DISPATCH["pause"]):
             with gzip.open(root / "excluded" / f"{study.name}.json.gz", "rt") as stream:
                 data = json.load(stream)
             rejected = []
@@ -304,24 +388,23 @@ class ArchivedComparison(unittest.TestCase):
 
     def test_dispatch_controls(self):
         """Detect ineffective Kestrel configuration and collections in the no-GC arm."""
-        probe = runpy.run_path(str(HERE.parent / "profile_dispatch.py"))
         counts = {k: {"conventional": 4, "leased": 4, "threadpool": 0} for k in TRIALS}
-        probe["check_queues"](counts, probe["NATIVE"])
+        dispatch.check_queues(counts, DISPATCH["native"])
         counts["second"]["threadpool"] = 4
         with self.assertRaisesRegex(ValueError, "queue"):
-            probe["check_queues"](counts, probe["NATIVE"])
+            dispatch.check_queues(counts, DISPATCH["native"])
         batch = {
             "label": "nogc",
             "start": {"collections": [2, 1, 0]},
             "end": {"collections": [2, 1, 0]},
             "stages": [[0] * 11],
         }
-        probe["check_batch"](batch, probe["PAUSE"])
+        dispatch.check_batch(batch, DISPATCH["pause"])
         batch["end"]["collections"][0] += 1
         with self.assertRaisesRegex(ValueError, "collected"):
-            probe["check_batch"](batch, probe["PAUSE"])
+            dispatch.check_batch(batch, DISPATCH["pause"])
         with self.assertRaisesRegex(ValueError, "instrumentation"):
-            probe["check_batch"](batch, probe["NATIVE"])
+            dispatch.check_batch(batch, DISPATCH["native"])
 
     def test_rejected_route_trial(self):
         """Keep the reason for excluding the original diagnostic trial reproducible."""
@@ -329,16 +412,15 @@ class ArchivedComparison(unittest.TestCase):
         import json
 
         root = HERE.parent / "linux"
-        probe = runpy.run_path(str(root.parent / "profile_bursts.py"))
-        hosts = probe["diagnostic_hosts"](root)
+        hosts = bursts.diagnostic_hosts(root)
         with gzip.open(root / "rejected/third.json.gz", "rt") as stream:
             data = json.load(stream)
-        load.validate(data, hosts, probe["PROFILE"])
+        load.validate(data, hosts, bursts.PROFILE)
         check_route("direct", data["placement"], hosts, load.POOL + 1)
         rejected = []
         for number, batch in enumerate(data["observations"], 1):
             try:
-                load.metrics(batch, data["frequency"], probe["PROFILE"])
+                load.metrics(batch, data["frequency"], bursts.PROFILE)
             except ValueError as error:
                 rejected.append((number, str(error)))
         self.assertEqual(
@@ -365,7 +447,11 @@ class ArchivedComparison(unittest.TestCase):
         """Reject mixed connections, missing probes and a forwarded run filed as direct."""
         labels = ("conventional", "leased")
         with runner("host", labels) as host:
-            self.assertIsNone(host)
+            db = Database(45901, "Password='masked;value';Username=postgres")
+            self.assertEqual(
+                "Host=127.0.0.1;Port=45901;" + db.options,
+                host.connection("leased", db, None),
+            )
             check_route("host", None, labels, 64)
         peers = {label: {"total": 65, "direct": 65} for label in labels}
         placement = {"route": "direct", "image": IMAGE, "connections": peers}
@@ -388,7 +474,6 @@ class ArchivedComparison(unittest.TestCase):
 
     def test_simultaneous_idle_probes(self):
         """Require simultaneous idle delays during the reader wait and exclude probe GC."""
-        probe = runpy.run_path(str(HERE.parent / "profile_bursts.py"))
         batch = {
             "label": "leased",
             "elapsed": 50000,
@@ -401,29 +486,28 @@ class ArchivedComparison(unittest.TestCase):
             "stages": [[100, 200, 200, 9000, 100, 200, 0, 4, 1, 0, 0, 0, 0, 0]],
         }
         frequency = 1_000_000
-        (sample,) = probe["observations"](batch, frequency)
-        summary = probe["describe"]([sample], frequency)
+        (sample,) = bursts.observations(batch, frequency)
+        summary = bursts.describe([sample], frequency)
         self.assertEqual(3000, summary["meanSharedUs"])
         self.assertEqual(1, summary["bothIdle"])
         self.assertEqual(0, summary["shifted"])
         batch["signals"]["limited"] = [[6000, 9000, 0]]
-        self.assertEqual([], probe["intervals"](batch, frequency)[1])
+        self.assertEqual([], bursts.intervals(batch, frequency)[1])
         batch["signals"]["limited"] = [[3000, 8000, 1]]
-        self.assertEqual([], probe["intervals"](batch, frequency)[1])
+        self.assertEqual([], bursts.intervals(batch, frequency)[1])
         batch["signals"]["limited"] = []
         with self.assertRaisesRegex(ValueError, "signal"):
-            probe["intervals"](batch, frequency)
+            bursts.intervals(batch, frequency)
 
     def test_burst_groups_and_queued_sessions(self):
         """Distinguish overlapping requests from independent episodes and verify measured admissions."""
         root = HERE.parent / "burst"
-        probe = runpy.run_path(str(root.parent / "profile_bursts.py"))
         events = [(10, start, *([0] * 10), 1) for start in (16, 0, 8, 26)]
-        self.assertEqual([3, 1], [g["requests"] for g in probe["clusters"](events)])
-        hosts = probe["session_hosts"](root / "serial")
+        self.assertEqual([3, 1], [g["requests"] for g in bursts.clusters(events)])
+        hosts = bursts.session_hosts(root / "serial")
         self.assertEqual(hosts["leased"]["binaries"], hosts["queued"]["binaries"])
         self.assertEqual(hosts["leased"]["before"], hosts["queued24"]["before"])
-        probe["verify"](root)
+        bursts.verify(root)
 
     def test_socket_correlation(self):
         """Reject duplicate ordinals, time outside a request and lost server phases."""

@@ -3,7 +3,6 @@
 import argparse
 import gzip
 import json
-import os
 import shutil
 from collections import defaultdict
 from hashlib import sha256
@@ -19,6 +18,7 @@ from cohesive_evals.order_details.fixture import (
     fixture,
     indexed_layout,
 )
+from cohesive_evals.order_details.placement import local_env
 from cohesive_evals.order_details.sampling import BATCH, schedule
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.runtime import capture, run
@@ -186,9 +186,8 @@ def collect(work, prepared):
             ):
                 if image != reference["version"]:
                     raise ValueError("Different PostgreSQL image")
-                env = dict(
-                    os.environ,
-                    ConnectionStrings__Orders=connection,
+                env = local_env(
+                    ConnectionStrings__Orders=connection.dsn(),
                     FULFILLMENT_SETUP="1",
                     ORDER_DETAILS_READER="typed_binding",
                 )
@@ -222,9 +221,8 @@ def collect(work, prepared):
                     raw,
                     kind,
                     cwd=src,
-                    env=dict(
-                        os.environ,
-                        NATIVE=connection
+                    env=local_env(
+                        NATIVE=connection.dsn()
                         + f";Max Auto Prepare=32;Auto Prepare Min Usages={AUTO_PREPARE_MIN_USAGES}",
                     ),
                     timeout=180,
