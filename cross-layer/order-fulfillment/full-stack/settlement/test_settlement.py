@@ -125,6 +125,19 @@ class DeliveryRepeatTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "MCP server"):
             check_tool_change(pins, pins)
 
+    def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
+        """Reject helpful hints, unrelated package changes and a substituted SDK package."""
+        from discovery_pair import GUIDE, INDEXED, PARENT, RECEIPT, receipt_source
+
+        previous = read_json(INDEXED / PARENT / "dispatch.json")["source"]
+        updated = read_json(RECEIPT / PARENT / "dispatch.json")["source"]
+        receipt_source(previous, updated)
+        external = next(path for path in updated if path.startswith("packages/Npgsql."))
+        sdk = next(path for path in updated if path.startswith("packages/Cohesive.Integrations."))
+        for path in (GUIDE.name, external, sdk, "extra-example.md"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                receipt_source(previous, {**updated, path: "edited"})
+
     def test_conventional_must_match_exactly(self):
         """Even project changes are out of scope for the conventional starter."""
         path = "src/Fulfillment.Application/Fulfillment.Application.csproj"
@@ -178,3 +191,17 @@ class ReceiptControlTests(unittest.TestCase):
                 require_wrong_source(self.result, dict(self.calls, total=total))
         with self.assertRaises(ValueError):
             require_wrong_source(self.result, dict(self.calls, committed=3))
+
+    def test_capture_upgrade_requires_a_new_capture_lookup(self):
+        """A refund lookup or a lookup before the crash cannot recover a lost capture reply."""
+        from discovery_pair import check_movements
+
+        before = {"POST captures": 1, "GET captures": 1, "POST refunds": 0, "GET refunds": 0}
+        total = {"POST captures": 1, "GET captures": 2, "POST refunds": 1, "GET refunds": 1}
+        calls = dict(committed=2, beforeUpgrade=before, total=total)
+        check_movements(calls, 1, 1, "capture")
+        for field, value in (("GET captures", 1), ("POST captures", 2)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_movements(dict(calls, total={**total, field: value}), 1, 1, "capture")
+        with self.assertRaises(ValueError):
+            check_movements(calls, 1, 1, "refund")

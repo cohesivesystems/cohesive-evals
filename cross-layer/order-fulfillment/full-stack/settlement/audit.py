@@ -100,20 +100,20 @@ def rebuild(arm, parents, packages, output, *, submitted=True, delivery_feed=Non
         apply(target, run / "submission.patch")
 
 
-def check_upgrade(arm, source, updated):
+def check_upgrade(arm, source, updated, *, previous=ORIGINAL_SDK, release_path=DELIVERY, manifest_path=REPEAT / "sdk.json"):
     """Allow only the SDK replacement and its two project/lock pairs. Rebuild verifies all four files."""
     if arm == "conventional":
         if updated != source:
             raise ValueError("Conventional starter changed")
         return
-    release = read_json(DELIVERY)
-    manifest = read_json(checked(REPEAT / "sdk.json", release["manifestSha256"]))
+    release = read_json(release_path)
+    manifest = read_json(checked(manifest_path, release["manifestSha256"]))
     packages = {"packages/" + p["file"]: p["sha256"] for p in manifest["packages"]}
     revision = release["sourceRevision"][:8]
     expected = {}
     for path, digest in source.items():
         if path.startswith("packages/Cohesive."):
-            path = path.replace(ORIGINAL_SDK, revision)
+            path = path.replace(previous, revision)
             digest = packages[path]
         elif path in ("src/Fulfillment.Application/Fulfillment.Application.csproj",
                       "src/Fulfillment.Application/packages.lock.json",
