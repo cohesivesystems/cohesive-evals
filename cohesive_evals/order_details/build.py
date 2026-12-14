@@ -305,6 +305,43 @@ class Builder:
             files[label] = {name: sha(target / name) for name in (APP, CORE, ASP_NET)}
         return files
 
+    def heartbeat_services(self, work, prepared, overlay, study):
+        """Add the same timing hooks to both applications, retaining pinned dependencies."""
+        apps = {}
+        # Compile the entry point once per application and then swap the
+        # verified operation DLLs. Label order cannot affect the selected control.
+        (control,) = set(study.labels) - {"conventional", study.candidate}
+        for label in ("conventional", control, study.candidate):
+            service = work / "conditions" / label
+            if label == study.candidate:
+                shutil.copytree(prepared / "conditions" / label / BIN, service / BIN)
+                shutil.copy2(
+                    work / "conditions" / control / BIN / APP, service / BIN / APP
+                )
+            else:
+                self.build_service(
+                    work,
+                    "rebind",
+                    label,
+                    prepared / "sdk",
+                    extra_patches=("allocation/principal/registration.patch",)
+                    if label == control
+                    else (),
+                )
+                folder = service / PROJECT.parent
+                for patch in ("queue.patch", "ingress.patch"):
+                    run("git", "apply", self.app / "dispatch" / patch, cwd=folder)
+                run("git", "apply", overlay / "server.patch", cwd=folder)
+                shutil.copy2(self.app / "dispatch/Ingress.cs.in", folder / "Ingress.cs")
+                shutil.copy2(overlay / "Heartbeat.cs.in", folder / "Heartbeat.cs")
+                run("dotnet", "build", PROJECT, *BUILD, cwd=service, timeout=300)
+                # Keep every dependency at its uninstrumented hash.
+                for file in (prepared / "conditions" / label / BIN).glob("*.dll"):
+                    if file.name != APP:
+                        shutil.copy2(file, service / BIN / file.name)
+            apps[label] = sha(service / BIN / APP)
+        return apps
+
     def adapters(self, work, sdk, spec, *, instrument=None):
         """Swap only the PostgreSQL DLL. Diagnostic hosts can instrument the exported control too."""
         copy = work / "adapter-source"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import bursts as stalls
-from cohesive_evals.order_details import dispatch
+from cohesive_evals.order_details import dispatch, tails
 from cohesive_evals.order_details.build import (
     ASP_NET,
     CORE,
@@ -52,9 +52,8 @@ DISPATCH = tuple(concurrent_studies(Comparison.DISPATCH).values())
 ROUTING = tuple(concurrent_studies(Comparison.ROUTING).values())
 
 
-def reports(folder, hosts, study, route, identities):
-    """Read each trial once for provenance checks, paired metrics and optional timing details."""
-    trials = read_trials(folder)
+def verified_summary(trials, folder, hosts, study, route, identities):
+    """Check provenance and payloads before reducing any concurrent measurements."""
     if study.comparison is Comparison.DISPATCH:
         dispatch.check_queues(read_json(folder / "queues.json"), study)
         inputs = read_json(folder / "inputs.json")
@@ -70,13 +69,19 @@ def reports(folder, hosts, study, route, identities):
     if len(identities) != 1:
         raise ValueError(f"Changed {study.name} client DLL")
     # Validate the exact body, warm pools and batch schedules on both protocols.
-    summary = concurrent_summary(
+    return concurrent_summary(
         trials,
         hosts,
         study.load,
         candidate=study.candidate,
         extra_pairs=study.extra_pairs,
     )
+
+
+def reports(folder, hosts, study, route, identities):
+    """Read each trial once for provenance checks, paired metrics and optional timing details."""
+    trials = read_trials(folder)
+    summary = verified_summary(trials, folder, hosts, study, route, identities)
     if study.trace_allocations:
         # Keep instrumented latencies out of the published comparison.
         return {"allocations": allocation_groups(folder, trials, study)}
@@ -395,7 +400,7 @@ class Profiles:
         hosts.update(accessor=updated, scoped=updated)
         self.allocation_pair(work, hosts, Comparison.SCOPE, work if prepared else None)
 
-    def principal(self, work, prepared=None):
+    def principal_hosts(self, work, prepared=None):
         """Check staged changes to the principal and ambient scope with one application."""
         serial = (
             prepared / "results" if prepared else self.app / "allocation/rebind/serial"
@@ -434,8 +439,119 @@ class Profiles:
                 **original,
                 "binaries": {**original["binaries"], **changes[label]},
             }
+        return hosts
+
+    def principal(self, work, prepared=None):
+        """Verify allocation controls independently of any latency analysis."""
+        hosts = self.principal_hosts(work, prepared)
         self.allocation_pair(
             work, hosts, Comparison.PRINCIPAL, work if prepared else None
+        )
+
+    def stalls(self, work, prepared=None):
+        """Record client and service heartbeat gaps on the verified principal hosts."""
+        study = concurrent_studies(Comparison.STALLS)["ingress"]
+        path = self.app / "allocation/principal"
+        overlay = path / "stalls"
+        if prepared:
+            shutil.copy2(prepared / "inputs.json", work / "inputs.json")
+        baseline = self.principal_hosts(work)
+        files = [
+            "dispatch/queue.patch",
+            "dispatch/ingress.patch",
+            "dispatch/Ingress.cs.in",
+            study.timing.client_patch,
+            *(
+                f"allocation/principal/stalls/{name}"
+                for name in ("client.patch", "server.patch", "Heartbeat.cs.in")
+            ),
+        ]
+        sources = {name: sha(self.app / name) for name in files}
+        sources["principal"] = sha(work / "inputs.json")
+        manifest = work / "monitor.json"
+        if prepared:
+            for script in ("native.mjs", "layout.mjs", "fixture.mjs"):
+                shutil.copy2(prepared / script, work / script)
+            client = build(
+                self.client,
+                work,
+                patch=self.app / study.timing.client_patch,
+                overlay=overlay,
+            )
+            apps = self.builder.heartbeat_services(work, prepared, overlay, study)
+            dump(
+                manifest,
+                {
+                    "sources": sources,
+                    "apps": apps,
+                    "client": sha(client),
+                    "originalClient": sha(
+                        prepared / "Client/bin/Release/net10.0/Client.dll"
+                    ),
+                },
+            )
+        inputs = read_json(manifest)
+        apps = inputs["apps"]
+        if (
+            inputs["sources"] != sources
+            or set(apps) != set(study.labels)
+            or apps["scoped"] != apps["flow"]
+            or any(apps[l] == baseline[l]["binaries"][APP] for l in study.labels)
+        ):
+            raise ValueError("Unexpected heartbeat inputs")
+        hosts = {
+            label: {
+                **baseline[label],
+                "binaries": {**baseline[label]["binaries"], APP: apps[label]},
+            }
+            for label in study.labels
+        }
+        target = work / study.name
+        if prepared:
+            self.collect(work, work, hosts, study, {"direct": target}, client=client)
+            self.repeat_native(work, prepared)
+        self.stall_reports(work, hosts, baseline, inputs, collecting=bool(prepared))
+
+    def stall_reports(self, work, hosts, baseline, inputs, *, collecting):
+        """Keep repeated clean timings separate from instrumented and legacy evidence."""
+        study = concurrent_studies(Comparison.STALLS)["ingress"]
+        native = concurrent_studies(Comparison.PRINCIPAL)["native"]
+        archive = self.app / "allocation/principal"
+        original = read_trials(archive / "native")
+        previous = self.principal_hosts(archive)
+        verified_summary(
+            original, archive / "native", previous, native, "direct", set()
+        )
+        values = {"historical": tails.historical(archive, original, previous, native)}
+        repeat = read_trials(work / "repeat")
+        values["summary"] = verified_summary(
+            repeat,
+            work / "repeat",
+            baseline,
+            native,
+            "direct",
+            {inputs["originalClient"]},
+        )
+        values["latency"] = tails.latency(repeat, native)
+        timed = read_trials(work / study.name)
+        values["ingress-summary"] = verified_summary(
+            timed, work / study.name, hosts, study, "direct", {inputs["client"]}
+        )
+        values["heartbeat"] = tails.monitors(timed, study)
+        for name, value in values.items():
+            path = work / f"{name}.json"
+            if collecting:
+                dump(path, value)
+            elif read_json(path) != value:
+                raise ValueError(f"Stale {name} report")
+
+    def repeat_native(self, work, prepared):
+        """Run the original unmodified binaries for a fixed three trials, with no retries."""
+        study = concurrent_studies(Comparison.PRINCIPAL)["native"]
+        hosts = self.principal_hosts(prepared)
+        client = prepared / "Client/bin/Release/net10.0/Client.dll"
+        self.collect(
+            work, prepared, hosts, study, {"direct": work / "repeat"}, client=client
         )
 
     def allocation_pair(self, work, hosts, comparison, prepared):

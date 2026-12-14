@@ -33,12 +33,15 @@ METRICS = ("requestsPerSecond", "p50Us", "p95Us", "p99Us", "bytesPerRequest")
 DEFAULT_LOAD = Load()
 
 
-def build(source, work, *, patch=None):
+def build(source, work, *, patch=None, overlay=None):
     """Build the diagnostic executable outside the checkout, ignoring prior outputs."""
     target = work / source.name
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("obj", "bin"))
     if patch:
         run("git", "apply", patch, cwd=target)
+    if overlay:
+        run("git", "apply", overlay / "client.patch", cwd=target)
+        shutil.copy2(overlay / "Heartbeat.cs.in", target / "Heartbeat.cs")
     run("dotnet", "build", target, *BUILD, cwd=target)
     return target / "bin/Release/net10.0" / (source.name + ".dll")
 
@@ -466,9 +469,10 @@ def concurrent_trial(
         data["hosts"] = observed
         data["bodySha256"] = sha256(reference["small"][1]).hexdigest()
         validate(data, hosts, load)
-        # Flag broken process counters during collection, while the raw file is available.
+        # A trace needs a valid byte delta to verify sample coverage. Native
+        # timings survive a broken allocation counter and retain full provenance.
         for batch_data in data["observations"]:
-            metrics(batch_data, data["frequency"], load)
+            metrics(batch_data, data["frequency"], load, timing_only=not trace)
         (target / f"{trial}.json.gz").write_bytes(
             gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
         )
@@ -477,15 +481,20 @@ def concurrent_trial(
 
 def validate(data, hosts, load=DEFAULT_LOAD):
     """Account for every measured lookup across all pooled PostgreSQL sessions."""
+    if data["hosts"] != {k: identity(v) for k, v in hosts.items()}:
+        raise ValueError("Unexpected service or clock")
+    validate_observations(data, hosts, load)
+
+
+def validate_observations(data, hosts, load):
+    """Verify client output before the launcher adds build and route metadata."""
     labels = tuple(hosts)
     calls = load.count * load.rounds * len(load.levels)
     if not set(load.sessions).issubset(labels) or data.get("sessionCalls", {}) != {
         label: calls for label in load.sessions
     }:
         raise ValueError("Session read count mismatch")
-    if data["frequency"] <= 0 or data["hosts"] != {
-        k: identity(v) for k, v in hosts.items()
-    }:
+    if data["frequency"] <= 0:
         raise ValueError("Unexpected service or clock")
     for label in labels:
         digest = hosts[label]["before"]["statementSha256"]
@@ -529,15 +538,13 @@ def validate(data, hosts, load=DEFAULT_LOAD):
             raise ValueError("Service restarted")
 
 
-def metrics(batch, frequency, load=DEFAULT_LOAD):
+def metrics(batch, frequency, load=DEFAULT_LOAD, *, timing_only=False):
     """Compute nearest-rank latencies and application process deltas for one batch."""
     ticks = sorted(batch["ticks"])
     start, end = batch["start"], batch["end"]
     elapsed = batch["elapsed"]
     allocated = end["allocated"] - start["allocated"]
     gc = [b - a for a, b in zip(start["collections"], end["collections"], strict=True)]
-    if allocated <= 0:
-        raise ValueError(f"Non-increasing allocation counter for {batch['label']}")
     if (
         len(ticks) != load.count
         or min(ticks) <= 0
@@ -547,13 +554,15 @@ def metrics(batch, frequency, load=DEFAULT_LOAD):
         or min(gc) < 0
     ):
         raise ValueError("Incomplete client or GC observations")
+    if not timing_only and allocated <= 0:
+        raise ValueError(f"Non-increasing allocation counter for {batch['label']}")
     return {
         "requestsPerSecond": load.count * frequency / elapsed,
         **{
             f"p{n}Us": ticks[ceil(load.count * n / 100) - 1] * 1e6 / frequency
             for n in (50, 95, 99)
         },
-        "bytesPerRequest": allocated / load.count,
+        **({} if timing_only else {"bytesPerRequest": allocated / load.count}),
         "gc": gc,
     }
 
@@ -568,27 +577,40 @@ def concurrent_summary(
         fixture(COUNTS)[1]["small"][1], separators=(",", ":")
     ).encode()
     expected_hash = sha256(expected).hexdigest()
-    for data in read_trials(folder).values():
+    invalid = {str(level): [] for level in load.levels}
+    for trial, data in read_trials(folder).items():
         validate(data, hosts, load)
         if data["bodySha256"] != expected_hash:
             raise ValueError("Wrong client reference body")
-        for b in data["observations"]:
-            rows[str(b["concurrency"])][b["label"]].append(
-                metrics(b, data["frequency"], load)
+        for position, b in enumerate(data["observations"], 1):
+            level = str(b["concurrency"])
+            bad = b["end"]["allocated"] <= b["start"]["allocated"]
+            if bad:
+                invalid[level].append(
+                    {"trial": trial, "batch": position, "label": b["label"]}
+                )
+            rows[level][b["label"]].append(
+                metrics(b, data["frequency"], load, timing_only=bad)
             )
     result = {}
     if candidate is None:
         candidate = labels[-1]
     for level, group in rows.items():
         summary = {}
+        keys = METRICS
+        if invalid[level]:
+            # Do not change the population of paired rounds for any metric.
+            # Withhold allocation comparisons for the whole affected level.
+            keys = tuple(key for key in keys if key != "bytesPerRequest")
+            summary["invalidAllocationCounters"] = invalid[level]
         for label, batches in group.items():
-            summary[label] = {key: median(b[key] for b in batches) for key in METRICS}
+            summary[label] = {key: median(b[key] for b in batches) for key in keys}
             summary[label]["gc"] = [sum(b["gc"][i] for b in batches) for i in range(3)]
         pairs = [(candidate, label) for label in labels if label != candidate]
         for treatment, label in [*pairs, *extra_pairs]:
             batches = group[label]
             ratios = {}
-            for key in METRICS:
+            for key in keys:
                 new = [b[key] for b in group[treatment]]
                 old = [b[key] for b in batches]
                 paired = compare(new, old)

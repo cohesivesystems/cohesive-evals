@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
-from cohesive_evals.order_details import bursts, dispatch, load, profiles
+from cohesive_evals.order_details import bursts, dispatch, load, profiles, tails
 from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
 from cohesive_evals.order_details.experiments import (
     COLLATIONS,
@@ -776,8 +776,87 @@ class ArchivedComparison(unittest.TestCase):
         check_route("direct", data["placement"], hosts, load.POOL + 1)
         self.assert_bad_counter(data, bursts.PROFILE, 30, "limited")
 
+    def test_stall_evidence(self):
+        """Verify the legacy sensitivity, fresh trial clocks and heartbeat controls."""
+        PROFILES.stalls(HERE.parent / "allocation/principal/stalls")
+
+    def test_latency_survives_invalid_allocation_counter(self):
+        """Keep all valid timings but omit byte ratios for the affected load."""
+        root = HERE.parent / "allocation/principal"
+        hosts = PROFILES.principal_hosts(root)
+        study = concurrent_studies(Comparison.PRINCIPAL)["native"]
+        trials = load.read_trials(root / "native")
+        first = trials["first"]["observations"][0]
+
+        def report():
+            """Reduce the same raw trials after each independent mutation."""
+            return load.concurrent_summary(
+                trials, hosts, study.load, candidate=study.candidate
+            )["32"]
+
+        baseline = report()
+        first["end"]["allocated"] = first["start"]["allocated"] - 1
+        actual = report()
+        self.assertEqual(
+            [{"trial": "first", "batch": 1, "label": first["label"]}],
+            actual.pop("invalidAllocationCounters"),
+        )
+        for key, metrics in baseline.items():
+            del metrics["bytesPerRequest"]
+            self.assertEqual(metrics, actual[key])
+        first["ticks"][0] = 0
+        with self.assertRaisesRegex(ValueError, "Incomplete client"):
+            report()
+
+    def test_worker_overlap(self):
+        """Allow arbitrary unmeasured slack around each strided worker's requests."""
+        batch = {"concurrency": 2, "elapsed": 15, "ticks": [2, 1, 10, 11]}
+        self.assertEqual(7, tails.worker_overlap(batch))
+        batch["elapsed"] = 30
+        self.assertEqual(0, tails.worker_overlap(batch))
+        batch["elapsed"] = 11
+        with self.assertRaisesRegex(ValueError, "Worker durations"):
+            tails.worker_overlap(batch)
+
+    def test_heartbeat_controls(self):
+        """Require simultaneous gaps without a recorded pause in either process."""
+        beats = [{"at": 100 + i, "pause": 0} for i in (0, 1, 10, 11)]
+        batch = {
+            "origin": 100,
+            "elapsed": 40,
+            "concurrency": 1,
+            "ticks": [12],
+            "stages": [
+                {
+                    "start": 0,
+                    "client": 1,
+                    "writeToPipe": 1,
+                    "tcpInfo": 0,
+                    "dispatch": 0,
+                    "service": 9,
+                    "age": 0,
+                    "pending": 0,
+                    "serverGc": 0,
+                    "clientGc": 0,
+                    "write": 1,
+                }
+            ],
+            "clientBeats": beats,
+            "end": {"serverBeats": [row.copy() for row in beats]},
+        }
+        found = tails.heartbeat(batch, 1000)
+        self.assertEqual(1, found["both"])
+        self.assertEqual(9000, found["longestAllWaitingUs"])
+        self.assertEqual(0, found["shifted"])
+        for beat in beats[2:]:
+            beat["pause"] = 1
+        self.assertEqual(0, tails.heartbeat(batch, 1000)["both"])
+        beats[2]["at"] = 101
+        with self.assertRaisesRegex(ValueError, "heartbeat order"):
+            tails.heartbeat(batch, 1000)
+
     def test_nonmonotonic_allocations(self):
-        """Fail the entire batch even when timing and collection counters look valid."""
+        """Enforce a strict byte counter for allocation-specific analysis."""
         batch = {
             "label": "control",
             "ticks": [1, 2],

@@ -2,6 +2,10 @@
 
 **The allocation gap to C# narrowed from 7.2% to 3.4% in this rerun.** Deferring unused anonymous claims saved 2.5% against the scoped reader in 36 of 36 paired rounds. Keeping the built-in ambient token in the async frame saved another 0.9% against deferred claims alone in 29 of 36 rounds. Together they cut allocations 3.6% and won all 36 rounds.
 
+## Tail latency at 32 clients
+
+**The 51 ms stall did not recur in three fresh trials.** At 32 clients, pooled p99 was 1.216 ms for the scoped control and 1.130 ms for the final reader. Across all five earlier attempts, including two with invalid allocation counters, pooled p99 went the other way, from 2.918 to 3.502 ms. The tail is sensitive to bursts. The allocation result is more consistent. See the [counter exclusions, repeat and shared stalls](stalls/README.md).
+
 ## What the request pays for
 
 A [current-thread diagnostic](diagnostic.md) measured 272 bytes for the first read of an absent HTTP user and zero on a second read. With one active tracing activity the built-in public push and dispose cost 160 bytes for an outer operation and 48 for a nested one. Those results guided two independent changes on top of [request-scoped binding](../scope/README.md).

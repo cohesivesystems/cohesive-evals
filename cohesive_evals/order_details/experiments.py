@@ -254,6 +254,7 @@ class Comparison(Enum):
     REBIND = "rebind"
     SCOPE = "scope"
     PRINCIPAL = "principal"
+    STALLS = "stalls"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -610,6 +611,13 @@ REGISTRY = {
         baseline=FIXED_IDENTITY,
         concurrent=(
             *allocation_studies(Comparison.REBIND, "rebound"),
+            ConcurrentStudy(
+                name="ingress",
+                comparison=Comparison.STALLS,
+                labels=("conventional", "scoped", "flow"),
+                candidate="flow",
+                timing=Timing.INGRESS,
+            ),
             *allocation_studies(
                 Comparison.PRINCIPAL, "flow", control="scoped", additional=("deferred",)
             ),
