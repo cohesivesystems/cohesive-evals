@@ -77,8 +77,47 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  "compare.py", "benchmark/Program.cs", "qualified.json", "grouped-comparison.json")
         archived = HISTORY["scaleDiagnostic"]["inputs"]
-        self.assertEqual(data["inputs"], {path: archived[path] if path in ("compare.py", "benchmark/Program.cs")
-                                          else sha(CASE / path) for path in paths})
+        expected = {path: archived[path] if path in ("compare.py", "benchmark/Program.cs")
+                    else sha(CASE / path) for path in paths}
+        expected["allocations.py"] = HISTORY["allocationRunner"]["sha256"]
+        self.assertEqual(data["inputs"], expected)
+        self.check_allocation_windows(data, grouped=True)
+
+    def test_direct_projection(self):
+        """Compare identical reads and v3 storage under the pinned direct projection change."""
+        baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
+        revisions = dict(parent=baseline, candidate="461605371e3a97efc01042bb33986a7349f94876")
+        reads = {}
+        for name in ("projection-comparison.json", "projection-repeat.json"):
+            report = read_json(CASE / name)
+            self.assertTrue(report["passed"])
+            timed = report["conditions"]
+            self.assertFalse(timed["diagnostics"])
+            self.assertNotIn("groupedSource", timed)
+            self.check_schedule(timed, ("conventional", "parent", "candidate"))
+            self.assertEqual(timed["revisions"], revisions)
+            inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs")
+            self.assertEqual(timed["inputs"], {path: sha(CASE / path) for path in inputs})
+            for run in timed["runs"]:
+                for sample in run["samples"]:
+                    self.assertGreater(sample["allocated"], 0)
+                    self.assertGreater(sample["ms"], 0)
+                    if run["arm"] != "conventional":
+                        counts = tuple(sample[key] for key in ("selects", "rows", "finds", "returned"))
+                        self.assertEqual(counts, reads.setdefault(sample["mode"], counts))
+
+        profile = read_json(CASE / "projection-allocations.json")
+        self.assertTrue(profile["passed"])
+        traced = profile["conditions"]
+        self.assertEqual(traced["revisions"], revisions)
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
+                 "projection-comparison.json")
+        self.assertEqual(traced["inputs"], {path: sha(CASE / path) for path in paths})
+        self.check_allocation_windows(traced, grouped=False)
+
+    def check_allocation_windows(self, data, *, grouped):
+        """Check all marked rebuild windows and the expected storage layout of each SDK arm."""
         order = ["Conventional", "parent", "candidate"]
         self.assertEqual([r["arm"] for r in data["runs"]], order + order[::-1])
         for run in data["runs"]:
@@ -97,8 +136,8 @@ class TwelveInputTests(unittest.TestCase):
             if run["arm"] == "Conventional":
                 self.assertIsNone(run["storage"])
             else:
-                expected = next(r["storage"] for r in comparison["runs"] if r["arm"] == run["arm"])
-                self.assertEqual(run["storage"], expected)
+                version, rows = (4, 512) if grouped and run["arm"] == "candidate" else (3, 5696)
+                self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
 
     def test_measurements(self):
         """Require all alternating pairs and complete observations against the qualified inputs."""

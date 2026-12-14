@@ -26,6 +26,7 @@ python3.13 twelve/compare.py "$output" "$sdk" "$candidate" --baseline 67f325e72d
 
 Run from the materialized-view directory with a fresh output path and a trusted SDK checkout containing both commits. The [frozen authoring task](task.md) retains its original packages.
 
+- [Direct projection (#756)](#direct-projection-of-independent-collections) reduced rebuild allocations 8.7% in two series. Single-owner latency rose in both.
 - [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
 - [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
 - [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. The [opt-in SDK prototype](#opt-in-grouped-sdk-storage) then tests it end to end. The [larger workloads](#grouped-storage-at-larger-scale) test the tradeoff at up to 2,048 loads and five stops per load.
@@ -411,6 +412,27 @@ The [runner](allocations.py) instruments disposable copies of the benchmark. It 
 [Recorded results](allocations.json) retain each process-wide GC.GetTotalAllocatedBytes delta, the sampled bytes per window and the top three methods and types per group. Means use 20 rebuilds per arm. Repeated rebuilds allocate slightly less than the first measured one, which explains why the means differ from the single-rebuild timing runs. The counter measures allocation volume. Retained memory was outside the scope of this run.
 
 Each EventPipe GC allocation tick assigns the bytes since the previous sampling point to the first recognized stack frame from the leaf outward. The sampled type is the allocation that triggered the tick. Framework helpers, inlining and boundary effects make individual estimates approximate. A dash means the conventional arm has no matching SDK frame. No events were reported lost. In each process the sum of sampled bytes was within 0.3% of the counter total. This measures coverage. Attribution to individual frames remains approximate. Use the separate untraced runs for latency.
+
+### Direct projection of independent collections
+
+[SDK #756](https://github.com/cohesivesystems/cohesive/pull/756) compiles each output field and grouping key to a position in a page-local buffer. A 512-load rebuild avoids one intermediate field dictionary for each of 512 parents and 4,096 children. Each output still owns its final dictionary.
+
+[First series](projection-comparison.json) and [repeat](projection-repeat.json) each used all six orderings of conventional C#, #741 and [the candidate](https://github.com/cohesivesystems/cohesive/commit/461605371e3a97efc01042bb33986a7349f94876). The application and the v3 database layout stayed fixed. Both SDK revisions passed all eleven checks and rejected the skipped type update at `chain` and the skipped move at `move`. Both issued the same source reads.
+
+**Rebuild allocation dropped 8.7% in both series.** The candidate allocated less in all 12 paired rebuilds, although it still allocated 15.35 MiB against 5.40 MiB conventional. Rebuild and 64-owner refresh latency changed direction on repeat. Single-owner refresh latency rose 6.0% and 8.4% at the median and the candidate was slower in eight of twelve pairs. The repeat had substantial timing variation across all three arms. Keep #741 as the baseline and measure repeated single-owner changes on a warm database before drawing a latency conclusion.
+
+| Series | Operation | Conventional ms | #741 ms | #756 ms | #741 MiB | #756 MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First | Rebuild 512 | 139.95 | 238.51 | 240.99 | 16.818 | 15.354 |
+| First | Refresh 1 | 5.04 | 5.46 | 5.79 | 0.218 | 0.217 |
+| First | Refresh 64 | 19.68 | 23.95 | 25.57 | 2.253 | 2.071 |
+| Repeat | Rebuild 512 | 192.63 | 276.29 | 272.27 | 16.816 | 15.354 |
+| Repeat | Refresh 1 | 6.70 | 6.47 | 7.01 | 0.219 | 0.217 |
+| Repeat | Refresh 64 | 22.60 | 31.15 | 28.87 | 2.238 | 2.048 |
+
+The table reports untraced medians. The [separate allocation profile](projection-allocations.json) repeated 20 verified rebuilds per arm across six processes. Mean process allocations were 5.12 MiB conventional, 16.48 MiB on #741 and 15.06 MiB on #756. The combined samples for independent collections and nested assembly fell from 4.97 to 3.53 MiB. Combine the two categories because the final dictionary now originates in the independent collection code. Input binding stayed near 2.80 MiB. No trace events were reported lost. Both SDKs retained 5,696 dependency memberships.
+
+To reproduce, run the [baseline comparison](#sdk-comparison-baseline) twice with candidate `461605371e3a97efc01042bb33986a7349f94876`, using fresh output paths and no storage flag. For the traced run, use `python3.13 twelve/allocations.py /tmp/new-projection-profile /path/to/cohesive --projection`. This selects the SDK pair recorded in the first series and checks v3 storage for both.
 
 ## Reproduce
 
