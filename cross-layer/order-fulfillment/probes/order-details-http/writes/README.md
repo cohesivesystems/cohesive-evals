@@ -1,5 +1,7 @@
 # Native PostgreSQL write allocations
 
+**[Mapped write execution](execution/README.md)** reduced the gap to optimized C# from 552 B to about 400 B per single-row write by pooling the private async operation.
+
 **[Insert and optimistic-update p99 follow-up](latency/README.md)** found less than 1% change in both schedules across 24 matched processes. The 168 B saving held.
 
 **[Typed write follow-up](state/README.md)** removes 168 B per row. With command reuse on both sides the remaining single-row gap is about 552 B.

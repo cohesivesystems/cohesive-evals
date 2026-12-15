@@ -1101,6 +1101,73 @@ class ArchivedComparison(unittest.TestCase):
                     folder, HERE.parent / "matrix", root / "candidate/explicit"
                 )
 
+    def test_write_execution(self):
+        """Rebuild allocation reports from raw trials, mapping counters and matched traces."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/execution"
+        comparisons = []
+        runs = ("matched", "repeat", "confirm")
+        seen = set()
+        for label in ("baseline", "candidate"):
+            build = root / label
+            explicit = build / "explicit"
+            matched = build / "matched"
+            results = {}
+            for study, replay, baseline in (
+                ("matched", writes.reuse_summary, explicit),
+                ("repeat", matrix.repeat_summary, matched),
+                ("confirm", matrix.repeat_summary, matched),
+                ("state", writes.state_summary, explicit),
+                ("trace", writes.execution_summary, explicit),
+            ):
+                folder = build / study
+                results[study] = replay(folder, source, baseline)
+                self.assertEqual(read_json(folder / "summary.json"), results[study])
+            results["explicit"] = matrix.replay(explicit, source)
+            for study in ("explicit", *runs):
+                hashes = read_json(build / study / "inputs.json")["trials"]
+                for digest in hashes.values():
+                    self.assertNotIn(digest, seen)
+                    seen.add(digest)
+            comparisons.append(results)
+        before, after = comparisons
+        for study in ("explicit", *runs):
+            matrix.regression_checks(before[study], after[study])
+        # The isolated mapper must not account for the improvement in the full writer.
+        self.assertEqual(
+            before["state"]["mapAndValidate"], after["state"]["mapAndValidate"]
+        )
+        for name in writes.OPERATIONS:
+            for study in runs:
+                old = before[study]["cases"][name]["bytes"]
+                new = after[study]["cases"][name]["bytes"]
+                self.assertLess(new["sdk"] - new["csharp"], old["sdk"] - old["csharp"])
+            old = before["trace"]["operations"][name]["sdk"]
+            new = after["trace"]["operations"][name]["sdk"]
+            self.assertLess(new["mappedSamples"], old["mappedSamples"])
+
+    def test_write_execution_rejects_unpinned_traces(self):
+        """Reject valid-looking samples with a different build or missing reuse patch."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/execution/baseline"
+        trace = root / "trace"
+        inputs = read_json(trace / "inputs.json")
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            dump(
+                folder / "inputs.json",
+                {**inputs, "sources": matrix.sources(source, ())},
+            )
+            with self.assertRaisesRegex(ValueError, "write execution sources"):
+                writes.execution_summary(folder, source, root / "explicit")
+            dump(folder / "inputs.json", inputs)
+            first = f"{writes.OPERATIONS[0]}-{matrix.READERS[0]}.json"
+            dump(folder / first, {**read_json(trace / first), "client": "0" * 64})
+            with self.assertRaisesRegex(
+                ValueError, "Unpinned write execution binaries"
+            ):
+                writes.execution_summary(folder, source, root / "explicit")
+
     def test_write_state(self):
         """Replay the mapper, command-reuse controls and both native declaration styles."""
         source = HERE.parent / "matrix"

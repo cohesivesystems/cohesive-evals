@@ -178,15 +178,10 @@ def mapping_costs(record, source, revision):
     return {key: record[key] / record["repetitions"] for key in STAGES}
 
 
-def summarize(folder, source, baseline):
-    """Verify all eight traces against a matrix and report sample weights apart from counters."""
-    reference = matrix.replay(baseline, source)
-    revision = read_json(baseline / "inputs.json")["sdk"]
-    mapping = mapping_costs(read_json(folder / "mapping.json"), source, revision)
-    binaries = set()
-    operations = {}
+def checked_writes(folder, source, reference, revision):
+    """Yield one validated record per operation and writer from the same build."""
+    binaries = None
     for name in OPERATIONS:
-        writers = {}
         for arm in matrix.READERS:
             record = read_json(folder / f"{name}-{arm}.json")
             if (record["name"], record["writer"]) != (name, arm):
@@ -194,25 +189,102 @@ def summarize(folder, source, baseline):
             total = matrix.validate_capture(
                 record, source, reference, revision, "writes"
             )
-            binaries.add((record["client"], record["adapter"]))
-            # Site names include argument types. Classify by the declaring method only.
-            weights = {}
-            for site in record["sites"]:
-                method = site["site"].partition("(")[0]
-                if method.startswith(
-                    ("Cohesive.Model.", "Cohesive.Transitions.Model.")
-                ):
-                    weights[method] = weights.get(method, 0) + site["weight"]
-            writers[arm] = {
-                "bytesPerCall": record["allocated"] / record["count"],
-                "coverage": total / record["allocated"],
-                "sampledModelBytesPerCall": sum(weights.values()) / record["count"],
-                "sampledSites": {
-                    key: value / record["count"]
-                    for key, value in sorted(weights.items())
-                },
-            }
-        operations[name] = writers
-    if len(binaries) != 1:
-        raise ValueError("Mixed write profile binaries")
+            current = (record["client"], record["adapter"])
+            if binaries is not None and current != binaries:
+                raise ValueError("Mixed write profile binaries")
+            binaries = current
+            yield name, arm, record, total
+
+
+def summarize(folder, source, baseline):
+    """Verify all eight traces against a matrix and report sample weights apart from counters."""
+    reference = matrix.replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    mapping = mapping_costs(read_json(folder / "mapping.json"), source, revision)
+    operations = {name: {} for name in OPERATIONS}
+    for name, arm, record, total in checked_writes(folder, source, reference, revision):
+        # Site names include argument types. Classify by the declaring method only.
+        weights = {}
+        for site in record["sites"]:
+            method = site["site"].partition("(")[0]
+            if method.startswith(("Cohesive.Model.", "Cohesive.Transitions.Model.")):
+                weights[method] = weights.get(method, 0) + site["weight"]
+        operations[name][arm] = {
+            "bytesPerCall": record["allocated"] / record["count"],
+            "coverage": total / record["allocated"],
+            "sampledModelBytesPerCall": sum(weights.values()) / record["count"],
+            "sampledSites": {
+                key: value / record["count"] for key, value in sorted(weights.items())
+            },
+        }
     return {"sdk": revision, "mappingBytes": mapping, "operations": operations}
+
+
+def execution_patches(source):
+    """Apply the same profiler to the command-reusing conventional writer."""
+    return (*matrix.reuse_patches(source), source.parent / "writes/profile.patch")
+
+
+def collect_execution(source, original, work, baseline):
+    """Trace each matched writer with the exact dependencies of the explicit matrix."""
+    patches = execution_patches(source)
+    client, revision = build_control(source, original, work, baseline, patches)
+    analyzer = build(source.parent / "cpu/Stacks", work)
+    binaries = matrix.binaries(client)
+    dump(
+        work / "inputs.json",
+        {
+            "sdk": revision,
+            "sources": matrix.sources(source, patches),
+            "binaries": binaries,
+        },
+    )
+    for name in OPERATIONS:
+        for arm in matrix.READERS:
+            label = f"{name}-{arm}"
+            record = matrix.capture_allocations(work, client, analyzer, label)
+            dump(
+                work / f"{label}.json",
+                {
+                    **record,
+                    "sdk": revision,
+                    "patch": sha(patches[-1]),
+                    "client": binaries[client.name],
+                    "adapter": binaries["Cohesive.Adapters.Postgres.dll"],
+                },
+            )
+    return work
+
+
+def execution_summary(folder, source, baseline):
+    """Check the matched build and separate sampled inner continuations from exact totals."""
+    reference = matrix.replay(baseline, source)
+    inputs = read_json(folder / "inputs.json")
+    check_dependencies(source, read_json(baseline / "inputs.json"), inputs)
+    if inputs["sources"] != matrix.sources(source, execution_patches(source)):
+        raise ValueError("Changed write execution sources")
+    binaries = inputs["binaries"]
+    operations = {name: {} for name in OPERATIONS}
+    for name, arm, record, total in checked_writes(
+        folder, source, reference, inputs["sdk"]
+    ):
+        if (
+            record["client"] != binaries[source.name + ".dll"]
+            or record["adapter"] != binaries["Cohesive.Adapters.Postgres.dll"]
+        ):
+            raise ValueError("Unpinned write execution binaries")
+        # The current frame can be a provider continuation. Use the allocated
+        # state machine type, ignoring compiler-assigned method ordinals.
+        mapped = [
+            site
+            for site in record["sites"]
+            if "PostgresEntityRepository+<UpsertMapped>" in site["type"]
+        ]
+        operations[name][arm] = {
+            "bytesPerCall": record["allocated"] / record["count"],
+            "coverage": total / record["allocated"],
+            "mappedSamples": sum(site["samples"] for site in mapped),
+            "sampledMappedBytesPerCall": sum(site["weight"] for site in mapped)
+            / record["count"],
+        }
+    return {"sdk": inputs["sdk"], "operations": operations}
