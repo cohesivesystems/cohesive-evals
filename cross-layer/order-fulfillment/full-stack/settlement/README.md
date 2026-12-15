@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Incremental adoption and ownership validation](../driver/evidence/settlement-09/README.md)
+
 [Runnable atomic service discovery](../driver/evidence/settlement-08/README.md)
 
 [Integrated settlement discovery](../driver/evidence/settlement-07/README.md)
@@ -308,7 +310,23 @@ After rebuilding settlement-08 above, apply the [post-session substitution](../d
 python3.13 "$f/settlement/discovery_pair.py" admission "$trial/submitted/cohesive-mcp" "$trial/admission" --qualify
 ```
 
-## Live checks for either repeat
+## Incremental adoption and ownership validation
+
+After rebuilding settlement-08, use its unmodified payment starter. The same release supplies both the application and the discovery tools. The guide stays frozen.
+
+```sh
+trial08="$trial"
+pair="$d/evidence/settlement-09"
+trial=$(mktemp -d)
+feed09=$(mktemp -d)
+gh release download eval-ownership-a84bf476 -R cohesivesystems/cohesive -D "$feed09"
+python3.13 "$f/settlement/discovery_pair.py" receipt --ownership --rebuild \
+  "$trial08/inputs/cohesive-mcp/work" "$feed09" "$feed09" "$trial"
+python3.13 "$f/settlement/discovery_pair.py" audit --ownership "$trial/report.json"
+diff -u "$pair/report.json" "$trial/report.json"
+```
+
+## Live checks for the discovery repeats
 
 The audit checks recorded evidence. To run the live schedules again on isolated restores, use each submission’s own migration argument.
 

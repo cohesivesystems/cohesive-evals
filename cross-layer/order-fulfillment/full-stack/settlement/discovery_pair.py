@@ -493,6 +493,17 @@ def replay_admission(submission, destination, *, qualify):
         check_admission(results)
 
 
+def check_ownership_replay(results):
+    """Require the #256 control to fail for the misnamed owner and its aligned sibling to retain recovery."""
+    rejected = read_json(results / "rejected.json")
+    required = ("services.binding.ownershipFieldInvalid", "'capture'", "'example/order'", "'Partition'")
+    if rejected["exitCode"] in (0, 124) or not all(part in rejected["diagnostic"] for part in required):
+        raise ValueError("Expected a binding failure naming the operation, resource and missing owner")
+    if read_json(results / "aligned.json") != read_json(ADMISSION / "results/pending.json"):
+        raise ValueError("Aligned host changed the qualified pending recovery outcome")
+    check_movements(read_json(results / "aligned.attempts.json"), 1, 1)
+
+
 def input_growth(rows):
     """Group positive input growth by preceding actions. Mixed intervals cannot isolate a tool."""
     growth = Counter()
@@ -685,6 +696,8 @@ if __name__ == "__main__":
             if pending["kind"] != "passed" or pending != read_json(IDEMPOTENT / PARENT / "pending.json"):
                 raise ValueError("Prior SDK did not reproduce the pending refund scenario")
             check_movements(read_json(prior / "pending.attempts.json"), 1, 1)
+        if selected == OWNERSHIP:
+            check_ownership_replay(OWNERSHIP / "binding")
         if selected == ATOMIC:
             check_admission(ADMISSION / "results")
             check_retained(ADMISSION / "results", ATOMIC / PARENT)
