@@ -517,12 +517,42 @@ class TwelveInputTests(unittest.TestCase):
     def test_spin_comparison(self):
         """Require balanced replacement orders and identical SQL traffic under both spin settings."""
         report = read_json(CASE / "spin-comparison.json")
+        inputs = {p: sha(CASE / p) for p in ("page-positions.json", "current-overlap.json")}
+        inputs.update(HISTORY["beforeLinuxSpin"]["inputs"])
+        self.assertEqual(report["conditions"]["inputs"], inputs)
+        self.check_spin_schedule(report)
+
+    def test_linux_spin(self):
+        """Verify Linux runtime provenance, both paired builds and the archived Mac schedule."""
+        report = read_json(CASE / "linux-spin.json")
+        self.check_spin_schedule(report)
+        mac = read_json(CASE / "spin-comparison.json")
+        data = report["conditions"]
+        paths = ("linux_spin.py", "spin_comparison.py", "spin-comparison.json", "current-overlap.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(report["postgresImageId"], mac["postgresImageId"])
+        self.assertEqual(data["mongoImageId"], mac["conditions"]["mongoImageId"])
+        self.assertIn("linux-arm64", data["dotnetInfo"])
+        self.assertIn(mac["conditions"]["dotnet"], data["dotnetInfo"])
+        self.assertTrue(data["linuxImageId"].startswith("sha256:"))
+        self.assertGreater(data["cpus"], 0)
+        hosts = data["manifests"]
+        config = "LoadSearch.runtimeconfig.json"
+        for arm in ("conventional", "cohesive"):
+            self.assertIn("LoadSearch.dll", hosts[arm])
+            self.assertIn("LoadSearch.dll", hosts[arm + "checks"])
+            zero = hosts[arm + "zero"]
+            self.assertNotEqual(hosts[arm][config], zero[config])
+            self.assertEqual(hosts[arm] | {config: zero[config]}, zero)
+        self.assertEqual([(r["shape"], r["step"], r["arm"]) for r in data["runs"]],
+                         [(r["shape"], r["step"], r["arm"]) for r in mac["conditions"]["runs"]])
+
+    def check_spin_schedule(self, report):
+        """Check all four conditions against the original qualifications and SQL workload."""
         self.assertTrue(report["passed"])
         data = report["conditions"]
         self.assertEqual(data["revision"], "a842a19ec2367579bfa581303bb7251c61a6e043")
         self.assertEqual(data["spinKey"], "System.Threading.ThreadPool.UnfairSemaphoreSpinLimit")
-        paths = ("spin_comparison.py", "page-positions.json", "current-overlap.json")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
         control = read_json(CASE / "current-overlap.json")["conditions"]
         self.assertEqual(data["cases"], control["cases"])
         arms = {"conventional", "cohesive", "conventionalzero", "cohesivezero"}
