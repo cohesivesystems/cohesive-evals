@@ -11,6 +11,8 @@
 | Two-row transaction | 10,915 | 8,116 | 5,691 | +91.8% | +42.6% | 25.6% |
 | Optimistic update | 5,364 | 3,964 | 2,988 | +79.4% | +32.7% | 26.1% |
 
+**[Update p99 follow-up](tail/README.md).** Across 24 matched processes, batched p99 moved +0.79% and interleaved p99 moved −1.49%. Identical copies differed by 5.49% at batched p99. The earlier large increase did not reproduce consistently and the 1,400 B update saving held.
+
 ## Native matrix
 
 The table above uses the [baseline](baseline/concise/summary.json) and [candidate](candidate/concise/summary.json) with concise query declarations. Repeating with [explicit declarations before](baseline/explicit/summary.json) and [after](candidate/explicit/summary.json) put the new write gaps at 34.7%, 35.2%, 42.6% and 32.6% respectively. Both variants share [the same write code](../matrix/Writes.cs). Each variant ran in separate processes.

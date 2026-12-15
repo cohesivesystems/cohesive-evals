@@ -25,6 +25,7 @@ from cohesive_evals.order_details import (
     rotation,
     scheduler,
     tails,
+    update_tail,
     writes,
 )
 from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
@@ -873,6 +874,120 @@ class ArchivedComparison(unittest.TestCase):
         """Verify both parameter layouts, compiled readers and two-column index plans."""
         self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
 
+    def test_update_tail_replay(self):
+        """Verify both SDK placements and compare fresh matrices to the original builds."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes"
+        folder = root / "tail"
+        result = update_tail.summarize(folder / "matched", source, root)
+        self.assertEqual(read_json(folder / "matched/summary.json"), result)
+        reverse = update_tail.summarize(
+            folder / "reverse", source, root, reverse_order=True
+        )
+        self.assertEqual(read_json(folder / "reverse/summary.json"), reverse)
+        first, second = (
+            read_json(folder / label / "inputs.json")
+            for label in ("matched", "reverse")
+        )
+        self.assertEqual(first["binaries"], second["binaries"])
+        self.assertTrue(
+            set(first["trials"].values()).isdisjoint(second["trials"].values())
+        )
+        matrices = []
+        for variant in ("baseline", "candidate"):
+            repeat = folder / variant
+            matrix_result = matrix.repeat_summary(
+                repeat, source, root / variant / "concise"
+            )
+            self.assertEqual(read_json(repeat / "summary.json"), matrix_result)
+            matrices.append(matrix_result)
+        matrix.regression_checks(*matrices)
+
+    def test_update_tail_rejects_mixed_sdk(self):
+        """Swapping only the state assembly must invalidate an otherwise correct clone."""
+        root = HERE.parent / "writes"
+        _, provider, identities, _ = update_tail.inputs(HERE.parent / "matrix", root)
+        data = {
+            "adapters": {
+                "primary": identities["baseline"],
+                "clone": identities["baseline"],
+                "single": identities["candidate"],
+            }
+        }
+        basket_variability.check_placement(
+            data, "baseline", identities, arms=update_tail.ARMS
+        )
+        slot = provider.assemblies.index("Cohesive.Transitions.dll")
+        mixed = identities["baseline"].split("/")
+        mixed[slot] = identities["candidate"].split("/")[slot]
+        data["adapters"]["clone"] = "/".join(mixed)
+        with self.assertRaises(ValueError):
+            basket_variability.check_placement(
+                data, "baseline", identities, arms=update_tail.ARMS
+            )
+
+    def test_update_tail_duplicate_windows(self):
+        """Take the median of ratios before comparing the two identical SDKs."""
+        records = [
+            {"ticks": {"primary": [a], "clone": [b], "csharp": [c]}}
+            for a, b, c in (
+                (2, 3, 1),
+                (4, 6, 2),
+                (1, 99, 10),
+                (1, 1, 3),
+                (2, 2, 4),
+                (3, 3, 5),
+            )
+        ]
+        self.assertEqual([1.5, 1.0], update_tail.duplicate_windows(records, 3))
+        with self.assertRaises(ValueError):
+            update_tail.duplicate_windows(records[:-1], 3)
+
+    def test_update_tail_alignment_is_local_to_a_permutation(self):
+        """Compare adjacent slow calls with a wrapped control from the same record."""
+        row = {
+            "ticks": {
+                "primary": [5, 1, 1, 1],
+                "clone": [1, 1, 1, 5],
+                "single": [1, 1, 1, 1],
+                "csharp": [5, 1, 1, 5],
+            }
+        }
+        self.assertEqual(
+            {"thresholdNs": 5, "sdkCalls": 2, "sameCycle": 2, "shifted": 0},
+            update_tail.coincidence([row], 5),
+        )
+
+    def test_update_tail_window_checks(self):
+        """A pause removes an entire matched window only from the sensitivity estimate."""
+        names = (*update_tail.ARMS, "csharp")
+        samples = []
+        for mode in basket.SCHEDULES:
+            labels = names if mode == "batched" else ("all",)
+            for pause in (0, 1):
+                times = {name: [100] for name in names}
+                times["single"] = [90 if not pause else 900]
+                pauses = dict.fromkeys(labels, 0)
+                pauses[labels[0]] = pause
+                samples.append(
+                    {
+                        "schedule": mode,
+                        "ticks": times,
+                        "pauses": pauses,
+                        "allocated": dict.fromkeys(labels, 200),
+                    }
+                )
+        data = {"samples": samples, "count": 1}
+        results = {mode: {} for mode in basket.SCHEDULES}
+        evidence = update_tail.counters(data, "baseline", results)
+        for mode in basket.SCHEDULES:
+            self.assertEqual(1, evidence[mode]["pauseFreeWindows"])
+            self.assertEqual(2, evidence[mode]["windows"])
+            self.assertAlmostEqual(0.9, results[mode]["pauseFreeP99"]["newVsOld"])
+        samples[-1]["pauses"]["all"] = -1
+        with self.assertRaisesRegex(ValueError, "pauses"):
+            update_tail.counters(data, "baseline", results)
+
     def test_write_profiles(self):
         """Recompute paired budgets and both independent allocation profiles."""
         source = HERE.parent / "matrix"
@@ -1149,7 +1264,7 @@ class ArchivedComparison(unittest.TestCase):
             renderer
         ]
         data["adapters"]["clone"] = provider.identity(mixed)
-        with self.assertRaisesRegex(ValueError, "Changed basket adapter placement"):
+        with self.assertRaisesRegex(ValueError, "Changed adapter placement"):
             basket_variability.check_placement(data, duplicate, adapters)
 
     def test_basket_variability_replays_fresh_pinned_builds(self):

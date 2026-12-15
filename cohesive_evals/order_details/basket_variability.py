@@ -13,7 +13,6 @@ from cohesive_evals.order_details.load import build_output, percentile
 ASYNC = basket_tail.COMPARISONS["async"]
 PREVIOUS, CANDIDATE = ASYNC
 STATEMENT = ("baseline", "candidate")
-DUPLICATED, SINGLE = basket_tail.ADAPTER_ARMS
 
 
 @dataclass(frozen=True)
@@ -72,11 +71,21 @@ def collect(source, original, work, baseline):
     return run_layouts(client, work, inputs, adapters)
 
 
-def run_layouts(client, work, inputs, adapters, provider=POSTGRES):
+def run_layouts(
+    client,
+    work,
+    inputs,
+    adapters,
+    provider=POSTGRES,
+    *,
+    arms=basket_tail.ADAPTER_ARMS,
+    operation="basket",
+):
     """Exchange the isolated assemblies and alternate which revision is measured twice."""
     previous, candidate = adapters
+    repeated, single = arms
     paths = {}
-    for arm, revision in ((DUPLICATED, previous), (SINGLE, candidate)):
+    for arm, revision in ((repeated, previous), (single, candidate)):
         path = client.parent / arm
         hashes = {name: sha(path / name) for name in provider.assemblies}
         if provider.identity(hashes) != adapters[revision]:
@@ -86,16 +95,16 @@ def run_layouts(client, work, inputs, adapters, provider=POSTGRES):
     # The conventional arm stays in the default load context in both layouts.
     swapped = work / "swapped"
     copytree(client.parent, swapped)
-    copytree(paths[previous], swapped / SINGLE, dirs_exist_ok=True)
-    copytree(paths[candidate], swapped / DUPLICATED, dirs_exist_ok=True)
+    copytree(paths[previous], swapped / single, dirs_exist_ok=True)
+    copytree(paths[candidate], swapped / repeated, dirs_exist_ok=True)
     clients = {previous: client, candidate: swapped / client.name}
     result = work / "results"
     result.mkdir()
     trials = {}
     for name, index, duplicate in launches((previous, candidate)):
-        print("Basket crossover", name, flush=True)
+        print(operation, "crossover", name, flush=True)
         target = result / f"{name}.json.gz"
-        matrix.capture_trial(clients[duplicate], work / name, target, index, "basket")
+        matrix.capture_trial(clients[duplicate], work / name, target, index, operation)
         trials[target.name] = sha(target)
         dump(
             result / "inputs.json", {**inputs, "trials": trials, "order": list(trials)}
@@ -103,11 +112,14 @@ def run_layouts(client, work, inputs, adapters, provider=POSTGRES):
     return result
 
 
-def contrast(ticks, duplicate, statistic, previous=PREVIOUS):
+def contrast(
+    ticks, duplicate, statistic, previous=PREVIOUS, *, arms=basket_tail.ADAPTERS
+):
     """Compare one quantile in the new/old direction and measure unsigned same-DLL variation."""
-    first = statistic(ticks[DUPLICATED])
-    clone = statistic(ticks["clone"])
-    single = statistic(ticks[SINGLE])
+    repeated, copy, other = arms
+    first = statistic(ticks[repeated])
+    clone = statistic(ticks[copy])
+    single = statistic(ticks[other])
     # Geometric means weight equal and opposite multiplicative effects equally.
     ratio = single / sqrt(first * clone)
     return (
@@ -116,25 +128,26 @@ def contrast(ticks, duplicate, statistic, previous=PREVIOUS):
     )
 
 
-def process_metrics(data, trial, strategies, duplicate, previous):
+def process_metrics(
+    data, trial, strategies, duplicate, previous, *, arms=basket_tail.ADAPTERS
+):
     """Compute three p99 estimates from identical requests, preserving each schedule separately."""
+    primary, clone, other = arms
     groups = {mode: [] for mode in basket.SCHEDULES}
-    for mode, ticks, records in basket.verified_schedule(
-        data, trial, basket_tail.ADAPTERS, strategies
-    ):
+    for mode, ticks, records in basket.verified_schedule(data, trial, arms, strategies):
         groups[mode].append((ticks, records))
     result = {}
     comparison = {}
     for mode, blocks in groups.items():
         pooled = {
             arm: [tick for ticks, _ in blocks for tick in ticks[arm]]
-            for arm in (*basket_tail.ADAPTERS, "csharp")
+            for arm in (*arms, "csharp")
         }
         comparison[mode] = {}
         for metric, quantile in (("p50", median), ("p99", percentile)):
             control = quantile(pooled["csharp"])
-            repeated = sqrt(quantile(pooled[DUPLICATED]) * quantile(pooled["clone"]))
-            single = quantile(pooled[SINGLE])
+            repeated = sqrt(quantile(pooled[primary]) * quantile(pooled[clone]))
+            single = quantile(pooled[other])
             old, new = (
                 (repeated, single) if duplicate == previous else (single, repeated)
             )
@@ -145,15 +158,18 @@ def process_metrics(data, trial, strategies, duplicate, previous):
             }
         windows = {
             "batchP99": [
-                contrast(record["ticks"], duplicate, percentile, previous)
+                contrast(record["ticks"], duplicate, percentile, previous, arms=arms)
                 for _, records in blocks
                 for record in records
             ],
             "blockP99": [
-                contrast(ticks, duplicate, percentile, previous) for ticks, _ in blocks
+                contrast(ticks, duplicate, percentile, previous, arms=arms)
+                for ticks, _ in blocks
             ],
-            "processP99": [contrast(pooled, duplicate, percentile, previous)],
-            "processP50": [contrast(pooled, duplicate, median, previous)],
+            "processP99": [
+                contrast(pooled, duplicate, percentile, previous, arms=arms)
+            ],
+            "processP50": [contrast(pooled, duplicate, median, previous, arms=arms)],
         }
         result[mode] = {}
         for key, values in windows.items():
@@ -200,15 +216,16 @@ def pair_summary(processes, revisions=ASYNC):
     return result
 
 
-def check_placement(data, duplicate, adapters):
+def check_placement(data, duplicate, adapters, *, arms=basket_tail.ADAPTERS):
     """Verify both independent loads of the duplicated version and the single opposing load."""
+    primary, clone, single = arms
     (other,) = set(adapters) - {duplicate}
     if data["adapters"] != {
-        DUPLICATED: adapters[duplicate],
-        "clone": adapters[duplicate],
-        SINGLE: adapters[other],
+        primary: adapters[duplicate],
+        clone: adapters[duplicate],
+        single: adapters[other],
     }:
-        raise ValueError("Changed basket adapter placement")
+        raise ValueError("Changed adapter placement")
 
 
 def summarize(folder, source, baseline):
@@ -351,8 +368,13 @@ def summarize_statement(
         strategies,
         statement_patches(source, provider),
     )
-    # Each of the two layouts occurs equally often. Give every process equal weight.
-    result["againstCsharp"] = {
+    result["againstCsharp"] = against_csharp(control)
+    return result
+
+
+def against_csharp(control):
+    """Give each launch equal weight across both layouts when comparing with C#."""
+    return {
         mode: {
             metric: {
                 key: median(run[mode][metric][key] for run in control.values())
@@ -362,4 +384,3 @@ def summarize_statement(
         }
         for mode in basket.SCHEDULES
     }
-    return result

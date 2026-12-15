@@ -254,14 +254,23 @@ def collect_adapters(source, original, work, baseline, *, revisions=REVISIONS):
 
 
 def build_adapters(
-    source, original, work, baseline, revisions, patches, assemblies=(ADAPTER,)
+    source,
+    original,
+    work,
+    baseline,
+    revisions,
+    patches,
+    assemblies=(ADAPTER,),
+    *,
+    variant="shared",
+    arms=ADAPTER_ARMS,
 ):
     """Verify both original builds and stage separate adapter loads in one client."""
     reference = work / "reference"
     reference.mkdir()
     for revision in revisions:
-        path = build_output(original / revision / "shared" / source.name)
-        inputs = read_json(baseline / revision / "shared/inputs.json")
+        path = build_output(original / revision / variant / source.name)
+        inputs = read_json(baseline / revision / variant / "inputs.json")
         if matrix.binaries(path) != inputs["binaries"]:
             raise ValueError(f"Changed adapter source {revision}")
         if revision == revisions[1]:
@@ -269,8 +278,8 @@ def build_adapters(
                 if name != path.name:
                     copy2(path.parent / name, reference)
     client = build(source, work, patch=patches)
-    for arm, revision in zip(ADAPTER_ARMS, revisions, strict=True):
-        path = build_output(original / revision / "shared" / source.name)
+    for arm, revision in zip(arms, revisions, strict=True):
+        path = build_output(original / revision / variant / source.name)
         target = client.parent / arm
         target.mkdir()
         for assembly in assemblies:
