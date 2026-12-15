@@ -514,6 +514,39 @@ class TwelveInputTests(unittest.TestCase):
         self.check_current_pair("immutable-pages.json", main, snapshot, typed_arm="candidate", direct=True)
         self.check_current_pair("immutable-pages-reverse.json", snapshot, main, typed_arm="parent", direct=True)
 
+    def test_page_cpu(self):
+        """Require verified documents, full phase coverage and alternating detail on both fixtures."""
+        report = read_json(CASE / "page-cpu.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], "a842a19ec2367579bfa581303bb7251c61a6e043")
+        paths = ("page_cpu.py", "PageCpu.cs", "page-positions.json", "reference_scale.py", "child_latency.py")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        baseline = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        self.assertEqual(data["cases"], {"candidate_" + k: baseline["cohesive_" + k]
+                                         for k in ("reference", "drop_type", "drop_move")})
+        schedule = [(shape, i) for shape in ("flat", "skew") for i in range(5)]
+        self.assertEqual([(r["shape"], r["step"]) for r in data["runs"]], schedule)
+        for run in data["runs"]:
+            self.assertEqual((run["mode"], run["roots"]), ("rebuild", 100000))
+            cpu = run["cpu"]
+            phases = cpu["threadMs"]
+            self.assertEqual({k: v["calls"] for k, v in phases.items()}, dict(
+                setupAndRoots=2000, requests=4000, bind=22000, attach=22000,
+                prepareProjection=2000, projection=2000))
+            self.assertGreater(cpu["processMs"], sum(v["ms"] for v in phases.values()))
+            detail = cpu["elapsedMs"]
+            for value in (*phases.values(), *detail.values()):
+                self.assertGreater(value["ms"], 0)
+            if run["step"] % 2 != int(run["shape"] == "flat"):
+                self.assertEqual(detail, {})
+                continue
+            rows = detail["convert"]["calls"]
+            self.assertGreater(rows, 900000)
+            self.assertEqual({k: v["calls"] for k, v in detail.items()}, dict(
+                empty=rows, convert=rows, validateInput=rows, store=rows, lookups=900000,
+                slotContractsAndReads=900000, validateOutput=900000, childDto=800000, rootDto=100000))
+
     def test_page_positions(self):
         """Require typed execution for both the tuple and page position implementations."""
         snapshot = "5b5033c00766788f54f8c92de912647528fd3ab6"

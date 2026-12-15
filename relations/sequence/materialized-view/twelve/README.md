@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [CPU profile](#cpu-profile-of-validated-pages) puts typed projection at 8.3% of client CPU. Forward lookups and field reads dominate the detailed projection measurements.
+
 The [page position experiment](#page-positions-for-admitted-rows) saves another 55–56 MiB per 100K-load replacement. Timing varied across batches.
 
 The [validated snapshot experiment](#validated-typed-snapshots) fixes the mutable-row failure and saves about 20% of managed allocation across rebuilds and updates.
@@ -70,6 +72,47 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## CPU profile of validated pages
+
+The [profile](page-cpu.json) uses [SDK a842a19e](https://github.com/cohesivesystems/cohesive/commit/a842a19ec2367579bfa581303bb7251c61a6e043) and the same concurrent readers, 50-root pages and 100K fixtures as the [page position comparison](#page-positions-for-admitted-rows). The pinned SDK passed all eleven checks and caught both omitted changes before instrumentation. The [runner](page_cpu.py) modifies a disposable copy, requires direct projection and verifies the write set and every document after each rebuild. Timing excludes verification. Each distribution has one initial build excluded from the means and four replacements alternating coarse and detailed measurement, with the order reversed on skewed data.
+
+The [meter](PageCpu.cs) uses the Darwin thread CPU clock around disjoint synchronous regions. Process CPU includes all client threads, including database drivers, serialization and GC. Database server CPU is outside this process. Elapsed rebuild time also includes waiting for I/O. These quantities cannot be added together.
+
+| Coarse runs, mean ms per replacement | Flat | Skewed |
+|---|---:|---:|
+| Rebuild elapsed | 11,554 | 13,155 |
+| Client process CPU | 6,803 | 6,872 |
+| Setup and root admission CPU | 35 | 48 |
+| Request preparation CPU | 129 | 147 |
+| Related input binding CPU | 175 | 199 |
+| Owner attachment CPU | 41 | 47 |
+| Projection preparation CPU | 59 | 69 |
+| Typed projection CPU | 544 | 593 |
+
+Together these regions account for 1,043 ms of 6,838 ms of client CPU on average (15.3%). Typed projection accounts for 8.3%. The remainder includes work outside the measured regions. Its distribution is unknown.
+
+Detailed runs use nested Stopwatch intervals for synchronous operations. These are raw elapsed measurements and may include preemption. The thread CPU totals for binding and projection rose from 187 and 569 ms to 309 and 657 ms respectively with detailed timers enabled. Use the following breakdown for ranking only. The empty interval is a separate check on the cost of reading the timer once per input. No overhead was subtracted.
+
+| Detailed runs, mean elapsed ms per replacement | Flat | Skewed |
+|---|---:|---:|
+| Empty input interval | 12.8 | 13.7 |
+| Convert CLR fields | 24.1 | 26.3 |
+| Validate input | 16.6 | 15.1 |
+| Check representation and store snapshot | 31.8 | 29.6 |
+| Bind branch and resolve forward lookups | 241.2 | 254.2 |
+| Read fields and check slot contracts | 241.9 | 242.4 |
+| Validate projected fields | 39.8 | 43.3 |
+| Construct 800K child DTOs | 17.0 | 17.3 |
+| Construct 100K root DTOs | 4.4 | 6.3 |
+
+Each detailed replacement admitted 1,583,003 flat or 1,551,010 skewed rows and projected 900,000 records. Input validation was close to the empty interval. DTO timers exclude collection sorting and array assembly. The [branch reader](https://github.com/cohesivesystems/cohesive/blob/a842a19ec2367579bfa581303bb7251c61a6e043/src/Cohesive.Relations/Authoring/IndependentCollections.cs) resolves bindings through dictionaries and looks up fields by path on every row. Precomputing binding and field ordinals while preserving contract checks is the strongest local lead. For overall rebuild speed, first sample the remaining client CPU across the whole process.
+
+Reproduce on macOS with Docker from the materialized-view directory, using a fresh output path and an SDK checkout containing the pinned commit.
+
+```sh
+python3.13 twelve/page_cpu.py /tmp/page-cpu "$sdk"
+```
 
 ## Page positions for admitted rows
 

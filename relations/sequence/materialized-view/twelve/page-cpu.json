@@ -1,0 +1,624 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "revision": "a842a19ec2367579bfa581303bb7251c61a6e043",
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "inputs": {
+      "page_cpu.py": "b44533b5c85500688b679b6c7eb74e853eb910454930c4623d480755efbf815c",
+      "PageCpu.cs": "81c127042973a0866583edc32792bab5eff7fbbf803835e67e7ef4752ac0b191",
+      "page-positions.json": "7f13774c719d6c493147d0ab466a9bd1a264ce82c9e305368bc3974e029e84cf",
+      "reference_scale.py": "13d3b67c451560a155b7f17d43bbd6b990dfeea7d9a0d128a015750599fa94b1",
+      "child_latency.py": "3aa5b5869f0f0061a2dc87a5be48f517fb98a2b1123d2ca1fe43055c259af810"
+    },
+    "cases": {
+      "candidate_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "candidate_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "candidate_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "runs": [
+      {
+        "shape": "flat",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11922.0629,
+        "allocated": 1157765392,
+        "cpu": {
+          "processMs": 9065.994,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 57.749244
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 180.235456
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 255.826965
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 61.263574
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 105.820301
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 725.413792
+            }
+          },
+          "elapsedMs": {}
+        }
+      },
+      {
+        "shape": "flat",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 13804.9465,
+        "allocated": 1147886376,
+        "cpu": {
+          "processMs": 7365.204,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 57.123505
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 145.899176
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 340.57139
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 48.519548
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 66.018469
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 665.984271
+            }
+          },
+          "elapsedMs": {
+            "empty": {
+              "calls": 1583003,
+              "ms": 12.823649
+            },
+            "convert": {
+              "calls": 1583003,
+              "ms": 24.768769
+            },
+            "validateInput": {
+              "calls": 1583003,
+              "ms": 16.798119
+            },
+            "store": {
+              "calls": 1583003,
+              "ms": 33.537023
+            },
+            "lookups": {
+              "calls": 900000,
+              "ms": 246.441284
+            },
+            "slotContractsAndReads": {
+              "calls": 900000,
+              "ms": 246.496207
+            },
+            "validateOutput": {
+              "calls": 900000,
+              "ms": 41.293926
+            },
+            "childDto": {
+              "calls": 800000,
+              "ms": 18.385424
+            },
+            "rootDto": {
+              "calls": 100000,
+              "ms": 4.567834
+            }
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11812.7113,
+        "allocated": 1147900720,
+        "cpu": {
+          "processMs": 6785.366,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 36.128487
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 130.045535
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 177.704766
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 41.503213
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 60.412473
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 548.412538
+            }
+          },
+          "elapsedMs": {}
+        }
+      },
+      {
+        "shape": "flat",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12348.2454,
+        "allocated": 1147871392,
+        "cpu": {
+          "processMs": 7100.279,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 47.599187
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 132.241044
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 299.251715
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 41.567698
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 59.742539
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 628.202699
+            }
+          },
+          "elapsedMs": {
+            "empty": {
+              "calls": 1583003,
+              "ms": 12.82578
+            },
+            "convert": {
+              "calls": 1583003,
+              "ms": 23.437954
+            },
+            "validateInput": {
+              "calls": 1583003,
+              "ms": 16.39696
+            },
+            "store": {
+              "calls": 1583003,
+              "ms": 30.065735
+            },
+            "lookups": {
+              "calls": 900000,
+              "ms": 236.011728
+            },
+            "slotContractsAndReads": {
+              "calls": 900000,
+              "ms": 237.27076
+            },
+            "validateOutput": {
+              "calls": 900000,
+              "ms": 38.203827
+            },
+            "childDto": {
+              "calls": 800000,
+              "ms": 15.556774
+            },
+            "rootDto": {
+              "calls": 100000,
+              "ms": 4.132963
+            }
+          }
+        }
+      },
+      {
+        "shape": "flat",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 11295.535,
+        "allocated": 1147890088,
+        "cpu": {
+          "processMs": 6821.337,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 34.401673
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 128.399964
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 172.343571
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 40.412557
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 58.378888
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 540.529367
+            }
+          },
+          "elapsedMs": {}
+        }
+      },
+      {
+        "shape": "skew",
+        "step": 0,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12910.2115,
+        "allocated": 1147826200,
+        "cpu": {
+          "processMs": 9332.776,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 79.52516
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 184.283048
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 409.993375
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 65.313699
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 108.266337
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 853.842993
+            }
+          },
+          "elapsedMs": {
+            "empty": {
+              "calls": 1551010,
+              "ms": 14.141033
+            },
+            "convert": {
+              "calls": 1551010,
+              "ms": 32.139979
+            },
+            "validateInput": {
+              "calls": 1551010,
+              "ms": 17.265543
+            },
+            "store": {
+              "calls": 1551010,
+              "ms": 41.108381
+            },
+            "lookups": {
+              "calls": 900000,
+              "ms": 292.226796
+            },
+            "slotContractsAndReads": {
+              "calls": 900000,
+              "ms": 296.440013
+            },
+            "validateOutput": {
+              "calls": 900000,
+              "ms": 61.598138
+            },
+            "childDto": {
+              "calls": 800000,
+              "ms": 20.54123
+            },
+            "rootDto": {
+              "calls": 100000,
+              "ms": 5.62736
+            }
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "step": 1,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12982.4427,
+        "allocated": 1136132792,
+        "cpu": {
+          "processMs": 7037.147,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 47.374857
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 143.530375
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 192.332072
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 46.347502
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 67.44723
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 580.20475
+            }
+          },
+          "elapsedMs": {}
+        }
+      },
+      {
+        "shape": "skew",
+        "step": 2,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 13922.7282,
+        "allocated": 1136107568,
+        "cpu": {
+          "processMs": 7340.293,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 59.09386
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 157.695942
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 306.825752
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 48.706085
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 68.23084
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 671.942019
+            }
+          },
+          "elapsedMs": {
+            "empty": {
+              "calls": 1551010,
+              "ms": 13.674395
+            },
+            "convert": {
+              "calls": 1551010,
+              "ms": 26.754605
+            },
+            "validateInput": {
+              "calls": 1551010,
+              "ms": 15.199225
+            },
+            "store": {
+              "calls": 1551010,
+              "ms": 29.919887
+            },
+            "lookups": {
+              "calls": 900000,
+              "ms": 255.773395
+            },
+            "slotContractsAndReads": {
+              "calls": 900000,
+              "ms": 242.74411
+            },
+            "validateOutput": {
+              "calls": 900000,
+              "ms": 43.857442
+            },
+            "childDto": {
+              "calls": 800000,
+              "ms": 18.939919
+            },
+            "rootDto": {
+              "calls": 100000,
+              "ms": 6.942256
+            }
+          }
+        }
+      },
+      {
+        "shape": "skew",
+        "step": 3,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 13327.6671,
+        "allocated": 1136080792,
+        "cpu": {
+          "processMs": 6706.837,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 49.38412
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 151.418572
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 205.308944
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 46.870941
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 69.779967
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 605.052812
+            }
+          },
+          "elapsedMs": {}
+        }
+      },
+      {
+        "shape": "skew",
+        "step": 4,
+        "mode": "rebuild",
+        "roots": 100000,
+        "ms": 12453.21,
+        "allocated": 1136068584,
+        "cpu": {
+          "processMs": 6394.999,
+          "threadMs": {
+            "setupAndRoots": {
+              "calls": 2000,
+              "ms": 53.034857
+            },
+            "requests": {
+              "calls": 4000,
+              "ms": 144.857108
+            },
+            "bind": {
+              "calls": 22000,
+              "ms": 288.871361
+            },
+            "attach": {
+              "calls": 22000,
+              "ms": 47.938576
+            },
+            "prepareProjection": {
+              "calls": 2000,
+              "ms": 64.956029
+            },
+            "projection": {
+              "calls": 2000,
+              "ms": 662.125604
+            }
+          },
+          "elapsedMs": {
+            "empty": {
+              "calls": 1551010,
+              "ms": 13.736423
+            },
+            "convert": {
+              "calls": 1551010,
+              "ms": 25.918536
+            },
+            "validateInput": {
+              "calls": 1551010,
+              "ms": 15.076268
+            },
+            "store": {
+              "calls": 1551010,
+              "ms": 29.184843
+            },
+            "lookups": {
+              "calls": 900000,
+              "ms": 252.596784
+            },
+            "slotContractsAndReads": {
+              "calls": 900000,
+              "ms": 241.991898
+            },
+            "validateOutput": {
+              "calls": 900000,
+              "ms": 42.721344
+            },
+            "childDto": {
+              "calls": 800000,
+              "ms": 15.637887
+            },
+            "rootDto": {
+              "calls": 100000,
+              "ms": 5.681489
+            }
+          }
+        }
+      }
+    ]
+  }
+}
