@@ -27,6 +27,8 @@ from trial import TOOLS, ROOT, sidecar, verify
 PLAN = REPO / "experiments/fulfillment-transfer-v1.json"
 RESTART = REPO / "experiments/fulfillment-transfer-v2.json"
 MATCHED = REPO / "experiments/fulfillment-transfer-v3.json"
+COMMANDS = REPO / "experiments/fulfillment-transfer-v4.json"
+MAP = HERE.parents[1] / "campaigns/transfer-04/map.md"
 NODE_ARMS = frozenset(ARMS) | {"alchemy-native"}
 PARENT = {"partial-release": None, "remainder": "partial-release",
           "ranked": "remainder", "dispatch-view": "partial-release"}
@@ -34,6 +36,9 @@ PARENT = {"partial-release": None, "remainder": "partial-release",
 
 def schedule(plan):
     """Randomize arms per model and repeat while keeping dependencies within one trajectory."""
+    if "independent" in plan:
+        yield from blocks(list(plan["models"]), plan["tasks"], plan["arms"], plan["repeats"], plan["seed"])
+        return
     for row in blocks(list(plan["models"]), ["sequence"], plan["arms"], plan["repeats"], plan["seed"]):
         for task in plan["tasks"]:
             yield dict(row, task=task, id=row["id"].replace("sequence", task))
@@ -42,6 +47,34 @@ def schedule(plan):
 def digest(folder):
     """Hash the full relative file manifest, independent of the local staging root."""
     return hashlib.sha256(json.dumps(files(folder), sort_keys=True).encode()).hexdigest()
+
+
+def command_packet(task, arm, plan):
+    """Include the same inline navigation aid in both map cells, charging it as input."""
+    packet = request(task, False, plan)
+    if arm in {"map", "both"}:
+        if sha(MAP) != plan["mapHash"]:
+            raise ValueError("Application map drift")
+        packet += "\n" + MAP.read_text()
+    return packet
+
+
+def verify_commands(root, plan):
+    """Check both isolated task baselines and the offline fixture before any author call."""
+    if read_json(root / "candidate.json") != plan:
+        raise ValueError("Prepared command cohort differs from the frozen plan")
+    for task, pin in plan["independent"].items():
+        folder = root / "inputs" / task
+        command_packet(task, "both", plan)
+        if read_json(root / (task + "-fixture.json"))["kind"] != "passed":
+            raise ValueError(f"Unqualified fixture for {task}")
+        if sha(folder / "database.dump") != pin["database"]:
+            raise ValueError(f"Database drift for {task}")
+        for kind, expected in pin["sources"].items():
+            if digest(folder / kind) != expected:
+                raise ValueError(f"Source drift for {task} {kind}")
+    subprocess.run(["docker", "image", "inspect", plan["images"]["dotnet"]],
+                   stdout=subprocess.DEVNULL, check=True)
 
 
 def verify_matched(root, plan):
@@ -157,6 +190,16 @@ def checkpoint(root, row, plan, folder, work, image, runtime):
     arm, task = row["arm"], row["task"]
     parent = PARENT[task]
     dump = folder / "database.dump"
+    if "independent" in plan:
+        # All cancellations start from the same qualified release, never from another author.
+        origin = root / "inputs" / task
+        kind = "fixture" if arm in {"fixture", "both"} else "plain"
+        pin = plan["independent"][task]
+        shutil.copytree(origin / kind, work)
+        shutil.copyfile(origin / "database.dump", dump)
+        if digest(work) != pin["sources"][kind] or sha(dump) != pin["database"]:
+            raise ValueError("Independent checkpoint drift")
+        return {}
     if parent is None:
         shutil.copytree(initial(root, arm, plan), work)
         if arm in {"alchemy-native", "cohesive-compact"}:
@@ -270,7 +313,8 @@ def run(root, inputs, binary, plan, row):
         if not node:
             metadata.update(authorImage=image)
         record(folder / "checkpoint.json", dict(metadata, source=files(work), databaseSha256=sha(folder / "database.dump")))
-        (stage / "task.md").write_text(request(task, node, plan))
+        packet = command_packet(task, arm, plan) if "independent" in plan else request(task, node, plan)
+        (stage / "task.md").write_text(packet)
     if not session.exists():
         options = {}
         if arm == "cohesive-mcp":
@@ -289,7 +333,8 @@ def run(root, inputs, binary, plan, row):
     if saved["stop"] not in {"completed", "token-budget", "wall-budget"}:
         raise RuntimeError("Controller stopped: " + saved["stop"])
     if not frozen.exists():
-        grader = partial(grade, task=task, folder=folder, arm=arm, runtime=runtime)
+        condition = "cohesive-compact" if "independent" in plan else arm
+        grader = partial(grade, task=task, folder=folder, arm=condition, runtime=runtime)
         assess(arm, output, frozen, stage=stage, grader=grader, sdk=None if node else image)
     status = read_json(frozen / "grade.json")["kind"]
     tests = read_json(frozen / "tests.json")["kind"]
@@ -310,13 +355,16 @@ def main():
     parser.add_argument("model", choices=["codex", "claude"])
     parser.add_argument("--first", action="store_true", help="Stop after controller admission and one grade")
     cohort = parser.add_mutually_exclusive_group()
+    cohort.add_argument("--commands", action="store_true", help="Use independent transfer-04 inputs")
     cohort.add_argument("--matched", action="store_true", help="Run the three qualified transfer-03 stacks")
     cohort.add_argument("--restart", action="store_true", help="Use the separate Codex-only Cohesive cohort")
     args = parser.parse_args()
-    plan = read_json(MATCHED if args.matched else RESTART if args.restart else PLAN)
+    plan = read_json(COMMANDS if args.commands else MATCHED if args.matched else RESTART if args.restart else PLAN)
     if args.model not in plan["models"]:
         parser.error("Controller excluded from this cohort")
-    if args.matched:
+    if args.commands:
+        verify_commands(args.root, plan)
+    elif args.matched:
         verify_matched(args.root, plan)
     elif args.restart:
         if args.root.resolve() != args.inputs.resolve():
@@ -327,7 +375,7 @@ def main():
     version = subprocess.check_output([args.model, "--version"], text=True).strip()
     model = claude.MODEL if args.model == "claude" else codex.MODEL
     if (plan["models"][args.model] != [version, model] or sha(args.binary) != plan["execServer"]
-            or (not (args.restart or args.matched) and sha(args.inputs / "inputs.json") != plan["sdk"])
+            or (not (args.restart or args.matched or args.commands) and sha(args.inputs / "inputs.json") != plan["sdk"])
             or (plan["accounting"], plan["limit"], plan["seconds"]) != (CALIBRATION.name, CALIBRATION.limit, SECONDS)):
         raise ValueError("Study inputs or controller changed")
     for row in schedule(plan):

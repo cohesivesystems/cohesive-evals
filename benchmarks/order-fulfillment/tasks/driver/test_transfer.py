@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from transfer import (CALIBRATION, MATCHED, PARENT, PLAN, RESTART, checkpoint, digest, initial, read_json,
+from transfer import (CALIBRATION, COMMANDS, MATCHED, PARENT, PLAN, RESTART, checkpoint, command_packet, digest, initial, read_json,
                       record, request, schedule, sizes, verify_restart, workspace_base)
 
 
@@ -30,6 +30,22 @@ class TransferTests(unittest.TestCase):
                 packet = CALIBRATION.prompt(request(task, node, plan))
                 self.assertNotIn("100,000", packet)
                 self.assertIn("60,000", packet)
+
+    def test_commands(self):
+        """Pin the crossed design, packet identity and within-task block balance."""
+        plan = read_json(COMMANDS)
+        rows = list(schedule(plan))
+        self.assertEqual(len({r["id"] for r in rows}), 24)
+        for task in ("partial-release", "remainder"):
+            arms = [r["arm"] for r in rows if r["task"] == task]
+            self.assertEqual(Counter(arms), dict.fromkeys(plan["arms"], 3))
+            for index in range(4):
+                self.assertEqual(len(set(arms[index::4])), 3)
+            packets = {a: command_packet(task, a, plan) for a in plan["arms"]}
+            self.assertEqual(packets["baseline"], request(task, False, read_json(MATCHED)))
+            self.assertEqual(packets["baseline"], packets["fixture"])
+            self.assertEqual(packets["both"], packets["map"])
+            self.assertTrue(packets["map"].startswith(packets["baseline"] + "\nApplication map"))
 
     def test_matched(self):
         """Each stack occupies every block position once and receives the four original requests."""
