@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from audit import DELIVERY, REPEAT, ROOT, RUN, checkpoint, check_upgrade, grades, rebuild, validate_dispatch
+from audit import DELIVERY, PAYMENT, REPEAT, ROOT, RUN, checkpoint, check_upgrade, grades, rebuild, validate_dispatch
 from author_session import record, tool_digest
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import GUIDE, check, render_guide, with_capabilities
@@ -233,13 +233,14 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     pin = read_json(repeat_release(pair))
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools, pair=pair)
-    if distribution(pair) not in DISCOVERY_ONLY and pair not in INTEGRATED_RELEASES:
+    changes_sdk = distribution(pair) not in DISCOVERY_ONLY
+    if changes_sdk and pair not in INTEGRATED_RELEASES:
         shutil.copyfile(manifest, cli / manifest.name)
     work = shutil.copytree(source, destination / "starter")
     if pair == AUTHORIZATION:
         apply(work, authorization_patch())
         receipt_source(prior["source"], files(work), pair=pair)
-    elif pair not in DISCOVERY_ONLY:
+    elif changes_sdk:
         upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
 
     # The author sees the exact old guide. Check its example against the installed references
@@ -249,7 +250,7 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     example.write_text((work / GUIDE.name).read_text().replace(guide_version, pin["sourceRevision"][:8]))
     print(check(work, prior["authorImage"], example))
 
-    if distribution(pair) not in DISCOVERY_ONLY and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
+    if changes_sdk and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
         raise ValueError("Unexpected CLI or lookup manifest")
     stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, pair)
 
@@ -285,6 +286,18 @@ def check_authorization_upgrade(work):
                 equal("unchanged-payments", payments, ledger(processor, payment=True))
                 equal("unchanged-reservations", reservations, ledger(inventory))
     return dict(kind="passed", migrations=2, approvals=1, declines=1, replays=4, conflicts=4)
+
+
+def audit_authorization(starter):
+    """Require the original payment outcomes plus both replay and conflict checks on each migration."""
+    for name in ("grade", "decline-fault", "wire"):
+        expected = read_json(PAYMENT / PARENT / "session" / f"{name}.json")
+        if read_json(starter / f"{name}.json") != expected:
+            raise ValueError(f"Changed payment checkpoint outcome for {name}")
+    if read_json(starter / "upgrade.json") != dict(
+        kind="passed", migrations=2, approvals=1, declines=1, replays=4, conflicts=4
+    ):
+        raise ValueError("Incomplete payment checkpoint upgrade")
 
 
 def authorization_patch():
@@ -610,6 +623,8 @@ def audit_pair(*, pair=PAIR):
     parent = read_json(REPEAT / PARENT / "dispatch.json")
     seed = checkpoint(PARENT)
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
+    if pair == AUTHORIZATION:
+        audit_authorization(pair / "starter")
     hashes = tool_pins(pair)
     source = dict(parent["source"])
     previous = RECEIPT_PARENTS.get(pair)

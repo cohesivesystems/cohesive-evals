@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementWorker.cs
++++ b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+@@ -88,7 +88,7 @@
+                 CASE WHEN capture_reference = '' THEN authorization_reference ELSE capture_reference END
+             FROM public.cohesive_payment_settlements
+             WHERE partition_key = $1 AND next_attempt <= clock_timestamp()
+-                AND (capture_reference = '' OR (refund_requested AND refund_reference = ''))
++                AND capture_reference = ''
+             ORDER BY next_attempt, order_id LIMIT 16
+             """);
+         command.Parameters.AddWithValue(FulfillmentStoragePolicy.LocalPartition);
