@@ -1,5 +1,7 @@
 # Reading bounded UTF-8 text from the Npgsql column stream
 
+This report covers SDK `391d19e9`. The [size sweep and fix](../page-sizes/README.md) cover the later revision `17eb5c86`.
+
 [SDK #816](https://github.com/cohesivesystems/cohesive/pull/816) cut median row-loop time by 4.9% with repeated tenants and 4.7% with distinct tenants. Whole-page p99 changed +0.66% and −0.11%, respectively, against the merged SDK. Neither workload showed a consistent end-to-end gain.
 
 ## The removed work

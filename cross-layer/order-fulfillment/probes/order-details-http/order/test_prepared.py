@@ -997,6 +997,61 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_text_size_evidence(self):
+        """Replay both sides of the large-field regression against the same control."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "page-sizes"
+        merged = HERE.parent / "page-wire/native"
+        original = HERE.parent / "page-stream/native"
+        current = root / "native"
+        matrix.regression_checks(
+            matrix.replay(merged, source), matrix.replay(current, source)
+        )
+        for name, baseline in (("before", original), ("after", current)):
+            inputs = read_json(root / name / "first/inputs.json")
+            self.assertEqual(
+                inputs["builds"]["merged"]["sdk"],
+                read_json(merged / "inputs.json")["sdk"],
+            )
+            result = pagination.summarize_sizes(root / name, source, baseline)
+            self.assertEqual(result, read_json(root / name / "summary.json"))
+            for alphabet in ("ascii", "multibyte"):
+                for size in (8193, 16384, 65527):
+                    metric = result["combined"][f"{alphabet}-{size}"]["bytes"][
+                        "vsMerged"
+                    ]
+                    self.assertEqual(metric["pairs"], 36)
+                    if name == "before":
+                        self.assertGreater(metric["pairedRatio"], 1.5)
+                    else:
+                        self.assertLess(metric["pairedRatio"], 1.1)
+
+    def test_text_size_rejects_corrupt_blocks(self):
+        """Reject counter resets, changed widths, missing blocks and reader swaps."""
+        root = HERE.parent / "page-sizes"
+        data = pagination.read_probe(
+            root / "before/first",
+            HERE.parent / "matrix",
+            HERE.parent / "page-stream/native",
+            "page-sizes",
+        )
+        rows = data["observations"]
+        for bad in (
+            {"allocated": 0},
+            {"elapsed": -1},
+            {"round": False},
+            {"width": 127},
+            {"alphabet": "other"},
+            {"arm": "direct"},
+        ):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "text allocation block"),
+            ):
+                pagination.size_batches([rows[0] | bad, *rows[1:]])
+        with self.assertRaises(ValueError):
+            pagination.size_batches(rows[:-1])
+
     def test_stream_page_evidence(self):
         """Verify the same candidate and controls in both distributions and timing modes."""
         source = HERE.parent / "matrix"

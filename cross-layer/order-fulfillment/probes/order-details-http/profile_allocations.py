@@ -32,6 +32,10 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "page-sizes": (
+            partial(pagination.collect_probe, study="page-sizes"),
+            pagination.summarize_sizes,
+        ),
         "integers": (pagination.collect_integers, delivery.summarize_integers),
         "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
         "retained": (matrix.collect_retained, matrix.retained_summary),

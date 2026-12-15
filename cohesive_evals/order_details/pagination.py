@@ -73,6 +73,7 @@ PROBE_MODES = {
     "page-finish": "page-finish",
     "page-fields": "page-fields",
     "page-wire": "page-wire",
+    "page-sizes": "page-sizes",
     **{study: study for study in PAGE_STUDIES},
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
@@ -153,6 +154,7 @@ PROJECT_CONTROLS = {
 }
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
 CROSSOVER_CONTROLS = {
+    "page-sizes": {"merged": STREAM_CONTROLS["pooled"]},
     **{name: spec.controls for name, spec in PAGE_STUDIES.items()},
     "project-base": FINISH_CONTROLS,
     "project-pair": PROJECT_CONTROLS,
@@ -587,7 +589,7 @@ def read_probe(folder, source, baseline, study):
     if (
         data["count"] != COUNT
         or data["rounds"] != ROUNDS
-        or data["cursors"] != CURSORS
+        or data["cursors"] != ([1023] if study == "page-sizes" else CURSORS)
         or data["version"] != "17.10"
         or data["postgresImage"] != runtime["postgres"]
         or data["runtimes"] != runtime["dotnet"]
@@ -684,6 +686,75 @@ def crossover_observations(folder, source, baseline, study, controls):
     ):
         raise ValueError("Unexpected crossover builds")
     return data["observations"]
+
+
+TEXT_WIDTHS = (128, 129, 1024, 4096, 8192, 8193, 16384, 65527)
+TEXT_ARMS = ("merged", "direct", "csharp")
+
+
+def size_batches(observations):
+    """Check every size, encoding and rotating block before pairing process deltas."""
+    groups = {}
+    expected = (
+        (width, alphabet, r, TEXT_ARMS[(r + position) % len(TEXT_ARMS)])
+        for width in TEXT_WIDTHS
+        for alphabet in ("ascii", "multibyte")
+        for r in range(ROUNDS)
+        for position in range(len(TEXT_ARMS))
+    )
+    for case, row in zip(expected, observations, strict=True):
+        width, alphabet, _, arm = case
+        if (
+            (row["width"], row["alphabet"], row["round"], row["arm"]) != case
+            or any(
+                type(row[key]) is not int
+                for key in ("width", "round", "allocated", "elapsed")
+            )
+            or min(row["allocated"], row["elapsed"]) <= 0
+        ):
+            raise ValueError("Invalid text allocation block")
+        groups.setdefault(f"{alphabet}-{width}", {}).setdefault(arm, []).append(row)
+    return groups
+
+
+def size_report(trials):
+    """Report medians per page and paired block ratios for each payload separately."""
+    result = {}
+    for case in trials[0]:
+        result[case] = {}
+        for metric, field, scale in (
+            ("bytes", "allocated", 1),
+            ("meanUs", "elapsed", 1000),
+        ):
+            values = {
+                arm: [
+                    row[field] / COUNT / scale
+                    for trial in trials
+                    for row in trial[case][arm]
+                ]
+                for arm in TEXT_ARMS
+            }
+            result[case][metric] = {
+                **{arm: median(blocks) for arm, blocks in values.items()},
+                "vsMerged": compare(values["direct"], values["merged"]),
+                "vsCsharp": compare(values["direct"], values["csharp"]),
+            }
+    return result
+
+
+def summarize_sizes(folder, source, baseline):
+    """Validate the isolated SDK binaries and recompute the one-row payload sweep."""
+    study = "page-sizes"
+    trials = {}
+    for name, path in repeated_probe(folder).items():
+        rows = crossover_observations(
+            path, source, baseline, study, CROSSOVER_CONTROLS[study]
+        )
+        trials[name] = size_batches(rows)
+    return {
+        "trials": {name: size_report([groups]) for name, groups in trials.items()},
+        "combined": size_report(list(trials.values())),
+    }
 
 
 def crossover_batches(folder, source, baseline, study, controls):
