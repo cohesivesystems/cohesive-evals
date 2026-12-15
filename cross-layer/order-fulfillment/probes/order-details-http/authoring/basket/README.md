@@ -8,6 +8,8 @@ The [allocation follow-up](allocation/README.md) measures command reuse on SDK `
 
 The [buffered row follow-up](rows/README.md) compares SDK `c053f6c3` with the command-reuse build, including two repeats of the prior binary.
 
+The [integer decoding follow-up](integer/README.md) compares SDK `771ec2ad` with the buffered row build. The concise reader used 12.6% fewer bytes per basket than C# while the p99 gap widened against both controls.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

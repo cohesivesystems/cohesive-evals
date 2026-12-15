@@ -579,6 +579,7 @@ class ArchivedComparison(unittest.TestCase):
             (root / "allocation/before", root / "lookup/explicit"),
             (root / "allocation/after", root / "allocation/explicit"),
             (root / "rows/after", root / "rows/explicit"),
+            (root / "integer/after", root / "integer/explicit"),
         ):
             result = basket.allocation_summary(folder, parent / "matrix", baseline)
             self.assertEqual(read_json(folder / "summary.json"), result)
@@ -608,7 +609,11 @@ class ArchivedComparison(unittest.TestCase):
     def test_basket_allocation_native_runs(self):
         """Confirm SQL identity, unchanged limits, matched comparisons and fresh trials."""
         basket_root = HERE.parent / "authoring/basket"
-        for baseline, current in (("lookup", "allocation"), ("allocation", "rows")):
+        for baseline, current in (
+            ("lookup", "allocation"),
+            ("allocation", "rows"),
+            ("rows", "integer"),
+        ):
             with self.subTest(current=current):
                 self.check_basket_revision(
                     basket_root / baseline, basket_root / current
@@ -636,22 +641,26 @@ class ArchivedComparison(unittest.TestCase):
             basket.summarize(root / "shared", source, root / "explicit"),
         )
 
-    def test_basket_rows_closing_control(self):
-        """Bracket the row change with fresh traffic on the identical original concise client."""
+    def test_basket_closing_controls(self):
+        """Bracket each change with fresh traffic on the same original concise client."""
         root = HERE.parent / "authoring/basket"
-        closing = root / "rows/closing"
-        result = matrix.repeat_summary(
-            closing, HERE.parent / "matrix", root / "allocation/concise"
-        )
-        self.assertEqual(read_json(closing / "summary.json"), result)
+        for baseline, current in (("allocation", "rows"), ("rows", "integer")):
+            with self.subTest(current=current):
+                self.check_basket_closing_control(root / baseline, root / current)
+
+    def check_basket_closing_control(self, old, root):
+        """Replay the closing control and check candidate ratios and trial independence."""
         source = HERE.parent / "matrix"
+        closing = root / "closing"
+        result = matrix.repeat_summary(closing, source, old / "concise")
+        self.assertEqual(read_json(closing / "summary.json"), result)
         candidate = matrix.replay(
-            root / "rows/concise",
+            root / "concise",
             source,
             patches=matrix.authoring_patches(source, "authoring"),
         )
         matrix.regression_checks(result, candidate)
-        opening = read_json(root / "rows/repeat/inputs.json")
+        opening = read_json(root / "repeat/inputs.json")
         repeated = read_json(closing / "inputs.json")
         self.assertTrue(
             set(opening["trials"].values()).isdisjoint(repeated["trials"].values())
