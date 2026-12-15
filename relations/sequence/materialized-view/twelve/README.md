@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [current 100K comparison](#current-100k-reference-comparison) covers rebuilds and updates on flat and skewed data. With both references overlapping independent reads, Cohesive saved 9–11% of total replacement time and allocated about 1.95× as many managed bytes.
+
 The [three-way provider comparison](#batching-and-independent-provider-reads) reduced median flat update time from 157 to 130 ms by batching metadata and overlapping independent reads.
 
 The [direct row benchmark](#direct-access-to-admitted-page-rows) reduced replacement allocations to 1.96× conventional C#. The [longer latency investigation](#flat-update-latency-after-direct-row-access) found similar warm cycle times across six process pairs.
@@ -58,6 +60,59 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Current 100K reference comparison
+
+The [current Cohesive reference](references/current/Cohesive.cs) uses `ConcurrentReads: 4` with the [SDK from PR #764](https://github.com/cohesivesystems/cohesive/commit/0e36a285babc18c475095422125cfccd0816e829). It is the exact binding from the [four-provider trial](#batching-and-independent-provider-reads). Ready PostgreSQL table reads share one batch, which can run alongside the independent facility, preference and profile queries. Indexed source lookups cover all traversal paths here. The [sequential reference](references/Cohesive.cs) stays frozen for the original qualification, earlier SDKs and authoring studies.
+
+### Unchanged conventional C#
+
+In the [first comparison](current-scale.json), Cohesive finished all eight replacement rebuilds and all 24 mixed update cycles faster than the [conventional reference](references/Conventional.cs). Summed replacement time fell 24.7% flat and 29.5% skewed. Summed cycle time fell 22.1% and 31.4% respectively. Cohesive allocated about 1.95× as many managed bytes per replacement.
+
+Each cell lists **conventional C# / Cohesive**. Initial publications are single observations. Replacement figures are medians of four builds. Each update cycle includes two single-load moves and five facility renames. The per-operation medians pool 24 moves, 48 smaller renames and 12 busiest renames per distribution. Each cycle median uses 12 sums of seven operation times.
+
+| Demand | Initial (s) | Replacement (s) | Replacement allocation (MiB) | Replacement WAL (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 14.18 / 10.64 | 13.76 / 9.80 | 742 / 1,447 | 142 / 158 |
+| Skewed | 15.16 / 9.39 | 13.62 / 9.61 | 735 / 1,434 | 157 / 133 |
+
+| Demand | Move (ms) | Smaller rename (ms) | Busiest rename (ms) | Cycle (ms) | All cycles (s) | Cycle allocation (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat | 4.99 / 3.65 | 30.47 / 23.24 | 31.49 / 22.21 | 169 / 127 | 2.07 / 1.61 | 7.48 / 14.60 |
+| Skewed | 5.22 / 4.58 | 20.76 / 15.15 | 608.78 / 407.64 | 706 / 474 | 8.82 / 6.05 | 35.25 / 69.68 |
+
+The busiest facility affects 200 loads on flat data and 4,451 on skewed data. The latter accounted for 2.47 of the 2.77 seconds saved across twelve skewed cycles.
+
+### Overlapping reads on both sides
+
+The [second comparison](current-overlap.json) gave conventional C# the same opportunity to overlap I/O. After reading the roots and stops, the staged control starts the three MongoDB reads alongside the remaining child queries. Those SQL queries still run sequentially on their single connection. The checked-in conventional source is unchanged. Cohesive uses the same reference as in the first run.
+
+| Demand | Initial (s) | Replacement (s) | Replacement allocation (MiB) | Replacement WAL (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 11.80 / 11.66 | 14.93 / 13.30 | 742 / 1,447 | 140 / 158 |
+| Skewed | 21.49 / 16.91 | 16.00 / 14.13 | 735 / 1,434 | 162 / 137 |
+
+| Demand | Move (ms) | Smaller rename (ms) | Busiest rename (ms) | Cycle (ms) | All cycles (s) | Cycle allocation (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat | 7.35 / 6.85 | 47.42 / 37.12 | 41.70 / 39.66 | 252 / 212 | 3.49 / 2.66 | 7.49 / 14.60 |
+| Skewed | 3.64 / 3.39 | 16.10 / 14.15 | 418.13 / 385.71 | 483 / 452 | 6.01 / 5.82 | 35.23 / 69.68 |
+
+Cohesive finished three of four replacement pairs faster on each distribution. Summed replacement time fell 9.1% flat and 11.4% skewed. PostgreSQL spent 34–35% more aggregate execution time on Cohesive replacements despite the lower elapsed time. Managed allocations remained about 1.95× conventional C#.
+
+Cohesive finished 11 of 12 flat update cycles faster, saving 23.7% in total. It finished eight of 12 skewed cycles faster, saving 3.2%. The busiest facility consumed about 87% of Cohesive's skewed update time and the difference on that rename was only 2.0% in total. With twelve cycles in one process pair, the evidence for a skewed update advantage is limited.
+
+### Scope and reproduction
+
+Each comparison used separate fresh processes and databases for each arm and distribution. The [runner](current_scale.py) alternates first position across steps and reverses the starting arm for skew. Both arms use 50-root pages and the same write-set and document verifier. Each comparison verified 20 publications and 336 changes. Both arms passed all 11 checks and detected both dropped deliveries at the expected chain and move checks in each comparison. The MongoDB probe synchronizes concurrent evidence writes. Verification and SQL diagnostics run outside the measured operations.
+
+This is a single-writer test on local PostgreSQL and MongoDB. The conventional implementation uses SQL joins and indexed reverse lookups. It omits the SDK's concurrent rebuild and replay protocol. Cohesive's source lookups require reliable delivery of changes, including the old and new owners of a move. The two runs used separate databases and occurred at different times. Compare arms within each run. These data cannot isolate the effect of concurrency from differences in SQL batching, mapping and publication.
+
+From the materialized-view directory, point `$sdk` at a trusted clone containing the pinned SDK commit. The [original runner](https://github.com/cohesivesystems/cohesive-evals/blob/ad826a8afb6fb27e5a998a55fcdc62370c51493e/relations/sequence/materialized-view/twelve/current_scale.py) produced the first report before the optional control was added.
+
+```sh
+python3.13 twelve/current_scale.py /tmp/current-refs "$sdk"
+python3.13 twelve/current_scale.py /tmp/overlap-refs "$sdk" --overlap
+```
 
 ## Batching and independent provider reads
 

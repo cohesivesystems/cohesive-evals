@@ -444,7 +444,24 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_current_scale(self):
         """Check both fresh qualifications and the promoted four-provider binding on both fixtures."""
-        report = read_json(CASE / "current-scale.json")
+        self.check_current_scale("current-scale.json", HISTORY["beforeConventionalOverlap"]["inputs"])
+
+    def test_current_overlap(self):
+        """Require the control to change only the conventional binding and preserve the schedule."""
+        control = self.check_current_scale("current-overlap.json", {})
+        original = read_json(CASE / "current-scale.json")
+        for key in ("postgresImageId", "postgresImage"):
+            self.assertEqual(control[key], original[key])
+        data = control["conditions"]
+        for key in ("mongoImageId", "dotnet"):
+            self.assertEqual(data[key], original["conditions"][key])
+        self.assertTrue(data["overlap"])
+        self.assertEqual(data["conventional"], "4694000abe66404a3b20a60968fd47219254118bc0ba43f357ef5ee041e4fdca")
+        self.assertNotEqual(data["conventional"], data["inputs"]["references/Conventional.cs"])
+
+    def check_current_scale(self, filename, archive):
+        """Validate the runner, controls, per-page commits, direct lookups and document writes."""
+        report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
         data = report["conditions"]
         providers = read_json(CASE / "provider-batches.json")["conditions"]
@@ -454,10 +471,17 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("current_scale.py", "reference_scale.py", "indexed_sources.py", "scale_cycles.py",
                  "ScaleCycles.cs", "Scale.cs", "RebuildCosts.cs", "child_latency.py", "compare.py",
                  "qualify.py", "typescript_compare.py", "qualified.json", "references/Conventional.cs", reference)
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertEqual(data["inputs"], {path: archive.get(path, sha(CASE / path)) for path in paths})
         self.assertEqual(data["inputs"][reference], providers["bindings"]["overlap"])
         prior = read_json(CASE / "reference-scale.json")["conditions"]
         self.check_source_runs(data, prior, "conventional", "cohesive")
+        for step in data["runs"]:
+            if step["arm"] == "cohesive":
+                for sample in step["samples"]:
+                    commits = [c["calls"] for c in sample["costs"]
+                               if data["statements"][c["statement"]].lower() == "commit"]
+                    self.assertEqual(commits, [2002 if sample["mode"] == "rebuild" else 1])
+        return report
 
     def test_reference_scale(self):
         """Match both uninstrumented references to the verified workload and page schedule."""
