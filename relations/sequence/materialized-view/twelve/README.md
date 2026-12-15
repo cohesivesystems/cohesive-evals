@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [uninstrumented SDK comparison](#compact-child-grouping-and-page-identity-reuse) confirmed lower allocations in all 356 matched operations. Timing varied, with a slowdown for flat busy-facility updates.
+
 The [page collection diagnostic](#page-collections-and-owner-tracking) measured about 10% lower allocation on replacements and incremental cycles in a disposable prototype. Child grouping accounts for about half the savings.
 
 The [combined SDK comparison](#bounded-lookup-capacity-and-deferred-placement) reduced allocations in every paired operation, saving 11–12% per replacement and about 11% per incremental cycle. Latency varied by run order.
@@ -90,6 +92,55 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Compact child grouping and page identity reuse
+
+[SDK b4aba26c](https://github.com/cohesivesystems/cohesive/commit/b4aba26c7f911924c310561df607cc8e5bfe1f23) implements the four changes from the [allocation investigation](#page-collections-and-owner-tracking). For example, a load with stops, shipments, tracking events and dispatch notes previously needed four dictionaries mapping each load ID to itself. The [page reader](https://github.com/cohesivesystems/cohesive/blob/b4aba26c7f911924c310561df607cc8e5bfe1f23/src/Cohesive.Relations/Authoring/RootedPage.cs) now uses the admitted root ID set for direct inverse requests when the adapter needs no stored dependencies. It still counts every owner against the dependency limit, including roots without children, and checks returned keys. Terminal forward reads skip the parallel owner array. Intermediate inputs keep it to propagate ownership.
+
+[Child grouping](https://github.com/cohesivesystems/cohesive/blob/b4aba26c7f911924c310561df607cc8e5bfe1f23/src/Cohesive.Relations/Authoring/IndependentCollections.cs) links positions in reverse insertion order so each chain preserves provider order. The projector still sorts the output by the declared child keys. The [input binder](https://github.com/cohesivesystems/cohesive/blob/b4aba26c7f911924c310561df607cc8e5bfe1f23/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs) clears a page-local scratch set between compact snapshot admissions. The root set reserves up to 128 initial entries. [Regression tests](https://github.com/cohesivesystems/cohesive/blob/b4aba26c7f911924c310561df607cc8e5bfe1f23/src/Cohesive.Relations.Tests/IndependentCollectionPageTests.cs) cover interleaved children, shared IDs across inputs, duplicate IDs within an input, invalid owners and unexpected terminal keys with typed projection enabled and disabled.
+
+The [first](page-collections.json) and [reverse](page-collections-reverse.json) schedules use fresh stores and the original Linux hosts with default .NET thread-pool settings. The [runner](page_setup.py) checks host hashes and swaps only `Cohesive.Relations.dll` between SDK arms. The archive labels `conventional`, `cohesive` and `compiled` refer to concurrent conventional C#, [025d90ee](https://github.com/cohesivesystems/cohesive/commit/025d90ee38bc36dec33cdf015d2188b6efc52867) and b4aba26c respectively. Both SDKs use four concurrent readers, immutable snapshots, compiled projection and separate documents. Qualification allows fallback. Timing requires direct projection. Neither SDK contains diagnostic counters.
+
+### Full comparison
+
+All three arms passed the eleven behavioral checks and detected both dropped changes in each order. The verifier checked 60 builds and 1,008 incremental operations. The archive test matches operation order, affected roots, SQL calls and row counts against the previous workload.
+
+Each cell gives mean elapsed milliseconds / managed MiB. Each arm and distribution has two initial builds, eight committed replacements and 24 seven-operation cycles. Move and busy rows are per operation and already included in cycle totals.
+
+| Distribution | Operation | Conventional C# | Prior SDK | New SDK |
+|---|---|---:|---:|---:|
+| Flat | Initial build | 7,336 / 760.5 | 6,802 / 978.9 | 7,163 / 878.6 |
+| Flat | Replacement | 7,665 / 742.4 | 8,341 / 965.1 | 7,363 / 862.3 |
+| Flat | Cycle | 104.3 / 7.48 | 101.5 / 9.92 | 98.8 / 8.92 |
+| Flat | Move | 3.26 / 0.116 | 3.19 / 0.130 | 3.50 / 0.127 |
+| Flat | Busy, 200 roots | 18.1 / 1.43 | 17.7 / 1.91 | 19.4 / 1.71 |
+| Skew | Initial build | 7,939 / 755.5 | 9,059 / 973.5 | 10,216 / 872.6 |
+| Skew | Replacement | 8,894 / 734.7 | 8,353 / 959.5 | 7,819 / 857.9 |
+| Skew | Cycle | 507.6 / 35.23 | 452.5 / 46.97 | 427.8 / 42.11 |
+| Skew | Move | 5.59 / 0.117 | 5.44 / 0.130 | 4.27 / 0.127 |
+| Skew | Busy, 4,451 roots | 417.8 / 31.52 | 376.1 / 42.08 | 357.4 / 37.69 |
+
+Managed allocation fell in all 356 matched SDK operations. Replacements saved 102.8 MiB flat and 101.6 MiB skewed, both about 10.6%. Cycles saved 10.1% and 10.4%. Single-root moves saved only 2.5–2.7%. The new SDK still allocated 16–17% more than conventional C# on replacements and 19–20% more on cycles.
+
+Timing was more variable. The prior SDK took 17.62 s for one flat replacement. All observations are included. The second order was slower on skewed replacements for every arm. The conventional mean went from 6.56 to 11.23 s, the previous SDK from 6.64 to 10.06 s and the new SDK from 6.40 to 9.23 s. Initial builds were slower on average for the new SDK than the previous one, with only two samples per distribution.
+
+| Workload | Median ms, C# / prior / new | New faster than prior | New faster than C# | Mean client CPU ms, C# / prior / new |
+|---|---:|---:|---:|---:|
+| Flat replacement | 7,310 / 7,118 / 6,944 | 4/8 | 4/8 | 4,086 / 3,842 / 3,725 |
+| Skew replacement | 7,676 / 7,542 / 7,805 | 5/8 | 5/8 | 4,316 / 4,112 / 3,846 |
+| Flat cycle | 89.7 / 88.5 / 88.6 | 9/24 | 13/24 | 49.2 / 59.7 / 59.9 |
+| Skew cycle | 438.3 / 413.4 / 372.5 | 13/24 | 20/24 | 218.1 / 238.3 / 221.6 |
+
+The busiest flat facility update deserves a follow-up. Mean time rose from 17.1 to 17.7 ms in the first order and 18.4 to 21.2 ms in reverse. Client CPU rose 11% overall, and the new SDK won only 8/24 pairs. On the skewed busy facility it won 15/24. These runs measure the four changes together and cannot isolate the cause of the slowdown.
+
+### Reproduction
+
+Use the first [bounded lookup comparison](#bounded-lookup-capacity-and-deferred-placement) build directory and a checkout with both SDK commits. The host hashes must match the original archive.
+
+```sh
+python3.13 twelve/page_setup.py /tmp/collections-first /tmp/setup-first "$sdk" --collections
+python3.13 twelve/page_setup.py /tmp/collections-reverse /tmp/setup-first "$sdk" --collections --reverse
+```
 
 ## Page collections and owner tracking
 

@@ -659,24 +659,36 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertLessEqual(sum(v["bytes"] for v in intervals.values()), s["allocated"])
 
     def test_page_setup(self):
-        """Require matched hosts, workload, controls and driver traffic for both lookup experiments."""
-        paths = ("page_setup.py", "retirement.py", "retirement.json", "linux_spin.py", "compiled_pages.py",
-                 "current-overlap.json")
+        """Verify the original capacity and placement experiment against its archived runner."""
+        # The first pair used the runner from cff2dc2, before the collections option.
+        self.check_page_comparison("retirement", "page-setup", "025d90ee38bc36dec33cdf015d2188b6efc52867",
+                                   "8dfc601cc89336c27aa407980637001c70353151c9c6556b9b9b86c5ec939a44")
+
+    def test_page_collections(self):
+        """Check both uninstrumented orders with the previous SDK as the new baseline."""
+        self.check_page_comparison("page-setup", "page-collections", "b4aba26c7f911924c310561df607cc8e5bfe1f23",
+                                   sha(CASE / "page_setup.py"))
+
+    def check_page_comparison(self, source, result, revision, runner_hash):
+        """Require matched hosts, workload, controls and driver traffic across Relations-only changes."""
+        paths = ("retirement.py", source + ".json", "linux_spin.py", "compiled_pages.py", "current-overlap.json")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["page_setup.py"] = runner_hash
         library = "Cohesive.Relations.dll"
         for suffix in ("", "-reverse"):
-            previous = read_json(CASE / f"retirement{suffix}.json")
-            report = read_json(CASE / f"page-setup{suffix}.json")
+            previous = read_json(CASE / f"{source}{suffix}.json")
+            report = read_json(CASE / f"{result}{suffix}.json")
             self.assertTrue(report["passed"])
             self.assertEqual(report["postgresImageId"], previous["postgresImageId"])
             data = report["conditions"]
             prior = previous["conditions"]
             for key in ("reverse", "linuxImageId", "mongoImageId", "cases"):
                 self.assertEqual(data[key], prior[key])
-            self.assertEqual(data["revision"], "025d90ee38bc36dec33cdf015d2188b6efc52867")
+            self.assertEqual(data["revision"], revision)
             self.assertEqual(data["parent"], prior["revision"])
-            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["inputs"], inputs)
             hosts = data["hosts"]
-            original = read_json(CASE / "retirement.json")["conditions"]["hosts"]
+            original = read_json(CASE / (source + ".json"))["conditions"]["hosts"]
             for kind in ("", "checks"):
                 self.assertEqual(hosts["conventional" + kind], original["conventional" + kind])
                 base = hosts["cohesive" + kind]
