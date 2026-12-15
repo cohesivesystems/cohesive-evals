@@ -370,7 +370,8 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertGreater(sample["ms"], 0)
                 self.assertGreater(sample["allocated"], 0)
                 if not both_direct and step["arm"] == first:
-                    self.check_reference_statements(sample, "cohesive", data["statements"])
+                    arm = "conventional" if first == "conventional" else "cohesive"
+                    self.check_reference_statements(sample, arm, data["statements"])
                     continue
                 costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]
                 self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
@@ -440,6 +441,23 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual((result["matched"], result["calls"], result["roots"]), (True, 91, 4451))
             for cursor, plan in variant["plans"].items():
                 self.assertEqual(plan["Plan"]["Actual Rows"], 0 if cursor == "100000" else 50)
+
+    def test_current_scale(self):
+        """Check both fresh qualifications and the promoted four-provider binding on both fixtures."""
+        report = read_json(CASE / "current-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        providers = read_json(CASE / "provider-batches.json")["conditions"]
+        self.assertEqual(data["revision"], providers["revisions"]["candidate"])
+        self.assertEqual(data["cases"], read_json(CASE / "qualified.json")["conditions"]["cases"])
+        reference = "references/current/Cohesive.cs"
+        paths = ("current_scale.py", "reference_scale.py", "indexed_sources.py", "scale_cycles.py",
+                 "ScaleCycles.cs", "Scale.cs", "RebuildCosts.cs", "child_latency.py", "compare.py",
+                 "qualify.py", "typescript_compare.py", "qualified.json", "references/Conventional.cs", reference)
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertEqual(data["inputs"][reference], providers["bindings"]["overlap"])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.check_source_runs(data, prior, "conventional", "cohesive")
 
     def test_reference_scale(self):
         """Match both uninstrumented references to the verified workload and page schedule."""
