@@ -97,7 +97,12 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_field_profile(self):
         """Verify trace coverage and counters for the SDK using shared field storage."""
-        self.check_scale_profile("field-profile.json", "field-comparison.json", {})
+        self.check_scale_profile("field-profile.json", "field-comparison.json",
+                                 HISTORY["beforeDirectRows"]["inputs"])
+
+    def test_ordinal_profile(self):
+        """Verify trace coverage and counters for direct reads of admitted scalar rows."""
+        self.check_scale_profile("ordinal-profile.json", "ordinal-comparison.json", {})
 
     def check_scale_profile(self, filename, comparison, archive):
         """Verify independent counters and trace windows for the matching qualified candidate."""
@@ -212,6 +217,11 @@ class TwelveInputTests(unittest.TestCase):
         self.check_source_pair("field-comparison.json", "b88450e3412f005d3468c81f1e5852b2b2f06f3d",
                                "186fd716f64f0d31e0d92abdde74b7bbdf38de50", sha(CASE / "indexed_sources.py"))
 
+    def test_ordinal_comparison(self):
+        """Check the matched workload before and after removing per-row field views."""
+        self.check_source_pair("ordinal-comparison.json", "186fd716f64f0d31e0d92abdde74b7bbdf38de50",
+                               "09d43c18f17364e08186902814db19961992dc80", sha(CASE / "indexed_sources.py"))
+
     def check_source_pair(self, filename, parent, candidate, runner):
         """Require both SDK versions to match the previously qualified source lookup binding."""
         report = read_json(CASE / filename)
@@ -236,6 +246,10 @@ class TwelveInputTests(unittest.TestCase):
     def test_snapshot_flat_repeat(self):
         """Require the repeat of the snapshot comparison to preserve the verified flat schedule."""
         self.check_flat_repeat("snapshot-comparison.json", "snapshot-flat.json")
+
+    def test_ordinal_flat_repeat(self):
+        """Match the direct row repeat to the original workload and SQL dictionary."""
+        self.check_flat_repeat("ordinal-comparison.json", "ordinal-flat.json")
 
     def check_flat_repeat(self, comparison, filename):
         """Resolve the repeat's SQL statement IDs against its original benchmark."""

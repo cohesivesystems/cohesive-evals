@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [direct row benchmark](#direct-access-to-admitted-page-rows) reduced replacement allocations to 1.96× conventional C#. Flat update cycles were slower in both runs.
+
 The [field storage benchmark](#packing-fields-into-page-storage) saved another 4.9% per 100K replacement and 4.7–4.8% per mixed cycle.
 
 The [snapshot reuse benchmark](#reusing-validated-input-snapshots) reduced managed allocations by about 12% per replacement and 11% per mixed update cycle.
@@ -54,6 +56,39 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Direct access to admitted page rows
+
+**Managed allocations fell another 3.9–4.0% per replacement.** The [paired run](ordinal-comparison.json) compares [186fd716](https://github.com/cohesivesystems/cohesive/commit/186fd716f64f0d31e0d92abdde74b7bbdf38de50) with [09d43c18](https://github.com/cohesivesystems/cohesive/commit/09d43c18f17364e08186902814db19961992dc80) on the same source lookup binding. Complete scalar inputs now use an ObservationValue containing a page reference and a slot offset. Direct property reads resolve the name through the shared layout and index the validated slots. Asking for Fields still creates a dictionary view. Rows skip the identity-based structural validation cache because multiple rows share one page. Full observations and unsupported CLR projections keep their existing paths.
+
+Both SDKs passed all 11 reference checks. Dropping a type change and dropping a move failed at chain and move respectively. The [matched workload](#comparing-the-two-references-at-100k) verified 20 builds and 336 changes. The [flat repeat](ordinal-flat.json) verified another 10 builds and 168 changes in fresh processes and databases using the same binaries and alternating order. Its statement IDs use the first report's SQL dictionary. Each row below shows medians over four replacements or twelve seven-change cycles per revision, excluding initial builds.
+
+| Operation | Before MiB | After MiB | Before time | After time |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,513.1 | 1,452.1 | 14.49 s | 19.19 s |
+| Flat replacement, repeat | 1,513.3 | 1,453.7 | 14.64 s | 14.87 s |
+| Skewed replacement | 1,497.9 | 1,439.4 | 15.10 s | 14.63 s |
+| Flat cycle | 15.25 | 14.67 | 219 ms | 275 ms |
+| Flat cycle, repeat | 15.25 | 14.69 | 199 ms | 213 ms |
+| Skewed cycle | 72.67 | 69.96 | 822 ms | 766 ms |
+| Busiest skewed facility rename | 65.20 | 62.75 | 728 ms | 652 ms |
+
+All 12 replacement pairs and 36 cycle pairs allocated less. Summed cycle allocations fell 3.8% flat, 3.7% in the repeat and 3.7% skewed.
+
+**Flat update latency remains a concern.** Summed cycle time rose 42.1% flat and 2.5% on repeat. Only nine of 24 flat cycle pairs finished faster. Summed flat replacement time rose 31.1% in the first run and fell 6.4% in the repeat. The candidate won zero and three replacement pairs respectively. PostgreSQL execution time for flat replacements also varied, rising 14.0% then falling 3.9%. On skewed data, summed replacement time rose 1.1% and cycle time fell 4.9%. The allocation reduction is consistent. These measurements do not establish a latency improvement.
+
+The [separate allocation profile](ordinal-profile.json) verified eight builds and 112 changes. Process counters measured 1,453 versus 742 MiB flat and 1,439 versus 734 MiB skewed. Cohesive allocated 1.96× conventional C# on each distribution, down from 2.04× in the [prior profile](field-profile.json). The 4,451-load facility rename averaged 62.70 versus 31.48 MiB.
+
+No events were lost. Replacement samples were within 0.2% of the process counters. OrdinalObservationFields disappeared from the reported top types. Input binding still accounted for an estimated 289 MiB flat and 230 MiB skewed, led by value arrays and row snapshots. Sampled attribution shifted substantially even for unchanged code such as the MongoDB reader. Use the paired process counters for the size of the savings.
+
+Reproduce the main comparison and profile from the materialized-view directory with both revisions in a trusted SDK clone. The profiler uses the checked-in comparison.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/ordinal-pairs "$sdk" \
+  --baseline 186fd716f64f0d31e0d92abdde74b7bbdf38de50 \
+  --candidate 09d43c18f17364e08186902814db19961992dc80
+python3.13 twelve/allocations.py /tmp/ordinal-profile "$sdk" --scale ordinal-comparison.json
+```
 
 ## Packing fields into page storage
 
