@@ -527,11 +527,6 @@ class TwelveInputTests(unittest.TestCase):
         source = read_json(CASE / "linux-spin.json")
         baseline = source["conditions"]
 
-        def traffic(sample):
-            """Ignore server timings while requiring the original statement counts and rows."""
-            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
-
-        expected = {(r["arm"], r["step"]): traffic(r) for r in baseline["runs"] if r["shape"] == "skew"}
         paths = ("linux_phases.py", "LinuxPhases.cs", "linux_spin.py", "linux-spin.json", "current-overlap.json")
         arms = ("conventionalzero", "cohesivezero", "conventionalmeter", "cohesivemeter")
         orders = [arms, (arms[0], arms[1], arms[3], arms[2]), (arms[1], arms[2], arms[0], arms[3]),
@@ -552,26 +547,70 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual([(r["step"], r["arm"]) for r in runs],
                              [(step, arm) for step, order in enumerate(orders)
                               for arm in (reversed(order) if reverse else order)])
-            for sample in runs:
-                self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
-                arm = sample["arm"]
-                control = arm.replace("meter", "zero")
-                self.assertEqual(traffic(sample), expected[control, sample["step"]])
-                if arm == control:
-                    self.assertNotIn("phases", sample)
-                    continue
-                phases = sample["phases"]
-                calls = dict(source=2001, projection=2000, pack=2000, write=4000, control=2002)
-                if arm == "cohesivemeter":
-                    calls.update(source=6001, binding=6000, write=2000)
-                self.assertEqual({k: v["calls"] for k, v in phases.items()}, calls)
-                for phase in phases.values():
-                    self.assertGreater(phase["cpuMs"], 0)
-                    self.assertGreater(phase["ms"], 0)
-                self.assertAlmostEqual(sum(v["ms"] for v in phases.values()), sample["ms"], delta=10)
-                # Linux user and system time are reported separately at a coarser resolution.
-                self.assertAlmostEqual(sum(v["cpuMs"] for v in phases.values()),
-                                       sample["userMs"] + sample["kernelMs"], delta=40)
+            self.check_phase_samples(runs, baseline)
+
+    def test_compiled_pages(self):
+        """Check both schedules, controls and host identity without pinning timing results."""
+        original = read_json(CASE / "linux-spin.json")
+        baseline = original["conditions"]
+        paths = ("compiled_pages.py", "linux_phases.py", "LinuxPhases.cs", "linux_spin.py",
+                 "linux-spin.json", "current-overlap.json")
+        cases = dict(baseline["cases"])
+        cases.update({k.replace("cohesive_", "compiled_"): v for k, v in baseline["cases"].items()
+                      if k.startswith("cohesive_")})
+        names = ("conventionalzero", "cohesivezero", "compiledzero",
+                 "conventionalmeter", "cohesivemeter", "compiledmeter")
+        orders = ("012345", "015243", "120354", "231405", "342510")
+        for reverse, file in enumerate(("compiled-pages.json", "compiled-pages-reverse.json")):
+            report = read_json(CASE / file)
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], original["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["parent"], baseline["revision"])
+            self.assertEqual(data["revision"], "5a63c720f5207b26485b68ec32b0f98237f7819a")
+            self.assertEqual(data["cases"], cases)
+            for key in ("linuxImageId", "mongoImageId"):
+                self.assertEqual(data[key], baseline[key])
+            for suffix in ("checks", "zero"):
+                host = data["hosts"][suffix]
+                prior = baseline["manifests"]["cohesive" + suffix]
+                self.assertNotEqual(host["Cohesive.Relations.dll"], prior["Cohesive.Relations.dll"])
+                changed = {"Cohesive.Relations.dll", "Cohesive.dll", "Cohesive.Adapters.Postgres.dll"}
+                self.assertEqual(host, prior | {key: host[key] for key in changed})
+            self.assertIs(data["reverse"], bool(reverse))
+            self.assertEqual([(r["step"], r["arm"]) for r in data["runs"]],
+                             [(step, names[int(i)]) for step, order in enumerate(orders)
+                              for i in (reversed(order) if reverse else order)])
+            self.check_phase_samples(data["runs"], baseline)
+
+    def check_phase_samples(self, runs, baseline):
+        """Require the same traffic and phase coverage for all Linux projection variants."""
+        def traffic(sample):
+            """Ignore server timings while requiring the original statement counts and rows."""
+            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
+
+        expected = {(r["arm"], r["step"]): traffic(r) for r in baseline["runs"] if r["shape"] == "skew"}
+        for sample in runs:
+            self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
+            arm = sample["arm"]
+            control = arm.replace("meter", "zero").replace("compiled", "cohesive")
+            self.assertEqual(traffic(sample), expected[control, sample["step"]])
+            if arm.endswith("zero"):
+                self.assertNotIn("phases", sample)
+                continue
+            phases = sample["phases"]
+            calls = dict(source=2001, projection=2000, pack=2000, write=4000, control=2002)
+            if control == "cohesivezero":
+                calls.update(source=6001, binding=6000, write=2000)
+            self.assertEqual({k: v["calls"] for k, v in phases.items()}, calls)
+            for phase in phases.values():
+                self.assertGreater(phase["cpuMs"], 0)
+                self.assertGreater(phase["ms"], 0)
+            self.assertAlmostEqual(sum(v["ms"] for v in phases.values()), sample["ms"], delta=10)
+            # Linux user and system time are reported separately at a coarser resolution.
+            self.assertAlmostEqual(sum(v["cpuMs"] for v in phases.values()),
+                                   sample["userMs"] + sample["kernelMs"], delta=40)
 
     def test_linux_retirement(self):
         """Check the rollback experiment exercised the document cascade in opposing orders."""

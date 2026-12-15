@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [compiled snapshot reader](#compiled-snapshot-projection) reduced projection CPU by 58% and total client CPU by 17% in the skewed Linux comparison.
+
 The [skewed Linux profile](#skewed-linux-rebuild-phases) isolates projection CPU and a 100,000-call dependency cascade during retirement, even with no stored memberships.
 
 The [Linux comparison](#linux-thread-pool-comparison) found lower CPU with spinning disabled in 31 of 32 pairs. Elapsed time improved in 18 of 32.
@@ -80,6 +82,33 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Compiled snapshot projection
+
+[SDK 5a63c720](https://github.com/cohesivesystems/cohesive/commit/5a63c720f5207b26485b68ec32b0f98237f7819a) compiles the code that supplies arguments to the typed DTO constructors. The [reader compiler](https://github.com/cohesivesystems/cohesive/blob/5a63c720f5207b26485b68ec32b0f98237f7819a/src/Cohesive.Relations/Authoring/CompiledPageReader.cs) turns each forward binding into a local variable, resolves lookup positions and field ordinals once, and uses the existing value contracts on every read. The page still builds indexes for its own rows. A cached ordinal applies only when the admitted snapshot has the exact layout. Other representations use name lookup. Missing targets still allow evaluation against the captured values. The experiment stays opt-in.
+
+The [runner](compiled_pages.py) repeats the [skewed Linux profile](#skewed-linux-rebuild-phases) with the prior SDK, compiled SDK and conventional C# in every round. All run with zero spin. Both SDKs require direct projection during timing and allow fallback during qualification. All three passed eleven checks and detected both dropped changes in each batch. The [first](compiled-pages.json) and [reversed](compiled-pages-reverse.json) orders each use six workers on independent stores. Each worker builds 100K documents and replaces them four times. Every build passed write-set and document verification. SQL statement counts and rows matched the earlier workload for each reference.
+
+Means below exclude the 12 initial builds, including first-use compilation. Client CPU, elapsed time and managed allocations come from the original timing hosts. Projection CPU comes from separate instrumented copies. Each column has eight warmed replacements per implementation. The conventional projection interval excludes grouping done during acquisition and uses eager document construction to separate serialization.
+
+| Implementation | Projection CPU ms | Total client CPU s | Elapsed s | Managed MiB |
+|---|---:|---:|---:|---:|
+| Conventional C# | 46 | 2.40 | 7.32 | 735 |
+| Cohesive a842a19e | 632 | 3.05 | 8.06 | 1,084 |
+| Cohesive 5a63c720 | 266 | 2.54 | 7.29 | 1,079 |
+
+Compilation reduced projection CPU in all eight measured pairs. The reduction was 57.3% in the first batch and 58.6% with the order reversed. The instrumented copies saved 366 ms in projection and 353 ms of total client CPU on average. The other phases collectively changed little.
+
+In the original timing hosts, total client CPU fell 16.8% across both batches, improving in all eight pairs. Managed allocations fell by 4.2 MiB per replacement. Elapsed time fell 9.6% overall and improved in seven pairs. The first pair (11.61 s prior, 7.29 s compiled) contributed much of the difference. The median paired reduction was 4.4%, and the aggregate reduction changed from 15.6% in the first batch to 2.2% in the second.
+
+Compared with conventional C#, the compiled SDK used 6.0% more client CPU and allocated 46.9% more. Its mean elapsed time was 0.5% lower, but it finished faster in only three pairs and the median paired time was 5.2% higher. This is insufficient evidence of a throughput advantage. These runs do not establish cold-start cost, incremental performance or behavior under default thread-pool settings.
+
+Use the same portable build directory as the [Linux profile](#skewed-linux-rebuild-phases), both SDK commits and fresh output paths.
+
+```sh
+python3.13 twelve/compiled_pages.py /tmp/compiled-first /tmp/spin-comparison "$sdk"
+python3.13 twelve/compiled_pages.py /tmp/compiled-reverse /tmp/spin-comparison "$sdk" --reverse
+```
 
 ## Skewed Linux rebuild phases
 
