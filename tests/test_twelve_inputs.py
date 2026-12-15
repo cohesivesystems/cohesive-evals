@@ -112,9 +112,15 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_child_profile(self):
         """Check coverage and counters for both SDKs in the child collection experiment."""
-        self.check_scale_profile("child-profile.json", "child-positions.json", {})
+        self.check_scale_profile("child-profile.json", "child-positions.json",
+                                 HISTORY["beforeSharedIndexProfile"]["inputs"])
 
-        report = read_json(CASE / "child-profile.json")
+    def test_shared_index_profile(self):
+        """Check both SDK revisions and synchronous counters for identity index reuse."""
+        self.check_scale_profile("shared-index-profile.json", "shared-index.json", {})
+
+    def check_page_counters(self, report):
+        """Verify page, source and collection coverage of disjoint intervals."""
         for run in report["conditions"]["runs"]:
             for sample in run["samples"]:
                 phases = sample["phases"]
@@ -137,7 +143,9 @@ class TwelveInputTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         data = report["conditions"]
         baseline = read_json(CASE / comparison)["conditions"]
-        if comparison == "child-positions.json":
+        paired = comparison in ("child-positions.json", "shared-index.json")
+        if paired:
+            self.check_page_counters(report)
             self.assertEqual(data["revisions"], baseline["revisions"])
             first, second = "parent", "candidate"
         else:
@@ -147,7 +155,7 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  comparison, "indexed_sources.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
-        if comparison == "child-positions.json":
+        if paired:
             paths += ("RebuildMeter.cs",)
         self.assertEqual(data["inputs"], {p: archive.get(p, sha(CASE / p)) for p in paths})
         self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
@@ -478,12 +486,21 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_child_positions(self):
         """Require matched SDK verdicts, root schedules and indexed reads on both distributions."""
-        self.check_child_positions("child-positions.json", reverse=False)
-        self.check_child_positions("child-positions-reverse.json", reverse=True)
-        self.check_child_positions("child-positions-repeat.json", reverse=False)
+        parent = "9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f"
+        candidate = "4ad5419f59a39910a77c4712d323e3ee30180e28"
+        self.check_current_pair("child-positions.json", parent, candidate)
+        self.check_current_pair("child-positions-reverse.json", candidate, parent)
+        self.check_current_pair("child-positions-repeat.json", parent, candidate)
 
-    def check_child_positions(self, filename, *, reverse):
-        """Verify both execution orders by commit, since the CLI labels arms by argument order."""
+    def test_shared_index(self):
+        """Check identity index reuse against merged main in both execution orders."""
+        parent = "960b5ac836d799e52afcad9d15b675078ae42cac"
+        candidate = "7fd2cb7a56995b56e4c6e49abe735d29c9d2ae35"
+        self.check_current_pair("shared-index.json", parent, candidate)
+        self.check_current_pair("shared-index-reverse.json", candidate, parent)
+
+    def check_current_pair(self, filename, parent, candidate):
+        """Check the revision order, behavioral verdicts and SQL traffic against the frozen schedule."""
         report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
         original = read_json(CASE / "current-overlap.json")
@@ -491,10 +508,6 @@ class TwelveInputTests(unittest.TestCase):
         baseline = original["conditions"]
         data = report["conditions"]
         self.assertEqual(data["mongoImageId"], baseline["mongoImageId"])
-        parent = "9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f"
-        candidate = "4ad5419f59a39910a77c4712d323e3ee30180e28"
-        if reverse:
-            parent, candidate = candidate, parent
         self.assertEqual(data["revisions"], dict(parent=parent, candidate=candidate))
         paths = ("current_pair.py", "current-overlap.json", "references/current/Cohesive.cs")
         self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})

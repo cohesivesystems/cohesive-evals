@@ -17,6 +17,7 @@ from cohesive_evals.runtime import capture, run
 
 
 REBUILDS = 10
+SDK_PAIRS = ("child-positions.json", "shared-index.json")
 
 
 def instrument(folder, count):
@@ -173,7 +174,7 @@ def profile_scale(output, sdk, analyzer, comparison):
                           server_args=("-c", "shared_preload_libraries=pg_stat_statements")) as session, \
             pilot.mongo(session) as (port, image):
         session.condition = "build"
-        if comparison == "child-positions.json":
+        if comparison in SDK_PAIRS:
             build_pair(session, port, output, sdk, pair)
             arms = ("parent", "candidate")
             measured = {arm: arm for arm in arms}
@@ -208,7 +209,7 @@ def profile_scale(output, sdk, analyzer, comparison):
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  comparison, "indexed_sources.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
-        if comparison == "child-positions.json":
+        if comparison in SDK_PAIRS:
             paths += ("RebuildMeter.cs",)
         session.report(dict(**provenance, mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             inputs={name: sha(HERE / name) for name in paths}, runs=runs))
@@ -287,7 +288,7 @@ if __name__ == "__main__":
     choice.add_argument("--scale", dest="experiment", nargs="?", const="source-allocations.json",
                         choices=("source-allocations.json", "snapshot-comparison.json",
                                  "field-comparison.json", "ordinal-comparison.json", "current-overlap.json",
-                                 "child-positions.json"),
+                                 *SDK_PAIRS),
                         help="Profile the matched arms from the specified verified 100K comparison")
     parser.set_defaults(experiment="grouped")
     args = parser.parse_args()

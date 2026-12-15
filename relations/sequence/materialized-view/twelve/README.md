@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [forward identity index experiment](#shared-forward-identity-indexes) saved about 17 MiB per replacement. Skewed replacements slowed in both execution orders.
+
 The [child collection experiment](#child-collection-allocations) saved about 68 MiB per 100K replacement. Total flat replacement time rose 7.6% across three batches, so the integrated SDK remains the baseline.
 
 The [current 100K comparison](#current-100k-reference-comparison) covers rebuilds and updates on flat and skewed data. With both references overlapping independent reads, Cohesive saved 9–11% of total replacement time and allocated about 1.95× as many managed bytes.
@@ -63,6 +65,35 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Shared forward identity indexes
+
+[SDK #833](https://github.com/cohesivesystems/cohesive/pull/833) branches directly from [merged main](https://github.com/cohesivesystems/cohesive/commit/960b5ac836d799e52afcad9d15b675078ae42cac) and excludes #828. On eligible pages the [candidate](https://github.com/cohesivesystems/cohesive/commit/7fd2cb7a56995b56e4c6e49abe735d29c9d2ae35) checks forward identities by recording each row's position in a dictionary. Projection reuses that dictionary. Inverse inputs retain their prior identity checks. The admitted row sequence remains available for fallback.
+
+The [first batch](shared-index.json) and [reversed batch](shared-index-reverse.json) used the same four-provider reference, alternating execution order within each distribution. The second batch swaps the two SDK arguments, so its `parent` label denotes 7fd2cb7a. Results below follow commit IDs. Each batch used fresh databases, passed all eleven checks and detected both dropped changes on each arm. Both arms issued matching SQL calls and returned matching row counts. Across the two batches the verifier checked 40 publications and 672 changes.
+
+Each percentage compares total candidate time to total baseline time for the same work. Positive means slower. Wins count faster paired observations. Allocations are medians per operation before / after. The eight initial publications are excluded.
+
+| Workload | First | Reversed | Combined | Wins | Managed MiB |
+|---|---:|---:|---:|---:|---:|
+| Flat replacement | −3.4% | −7.6% | −5.8% | 6/8 | 1,447.74 / 1,430.54 |
+| Skewed replacement | +4.6% | +8.0% | +6.3% | 1/8 | 1,433.45 / 1,416.65 |
+| Flat seven-change cycle | +2.7% | −3.5% | −0.7% | 10/24 | 14.61 / 14.45 |
+| Skewed seven-change cycle | +1.8% | +4.8% | +3.4% | 9/24 | 69.65 / 68.90 |
+
+Managed allocation fell in all 16 paired replacements and 48 paired cycles. The skewed replacement slowdown appeared in both batches. Its median paired increase was 1.9%, smaller than the aggregate 6.3% because a few large gaps carried more weight. PostgreSQL statement execution time also moved with the wall time, down 3.4% flat and up 3.5% skewed. These runs cannot establish why the timings diverged. Keep merged main as the baseline given the small allocation benefit and the skewed results.
+
+The [separate profile](shared-index-profile.json) requalified both revisions and measured one warmed replacement and three busiest renames per arm and distribution. No trace events were lost. The [synchronous counters](#direct-allocation-counters) show how the cost moved. On flat data, indexing and advancing roots fell from 89.92 to 66.24 MiB while binding rose from 272.96 to 279.50 MiB. On skewed data, indexing fell from 88.84 to 66.24 MiB while binding rose from 269.02 to 276.59 MiB. Recording positions costs more during admission than a set of IDs alone. Child projection and collection completion were unchanged. Instrumented timings are excluded.
+
+Run sequentially from the materialized-view directory with both commits in the SDK clone and fresh output paths.
+
+```sh
+main=960b5ac836d799e52afcad9d15b675078ae42cac
+reuse=7fd2cb7a56995b56e4c6e49abe735d29c9d2ae35
+python3.13 twelve/current_pair.py /tmp/index-first "$sdk" "$main" "$reuse"
+python3.13 twelve/current_pair.py /tmp/index-reverse "$sdk" "$reuse" "$main"
+python3.13 twelve/allocations.py /tmp/index-profile "$sdk" --scale shared-index.json
+```
+
 ## Child collection allocations
 
 The [allocation profile](current-profile.json) uses the [overlapping C# control and SDK revision](current-overlap.json) from the 100K comparison. Four separate processes verified eight builds and 112 changes. Tracing covered one warmed replacement and three warmed busiest-facility changes per arm and distribution. No events were lost. The sampled replacement totals were within 0.5% of allocation counters. Trace timings are excluded.
@@ -112,7 +143,7 @@ These selected phases explain 67.07 MiB of savings on either distribution. Index
 
 Source binding was the largest measured phase. EventPipe attributed 149 and 197 MiB to input binding on the flat runs, even though direct counters measured the same 273 MiB on both. The sampler assigns each interval to one stack, and its categories have different boundaries from the meter. Use the sampled types to identify candidates and the counters to compare costs.
 
-[Source binding](https://github.com/cohesivesystems/cohesive/blob/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs) allocates scalar field storage, a snapshot of identity/value pairs and a set for checking unique identities. [Projection](https://github.com/cohesivesystems/cohesive/blob/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f/src/Cohesive.Relations/Authoring/IndependentCollections.cs) builds another identity index for forward lookups. The next experiment should reuse the binding index for those lookups on the integrated baseline. Preserve duplicate rejection, source order and the snapshot used by the general evaluator. The 270–273 MiB includes all eleven acquired inputs, so only a fraction is addressable by sharing that index.
+[Source binding](https://github.com/cohesivesystems/cohesive/blob/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs) allocates scalar field storage, a snapshot of identity/value pairs and a set for checking unique identities. [Projection](https://github.com/cohesivesystems/cohesive/blob/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f/src/Cohesive.Relations/Authoring/IndependentCollections.cs) builds another identity index for forward lookups. The [follow-up](#shared-forward-identity-indexes) tests reuse of that binding index on the integrated baseline while retaining the snapshot for general evaluation. The 270–273 MiB includes all eleven acquired inputs, so only a fraction is addressable by sharing that index.
 
 Run from the materialized-view directory with a local SDK clone containing all three commits and fresh output paths. Run the timing batches sequentially, away from the allocation traces.
 
