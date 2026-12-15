@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [competing writer experiment](#competing-writers-and-repeated-owners) found a median 2.02× speedup from combining repeated owner refreshes inside a transaction. It also demonstrates two ways that dropping notifications can leave documents stale.
+
 The [transaction batch experiment](#durable-batches-of-single-root-changes) found that committing eight ready changes together raised backlog throughput by 29%. Waiting to fill a batch increased latency at a steady 250 changes/s.
 
 The [single-root investigation](#single-root-latency-and-first-use) separates first-use compilation from later spikes. Combining the owner check and root read saved 0.21 ms on the median paired move, with worse p99 in the trial.
@@ -104,6 +106,57 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Competing writers and repeated owners
+
+The [runner](writer_moves.py) uses the same SDK binaries and 100,000-load stores as the [durable batch test](#durable-batches-of-single-root-changes). Four fresh Linux processes cover flat and skewed fixtures in mirrored order. Each process opens four independent PostgreSQL connections to one view. One, two or four participate at a time. All 256 notifications are ready at the start. Writers receive every nth group of four, start at a shared barrier and commit independently. Each stream has 64 transactions. The source changes are committed before the barrier and no rebuild runs. PostgreSQL fsync and synchronous_commit stay on.
+
+The [fixture](WriterMoves.cs) compares three workloads, moving facilities out and back in separate streams.
+
+- **Distinct** changes one Stop per load across 256 loads.
+- **Repeated** changes both Stops on each of 64 loads in two successive source commits. A group contains A's first Stop, B's first, A's second and B's second. The next group covers the same owners in the second wave. With multiple writers those groups run on different connections. Every notification requests a refresh.
+- **Coalesced** delivers the same repeated stream. Within each transaction a set of Load IDs keeps the first request per owner. Each refresh reads both current Stops. The set is discarded at the transaction boundary. Each owner still refreshes in both waves.
+
+The verifier checks the exact multiset of roots written per transaction using trigger records and PostgreSQL transaction IDs. It also checks every affected final document against the independent source model and counts gate calls. A trigger rejects the second owner in a coalesced group. Before retrying the whole group, the harness verifies zero committed writes and both original documents.
+
+### Throughput and contention
+
+All 18,432 timed notifications passed verification. Coalescing reduced writes from 256 to 128 per repeated stream. It drained faster in 23 of 24 matched comparisons, with a median 2.02× speedup. One four-writer run took 358 ms coalesced versus 220 ms uncoalesced. One writer gave the highest aggregate coalesced throughput, within 1% of two writers. Extra writers did not provide consistent scaling even on disjoint roots.
+
+| Workload | Writers | Notifications/s | Backlog p95 ms | Transaction p95 ms | Gate ms/transaction |
+|---|---:|---:|---:|---:|---:|
+| Distinct | 1 | 846 | 339.75 | 8.02 | 0.004 |
+| Distinct | 2 | 844 | 325.03 | 17.31 | 4.55 |
+| Distinct | 4 | 894 | 281.52 | 34.74 | 12.77 |
+| Repeated | 1 | 747 | 437.62 | 7.96 | 0.005 |
+| Repeated | 2 | 880 | 321.88 | 14.28 | 4.38 |
+| Repeated | 4 | 839 | 317.01 | 43.65 | 13.72 |
+| Coalesced | 1 | 1,788 | 149.10 | 3.66 | 0.002 |
+| Coalesced | 2 | 1,771 | 147.60 | 7.07 | 2.13 |
+| Coalesced | 4 | 1,417 | 244.08 | 21.59 | 8.07 |
+
+Each row pools eight [streams](writer-moves.json). Throughput divides 2,048 notifications by summed stream seconds, using the last completion on any connection. Backlog p95 measures from the shared release barrier to completion. Transaction p95 starts just before opening the transaction and includes gate contention. Both use nearest ranks over 512 four-notification groups. Gate time divides summed pg_stat_statements execution time for the advisory lock statement by 512. It includes repeated acquisitions inside the same transaction and overlaps across connections. It approximates contention and cannot be added to client times.
+
+**Recommendation.** Start with one writer per view and investigate SDK-side deduplication within an already assembled batch. The high repetition rate was deliberate. The speedup applies to this backlog with two independent owners per four changes. No SDK behavior changed.
+
+### When dropping a refresh is unsafe
+
+Two controls deliberately leave a stale document and then check the repaired state on every store.
+
+1. A second connection commits a new Stop value after a refresh has read that Stop but before its transaction commits. The first commit publishes the old value. The later notification must run again. An in-flight owner set that discards new work can lose a change.
+2. A Stop moves A → B → C. Delivering only B → C leaves A's old visit in place. Delivering A → B as well repairs A. A general implementation would have to preserve the union of old and new owners, including intermediate owners.
+
+**Scope.** This experiment checks final documents for valid, stable-owner Stop updates on a fixed direct inverse route. Coalescing changes write counts and trigger effects. It cannot stand in for processing every event when validation, audit, external effects or acknowledgement semantics require each event. The fixture has no durable input checkpoint. A real consumer must retain every delivery until commit, advance only a contiguous completed offset and retry the whole group on rollback.
+
+The SDK [derives pending keys for the building revision](https://github.com/cohesivesystems/cohesive/blob/26dfd3a9428aa6527d4d5190eafac8324985948e/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs#L563). The new revision may use a different owner field. Skipping an Apply call solely because its live owner repeats could omit a replay key. An application-side check for a pending build before the transaction would race with registration. Any SDK optimization must preserve change validation and replay logging per input under the write gate before combining equivalent refreshes.
+
+### Reproduction
+
+Use the same fixture and runtime directories as the durable batch experiment. The build replaces only the measuring executable.
+
+```sh
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/writer_moves.py /tmp/writer-moves /tmp/retirement-first /tmp/owner-start
+```
 
 ## Durable batches of single-root changes
 

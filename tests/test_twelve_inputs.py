@@ -621,6 +621,40 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_competing_writers(self):
+        """Check stream balance, per-writer sequencing, gate counts and binary provenance."""
+        report = read_json(CASE / "writer-moves.json")
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "batch-moves.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        paths = ("writer_moves.py", "WriterMoves.cs", "batch_moves.py", "BatchMoves.cs", "owner-start.json",
+                 "optimized-pages.json", "retirement-allocations.json", "client_costs.py", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        original = prior["conditions"]["host"]
+        self.assertEqual(data["host"], original | {"LoadSearch.dll": data["host"]["LoadSearch.dll"]})
+        self.assertNotEqual(data["host"]["LoadSearch.dll"], original["LoadSearch.dll"])
+        self.assertEqual([(r["shape"], r["reverse"]) for r in data["runs"]],
+                         [(shape, reverse) for shape in ("flat", "skew") for reverse in (False, True)])
+        for run in data["runs"]:
+            self.assertEqual(run["durability"], "on/on")
+            order = [(w, mode) for w in (1, 2, 4) for mode in ("unique", "repeat", "fold")]
+            if run["reverse"]:
+                order.reverse()
+            self.assertEqual([(s["writers"], s["mode"], s["direction"]) for s in run["streams"]],
+                             [(w, m, d) for w, m in order for d in ("out", "back")])
+            for stream in run["streams"]:
+                self.assertEqual(stream["calls"], 128 if stream["mode"] == "fold" else 256)
+                self.assertGreaterEqual(stream["gateMs"], 0)
+                self.assertEqual(len(stream["groups"]), 64)
+                writers = stream["writers"]
+                for worker in range(writers):
+                    previous = 0
+                    for group in stream["groups"][worker::writers]:
+                        self.assertGreaterEqual(group["begin"], previous)
+                        self.assertGreater(group["end"], group["begin"])
+                        previous = group["end"]
+
     def test_transaction_batches(self):
         """Check durable delivery, fixed arrivals and contiguous groups without timing thresholds."""
         report = read_json(CASE / "batch-moves.json")
