@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Payment starter with typed commands and provider decisions](../driver/evidence/settlement-12/README.md)
+
 [Settlement after modernizing payment authorization](../driver/evidence/settlement-11/README.md)
 
 [Contextual service discovery](../driver/evidence/settlement-10/README.md)

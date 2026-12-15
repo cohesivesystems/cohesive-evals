@@ -219,6 +219,18 @@ class DeliveryRepeatTests(unittest.TestCase):
                 with self.subTest(pair=pair.name, path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
                     receipt_source(previous, {**updated, path: "edited"}, pair=pair)
 
+    def test_bound_authorization_rejects_a_submission_before_restore(self):
+        """A frozen author's settlement implementation must never enter the new starter."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import bound_authorization
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "PaymentSettlementStore.cs").touch()
+            with self.assertRaisesRegex(ValueError, "unedited settlement-11"):
+                bound_authorization(root, root / "feed", root / "out")
+            self.assertFalse((root / "out").exists())
+
     def test_authorization_upgrade_requires_both_decisions_after_restart(self):
         """A passed label cannot hide a missing conflict check or a changed provider workload."""
         from tempfile import TemporaryDirectory

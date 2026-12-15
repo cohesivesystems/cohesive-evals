@@ -50,6 +50,24 @@ def install_replacement(host, migration):
         command(host, "dotnet", DLL, *migration)
 
 
+def payment_upgrade(exercise, args, host, inventory, processor, order):
+    """Require one stopped-host switch after a provider commit. Keep the original payment assertions."""
+    switched = False
+
+    def replace():
+        """Install the new binary and migrate while the processor reply remains unavailable."""
+        nonlocal switched
+        if switched:
+            raise RuntimeError("Payment replacement already installed")
+        install_replacement(host, args.migration_arg)
+        switched = True
+
+    result = exercise(host, inventory, processor, order, replace=replace)
+    if not switched:
+        raise RuntimeError("Payment schedule did not install its replacement")
+    return dict(result, replacementAfter="decline" if args.decline_fault else "approval")
+
+
 def settlement_check(exercise, args, host, inventory, processor, observer):
     """Record private processor attempts independently of deduplicated effects, including failed runs."""
     samples = {}
@@ -156,7 +174,7 @@ def grade(args, *, settlement_observer=None):
 
     seed = read_json(args.archive / "checkpoint.json")
     with compiled_host(args.work.resolve(), image=seed["authorImage"], environment=POSTGRES_ENV) as (host, build):
-        if not build.returncode and args.settlement_mode.upgrade_after:
+        if not build.returncode and (args.settlement_mode.upgrade_after or args.payment_upgrade):
             # The predecessor migrates and starts. Build the replacement before the first fault.
             build = command(host, "dotnet", "build", str(REPLACEMENT), "-m:1",
                             "-p:RestoreLockedMode=true", check=False)
@@ -198,7 +216,9 @@ def grade(args, *, settlement_observer=None):
                 verify_reservation(args.archive, seed, seed["priorPartner"])
                 inventory = stack.enter_context(vendor(host, args.carry / "provider-ledger.json" if args.carry else None, initial=book))
                 processor = stack.enter_context(vendor(host, args.carry / "payment-ledger.json" if args.carry else None, payment=True))
-                if args.fuzz:
+                if args.payment_upgrade:
+                    result = payment_upgrade(exercise, args, host, inventory, processor, seed["reservedOrderId"])
+                elif args.fuzz:
                     result = exercise(host, inventory, processor)
                 else:
                     result = exercise(host, inventory, processor, seed["reservedOrderId"])
@@ -228,6 +248,8 @@ def main(argv=None, *, settlement_observer=None):
     parser.add_argument("--migration-arg", action="append")
     parser.add_argument("--commit-fault", action="store_true", help="Supplementary import rollback and retry check")
     parser.add_argument("--fuzz", action="store_true", help="Separate deterministic provider workload")
+    parser.add_argument("--payment-upgrade", action="store_true",
+                        help="Install replacement/ after losing the payment approval or decline")
     parser.add_argument("--decline-fault", action="store_true", help="Lose a terminal decline on a fresh processor")
     parser.add_argument("--settlement-mode", type=SettlementMode, choices=list(SettlementMode),
                         help="Upgrade modes switch to replacement/ and include pending retries and a third crash")
@@ -235,6 +257,8 @@ def main(argv=None, *, settlement_observer=None):
     if args.settlement_mode and (args.stage != "settlement" or args.fuzz):
         parser.error("A settlement crash schedule requires a separate settlement restore")
     args.settlement_mode = args.settlement_mode or SettlementMode.STANDARD
+    if args.payment_upgrade and (args.stage != "payment" or args.fuzz or args.carry):
+        parser.error("Payment upgrade requires a separate lost-reply payment restore")
     if args.decline_fault and (args.stage != "payment" or args.fuzz):
         parser.error("Loss of a decline requires its own payment restore")
     if args.fuzz and (args.carry or args.stage not in INTEGRATIONS + ("settlement",)):
