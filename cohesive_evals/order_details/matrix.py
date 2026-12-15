@@ -153,20 +153,30 @@ def capture_trials(source, client, work, revision, patches, names, *arguments):
     return result
 
 
+def reuse_patches(source):
+    """Identify the conventional command-reuse control for collection and replay."""
+    return (source.parent / "writes/commands/reuse.patch",)
+
+
 def repeat_matrix(source, original, work, baseline):
     """Rerun all nine operations only if the supplied client matches the saved build."""
     inputs = read_json(baseline / "inputs.json")
     patches = repeat_patches(source, inputs)
     replay(baseline, source, patches=patches)
-    client = build_output(original / source.name)
+    # The reuse client runs beside the original SDK DLLs copied into shared.
+    client = (
+        original / "shared/matrix.dll"
+        if patches == reuse_patches(source)
+        else build_output(original / source.name)
+    )
     if binaries(client) != inputs["binaries"]:
         raise ValueError("Changed matrix binaries")
     return capture_trials(source, client, work, inputs["sdk"], patches, TRIALS)
 
 
 def repeat_patches(source, inputs):
-    """Resolve only the original and matched query variants from their exact source digests."""
-    for patches in ((), authoring_patches(source, "authoring")):
+    """Resolve the query or command-reuse variant from its exact source digests."""
+    for patches in ((), authoring_patches(source, "authoring"), reuse_patches(source)):
         if inputs["sources"] == sources(source, patches):
             return patches
     raise ValueError("Unexpected matrix variant")

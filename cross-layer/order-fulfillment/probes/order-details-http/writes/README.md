@@ -1,5 +1,11 @@
 # Native PostgreSQL write allocations
 
+**[Insert and optimistic-update p99 follow-up](latency/README.md)** found less than 1% change in both schedules across 24 matched processes. The 168 B saving held.
+
+**[Typed write follow-up](state/README.md)** removes 168 B per row. With command reuse on both sides the remaining single-row gap is about 552 B.
+
+**[Command reuse follow-up](commands/README.md)** reduced SDK allocations by another 38–44%. It includes a second C# control with matching command reuse.
+
 **The write allocation gap to hand-written C# fell from 79–92% to 33–43%.** Cohesive saved about 1,400 bytes per entity and 2,800 per two-row transaction. This closed 54–59% of the excess allocation measured against C#.
 
 [Baseline 6340387b](https://github.com/cohesivesystems/cohesive/commit/6340387b7b33778d89fcbd13352556bb567476ac) · [Candidate cedac8b4](https://github.com/cohesivesystems/cohesive/commit/cedac8b48859e01b509d1eb3a868e68599480a65)

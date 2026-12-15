@@ -1,7 +1,8 @@
-"""Compare update tails under shared PostgreSQL load with an independently loaded duplicate."""
+"""Compare write tails under shared PostgreSQL load with an independently loaded duplicate."""
 
 from itertools import batched
 from math import sqrt
+from shutil import copytree, ignore_patterns
 from statistics import median
 
 from cohesive_evals.evidence import read_json
@@ -9,24 +10,39 @@ from cohesive_evals.order_details import (
     basket,
     basket_tail,
     matrix,
+    writes,
 )
 from cohesive_evals.order_details import (
     basket_variability as crossover,
 )
 from cohesive_evals.order_details.load import percentile
+from cohesive_evals.runtime import run
 
 REVISIONS = ("baseline", "candidate")
 ARMS = ("primary", "clone", "single")
+MATCHED_WRITES = ("insert", "optimistic")
 
 
-def inputs(source, baseline):
+def roots(baseline, operation):
+    """Locate the two original matrix archives for an explicitly named write study."""
+    if operation == "update":
+        return {key: baseline / key / "concise" for key in REVISIONS}
+    if operation not in MATCHED_WRITES:
+        raise ValueError("Unknown write crossover")
+    return {
+        "baseline": baseline / "commands/candidate/explicit",
+        "candidate": baseline / "state/candidate/explicit",
+    }
+
+
+def inputs(source, baseline, operation="update"):
     """Pin both full SDK distributions, requiring the original matrix and identical driver."""
     builds = {}
-    for revision in REVISIONS:
-        root = baseline / revision / "concise"
-        matrix.replay(
-            root, source, patches=matrix.authoring_patches(source, "authoring")
-        )
+    declarations = (
+        matrix.authoring_patches(source, "authoring") if operation == "update" else ()
+    )
+    for revision, root in roots(baseline, operation).items():
+        matrix.replay(root, source, patches=declarations)
         builds[revision] = read_json(root / "inputs.json")
     current = builds["candidate"]
     names = tuple(
@@ -37,33 +53,47 @@ def inputs(source, baseline):
         key: provider.identity(value["binaries"]) for key, value in builds.items()
     }
     if len(set(adapters.values())) != 2 or builds["baseline"]["sdk"] == current["sdk"]:
-        raise ValueError("Expected distinct update builds")
+        raise ValueError("Expected distinct write builds")
     shared = set(current["binaries"]) - set(names) - {"matrix.dll"}
     if any(
         builds["baseline"]["binaries"][name] != current["binaries"][name]
         for name in shared
     ):
         raise ValueError("Changed shared driver")
-    patches = (
-        *matrix.authoring_patches(source, "authoring"),
-        source.parent / "writes/tail/update.patch",
-    )
+    patches = (*declarations, source.parent / "writes/tail/update.patch")
+    if operation in MATCHED_WRITES:
+        patches = (
+            *matrix.reuse_patches(source),
+            *patches,
+            source.parent / "writes/latency/workloads.patch",
+        )
     return builds, provider, adapters, patches
 
 
-def collect(source, original, work, baseline):
+def collect(source, original, work, baseline, *, operation="update"):
     """Build one shared client and rotate the two isolated SDKs through reversed pairs."""
-    builds, provider, adapters, patches = inputs(source, baseline)
+    builds, provider, adapters, patches = inputs(source, baseline, operation)
     arms = (ARMS[0], ARMS[2])
-    client = basket_tail.build_adapters(
-        source,
+    fixture = source
+    client_patches = patches
+    variant = "concise"
+    if operation in MATCHED_WRITES:
+        # Apply just the writer hunk. The crossover owns the reference directory
+        # and isolated assembly loading, including its own project patch.
+        variant = "explicit"
+        fixture = work / "fixture" / source.name
+        copytree(source, fixture, ignore=ignore_patterns("bin", "obj"))
+        reuse, *remaining = patches
+        run("git", "apply", "--include=Writes.cs", reuse, cwd=fixture)
+        client_patches = tuple(remaining)
+    client = basket_tail.build_from_manifests(
+        fixture,
         original,
         work,
-        baseline,
-        REVISIONS,
-        patches,
+        builds,
+        client_patches,
         provider.assemblies,
-        variant="concise",
+        variant=variant,
         arms=arms,
     )
     manifest = {
@@ -72,7 +102,7 @@ def collect(source, original, work, baseline):
         "binaries": matrix.binaries(client),
     }
     return crossover.run_layouts(
-        client, work, manifest, adapters, provider, arms=arms, operation="update"
+        client, work, manifest, adapters, provider, arms=arms, operation=operation
     )
 
 
@@ -95,7 +125,7 @@ def reverse(source, original, work, baseline):
 
 
 def coincidence(records, threshold):
-    """Count SDK tails beside slow C# updates and after a circular half-window shift."""
+    """Count SDK tails beside slow C# writes and after a circular half-window shift."""
     slow = aligned = shifted = 0
     for row in records:
         control = row["ticks"]["csharp"]
@@ -193,9 +223,49 @@ def counters(data, duplicate, result):
     return summary
 
 
-def summarize(folder, source, baseline, *, reverse_order=False):
+def matched_diagnostics(details, ratios):
+    """Compare same-build noise with the earlier alert and count coincident slow calls."""
+    spreads = [
+        spread
+        for run in details.values()
+        for spread in run["batched"]["matrixDuplicateSpreads"]
+    ]
+    # The duplicate spread is unsigned. Compare multiplicative magnitudes in
+    # either direction and report the signed historical ratio separately.
+    change = ratios["candidate"] / ratios["baseline"]
+    threshold = max(change, 1 / change)
+    result = {
+        "priorNewVsOld": change,
+        "duplicateWindows": len(spreads),
+        "atLeastPriorMagnitude": sum(spread >= threshold for spread in spreads),
+        "medianSpread": median(spreads),
+        "largestSpread": max(spreads),
+    }
+    for key in ("atCsharpP99", "atOneMs"):
+        records = [run["interleaved"][key] for run in details.values()]
+        result[key] = {
+            field: sum(row[field] for row in records)
+            for field in ("sdkCalls", "sameCycle", "shifted")
+        }
+        result[key]["moreAlignedProcesses"] = sum(
+            row["sameCycle"] > row["shifted"] for row in records
+        )
+    return result
+
+
+def prior_ratios(source, baseline, operation):
+    """Recompute the previous matched writer alert with the same pinned SDK builds."""
+    return {
+        key: writes.reuse_summary(baseline / "state" / key / "matched", source, root)[
+            "cases"
+        ][operation]["p99Us"]["pairedRatio"]
+        for key, root in roots(baseline, operation).items()
+    }
+
+
+def summarize(folder, source, baseline, *, reverse_order=False, operation="update"):
     """Replay all reversed pairs and compare each native quantile with same-build noise."""
-    builds, _, adapters, patches = inputs(source, baseline)
+    builds, _, adapters, patches = inputs(source, baseline, operation)
     current = builds["candidate"]
     client = read_json(folder / "inputs.json")["binaries"]["matrix.dll"]
     expected = {
@@ -209,7 +279,9 @@ def summarize(folder, source, baseline, *, reverse_order=False):
     trials = matrix.verified_trials(
         folder, source, patches, [name for name, _, _ in launches]
     )
-    runtime = read_json(baseline / "candidate/concise/summary.json")["runtime"]
+    runtime = read_json(roots(baseline, operation)["candidate"] / "summary.json")[
+        "runtime"
+    ]
     metrics = {}
     control = {}
     details = {}
@@ -217,11 +289,13 @@ def summarize(folder, source, baseline, *, reverse_order=False):
         data = trials[name]
         crossover.check_placement(data, duplicate, adapters, arms=ARMS)
         if runtime != {"postgres": data["postgresImage"], "dotnet": data["runtimes"]}:
-            raise ValueError("Changed update runtime")
+            raise ValueError("Changed write runtime")
+        if data["strategies"] != dict.fromkeys(ARMS, operation):
+            raise ValueError("Changed write operation")
         metrics[name], control[name] = crossover.process_metrics(
             data,
             trial,
-            dict.fromkeys(ARMS, "update"),
+            dict.fromkeys(ARMS, operation),
             duplicate,
             REVISIONS[0],
             arms=ARMS,
@@ -233,7 +307,7 @@ def summarize(folder, source, baseline, *, reverse_order=False):
         details[name]["batched"]["matrixDuplicateSpreads"] = duplicate_windows(
             batched_records, matrix.ROUNDS * len(matrix.TRIALS)
         )
-    return {
+    result = {
         "revisions": {key: value["sdk"] for key, value in builds.items()},
         "calls": len(trials)
         * matrix.ROUNDS
@@ -242,8 +316,14 @@ def summarize(folder, source, baseline, *, reverse_order=False):
         "diagnostics": details,
         **crossover.pair_summary(metrics, REVISIONS),
         "againstCsharp": crossover.against_csharp(control),
-        "bytesPerUpdate": {
+        ("bytesPerUpdate" if operation == "update" else "bytesPerWrite"): {
             arm: median(run["batched"]["bytes"][arm] for run in details.values())
             for arm in (*REVISIONS, "csharp")
         },
     }
+    if operation in MATCHED_WRITES:
+        result["operation"] = operation
+        result["sensitivity"] = matched_diagnostics(
+            details, prior_ratios(source, baseline, operation)
+        )
+    return result
