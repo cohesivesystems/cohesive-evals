@@ -117,7 +117,8 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_shared_index_profile(self):
         """Check both SDK revisions and synchronous counters for identity index reuse."""
-        self.check_scale_profile("shared-index-profile.json", "shared-index.json", {})
+        self.check_scale_profile("shared-index-profile.json", "shared-index.json",
+                                 HISTORY["beforeTypedPages"]["inputs"])
 
     def check_page_counters(self, report):
         """Verify page, source and collection coverage of disjoint intervals."""
@@ -499,7 +500,14 @@ class TwelveInputTests(unittest.TestCase):
         self.check_current_pair("shared-index.json", parent, candidate)
         self.check_current_pair("shared-index-reverse.json", candidate, parent)
 
-    def check_current_pair(self, filename, parent, candidate):
+    def test_typed_pages(self):
+        """Require the opt-in typed SDK to handle the same workload in both positions."""
+        main = "dbac5913a3d799f7f3c6e7d19c5df90917c71012"
+        probe = "79e17f542067e98a0bb12383618e813cef78cb3f"
+        self.check_current_pair("typed-pages.json", main, probe, typed_arm="candidate")
+        self.check_current_pair("typed-pages-reverse.json", probe, main, typed_arm="parent")
+
+    def check_current_pair(self, filename, parent, candidate, *, typed_arm=None):
         """Check the revision order, behavioral verdicts and SQL traffic against the frozen schedule."""
         report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
@@ -510,7 +518,11 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["mongoImageId"], baseline["mongoImageId"])
         self.assertEqual(data["revisions"], dict(parent=parent, candidate=candidate))
         paths = ("current_pair.py", "current-overlap.json", "references/current/Cohesive.cs")
-        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertEqual(data.get("typedArm"), typed_arm)
+        expected = {path: sha(CASE / path) for path in paths}
+        if typed_arm is None:
+            expected["current_pair.py"] = HISTORY["beforeTypedPages"]["inputs"]["current_pair.py"]
+        self.assertEqual(data["inputs"], expected)
         for arm in ("parent", "candidate"):
             for mode in ("reference", "drop_type", "drop_move"):
                 self.assertEqual(data["cases"][arm + "_" + mode], baseline["cases"]["cohesive_" + mode])

@@ -162,11 +162,16 @@ def profile_scale(output, sdk, analyzer, comparison):
     if not report["passed"] or not qualified["passed"]:
         raise ValueError("Missing reference or source qualification")
     # The original comparison used the same adapter builder before --baseline was added.
-    archived = read_json(HERE / "history.json")["beforeSnapshotReuse"]["inputs"]
+    history = read_json(HERE / "history.json")
+    archived = history["beforeSnapshotReuse"]["inputs"]
     for base, inputs in ((BASE, qualified["conditions"]["inputs"]), (HERE, pair["inputs"])):
         for path, digest in inputs.items():
             if (comparison == "source-allocations.json" and path == "indexed_sources.py"
                     and digest == archived[path]):
+                continue
+            # These frozen SDK pairs predate the optional typed-page host switch.
+            if (comparison in SDK_PAIRS and path == "current_pair.py"
+                    and digest == history["beforeTypedPages"]["inputs"][path]):
                 continue
             if sha(base / path) != digest:
                 raise ValueError(f"Requalify changed input {path}")

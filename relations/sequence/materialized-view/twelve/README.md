@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [typed page experiment](#direct-typed-page-projection) reduced managed allocation by about 32% and exposed a snapshot failure with mutable inputs.
+
 The [forward identity index experiment](#shared-forward-identity-indexes) saved about 17 MiB per replacement. Skewed replacements slowed in both execution orders.
 
 The [child collection experiment](#child-collection-allocations) saved about 68 MiB per 100K replacement. Total flat replacement time rose 7.6% across three batches, so the integrated SDK remains the baseline.
@@ -64,6 +66,42 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Direct typed page projection
+
+[SDK #837](https://github.com/cohesivesystems/cohesive/pull/837) asks whether a rooted view can project provider records straight into the result DTO. The [prototype](https://github.com/cohesivesystems/cohesive/blob/79e17f542067e98a0bb12383618e813cef78cb3f/src/Cohesive.Relations/Authoring/TypedPageProbe.cs) branches from [merged main](https://github.com/cohesivesystems/cohesive/commit/dbac5913a3d799f7f3c6e7d19c5df90917c71012), with neither #828 nor #833. The twelve-input [application](references/current/Cohesive.cs) is byte-identical in both arms.
+
+The SDK uses the compiled relation's independent collection branches, direct field mappings and lookup edges to generate key readers and constructor delegates once. For each page it retains the provider records, builds ordinal ID indexes and binds referenced rows to slots. It constructs the ordered child arrays and then the document. An absent forward target clears its slot, including on multi-hop paths. The existing page scheduler still enforces source bounds, tracks requested keys and owners, and invokes the same PostgreSQL and MongoDB providers. The experiment skips observation construction for page inputs and results. Change routing outside page projection can still use observations.
+
+The [first batch](typed-pages.json) enables the experiment on the second SDK, and the [reversed batch](typed-pages-reverse.json) enables it on the first. The [runner](current_pair.py) sets the default-off `Cohesive.Experiment.TypedPages` switch only in that SDK's disposable qualification and timing hosts. The probe throws on an unsupported plan instead of silently timing a fallback. Both SDKs passed all eleven checks and caught both dropped changes in each batch. The independent verifier checked 40 publications and 672 changes. SQL statement calls and row counts matched across each pair.
+
+Each percentage compares summed typed time with summed main time. Positive means slower. Wins count faster paired observations. Managed allocations are medians per operation. The eight initial publications are excluded.
+
+| Workload | First | Reversed | Combined | Wins | Managed MiB, main / typed |
+|---|---:|---:|---:|---:|---:|
+| Flat replacement | −0.1% | +14.4% | +6.4% | 3/8 | 1,448.22 / 977.49 |
+| Skewed replacement | −13.5% | +1.8% | −6.9% | 6/8 | 1,433.51 / 967.11 |
+| Flat seven-change cycle | +4.1% | −5.0% | +0.05% | 14/24 | 14.61 / 9.89 |
+| Skewed seven-change cycle | −10.6% | −7.3% | −9.0% | 20/24 | 69.64 / 47.01 |
+
+Allocation fell in all 16 paired replacements and all 48 paired cycles. Each 100K replacement saved about 466–471 MiB. Summing both distributions gives 178.24 s on main and 178.18 s with typed projection. The two batches disagree on the direction of rebuild timing within each distribution. Only skewed updates consistently improved in total time across batches.
+
+### Scope of the result
+
+The prototype assumes trusted immutable records, ordinary CLR field names, string IDs, direct scalar mappings, positional constructors and independent lists. It bypasses normal shape admission, placement and output validation. It has no general fallback for unsupported shapes, low execution budgets or evaluation telemetry. This measures the whole experimental path, including the work skipped. It cannot isolate the cost of observation construction alone.
+
+The [mutable-row counterexample](https://github.com/cohesivesystems/cohesive/blob/85e3c3c8d043f82e0406cb3bb04642181395c19c/src/Cohesive.Relations.Tests/IndependentCollectionPageTests.cs) shows why retaining raw references cannot be the default. A place reader changes an already acquired visit's position from 1 to 99. Main preserves 1 and the prototype emits 99. The test was added after measurement and changes no SDK implementation.
+
+Keep the switch off. The next experiment should copy required scalars into page-owned typed storage at admission, validate the same contracts and build DTOs from those slots. Prove eligibility before reading providers. Unsupported plans should use the existing path. If a page needs fallback after acquisition, it must use the captured values without invoking getters or providers again.
+
+Run the two batches sequentially with both commits in the SDK clone. Use fresh output paths.
+
+```sh
+main=dbac5913a3d799f7f3c6e7d19c5df90917c71012
+probe=79e17f542067e98a0bb12383618e813cef78cb3f
+python3.13 twelve/current_pair.py /tmp/typed-first "$sdk" "$main" "$probe" --typed-arm candidate
+python3.13 twelve/current_pair.py /tmp/typed-reverse "$sdk" "$probe" "$main" --typed-arm parent
+```
 
 ## Shared forward identity indexes
 

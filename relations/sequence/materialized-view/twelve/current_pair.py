@@ -1,5 +1,6 @@
 """Compare two SDK commits with the same qualified four-provider binding and 100K workload."""
 import argparse
+import json
 from pathlib import Path
 
 from current_scale import BASE, HERE, REFERENCE, stage
@@ -10,7 +11,15 @@ from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
 
-def prepare(session, port, output, sdk, revisions, baseline):
+def enable_typed_pages(folder):
+    """Enable the experimental SDK only in this disposable .NET host."""
+    path = folder / "bin/Release/net10.0/LoadSearch.runtimeconfig.json"
+    config = read_json(path)
+    config["runtimeOptions"].setdefault("configProperties", {})["Cohesive.Experiment.TypedPages"] = True
+    path.write_text(json.dumps(config))
+
+
+def prepare(session, port, output, sdk, revisions, baseline, typed_arm=None):
     """Recheck both published SDKs against the fixed reference verdicts before collecting timings."""
     cases = {}
     for arm, revision in revisions.items():
@@ -26,6 +35,10 @@ def prepare(session, port, output, sdk, revisions, baseline):
         for folder in (checks, workload):
             if sha(folder / "references/Cohesive.cs") != baseline["inputs"][REFERENCE]:
                 raise ValueError("Changed current reference")
+            if arm == typed_arm:
+                if not (root / "src/Cohesive.Relations/Authoring/TypedPageProbe.cs").is_file():
+                    raise ValueError("Requested SDK lacks the typed page experiment")
+                enable_typed_pages(folder)
         workload.rename(output / arm)
         for mode in ("reference", "drop-type", "drop-move"):
             key = mode.replace("-", "_")
@@ -42,7 +55,7 @@ def prepare(session, port, output, sdk, revisions, baseline):
     return cases
 
 
-def measure(output, sdk, parent, candidate):
+def measure(output, sdk, parent, candidate, typed_arm):
     """Run paired histories on fresh stores. Statement IDs refer to the frozen reference report."""
     original = read_json(HERE / "current-overlap.json")
     qualified = read_json(HERE / "qualified.json")
@@ -61,7 +74,7 @@ def measure(output, sdk, parent, candidate):
     options = ("-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_planning=on")
     with verification_run(output, "currentpair", pilot.VerdictError, server_args=options) as session, \
             pilot.mongo(session) as (port, image):
-        cases = prepare(session, port, output, sdk, revisions, baseline)
+        cases = prepare(session, port, output, sdk, revisions, baseline, typed_arm)
         runs = paired_steps(session, port, output, tuple(revisions))
         # Reject a change in SQL shape rather than silently comparing a different physical plan.
         statements = {sql: i for i, sql in enumerate(baseline["statements"])}
@@ -70,7 +83,7 @@ def measure(output, sdk, parent, candidate):
                 for cost in sample["costs"]:
                     cost["statement"] = statements[cost.pop("query")]
         paths = ("current_pair.py", "current-overlap.json", REFERENCE)
-        session.report(dict(revisions=revisions, mongoImageId=image, dotnet=capture("dotnet", "--version"),
+        session.report(dict(revisions=revisions, typedArm=typed_arm, mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             inputs={p: sha(HERE / p) for p in paths}, cases=cases, runs=runs))
 
 
@@ -80,5 +93,7 @@ if __name__ == "__main__":
     parser.add_argument("sdk", type=Path)
     parser.add_argument("parent")
     parser.add_argument("candidate")
+    parser.add_argument("--typed-arm", choices=("parent", "candidate"),
+                        help="Opt just this SDK into direct typed page projection")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.sdk.resolve(), args.parent, args.candidate)
+    measure(args.output.resolve(), args.sdk.resolve(), args.parent, args.candidate, args.typed_arm)
