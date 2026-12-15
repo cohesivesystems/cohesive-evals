@@ -67,3 +67,31 @@ Inspect `qualification/<arm>` under the output root for the starter and
 each task's checkpoint, grade and test output. Database hashes identify
 the local archives for this replay. New dumps can differ between runs.
 Coordinate the SDK pin with the discovery work before scheduling model trials.
+
+## Matched author comparison
+
+The [frozen plan](../../../../experiments/fulfillment-transfer-v3.json) uses
+Codex only, without a discovery sidecar. The SDK discovery thread confirmed
+the isolated #855 pin before launch. Raw Alchemy uses the original transfer-01
+starter and seed. The other two arms use the qualified application trees
+and starter archives above. Reference solutions are excluded from all three.
+
+Each of three blocks runs one trajectory per stack. Seed 270 places each
+stack in each position once. A failed partial release blocks all three
+descendants. Failed cancellation blocks ranked picking only. Each attempted
+task gets 45 minutes and 60,000 uncached input plus output tokens. Usage
+includes any overshoot at the last event. Report gross tokens separately.
+
+Use an isolated root with the original initial-alchemy directory, the
+qualified initial-alchemy-native and dotnet/cohesive-compact directories,
+and the two qualification/<arm>/starter.dump files. The driver verifies
+source, archive, request, image and controller pins. Run one controller
+per root. The first command consumes quota and skips resolved slots.
+
+```sh
+export PYTHONPATH="$PWD"
+driver=benchmarks/order-fulfillment/tasks/driver
+root="$PWD/.benchmark-runs/transfer-03"
+python3.13 "$driver/transfer.py" "$root" "$root" "$exec_server" codex --matched
+python3.13 "$driver/transfer_report.py" "$root" --matched
+```

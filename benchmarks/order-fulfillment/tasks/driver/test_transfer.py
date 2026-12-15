@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from transfer import (CALIBRATION, PARENT, PLAN, RESTART, checkpoint, digest, initial, read_json,
+from transfer import (CALIBRATION, MATCHED, PARENT, PLAN, RESTART, checkpoint, digest, initial, read_json,
                       record, request, schedule, sizes, verify_restart, workspace_base)
 
 
@@ -30,6 +30,19 @@ class TransferTests(unittest.TestCase):
                 packet = CALIBRATION.prompt(request(task, node, plan))
                 self.assertNotIn("100,000", packet)
                 self.assertIn("60,000", packet)
+
+    def test_matched(self):
+        """Each stack occupies every block position once and receives the four original requests."""
+        plan = read_json(MATCHED)
+        self.assertEqual(plan["requests"], read_json(PLAN)["requests"])
+        self.assertEqual(list(plan["models"]), ["codex"])
+        rows = list(schedule(plan))
+        self.assertEqual(len({r["id"] for r in rows}), 36)
+        for index in range(3):
+            self.assertEqual({r["arm"] for r in rows[index * 4::12]},
+                             {"alchemy", "alchemy-native", "cohesive-compact"})
+        for start in range(0, len(rows), 4):
+            self.assertEqual([r["task"] for r in rows[start:start + 4]], list(PARENT))
 
     def test_shared_source(self):
         """The tools arm can never select another tree or start on an unpinned SDK."""

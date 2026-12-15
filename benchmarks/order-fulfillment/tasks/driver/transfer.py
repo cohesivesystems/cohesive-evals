@@ -26,6 +26,7 @@ from trial import TOOLS, ROOT, sidecar, verify
 
 PLAN = REPO / "experiments/fulfillment-transfer-v1.json"
 RESTART = REPO / "experiments/fulfillment-transfer-v2.json"
+MATCHED = REPO / "experiments/fulfillment-transfer-v3.json"
 NODE_ARMS = frozenset(ARMS) | {"alchemy-native"}
 PARENT = {"partial-release": None, "remainder": "partial-release",
           "ranked": "remainder", "dispatch-view": "partial-release"}
@@ -41,6 +42,19 @@ def schedule(plan):
 def digest(folder):
     """Hash the full relative file manifest, independent of the local staging root."""
     return hashlib.sha256(json.dumps(files(folder), sort_keys=True).encode()).hexdigest()
+
+
+def verify_matched(root, plan):
+    """Check all qualified inputs before spending any of the matched cohort's quota."""
+    for arm in plan["arms"]:
+        initial(root, arm, plan)
+        if arm != "alchemy":
+            if sha(root / "qualification" / arm / "starter.dump") != plan["starterDatabases"][arm]:
+                raise ValueError(f"Qualified database drift for {arm}")
+    for task in plan["tasks"]:
+        request(task, False, plan)
+    for image in plan["images"].values():
+        subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, check=True)
 
 
 def verify_restart(root, plan):
@@ -295,12 +309,16 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("model", choices=["codex", "claude"])
     parser.add_argument("--first", action="store_true", help="Stop after controller admission and one grade")
-    parser.add_argument("--restart", action="store_true", help="Use the separate Codex-only Cohesive cohort")
+    cohort = parser.add_mutually_exclusive_group()
+    cohort.add_argument("--matched", action="store_true", help="Run the three qualified transfer-03 stacks")
+    cohort.add_argument("--restart", action="store_true", help="Use the separate Codex-only Cohesive cohort")
     args = parser.parse_args()
-    plan = read_json(RESTART if args.restart else PLAN)
+    plan = read_json(MATCHED if args.matched else RESTART if args.restart else PLAN)
     if args.model not in plan["models"]:
         parser.error("Controller excluded from this cohort")
-    if args.restart:
+    if args.matched:
+        verify_matched(args.root, plan)
+    elif args.restart:
         if args.root.resolve() != args.inputs.resolve():
             parser.error("Use the same prepared transfer-02 directory for root and inputs")
         verify_restart(args.root, plan)
@@ -309,7 +327,7 @@ def main():
     version = subprocess.check_output([args.model, "--version"], text=True).strip()
     model = claude.MODEL if args.model == "claude" else codex.MODEL
     if (plan["models"][args.model] != [version, model] or sha(args.binary) != plan["execServer"]
-            or (not args.restart and sha(args.inputs / "inputs.json") != plan["sdk"])
+            or (not (args.restart or args.matched) and sha(args.inputs / "inputs.json") != plan["sdk"])
             or (plan["accounting"], plan["limit"], plan["seconds"]) != (CALIBRATION.name, CALIBRATION.limit, SECONDS)):
         raise ValueError("Study inputs or controller changed")
     for row in schedule(plan):
