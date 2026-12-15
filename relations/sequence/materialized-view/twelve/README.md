@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [transaction batch experiment](#durable-batches-of-single-root-changes) found that committing eight ready changes together raised backlog throughput by 29%. Waiting to fill a batch increased latency at a steady 250 changes/s.
+
 The [single-root investigation](#single-root-latency-and-first-use) separates first-use compilation from later spikes. Combining the owner check and root read saved 0.21 ms on the median paired move, with worse p99 in the trial.
 
 The [combined SDK comparison](#fresh-generation-inserts-and-scalar-snapshot-reads) found 11–12% faster replacements than conventional C#. In the extended flat run, cycles 13–52 used 3.9% more client CPU and finished 4.5% sooner.
@@ -102,6 +104,56 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Durable batches of single-root changes
+
+The [runner](batch_moves.py) uses the [direct-owner SDK](#direct-owner-startup-and-slow-commits) and its existing ApplyInTransactionAsync API. Each [transaction](BatchMoves.cs) applies changes serially in delivery order at read committed isolation. Each change still takes the normal view gate and reads its providers. All changes in a transaction complete together after CommitAsync returns. PostgreSQL fsync and synchronous_commit were both on.
+
+Four fresh Linux processes each published 100,000 loads, using flat and skewed data with mirrored policy orders and default thread-pool settings. Each policy received the same 256 distinct Stop owners, moved out and back in separate streams. Each stream started with its source changes already committed. This models notification delivery after a source commit. It excludes ingestion cost, repeated updates to one root within a stream, competing writers and process startup.
+
+- **Backlog** delivers all 256 notifications at once.
+- **Bursts** deliver eight every 32 ms.
+- **Steady** delivers one every 4 ms. This has the same average rate as bursts.
+- **Ready** takes up to the cap immediately. **Wait** targets four changes or 5 ms from the oldest arrival, whichever comes first. Actual wake-up delays count against completion time. Neither policy holds a transaction open while waiting to fill.
+
+Arrival times follow a fixed schedule even when the writer falls behind. Per-change latency equals the group's finish time minus the scheduled arrival. Queue time ends at group start and includes timer delay. The [raw records](batch-moves.json) give groups as exclusive end offsets and start and finish milliseconds from stream start. Percentiles use nearest ranks over 2,048 changes per row, pooled across eight streams. Backlog throughput divides 2,048 by summed stream seconds. A single slow transaction can delay many changes together.
+
+Each store rejected the eighth write with a trigger, rolled back, verified zero committed writes and the eight original documents, then retried the same eight changes successfully. After each measured stream the verifier checked transaction IDs against the intended groups, the exact written roots and their complete documents. Verification ran outside timing.
+
+### Completion latency by delivery pattern
+
+All 24,576 timed changes passed. Times are milliseconds per change, including queueing.
+
+| Delivery | Policy | Transactions | Queue median | Completion median | p95 | p99 |
+|---|---|---:|---:|---:|---:|---:|
+| Backlog | Single | 2,048 | 125.76 | 126.87 | 256.07 | 274.80 |
+| Backlog | Ready 4 | 512 | 108.92 | 112.50 | 222.88 | 241.68 |
+| Backlog | Ready 8 | 256 | 100.77 | 106.74 | 202.76 | 222.91 |
+| Backlog | Wait 4 | 512 | 113.09 | 117.13 | 255.04 | 312.22 |
+| Bursts | Single | 2,048 | 4.43 | 5.41 | 10.10 | 38.62 |
+| Bursts | Ready 4 | 512 | 2.32 | 6.19 | 8.75 | 10.40 |
+| Bursts | Ready 8 | 256 | 0.63 | 7.17 | 10.06 | 12.54 |
+| Bursts | Wait 4 | 512 | 2.23 | 6.18 | 8.93 | 10.84 |
+| Steady | Single | 2,048 | 0.65 | 1.78 | 2.67 | 5.13 |
+| Steady | Ready 4 | 2,043 | 0.66 | 1.82 | 2.90 | 5.44 |
+| Steady | Ready 8 | 2,048 | 0.66 | 1.76 | 2.49 | 3.01 |
+| Steady | Wait 4 | 1,024 | 3.97 | 6.64 | 8.94 | 9.84 |
+
+**Backlog.** Throughput rose from 981 changes/s individually to 1,136 with four (+16%) and 1,264 with eight (+29%). Both ready policies drained faster and reduced p95 against individual commits in all eight matched streams. Fewer commits amortize transaction work. This run did not isolate WAL from other commit overhead.
+
+**Bursts.** Four ready changes reduced p95 in seven of eight streams, but increased the pooled median by 0.78 ms. The earliest changes waited for their batch mates to finish. Two slow individual streams heavily influenced p99. Ready 4 and Wait 4 formed identical groups on both bursts and backlog, so the differences between those rows illustrate run variability. No fill delay was needed.
+
+**Steady.** Ready 8 always committed individually. Ready 4 formed only five pairs. The 5 ms wait usually collected two changes and cut the transaction count in half, but increased p95 in every stream. The variation between single and Ready 8 reflects noise at this delivery rate.
+
+**Recommendation.** Drain up to four already queued changes for mixed traffic when the caller can retry the entire group. Consider eight for backlog catch-up. Dispatch a lone change immediately. Larger groups hold the write gate longer and make failures affect more changes. Measure competing writers and repeated owners before choosing an SDK default.
+
+### Reproduction
+
+From materialized-view, reuse the [retirement build](#postgresql-generation-retirement) for the fixture and the [startup run](#direct-owner-startup-and-slow-commits) for the checked runtime. Only LoadSearch.dll changes. The SDK and PostgreSQL settings are unchanged.
+
+```sh
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/batch_moves.py /tmp/batch-moves /tmp/retirement-first /tmp/owner-start
+```
 
 ## Direct owner, startup and slow commits
 

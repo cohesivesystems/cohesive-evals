@@ -621,6 +621,52 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_transaction_batches(self):
+        """Check durable delivery, fixed arrivals and contiguous groups without timing thresholds."""
+        report = read_json(CASE / "batch-moves.json")
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "owner-start.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        paths = ("batch_moves.py", "BatchMoves.cs", "owner-start.json", "optimized-pages.json",
+                 "retirement-allocations.json", "client_costs.py", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        original = prior["conditions"]["host"]
+        self.assertEqual(data["host"], original | {"LoadSearch.dll": data["host"]["LoadSearch.dll"]})
+        self.assertNotEqual(data["host"]["LoadSearch.dll"], original["LoadSearch.dll"])
+        profiles = [(256, 0), (8, 32), (1, 4)]
+        policies = [(1, 0), (4, 0), (8, 0), (4, 5)]
+        self.assertEqual([(r["shape"], r["reverse"]) for r in data["runs"]],
+                         [(shape, reverse) for shape in ("flat", "skew") for reverse in (False, True)])
+        for run in data["runs"]:
+            self.assertTrue(run["rollbackVerified"])
+            self.assertEqual(run["durability"], "on/on")
+            expected = []
+            for index, profile in enumerate(profiles):
+                order = policies[index:] + policies[:index]
+                if run["reverse"]:
+                    order.reverse()
+                expected.extend((*profile, *policy, direction) for policy in order for direction in ("out", "back"))
+            self.assertEqual([(s["burst"], s["period"], s["cap"], s["wait"], s["direction"])
+                              for s in run["streams"]], expected)
+            for stream in run["streams"]:
+                arrival = [i // stream["burst"] * stream["period"] for i in range(256)]
+                first = 0
+                prior_finish = 0
+                for group in stream["groups"]:
+                    start, end = group["start"], group["end"]
+                    limit = min(first + stream["cap"], 256)
+                    self.assertTrue(first < end <= limit)
+                    self.assertGreaterEqual(start, prior_finish)
+                    self.assertGreaterEqual(start, min(arrival[first] + stream["wait"], arrival[limit - 1]))
+                    self.assertLessEqual(arrival[end - 1], start)
+                    if end < limit:
+                        self.assertGreater(arrival[end], start)
+                    self.assertGreater(group["finish"], start)
+                    prior_finish = group["finish"]
+                    first = end
+                self.assertEqual(first, 256)
+
     def test_direct_owner_measurements(self):
         """Verify the published adapter, cold-start controls and separately sampled SQL waits."""
         prior = read_json(CASE / "optimized-pages.json")
