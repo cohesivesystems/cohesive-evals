@@ -1133,6 +1133,60 @@ class ArchivedComparison(unittest.TestCase):
                     folder, HERE.parent / "matrix", root / "candidate/explicit"
                 )
 
+    def test_write_result_controls(self):
+        """Replay each writer combination and distinguish SDK savings from extra C# work."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/result"
+        reports = {}
+        digests = set()
+        for revision in ("baseline", "candidate"):
+            build = root / revision
+            original = build / "explicit"
+            results = {"explicit": matrix.replay(original, source)}
+            for study in writes.WRITER_CONTROLS:
+                folder = build / study
+                result = writes.reuse_summary(folder, source, original, study=study)
+                self.assertEqual(read_json(folder / "summary.json"), result)
+                results[study] = result
+            for name in results:
+                for digest in read_json(build / name / "inputs.json")[
+                    "trials"
+                ].values():
+                    self.assertNotIn(digest, digests)
+                    digests.add(digest)
+            reports[revision] = results
+
+        before, after = reports["baseline"], reports["candidate"]
+        for study in before:
+            matrix.regression_checks(before[study], after[study])
+            for operation in writes.OPERATIONS:
+                previous = before[study]["cases"][operation]["bytes"]
+                current = after[study]["cases"][operation]["bytes"]
+                self.assertLess(current["sdk"], previous["sdk"])
+
+        for results in reports.values():
+            for operation in ("insert", "update", "optimistic"):
+                costs = {
+                    name: report["cases"][operation]["bytes"]["csharp"]
+                    for name, report in results.items()
+                }
+                self.assertLess(costs["write-typed"], costs["write-reuse"])
+                self.assertLess(costs["write-typed-result"], costs["write-result"])
+                self.assertGreater(costs["write-result"], costs["write-reuse"])
+                self.assertGreater(costs["write-typed-result"], costs["write-typed"])
+
+    def test_write_result_rejects_changed_work(self):
+        """A token-only client cannot stand in for one retaining the snapshot."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/result/candidate"
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            writes.reuse_summary(
+                root / "write-typed",
+                source,
+                root / "explicit",
+                study="write-typed-result",
+            )
+
     def test_write_execution(self):
         """Rebuild allocation reports from raw trials, mapping counters and matched traces."""
         source = HERE.parent / "matrix"
