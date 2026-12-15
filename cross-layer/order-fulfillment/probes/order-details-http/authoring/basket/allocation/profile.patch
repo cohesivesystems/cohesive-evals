@@ -1,0 +1,35 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -55,2 +55,23 @@
+
++    if (args.Length == 5)
++    {
++        bool sdk = args[4] switch
++        {
++            "sdk" => true,
++            "csharp" => false,
++            _ => throw new ArgumentException("Unknown basket reader")
++        };
++        var expected = new Basket("o1", items);
++        var probe = new Boundaries();
++        for (int i = 0; i < 2048; i++) await reads.BasketById(sdk, "o1");
++        var results = new Basket?[count];
++        long before = GC.GetTotalAllocatedBytes(true);
++        probe.Mark();
++        for (int i = 0; i < count; i++) results[i] = await reads.BasketById(sdk, "o1");
++        probe.Mark();
++        long allocated = GC.GetTotalAllocatedBytes(true) - before;
++        foreach (var value in results) Check(value, expected, "basket");
++        Console.WriteLine(JsonSerializer.Serialize(new { reader = args[4], count, allocated, version, strategies = reads.Strategies }));
++        return;
++    }
+     // Exercise every path before measuring any of them. Vary the starting case
+@@ -126 +147,8 @@
+ }
++
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
++{
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
++}

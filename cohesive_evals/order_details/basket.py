@@ -214,3 +214,43 @@ def cost_summary(folder, source, baseline):
             "schemaVsSdk": compare(values["schema"], values["sdk"]),
         }
     return result
+
+
+ALLOCATION = "authoring/basket/allocation"
+
+
+def collect_allocations(source, sdk, work, baseline):
+    """Capture independent EventPipe profiles of both basket readers from one matrix SDK."""
+    matrix.allocation_profiles(source, sdk, work, baseline, ALLOCATION, matrix.READERS)
+    return work
+
+
+def allocation_summary(folder, source, baseline):
+    """Validate matched processes and separate sampled type estimates from process totals."""
+    reference = matrix.replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    result = {}
+    builds = set()
+    for label in matrix.READERS:
+        record = read_json(folder / f"{label}.json")
+        if record["reader"] != label:
+            raise ValueError("Unexpected basket allocation reader")
+        total = matrix.validate_capture(record, source, reference, revision, ALLOCATION)
+        builds.add((record["client"], record["adapter"]))
+        # A tick represents traffic since the preceding sample. Preserve the full
+        # type distribution rather than attributing a fixed size to one object.
+        weights = {}
+        for site in record["sites"]:
+            kind = site["type"]
+            weights[kind] = weights.get(kind, 0) + site["weight"]
+        result[label] = {
+            "bytesPerRead": record["allocated"] / record["count"],
+            "coverage": total / record["allocated"],
+            "sampledBytesPerRead": {
+                kind: weight / record["count"]
+                for kind, weight in sorted(weights.items(), key=lambda pair: -pair[1])
+            },
+        }
+    if len(builds) != 1:
+        raise ValueError("Different basket allocation builds")
+    return result

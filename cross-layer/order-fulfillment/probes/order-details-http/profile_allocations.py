@@ -33,6 +33,7 @@ def main():
     }
     diagnostics = {
         "basket-p50": (basket.collect, basket.summarize),
+        "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
         "basket-cost": (basket.collect_cost, basket.cost_summary),
         "matrix-repeat": (matrix.repeat_matrix, matrix.repeat_summary),
         **{

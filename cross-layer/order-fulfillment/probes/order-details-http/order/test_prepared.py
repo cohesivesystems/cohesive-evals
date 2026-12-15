@@ -571,6 +571,65 @@ class ArchivedComparison(unittest.TestCase):
                     matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
                 )
 
+    def test_basket_allocation_profiles(self):
+        """Replay both marked windows against their own native matrix and process counters."""
+        parent = HERE.parent
+        root = parent / "authoring/basket"
+        for label, baseline in (
+            ("before", root / "lookup/explicit"),
+            ("after", root / "allocation/explicit"),
+        ):
+            folder = root / "allocation" / label
+            result = basket.allocation_summary(folder, parent / "matrix", baseline)
+            self.assertEqual(read_json(folder / "summary.json"), result)
+            for reader in matrix.READERS:
+                capture = read_json(folder / f"{reader}.json")
+                self.assertEqual(16384, capture["count"])
+                self.assertAlmostEqual(
+                    sum(site["weight"] for site in capture["sites"]),
+                    sum(result[reader]["sampledBytesPerRead"].values()) * 16384,
+                )
+
+    def test_basket_allocations_reject_unmatched_traces(self):
+        """Reject crossed reader labels, different clients and missing samples."""
+        parent = HERE.parent
+        root = parent / "authoring/basket/allocation"
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            dump(folder / "csharp.json", read_json(root / "after/csharp.json"))
+            sdk = read_json(root / "after/sdk.json")
+            for change in ({"reader": "csharp"}, {"client": "0" * 64}, {"sites": []}):
+                dump(folder / "sdk.json", {**sdk, **change})
+                with self.assertRaises(ValueError):
+                    basket.allocation_summary(
+                        folder, parent / "matrix", root / "explicit"
+                    )
+
+    def test_basket_allocation_native_runs(self):
+        """Confirm SQL identity, unchanged limits, matched comparisons and fresh trials."""
+        parent = HERE.parent
+        source = parent / "matrix"
+        root = parent / "authoring/basket/allocation"
+        old = root.parent / "lookup"
+        repeat = matrix.repeat_summary(root / "repeat", source, old / "concise")
+        self.assertEqual(read_json(root / "repeat/summary.json"), repeat)
+        explicit = matrix.replay(root / "explicit", source)
+        matrix.regression_checks(matrix.replay(old / "explicit", source), explicit)
+        concise = matrix.authoring_summary(
+            root / "concise", source, root / "explicit", study="authoring"
+        )
+        self.assertEqual(read_json(root / "concise/summary.json"), concise)
+        matrix.regression_checks(repeat, concise)
+        for label in ("explicit", "concise"):
+            self.assertEqual(
+                read_json(old / label / "definitions.json"),
+                read_json(root / label / "definitions.json"),
+            )
+        self.assertEqual(
+            read_json(root / "shared/summary.json"),
+            basket.summarize(root / "shared", source, root / "explicit"),
+        )
+
     def test_basket_cost_replays_the_lookup_change(self):
         """Tie both plan captures to the same query and require real two-key index conditions."""
         source = HERE.parent / "matrix"

@@ -4,6 +4,8 @@
 
 The [standalone lookup follow-up](lookup/README.md) isolates the shared gap to C# and repeats this schedule on SDK `2e143580`. The earlier measurements below remain pinned to `9d946c1b`.
 
+The [allocation follow-up](allocation/README.md) measures command reuse on SDK `97a8021f` against the indexed lookup and repeats the same latency comparison.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |
