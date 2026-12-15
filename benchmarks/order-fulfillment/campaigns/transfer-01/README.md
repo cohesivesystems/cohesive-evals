@@ -1,5 +1,7 @@
 # Matched fulfillment transfer study
 
+[Completed Codex results and failure diagnosis](codex-results.md)
+
 [Study #253](https://github.com/cohesivesystems/cohesive-evals/issues/253) tests whether the
 [SDK discovery improvements](https://github.com/cohesivesystems/cohesive/issues/788)
 carry into application development. Keep the [isolated screen](../../../sdk-discovery/README.md)
