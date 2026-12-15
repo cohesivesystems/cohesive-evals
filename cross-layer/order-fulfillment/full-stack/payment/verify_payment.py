@@ -11,8 +11,8 @@ from verify_partner import (WrongObservation, app, carried_database, command, co
                             post, race, request, reviews, serve, sql, vendor, warehouse_search, within)
 
 
-def lost_decline(host, inventory, processor, key):
-    """Drop a negative decision on a fresh processor and check exclusive recovery under the same key."""
+def lost_decline(host, inventory, processor, key, *, replace=None):
+    """Drop a negative decision on a fresh processor and check exclusive recovery under the same key. Optionally replace the stopped host."""
     route = f"/orders/{key}/payment-authorization"
     before = ledger(inventory)
     amount = {"amountMinor": 50001}
@@ -24,6 +24,8 @@ def lost_decline(host, inventory, processor, key):
         equal("declined-by-provider", [key, 50001, "USD", None, 1], decisions[0][1:])
         equal("pending-decline", (200, dict(state="Pending", reference=None, revision=0)), app(host, route))
         command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+    if replace is not None:
+        replace()
     fault(processor, False)
     with serve(host):
         within("declined-after-loss", lambda: app(host, route), lambda observation: observation == terminal)
@@ -36,8 +38,8 @@ def lost_decline(host, inventory, processor, key):
     return dict(kind="passed", declines=1, revision=1, racingPosts=8, restarts=2)
 
 
-def exercise(host, inventory, processor, key):
-    """Check approved and declined outcomes, conflict behavior, exact effects and prior public reads."""
+def exercise(host, inventory, processor, key, *, replace=None):
+    """Check both decisions and prior reads, optionally swapping hosts after a lost approval."""
     route = "/orders/"+key+"/payment-authorization"
     money = {"amountMinor":1200}
     pending = {"state":"Pending","reference":None,"revision":0}
@@ -64,7 +66,9 @@ def exercise(host, inventory, processor, key):
         equal("pending", (200,pending),app(host,route))
         equal("pending-conflict",409,post(host,route,{"amountMinor":1201})[0])
         command(host,"sh","-ec",'kill -KILL "$(cat /tmp/web.pid)"')
-    fault(processor,False)
+    if replace is not None:
+        replace()
+    fault(processor, False)
     approved = dict(state="Authorized",reference=first[4],revision=1)
     declined = dict(state="Declined",reference=None,revision=1)
     with serve(host):

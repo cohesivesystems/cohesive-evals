@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from cohesive_evals.evidence import dump, sha
 from sdk_release import relock, upgrade
-from warehouse_grade import SettlementMode, main, verify_reservation
+from warehouse_grade import SettlementMode, main, payment_upgrade, verify_reservation
 from warehouse_replay import check_control, check_provider_upgrade, check_stores, publication_checks, wire_grade
 
 
@@ -38,12 +38,36 @@ class StoreTests(unittest.TestCase):
                          [(mode.pending, mode.upgrade_after) for mode in SettlementMode])
         for stage, options in (("payment", ["--settlement-mode", "pending"]),
                                ("settlement", ["--settlement-mode", "upgrade-refund", "--fuzz"]),
+                               ("payment", ["--payment-upgrade", "--fuzz"]),
+                               ("payment", ["--payment-upgrade", "--carry", "out"]),
+                               ("settlement", ["--payment-upgrade"]),
                                ("settlement", ["--commit-fault"]), ("settlement", ["--decline-fault"])):
             with self.subTest(stage=stage, options=options), patch("sys.stderr"), patch(
                     "sys.argv", ["warehouse_grade", stage, "work", "input", "output", *options]):
                 with self.assertRaises(SystemExit) as error:
                     main()
                 self.assertEqual(2, error.exception.code)
+
+    def test_payment_upgrade_requires_one_switch(self):
+        """A successful grade alone cannot prove that a pending payment survived an upgrade."""
+        from argparse import Namespace
+
+        args = Namespace(migration_arg=["--migrate-only"], decline_fault=True)
+        for count in range(3):
+            def exercise(*unused, replace):
+                """Return a plausible success despite a missing or duplicated handoff."""
+                for _ in range(count):
+                    replace()
+                return {"kind": "passed"}
+
+            with self.subTest(count=count), patch("warehouse_grade.install_replacement") as install:
+                if count == 1:
+                    result = payment_upgrade(exercise, args, "host", None, None, "order")
+                    self.assertEqual({"kind": "passed", "replacementAfter": "decline"}, result)
+                    install.assert_called_once_with("host", args.migration_arg)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        payment_upgrade(exercise, args, "host", None, None, "order")
 
     def test_submitted_test_upgrade_is_opt_in(self):
         """Default upgrades preserve test pins. An integrated replay relocks both projects in order."""
