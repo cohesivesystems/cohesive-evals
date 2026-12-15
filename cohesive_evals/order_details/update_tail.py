@@ -20,13 +20,15 @@ from cohesive_evals.runtime import run
 
 REVISIONS = ("baseline", "candidate")
 ARMS = ("primary", "clone", "single")
-MATCHED_WRITES = ("insert", "optimistic")
+MATCHED_WRITES = ("insert", "optimistic", "transaction")
 
 
 def roots(baseline, operation):
     """Locate the two original matrix archives for an explicitly named write study."""
     if operation == "update":
         return {key: baseline / key / "concise" for key in REVISIONS}
+    if operation == "transaction":
+        return {key: baseline / key / "explicit" for key in REVISIONS}
     if operation not in MATCHED_WRITES:
         raise ValueError("Unknown write crossover")
     return {
@@ -67,6 +69,11 @@ def inputs(source, baseline, operation="update"):
             *patches,
             source.parent / "writes/latency/workloads.patch",
         )
+        if operation == "transaction":
+            patches = (
+                *patches,
+                source.parent / "writes/execution/latency/transaction.patch",
+            )
     return builds, provider, adapters, patches
 
 
@@ -146,20 +153,23 @@ def coincidence(records, threshold):
     }
 
 
-def duplicate_windows(records, size):
-    """Compare identical SDKs with the same C# denominator at the original matrix scale."""
-    spreads = []
+def matrix_windows(records, size):
+    """Compute each arm's median paired p99 ratio to C# in complete matrix-sized windows."""
     for group in batched(records, size, strict=True):
-        ratios = []
-        for arm in ARMS[:2]:
-            ratios.append(
-                median(
-                    percentile(row["ticks"][arm]) / percentile(row["ticks"]["csharp"])
-                    for row in group
-                )
+        control = [percentile(row["ticks"]["csharp"]) for row in group]
+        yield {
+            arm: median(
+                percentile(row["ticks"][arm]) / reference
+                for row, reference in zip(group, control, strict=True)
             )
-        spreads.append(max(ratios) / min(ratios))
-    return spreads
+            for arm in ARMS
+        }
+
+
+def duplicate_spread(ratios):
+    """Return the multiplicative spread between independent copies of the same SDK."""
+    first, second = (ratios[arm] for arm in ARMS[:2])
+    return max(first, second) / min(first, second)
 
 
 def counters(data, duplicate, result):
@@ -255,10 +265,11 @@ def matched_diagnostics(details, ratios):
 
 def prior_ratios(source, baseline, operation):
     """Recompute the previous matched writer alert with the same pinned SDK builds."""
+    matched = baseline if operation == "transaction" else baseline / "state"
     return {
-        key: writes.reuse_summary(baseline / "state" / key / "matched", source, root)[
-            "cases"
-        ][operation]["p99Us"]["pairedRatio"]
+        key: writes.reuse_summary(matched / key / "matched", source, root)["cases"][
+            operation
+        ]["p99Us"]["pairedRatio"]
         for key, root in roots(baseline, operation).items()
     }
 
@@ -304,9 +315,16 @@ def summarize(folder, source, baseline, *, reverse_order=False, operation="updat
         batched_records = [
             row for row in data["samples"] if row["schedule"] == "batched"
         ]
-        details[name]["batched"]["matrixDuplicateSpreads"] = duplicate_windows(
-            batched_records, matrix.ROUNDS * len(matrix.TRIALS)
+        windows = list(
+            matrix_windows(batched_records, matrix.ROUNDS * len(matrix.TRIALS))
         )
+        details[name]["batched"]["matrixDuplicateSpreads"] = [
+            duplicate_spread(window) for window in windows
+        ]
+        if operation == "transaction":
+            # Keep ratios to C# separate from the direct comparison between SDKs.
+            # Each copy is a separate arm, sharing a process and denominator.
+            details[name]["batched"]["matrixVsCsharp"] = windows
     result = {
         "revisions": {key: value["sdk"] for key, value in builds.items()},
         "calls": len(trials)
