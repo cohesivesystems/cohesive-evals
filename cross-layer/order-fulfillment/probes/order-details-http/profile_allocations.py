@@ -14,6 +14,8 @@ from cohesive_evals.order_details import (
     matrix,
     pagination,
     rotation,
+    update_tail,
+    writes,
 )
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
@@ -41,6 +43,12 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "writes": (writes.collect, writes.summarize),
+        "update-tail": (update_tail.collect, update_tail.summarize),
+        "update-reverse": (
+            update_tail.reverse,
+            partial(update_tail.summarize, reverse_order=True),
+        ),
         **{
             f"{name}-{diagnostic}": (
                 partial(collect_pair, revisions=pair),
@@ -52,6 +60,52 @@ def main():
                 ("tail", basket_tail.collect, basket_tail.summarize),
             )
         },
+        "basket-parameters": (
+            partial(
+                basket_variability.collect_statement,
+                provider=basket_variability.WITH_SQL,
+            ),
+            partial(
+                basket_variability.summarize_statement,
+                provider=basket_variability.WITH_SQL,
+            ),
+        ),
+        "basket-decoder-adapters": (
+            partial(
+                basket_variability.collect_statement,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            ),
+            partial(
+                basket_variability.summarize_statement,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            ),
+        ),
+        "basket-wire": (
+            partial(basket_latency.collect, probes=basket_latency.WIRE_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.WIRE_PROBES),
+        ),
+        "basket-direct-limit": (
+            partial(basket_latency.collect, probes=basket_latency.DIRECT_LIMIT),
+            partial(basket_latency.summarize, probes=basket_latency.DIRECT_LIMIT),
+        ),
+        "basket-execute": (
+            partial(basket_latency.collect, probes=basket_latency.EXECUTION_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.EXECUTION_PROBES),
+        ),
+        "basket-decoder": (
+            partial(basket_latency.collect, probes=basket_latency.DECODER_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.DECODER_PROBES),
+        ),
+        "basket-two-slots": (
+            partial(basket_latency.collect, probes=basket_latency.TWO_SLOTS),
+            partial(basket_latency.summarize, probes=basket_latency.TWO_SLOTS),
+        ),
+        "basket-statement": (
+            basket_variability.collect_statement,
+            basket_variability.summarize_statement,
+        ),
         "basket-variability": (
             basket_variability.collect,
             basket_variability.summarize,
@@ -176,7 +230,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

@@ -25,6 +25,8 @@ from cohesive_evals.order_details import (
     rotation,
     scheduler,
     tails,
+    update_tail,
+    writes,
 )
 from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
 from cohesive_evals.order_details.experiments import (
@@ -863,6 +865,407 @@ class ArchivedComparison(unittest.TestCase):
                 other = "boxing" if name == "typed" else "typed"
                 with self.assertRaises(ValueError):
                     replay(path, source, root, revisions=basket_tail.COMPARISONS[other])
+
+    def test_basket_statement_profiles_and_authoring(self):
+        """Replay every matrix and profile from raw observations on its own pinned SDK."""
+        self.check_basket_profiles("statement", basket_latency.READER_PROBES)
+
+    def test_basket_two_slot_profiles_and_authoring(self):
+        """Verify both parameter layouts, compiled readers and two-column index plans."""
+        self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
+
+    def test_update_tail_replay(self):
+        """Verify both SDK placements and compare fresh matrices to the original builds."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes"
+        folder = root / "tail"
+        result = update_tail.summarize(folder / "matched", source, root)
+        self.assertEqual(read_json(folder / "matched/summary.json"), result)
+        reverse = update_tail.summarize(
+            folder / "reverse", source, root, reverse_order=True
+        )
+        self.assertEqual(read_json(folder / "reverse/summary.json"), reverse)
+        first, second = (
+            read_json(folder / label / "inputs.json")
+            for label in ("matched", "reverse")
+        )
+        self.assertEqual(first["binaries"], second["binaries"])
+        self.assertTrue(
+            set(first["trials"].values()).isdisjoint(second["trials"].values())
+        )
+        matrices = []
+        for variant in ("baseline", "candidate"):
+            repeat = folder / variant
+            matrix_result = matrix.repeat_summary(
+                repeat, source, root / variant / "concise"
+            )
+            self.assertEqual(read_json(repeat / "summary.json"), matrix_result)
+            matrices.append(matrix_result)
+        matrix.regression_checks(*matrices)
+
+    def test_update_tail_rejects_mixed_sdk(self):
+        """Swapping only the state assembly must invalidate an otherwise correct clone."""
+        root = HERE.parent / "writes"
+        _, provider, identities, _ = update_tail.inputs(HERE.parent / "matrix", root)
+        data = {
+            "adapters": {
+                "primary": identities["baseline"],
+                "clone": identities["baseline"],
+                "single": identities["candidate"],
+            }
+        }
+        basket_variability.check_placement(
+            data, "baseline", identities, arms=update_tail.ARMS
+        )
+        slot = provider.assemblies.index("Cohesive.Transitions.dll")
+        mixed = identities["baseline"].split("/")
+        mixed[slot] = identities["candidate"].split("/")[slot]
+        data["adapters"]["clone"] = "/".join(mixed)
+        with self.assertRaises(ValueError):
+            basket_variability.check_placement(
+                data, "baseline", identities, arms=update_tail.ARMS
+            )
+
+    def test_update_tail_duplicate_windows(self):
+        """Take the median of ratios before comparing the two identical SDKs."""
+        records = [
+            {"ticks": {"primary": [a], "clone": [b], "csharp": [c]}}
+            for a, b, c in (
+                (2, 3, 1),
+                (4, 6, 2),
+                (1, 99, 10),
+                (1, 1, 3),
+                (2, 2, 4),
+                (3, 3, 5),
+            )
+        ]
+        self.assertEqual([1.5, 1.0], update_tail.duplicate_windows(records, 3))
+        with self.assertRaises(ValueError):
+            update_tail.duplicate_windows(records[:-1], 3)
+
+    def test_update_tail_alignment_is_local_to_a_permutation(self):
+        """Compare adjacent slow calls with a wrapped control from the same record."""
+        row = {
+            "ticks": {
+                "primary": [5, 1, 1, 1],
+                "clone": [1, 1, 1, 5],
+                "single": [1, 1, 1, 1],
+                "csharp": [5, 1, 1, 5],
+            }
+        }
+        self.assertEqual(
+            {"thresholdNs": 5, "sdkCalls": 2, "sameCycle": 2, "shifted": 0},
+            update_tail.coincidence([row], 5),
+        )
+
+    def test_update_tail_window_checks(self):
+        """A pause removes an entire matched window only from the sensitivity estimate."""
+        names = (*update_tail.ARMS, "csharp")
+        samples = []
+        for mode in basket.SCHEDULES:
+            labels = names if mode == "batched" else ("all",)
+            for pause in (0, 1):
+                times = {name: [100] for name in names}
+                times["single"] = [90 if not pause else 900]
+                pauses = dict.fromkeys(labels, 0)
+                pauses[labels[0]] = pause
+                samples.append(
+                    {
+                        "schedule": mode,
+                        "ticks": times,
+                        "pauses": pauses,
+                        "allocated": dict.fromkeys(labels, 200),
+                    }
+                )
+        data = {"samples": samples, "count": 1}
+        results = {mode: {} for mode in basket.SCHEDULES}
+        evidence = update_tail.counters(data, "baseline", results)
+        for mode in basket.SCHEDULES:
+            self.assertEqual(1, evidence[mode]["pauseFreeWindows"])
+            self.assertEqual(2, evidence[mode]["windows"])
+            self.assertAlmostEqual(0.9, results[mode]["pauseFreeP99"]["newVsOld"])
+        samples[-1]["pauses"]["all"] = -1
+        with self.assertRaisesRegex(ValueError, "pauses"):
+            update_tail.counters(data, "baseline", results)
+
+    def test_write_profiles(self):
+        """Recompute paired budgets and both independent allocation profiles."""
+        source = HERE.parent / "matrix"
+        matrices = []
+        for build in ("baseline", "candidate"):
+            root = HERE.parent / "writes" / build
+            explicit = root / "explicit"
+            concise = root / "concise"
+            profile = root / "profile"
+            reference = matrix.replay(explicit, source)
+            result = matrix.authoring_summary(
+                concise, source, explicit, study="authoring"
+            )
+            self.assertEqual(read_json(concise / "summary.json"), result)
+            repeat = matrix.repeat_summary(root / "repeat", source, concise)
+            self.assertEqual(read_json(root / "repeat/summary.json"), repeat)
+            matrices.append((reference, result, repeat))
+            summary = writes.summarize(profile, source, explicit)
+            self.assertEqual(read_json(profile / "summary.json"), summary)
+        for before, after in zip(*matrices, strict=True):
+            matrix.regression_checks(before, after)
+
+    def test_write_profiles_reject_mismatched_evidence(self):
+        """A swapped writer or unrelated mapping loop must invalidate the profile."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/candidate"
+        profile = root / "profile"
+        mapping = read_json(profile / "mapping.json")
+        with self.assertRaisesRegex(ValueError, "mapping control"):
+            writes.mapping_costs({**mapping, "repetitions": 1}, source, mapping["sdk"])
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            dump(folder / "mapping.json", mapping)
+            for name in writes.OPERATIONS:
+                for arm in matrix.READERS:
+                    filename = f"{name}-{arm}.json"
+                    record = read_json(profile / filename)
+                    if filename == "insert-sdk.json":
+                        record["writer"] = "csharp"
+                    dump(folder / filename, record)
+            with self.assertRaisesRegex(ValueError, "Wrong write operation or writer"):
+                writes.summarize(folder, source, root / "explicit")
+
+    def test_basket_wire_profiles(self):
+        """Replay the wire controls, native plans, authoring matrices and same-artifact crossover."""
+        self.check_basket_profiles(
+            "wire", basket_latency.DIRECT_LIMIT, basket_latency.TWO_SLOTS
+        )
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/wire"
+        controls = root / "controls"
+        result = basket_latency.summarize(
+            controls,
+            source,
+            root / "baseline/explicit",
+            probes=basket_latency.WIRE_PROBES,
+        )
+        self.assertEqual(read_json(controls / "summary.json"), result)
+        self.check_lookup_plans(result)
+        for arm in ("explicit", "concise"):
+            self.assertEqual(
+                read_json(root / "baseline" / arm / "definitions.json"),
+                read_json(root / "candidate" / arm / "definitions.json"),
+            )
+        crossover = root / "crossover"
+        report = basket_variability.summarize_statement(
+            crossover,
+            source,
+            root,
+            provider=basket_variability.WITH_SQL,
+            same_statement=True,
+        )
+        self.assertEqual(read_json(crossover / "summary.json"), report)
+
+    def test_basket_wire_rejects_mixed_commands(self):
+        """Reject a substituted control and a bound that hides the overflow row."""
+        root = HERE.parent / "authoring/basket/wire"
+        control = load.read_trials(root / "controls/layout", ("first",))["first"]
+        control["variants"]["narrow"] = control["variants"]["direct"]
+        with self.assertRaisesRegex(ValueError, "wire controls"):
+            basket_latency.check_wire(control)
+        data = load.read_trials(root / "candidate/profile/phases", ("first",))["first"]
+        definition = read_json(root / "candidate/explicit/definitions.json")["basket"]
+        with self.assertRaisesRegex(ValueError, "query or bounds"):
+            basket.lookup_plan(data, "sdk", definition)
+        data["commands"]["sdk"] = (
+            data["commands"]["sdk"].removesuffix("LIMIT 65") + "LIMIT 64"
+        )
+        with self.assertRaisesRegex(ValueError, "query or bounds"):
+            basket.lookup_plan(data, "sdk", definition, direct=True)
+
+    def test_basket_execute_profiles(self):
+        """Replay both builds, task splits, backend samples and the matched adapter runs."""
+        self.check_basket_profiles(
+            "execute", basket_latency.TWO_SLOTS, basket_latency.TWO_SLOTS
+        )
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/execute"
+        controls = root / "controls"
+        result = basket_latency.summarize(
+            controls,
+            source,
+            root / "baseline/explicit",
+            probes=basket_latency.EXECUTION_PROBES,
+        )
+        self.assertEqual(read_json(controls / "summary.json"), result)
+        self.check_lookup_plans(result)
+        crossover = root / "crossover"
+        report = basket_variability.summarize_statement(
+            crossover, source, root, provider=basket_variability.WITH_SQL
+        )
+        self.assertEqual(read_json(crossover / "summary.json"), report)
+        for build in ("baseline", "candidate"):
+            sql = read_json(root / build / "explicit/definitions.json")["basket"]["sql"]
+            self.assertIn('COLLATE "C"', sql)
+            self.assertIn("LEFT JOIN", sql)
+            self.assertIn("$2", sql)
+            self.assertNotIn("$3", sql)
+            self.assertEqual("IS NOT NULL THEN TRUE END" in sql, build == "candidate")
+
+    def test_basket_execute_requires_the_tenant_and_backend_samples(self):
+        """Reject the duplicate-child control and partial PostgreSQL observations."""
+        folder = HERE.parent / "authoring/basket/execute/controls/shape"
+        readers = basket_latency.EXECUTION_PROBES["shape"].readers
+        trials = load.read_trials(folder, ("first",))
+        data = trials["first"]
+        statements = data["variants"]
+        before = statements["ordinary"]
+        statements["ordinary"] = before.replace("o.tenant", "o.number")
+        with self.assertRaisesRegex(ValueError, "lookup condition"):
+            basket_latency.execution_evidence(trials, readers)
+        statements["ordinary"] = before
+        data["backend"]["ordinary"].pop()
+        with self.assertRaisesRegex(ValueError, "PostgreSQL execution"):
+            basket_latency.execution_evidence(trials, readers)
+
+    def test_basket_execute_clock_includes_synchronously_completed_reads(self):
+        """Allow a zero wait but reconstruct execution per call before taking medians."""
+        rows = [
+            {"Setup": 1, "Submit": a, "Await": b, "Read": 1, "Finish": 1}
+            for a, b in ((8, 0), (2, 8), (3, 3))
+        ]
+        ticks = [sum(row.values()) for row in rows]
+        records = [{"ticks": {"sql": ticks}, "phases": {"sql": rows}}]
+        values = basket_latency.phase_metrics(records, "sql", ticks, split_execute=True)
+        self.assertEqual(8, values["medianExecute"])
+        rows[0].update(Submit=9, Await=-1)
+        with self.assertRaisesRegex(ValueError, "clock sample"):
+            basket_latency.phase_metrics(records, "sql", ticks, split_execute=True)
+
+    def test_basket_decoder_profiles(self):
+        """Replay typed-getter diagnostics and both unmodified builds at the same SQL shape."""
+        self.check_basket_profiles(
+            "decoder", basket_latency.TWO_SLOTS, basket_latency.TWO_SLOTS
+        )
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/decoder"
+        results = basket_latency.summarize(
+            root / "controls",
+            source,
+            root / "baseline/explicit",
+            probes=basket_latency.DECODER_PROBES,
+        )
+        self.assertEqual(read_json(root / "controls/summary.json"), results)
+        self.check_lookup_plans(results)
+        for arm in ("explicit", "concise"):
+            self.assertEqual(
+                read_json(root / "baseline" / arm / "definitions.json"),
+                read_json(root / "candidate" / arm / "definitions.json"),
+            )
+        folder = root / "crossover"
+        report = basket_variability.summarize_statement(
+            folder,
+            source,
+            root,
+            provider=basket_variability.WITH_SQL,
+            same_statement=True,
+        )
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        with self.assertRaisesRegex(ValueError, "Expected a SQL change"):
+            basket_variability.summarize_statement(
+                folder, source, root, provider=basket_variability.WITH_SQL
+            )
+
+    def test_basket_decoder_rejects_a_compiler_change(self):
+        """The prior parameter experiment changes SQL while retaining the logical query."""
+        root = HERE.parent / "authoring/basket/parameters"
+        with self.assertRaisesRegex(ValueError, "Decoder comparison changed the SQL"):
+            basket_variability.summarize_statement(
+                root / "crossover",
+                HERE.parent / "matrix",
+                root,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            )
+
+    def check_basket_profiles(
+        self, folder, candidate_probes, baseline_probes=basket_latency.PROBES
+    ):
+        """Check each build against its own inputs and compare logical queries and budgets."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket" / folder
+        explicit_results = []
+        concise_results = []
+        queries = []
+        for revision in basket_variability.STATEMENT:
+            build = root / revision
+            explicit = build / "explicit"
+            concise = build / "concise"
+            explicit_results.append(matrix.replay(explicit, source))
+            api = matrix.authoring_summary(concise, source, explicit, study="authoring")
+            concise_results.append(api)
+            self.assertEqual(read_json(concise / "summary.json"), api)
+            self.assertEqual(
+                read_json(explicit / "definitions.json"),
+                read_json(concise / "definitions.json"),
+            )
+            definitions = read_json(explicit / "definitions.json")
+            queries.append({key: item["query"] for key, item in definitions.items()})
+            shared = basket.summarize(build / "shared", source, explicit)
+            self.assertEqual(read_json(build / "shared/summary.json"), shared)
+            probes = baseline_probes if revision == "baseline" else candidate_probes
+            profile = basket_latency.summarize(
+                build / "profile", source, explicit, probes=probes
+            )
+            self.assertEqual(read_json(build / "profile/summary.json"), profile)
+            self.check_lookup_plans(profile)
+        self.assertEqual(*queries)
+        matrix.regression_checks(*explicit_results)
+        matrix.regression_checks(*concise_results)
+
+    def check_lookup_plans(self, profile):
+        """Require both indexed columns and zero discarded rows in every SDK probe."""
+        for study in profile.values():
+            for plan in study["setupPlans"].values():
+                lookup = plan["sdk"]
+                self.assertEqual("orders_pkey", lookup["index"])
+                self.assertIn("tenant =", lookup["condition"])
+                self.assertIn("id =", lookup["condition"])
+                self.assertEqual(0, lookup["discarded"])
+
+    def test_basket_statement_crossover(self):
+        """Require matched queries and each adapter's own statement after switching roles."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/statement"
+        folder = root / "crossover"
+        result = basket_variability.summarize_statement(folder, source, root)
+        self.assertEqual(read_json(folder / "summary.json"), result)
+        name, index, _ = next(basket_variability.launches(basket_variability.STATEMENT))
+        data = load.read_trials(folder, (name,))[name]
+        original = data["strategies"]
+        first, second = original
+        data["strategies"] = {first: original[second], second: original[first]}
+        with self.assertRaisesRegex(ValueError, "Changed basket reader"):
+            next(basket.verified_schedule(data, index, basket_tail.ADAPTERS, original))
+
+    def test_basket_parameter_crossover(self):
+        """Reject mixing the two SQL renderers even if the PostgreSQL adapter is unchanged."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/parameters"
+        folder = root / "crossover"
+        provider = basket_variability.WITH_SQL
+        report = basket_variability.summarize_statement(
+            folder, source, root, provider=provider
+        )
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        versions = basket_variability.STATEMENT
+        adapters = basket_variability.adapter_hashes(root, versions, provider)
+        name, _, duplicate = next(basket_variability.launches(versions))
+        data = load.read_trials(folder, (name,))[name]
+        mixed = read_json(root / "baseline/shared/inputs.json")["binaries"]
+        renderer = "Cohesive.Adapters.Sql.dll"
+        mixed[renderer] = read_json(root / "candidate/shared/inputs.json")["binaries"][
+            renderer
+        ]
+        data["adapters"]["clone"] = provider.identity(mixed)
+        with self.assertRaisesRegex(ValueError, "Changed adapter placement"):
+            basket_variability.check_placement(data, duplicate, adapters)
 
     def test_basket_variability_replays_fresh_pinned_builds(self):
         """Require new independent trials on the two SDK revisions from the original comparison."""

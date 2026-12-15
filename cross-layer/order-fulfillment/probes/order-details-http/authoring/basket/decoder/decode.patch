@@ -1,0 +1,55 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -16,6 +16,8 @@
+ public static class BasketClock
+ {
+     public static long Bound, Executed, Consumed;
++    public enum Control { Sdk, Text, Integer, Marker, Sync, Copy }
++    public static Control Field;
+
+     public static void MarkBound() => Bound = System.Diagnostics.Stopwatch.GetTimestamp();
+     public static void MarkExecuted() => Executed = System.Diagnostics.Stopwatch.GetTimestamp();
+@@ -1162,7 +1164,15 @@
+         PostgresArrayCell[]? previousRow = null)
+     {
+         token.ThrowIfCancellationRequested();
+-        if (buffered)
++        // Diagnostic only. Use typed synchronous getters on this small fixed fixture.
++        // Leave header checks, row storage, byte accounting and assembly in place.
++        if (buffered || BasketClock.Field switch
++        {
++            BasketClock.Control.Text => type == PostgresRelationQueryScalarType.Text,
++            BasketClock.Control.Integer => type == PostgresRelationQueryScalarType.Int32,
++            BasketClock.Control.Marker => type == PostgresRelationQueryScalarType.Boolean,
++            _ => false
++        })
+             return new(ReadBufferedCell(reader, ordinal, type, budget));
+
+         var mode = modes?[ordinal] ?? PostgresArrayReadMode.Unknown;
+@@ -1182,6 +1192,15 @@
+             if (budget.MaximumBytes - budget.ConsumedBytes < scalarBytes.Length)
+                 budget.EnsureAvailable(checked((int)reader.GetBytes(ordinal, 0, null, 0, 0)));
+             previous = previousRow?[ordinal].Reference as string;
++            if (BasketClock.Field == BasketClock.Control.Copy)
++            {
++                var size = checked((int)reader.GetBytes(ordinal, 0, null, 0, 0));
++                if (size > scalarBytes.Length) throw new InvalidDataException("Expected short text");
++                budget.Consume(size);
++                if (reader.GetBytes(ordinal, 0, scalarBytes, 0, size) != size)
++                    throw new EndOfStreamException();
++                return new(Decode(scalarBytes.AsSpan(0, size), mode, previous));
++            }
+         }
+         else if (mode is PostgresArrayReadMode.Int32 or PostgresArrayReadMode.Int64)
+         {
+@@ -1207,7 +1226,9 @@
+             }
+             else if (length != expectedWidth)
+                 throw new InvalidDataException("The PostgreSQL field length differs from the expected wire width.");
+-            read = stream.ReadAsync(scalarBytes.AsMemory(0, length), token);
++            read = mode == PostgresArrayReadMode.Utf8 && BasketClock.Field == BasketClock.Control.Sync
++                ? new ValueTask<int>(stream.Read(scalarBytes, 0, length))
++                : stream.ReadAsync(scalarBytes.AsMemory(0, length), token);
+         }
+         catch
+         {

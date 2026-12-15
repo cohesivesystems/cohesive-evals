@@ -87,7 +87,7 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
 
 
 def collect_trials(
-    source, sdk, work, revision, patches, names, *arguments, sdk_patch=None
+    source, sdk, work, revision, patches, names, *arguments, sdk_patches=()
 ):
     """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
@@ -99,10 +99,10 @@ def collect_trials(
         cwd=sdk,
     )
     export_sdk(sdk, revision, work / "sdk")
-    if sdk_patch:
+    for sdk_patch in sdk_patches:
         run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=patches)
-    inputs = (*patches, sdk_patch) if sdk_patch else patches
+    inputs = (*patches, *sdk_patches)
     return capture_trials(source, client, work, revision, inputs, names, *arguments)
 
 

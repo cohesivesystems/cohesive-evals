@@ -40,10 +40,14 @@ def checked_blocks(data, trial, definition, *, statistic=median, sdk=SDK):
 
 def checked_timings(data, trial, definition, *, sdk=SDK):
     """Verify the preparation order and compiled definition before exposing native timings."""
+    strategies = {key: {**definition, "compiled": True} for key in sdk}
+    yield from verified_schedule(data, trial, sdk, strategies)
+
+
+def verified_schedule(data, trial, sdk, strategies):
+    """Require the expected reader identities and preparation order before decoding ticks."""
     setup = tuple(permutations(sdk))[trial]
-    if tuple(data["assembly"]) != setup or data["strategies"] != {
-        key: {**definition, "compiled": True} for key in sdk
-    }:
+    if tuple(data["assembly"]) != setup or data["strategies"] != strategies:
         raise ValueError("Changed basket reader")
     yield from timed_blocks(data, trial, (*sdk, "csharp"))
 
@@ -166,16 +170,29 @@ def collect_cost(source, sdk, work, baseline):
     )
 
 
-def lookup_plan(data, name, definition):
+def lookup_plan(data, name, definition, *, direct=False):
     """Check the timed command against its artifact and report the executed order lookup."""
     evidence = data["strategies"][name]
     command = data["commands"][name]
     (plan,) = data["plans"][name]
     root = plan["Plan"]
+    sql = evidence["sql"]
+    if direct and name == "sdk":
+        # Only the standalone query proves ordinal equality of the input.
+        # Hold the other columns, filters, and presence marker byte-for-byte.
+        first = '"orders"."id" AS "slot_0", '
+        if not sql.startswith("SELECT " + first):
+            raise ValueError("Unexpected leading basket key")
+        sql = sql.replace(first, "", 1)
+    bounded = (
+        command == f"{sql} LIMIT 65"
+        if direct
+        else command.endswith(f"FROM ({sql}) AS bounded_result LIMIT 65")
+    )
     if (
         evidence["query"] != definition["query"]
         or evidence["compiled"] is not True
-        or not command.endswith(f"FROM ({evidence['sql']}) AS bounded_result LIMIT 65")
+        or not bounded
         or root["Node Type"] != "Limit"
         or root["Actual Rows"] != 8
     ):
@@ -192,7 +209,7 @@ def lookup_plan(data, name, definition):
     }
 
 
-def lookup_trials(folder, source, baseline, patches):
+def lookup_trials(folder, source, baseline, patches, *, direct=False):
     """Verify the pinned SDK, prepared statements and plans before analyzing basket timings."""
     reference = matrix.replay(baseline, source)
     sdk = read_json(baseline / "inputs.json")["sdk"]
@@ -208,7 +225,8 @@ def lookup_trials(folder, source, baseline, patches):
         } or data["strategies"]["sdk"] != {**definition, "compiled": True}:
             raise ValueError("Changed lookup runtime or artifact")
         plans[name] = {
-            arm: lookup_plan(data, arm, definition) for arm in ("sdk", "schema")
+            arm: lookup_plan(data, arm, definition, direct=direct)
+            for arm in ("sdk", "schema")
         }
     return sdk, plans, trials
 

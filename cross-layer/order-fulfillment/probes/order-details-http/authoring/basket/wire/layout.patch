@@ -1,0 +1,50 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,18 +40,23 @@
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        // Retain the same two parameters, comparison predicates, overflow sentinel and marker.
++        // PostgreSQL folds the unquoted alias. The clone is prepared separately,
++        // in rotating order alongside both direct projections.
++        var raw = command.Sql;
++        var clone = raw.Replace("bounded_result", "BOUNDED_RESULT");
+         var direct = sdk.BasketSql + " LIMIT 65";
+-        const string key = "bounded_result.\"slot_0\", ";
+-        if (!command.Sql.StartsWith("SELECT " + key, StringComparison.Ordinal))
+-            throw new InvalidDataException("Expected the root id first");
+-        var pruned = command.Sql.Remove("SELECT ".Length, key.Length);
+-        string[] names = ["raw", "direct", "pruned", "csharp"];
+-        string[] statements = [command.Sql, direct, pruned, Reads.Conventional];
++        var narrow = direct.Replace("\"orders\".\"id\" AS \"slot_0\", ", "");
++        string[] names = ["raw", "clone", "direct", "narrow"];
++        string[] statements = [raw, clone, direct, narrow];
++        if (statements.Distinct().Count() != names.Length)
++            throw new InvalidDataException("Missing query control");
+         Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(false, "o1", command.Sql),
++            () => sdk.BasketById(false, "o1", raw),
++            () => sdk.BasketById(false, "o1", clone),
+             () => sdk.BasketById(false, "o1", direct),
+-            () => sdk.BasketById(false, "o1", pruned, restore: true),
+-            () => sdk.BasketById(false, "o1")
++            () => sdk.BasketById(false, "o1", narrow, restore: true)
+         ];
++        for (int i = 0; i < names.Length; i++)
++            for (int n = 0; n < 32; n++)
++                Check(await readers[(i + trial + 1) % names.Length](), expected, "basket");
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+@@ -114,5 +119,5 @@
+                 if (await find.ExecuteScalarAsync() is not string name)
+                     throw new InvalidDataException($"Missing generic plan for {names[i]}");
+-                var argsSql = names[i] == "csharp" ? "('o1')" : "('o1','local')";
++                var argsSql = "('o1','local')";
+                 explain[i] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE "
+                     + quote.QuoteIdentifier(name) + argsSql;
+@@ -134,5 +139,5 @@
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
+-            backend, variants = new { direct, pruned, csharp = Reads.Conventional },
++            backend, variants = new { clone, direct, narrow },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),

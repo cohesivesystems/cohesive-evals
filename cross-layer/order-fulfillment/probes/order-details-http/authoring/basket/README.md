@@ -20,6 +20,16 @@ The [asynchronous decoder follow-up](async/README.md) measured 1,890 bytes per b
 
 The [p99 repeat and position swap](variability/README.md) found no reproducible slowdown from the asynchronous decoder. The original short-matrix p99 increase reversed on the same binaries. At 18,432 calls per reader, the candidate's p99 changed by −0.27% batched and −0.56% interleaved.
 
+The [statement study](statement/README.md) separates SQL execution from decoding, then measures shorter intermediate aliases with both SDK builds in the same process.
+
+The [parameter study](parameters/README.md) verifies the compiler and SQL renderer together. Sharing the tenant operand and emitting a fixed join witness reduced interleaved p50 by 0.45% across six reversed pairs. Batched p50 was inconclusive.
+
+The [bounded decoder study](decoder/README.md) locates the main row cost in scalar transfers. The read gap narrowed by 0.19–0.25 µs in separate profiles. Matched p50 and p99 changes stayed within the variation between identical readers.
+
+The [execution study](execute/README.md) isolates task submission, completion and prepared SQL costs. Folding lookup joins while preserving nullable markers reduced interleaved p50 by 0.69% and batched p50 by 0.33%. The p99 changes were smaller than the variation between identical readers.
+
+The [wire projection study](wire/README.md) compares `f553d5ca` with `6340387b`. A direct overflow limit and a narrower result cut matched interleaved p50 by 0.90% and batched p50 by 0.70%. The reader still charges every restored key against the byte limit.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

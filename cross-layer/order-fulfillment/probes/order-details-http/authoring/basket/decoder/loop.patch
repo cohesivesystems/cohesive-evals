@@ -1,0 +1,30 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -39,13 +39,9 @@
+             for (int i = 0; i < 32; i++) Check(await reader.BasketById(true, "o1"), expected, "basket");
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        string[] names = ["sdk", "schema", "raw", "csharp"];
+-        Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(true, "o1"),
+-            () => schema.BasketById(true, "o1"),
+-            () => sdk.BasketById(false, "o1", command.Sql),
+-            () => sdk.BasketById(false, "o1")
+-        ];
++        BasketClock.Control[] controls = [BasketClock.Control.Sdk, BasketClock.Control.Typed,
++            BasketClock.Control.Inline, BasketClock.Control.Headers];
++        string[] names = controls.Select(mode => mode.ToString().ToLowerInvariant()).ToArray();
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+                       from d in names where d != a && d != b && d != c
+@@ -75,8 +71,9 @@
+                     int index = indices[batched ? i / count : i % names.Length];
+                     int call = batched ? i % count : i / names.Length;
+                     BasketClock.Bound = BasketClock.Executed = BasketClock.Consumed = 0;
++                    BasketClock.Field = controls[index];
+                     var start = Stopwatch.GetTimestamp();
+-                    results[i] = await readers[index]();
++                    results[i] = await sdk.BasketById(true, "o1");
+                     var stop = Stopwatch.GetTimestamp();
+                     durations[index][call] = stop - start;
+                     marks[index][call] = new(
