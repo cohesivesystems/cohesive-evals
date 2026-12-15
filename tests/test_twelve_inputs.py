@@ -619,6 +619,47 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_page_setup(self):
+        """Require matched hosts, workload, controls and driver traffic for both lookup experiments."""
+        paths = ("page_setup.py", "retirement.py", "retirement.json", "linux_spin.py", "compiled_pages.py",
+                 "current-overlap.json")
+        library = "Cohesive.Relations.dll"
+        for suffix in ("", "-reverse"):
+            previous = read_json(CASE / f"retirement{suffix}.json")
+            report = read_json(CASE / f"page-setup{suffix}.json")
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], previous["postgresImageId"])
+            data = report["conditions"]
+            prior = previous["conditions"]
+            for key in ("reverse", "linuxImageId", "mongoImageId", "cases"):
+                self.assertEqual(data[key], prior[key])
+            self.assertEqual(data["revision"], "025d90ee38bc36dec33cdf015d2188b6efc52867")
+            self.assertEqual(data["parent"], prior["revision"])
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            hosts = data["hosts"]
+            original = read_json(CASE / "retirement.json")["conditions"]["hosts"]
+            for kind in ("", "checks"):
+                self.assertEqual(hosts["conventional" + kind], original["conventional" + kind])
+                base = hosts["cohesive" + kind]
+                self.assertEqual(base, original["compiled" + kind])
+                candidate = hosts["compiled" + kind]
+                self.assertNotEqual(candidate[library], base[library])
+                self.assertEqual(candidate, base | {library: hosts["compiled"][library]})
+            for step, old in zip(data["runs"], prior["runs"], strict=True):
+                for key in ("shape", "step", "arm"):
+                    self.assertEqual(step[key], old[key])
+                for sample, expected in zip(step["samples"], old["samples"], strict=True):
+                    self.assertEqual((sample["mode"], sample["roots"]), (expected["mode"], expected["roots"]))
+                    self.assertEqual(self.traffic(sample), self.traffic(expected))
+                    self.assertGreater(sample["ms"], 0)
+                    self.assertGreater(sample["allocated"], 0)
+                    self.assertGreaterEqual(sample["userMs"] + sample["kernelMs"], 0)
+
+    @staticmethod
+    def traffic(sample):
+        """Ignore timing and WAL variance while retaining every statement's calls and rows."""
+        return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
+
     def test_generation_retirement(self):
         """Match both orders to the original roots, SQL calls, write counts and fault verdicts."""
         linux = read_json(CASE / "linux-spin.json")
@@ -631,10 +672,6 @@ class TwelveInputTests(unittest.TestCase):
         names = ("conventional", "cohesive", "compiled")
         paths = ("retirement.py", "compiled_pages.py", "linux_spin.py", "current_scale.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "linux-spin.json", "current-overlap.json")
-
-        def traffic(sample):
-            """Ignore timing and WAL variance while retaining every statement's calls and rows."""
-            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
 
         for reverse, file in enumerate(("retirement.json", "retirement-reverse.json")):
             report = read_json(CASE / file)
@@ -669,7 +706,7 @@ class TwelveInputTests(unittest.TestCase):
                 prior = expected[r["shape"], r["step"], source]
                 for sample, old in zip(r["samples"], prior, strict=True):
                     self.assertEqual((sample["mode"], sample["roots"]), (old["mode"], old["roots"]))
-                    self.assertEqual(traffic(sample), traffic(old))
+                    self.assertEqual(self.traffic(sample), self.traffic(old))
                     self.assertGreater(sample["ms"], 0)
                     self.assertGreater(sample["allocated"], 0)
                     self.assertGreaterEqual(sample["userMs"] + sample["kernelMs"], 0)
@@ -711,16 +748,12 @@ class TwelveInputTests(unittest.TestCase):
 
     def check_phase_samples(self, runs, baseline):
         """Require the same traffic and phase coverage for all Linux projection variants."""
-        def traffic(sample):
-            """Ignore server timings while requiring the original statement counts and rows."""
-            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
-
-        expected = {(r["arm"], r["step"]): traffic(r) for r in baseline["runs"] if r["shape"] == "skew"}
+        expected = {(r["arm"], r["step"]): self.traffic(r) for r in baseline["runs"] if r["shape"] == "skew"}
         for sample in runs:
             self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
             arm = sample["arm"]
             control = arm.replace("meter", "zero").replace("compiled", "cohesive")
-            self.assertEqual(traffic(sample), expected[control, sample["step"]])
+            self.assertEqual(self.traffic(sample), expected[control, sample["step"]])
             if arm.endswith("zero"):
                 self.assertNotIn("phases", sample)
                 continue
@@ -948,14 +981,10 @@ class TwelveInputTests(unittest.TestCase):
         self.check_source_runs(dict(data, statements=baseline["statements"]), baseline,
                                "parent", "candidate", both_direct=True)
 
-        def traffic(sample):
-            """Compare statement multiplicities and row counts independently of server timing."""
-            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
-
         runs = data["runs"]
         for left, right in zip(runs[::2], runs[1::2], strict=True):
             for a, b in zip(left["samples"], right["samples"], strict=True):
-                self.assertEqual(traffic(a), traffic(b))
+                self.assertEqual(self.traffic(a), self.traffic(b))
 
     def test_current_scale(self):
         """Check both fresh qualifications and the promoted four-provider binding on both fixtures."""

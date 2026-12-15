@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [combined SDK comparison](#bounded-lookup-capacity-and-deferred-placement) reduced allocations in every paired operation, saving 11–12% per replacement and about 11% per incremental cycle. Latency varied by run order.
+
 The [allocation investigation](#remaining-managed-allocations) separates page setup costs from per-root costs and measures a dictionary capacity experiment.
 
 The [default thread-pool comparison](#postgresql-generation-retirement) measures 100K replacements and incremental updates. Separate source-backed documents cut PostgreSQL retirement time by 88–89%.
@@ -86,6 +88,53 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Bounded lookup capacity and deferred placement
+
+[SDK 025d90ee](https://github.com/cohesivesystems/cohesive/commit/025d90ee38bc36dec33cdf015d2188b6efc52867) reserves up to 128 entries per [request dictionary](https://github.com/cohesivesystems/cohesive/blob/025d90ee38bc36dec33cdf015d2188b6efc52867/src/Cohesive.Relations/Authoring/RootedPage.cs#L211-L216), based on the number of parent rows. Dictionaries still grow for larger pages. This bounds the initial allocation when many parents share a key or have no reference. A [257-root test](https://github.com/cohesivesystems/cohesive/blob/025d90ee38bc36dec33cdf015d2188b6efc52867/src/Cohesive.Relations.Tests/RootedPageTests.cs) exercises growth, shared owners, missing targets and the dependency limit.
+
+The [input binder](https://github.com/cohesivesystems/cohesive/blob/025d90ee38bc36dec33cdf015d2188b6efc52867/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L349-L371) builds default placement declarations on a plan cache miss. An explicit binding still creates a builder and includes any previously admitted defaults. Snapshot capture, row and identity checks, validation of source coverage and cache checks for changed limits and owner-scoped identities remain active.
+
+The [runner](page_setup.py) uses the existing [retirement schedule](#postgresql-generation-retirement) with the default Linux .NET thread pool, four concurrent SDK readers and 50 roots per page. The [first](page-setup.json) and [reversed](page-setup-reverse.json) orders use independent stores. In each archive, `conventional` is concurrent conventional C#, `cohesive` is [c666e955](https://github.com/cohesivesystems/cohesive/commit/c666e9551dac4692c626f94e2c7cf4e21910b723) with separate documents and `compiled` is the new SDK. Only `Cohesive.Relations.dll` differs between SDK hosts. Both require direct compiled projection during timing. The earlier [capacity experiment](#dictionary-capacity-experiment) was a separate diagnostic. These comparisons measure the combined changes.
+
+Each implementation passed the 11 checks and detected both dropped changes in both orders. The independent verifier checked document contents and write sets for 60 builds and 1,008 incremental operations. Archive tests check runtime and assembly hashes, operation order, affected roots, SQL calls and row counts. A first launch failed on a runner argument mismatch after qualification and before timing. Both reported orders started from fresh databases.
+
+### Full comparison at default thread-pool settings
+
+Each cell shows mean elapsed milliseconds / managed MiB. Per implementation and distribution there were two initial builds, eight committed replacements and 24 cycles. Each cycle includes two single-root moves and five facility updates, including the busy facility. Move and busy rows are per operation and already included in the cycle.
+
+| Distribution | Operation | Conventional C# | Prior SDK | Optimized SDK |
+|---|---|---:|---:|---:|
+| Flat | Initial build | 7,690 / 761.5 | 7,523 / 1,107.5 | 7,309 / 981.0 |
+| Flat | Replacement | 6,989 / 742.4 | 7,469 / 1,090.6 | 7,481 / 965.1 |
+| Flat | Cycle | 106.6 / 7.48 | 98.3 / 11.11 | 100.9 / 9.92 |
+| Flat | Move | 2.96 / 0.116 | 3.63 / 0.154 | 3.45 / 0.130 |
+| Flat | Busy, 200 roots | 19.8 / 1.43 | 18.2 / 2.13 | 19.9 / 1.91 |
+| Skew | Initial build | 8,573 / 754.4 | 7,144 / 1,095.8 | 6,807 / 976.6 |
+| Skew | Replacement | 7,068 / 734.7 | 6,486 / 1,079.2 | 6,411 / 959.5 |
+| Skew | Cycle | 345.8 / 35.23 | 327.9 / 52.53 | 332.1 / 46.97 |
+| Skew | Move | 2.62 / 0.117 | 2.85 / 0.154 | 2.90 / 0.130 |
+| Skew | Busy, 4,451 roots | 295.6 / 31.52 | 276.3 / 47.04 | 279.7 / 42.07 |
+
+Managed allocation fell in all 356 matched SDK operations, including initial builds. Each 100K replacement saved 125.5 MiB flat and 119.7 MiB skewed (11.5% and 11.1%). Cycles saved 10.7% and 10.6%. Each move saved about 24.5 KiB (15.5–15.6%). The remaining gap to conventional C# is 30–31% on replacements, 33% on cycles and 11–12% on moves.
+
+Elapsed time varied by order. In the first batch flat replacements fell from 7.50 to 6.92 s and skewed replacements from 7.29 to 6.85 s. In reverse, flat rose from 7.43 to 8.05 s and skewed from 5.68 to 5.97 s. Across both batches the new SDK won 5/8 flat and 3/8 skewed replacements against its parent. It won 12/24 flat and 11/24 skew cycles, with mean cycle time up 2.7% and 1.3%. It beat conventional C# on 16/24 cycles in each distribution. These runs support an allocation improvement. They do not establish a consistent latency improvement.
+
+Mean client CPU milliseconds, summed across threads and excluding database servers.
+
+| Workload | Conventional C# | Prior SDK | Optimized SDK |
+|---|---:|---:|---:|
+| Flat replacement | 3,698 | 3,816 | 3,760 |
+| Skew replacement | 3,649 | 3,353 | 3,230 |
+| Flat cycle | 52.2 | 62.4 | 61.6 |
+| Skew cycle | 173.1 | 193.8 | 191.2 |
+
+Reproduce from the materialized-view directory with the first [retirement build directory](#postgresql-generation-retirement) and both commits in the SDK checkout. The runner checks the original portable host hashes before swapping the candidate library.
+
+```sh
+python3.13 twelve/page_setup.py /tmp/setup-first /tmp/retirement-first "$sdk"
+python3.13 twelve/page_setup.py /tmp/setup-reverse /tmp/retirement-first "$sdk" --reverse
+```
 
 ## Remaining managed allocations
 
