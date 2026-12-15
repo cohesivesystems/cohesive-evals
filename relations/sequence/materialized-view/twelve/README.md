@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [untraced thread-pool comparison](#thread-pool-comparison-without-tracing) shows how the runtime setting changes the client CPU ranking. Cohesive used 18.5% less CPU at default and 16.0% more with spinning disabled.
+
 The [whole-client profile](#whole-client-cpu-sampling) found thread yielding and spinning in 52% of running samples. A process-wide spin-limit experiment cut client CPU by 48% on macOS.
 
 The [CPU profile](#cpu-profile-of-validated-pages) puts typed projection at 8.3% of client CPU. Forward lookups and field reads dominate the detailed projection measurements.
@@ -74,6 +76,39 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Thread-pool comparison without tracing
+
+**The client CPU ranking reversed.** At the runtime default, Cohesive used less CPU in all eight paired replacements. With the spin limit set to zero, conventional C# used less CPU in seven of eight. The earlier [whole-client profile](#whole-client-cpu-sampling) measured Cohesive alone.
+
+The [runner](spin_comparison.py) uses the [overlapped conventional binding](current-overlap.json) and [SDK a842a19e](https://github.com/cohesivesystems/cohesive/commit/a842a19ec2367579bfa581303bb7251c61a6e043) with four concurrent readers and direct typed projection required. It copies each Release build and sets `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit` to `0` in the copy's runtime configuration. The default hosts omit the key. No stack sampler or SDK phase timers ran. CPU is process user plus kernel time across client threads, excluding database servers. Elapsed time includes waiting for providers and persistence.
+
+Both references passed all eleven checks and detected both dropped changes. Each of the eight workers used fresh stores, built 100K documents and replaced them four times. The verifier checked writes and documents after every operation. Only one worker ran a rebuild at a time. Each condition occupied each position once and followed every other condition once within the four measured rounds per distribution. SQL statement calls and row counts matched each reference's frozen workload under both settings.
+
+[Recorded results](spin-comparison.json) below are means per replacement, excluding the eight initial builds.
+
+| Distribution | Client | Spin limit | Elapsed s | User CPU s | Kernel CPU s | Total CPU s | Managed MiB |
+|---|---|---|---:|---:|---:|---:|---:|
+| Flat | Conventional | Default | 13.31 | 3.62 | 3.59 | 7.22 | 743 |
+| Flat | Cohesive | Default | 11.88 | 3.62 | 2.25 | 5.87 | 1,095 |
+| Flat | Conventional | 0 | 12.66 | 1.70 | 1.21 | 2.91 | 743 |
+| Flat | Cohesive | 0 | 11.48 | 2.35 | 0.89 | 3.24 | 1,095 |
+| Skewed | Conventional | Default | 11.53 | 3.51 | 3.66 | 7.17 | 735 |
+| Skewed | Cohesive | Default | 10.55 | 3.57 | 2.29 | 5.86 | 1,084 |
+| Skewed | Conventional | 0 | 10.82 | 1.49 | 1.22 | 2.71 | 735 |
+| Skewed | Cohesive | 0 | 10.68 | 2.38 | 0.90 | 3.28 | 1,084 |
+
+Across both distributions, zero spin reduced conventional client CPU by 61.0% and Cohesive client CPU by 44.4%. At default, Cohesive used 1.33 fewer CPU seconds (−18.5%), explained by 1.36 fewer kernel seconds with similar user time. At zero, Cohesive used 0.45 more CPU seconds (+16.0%). Its extra 0.77 user seconds outweighed a 0.32-second kernel saving. That difference includes drivers, scheduling and application work. This experiment cannot assign it exclusively to SDK execution.
+
+Elapsed time fell 5.4% for conventional C# (seven of eight pairs) and 1.2% for Cohesive (four of eight). Cohesive finished faster than conventional C# in seven of eight default pairs and three of eight zero-spin pairs. At zero, Cohesive's summed time was 5.7% lower despite a 1.6% slower median paired result. The zero-spin timing comparison is inconclusive.
+
+This is a process-wide diagnostic on one macOS machine with one worker per condition per distribution. Keep runtime defaults for the primary comparison. Test independent processes and the deployment platform before recommending a setting. This run did not measure incremental updates.
+
+Run from the materialized-view directory with Docker, Python 3.13, .NET 10, the pinned SDK commit available and a fresh output path.
+
+```sh
+python3.13 twelve/spin_comparison.py /tmp/spin-comparison "$sdk"
+```
 
 ## Whole-client CPU sampling
 

@@ -514,6 +514,46 @@ class TwelveInputTests(unittest.TestCase):
         self.check_current_pair("immutable-pages.json", main, snapshot, typed_arm="candidate", direct=True)
         self.check_current_pair("immutable-pages-reverse.json", snapshot, main, typed_arm="parent", direct=True)
 
+    def test_spin_comparison(self):
+        """Require balanced replacement orders and identical SQL traffic under both spin settings."""
+        report = read_json(CASE / "spin-comparison.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], "a842a19ec2367579bfa581303bb7251c61a6e043")
+        self.assertEqual(data["spinKey"], "System.Threading.ThreadPool.UnfairSemaphoreSpinLimit")
+        paths = ("spin_comparison.py", "page-positions.json", "current-overlap.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        control = read_json(CASE / "current-overlap.json")["conditions"]
+        self.assertEqual(data["cases"], control["cases"])
+        arms = {"conventional", "cohesive", "conventionalzero", "cohesivezero"}
+        runs = data["runs"]
+        self.assertEqual(len(runs), 40)
+        for shape in ("flat", "skew"):
+            orders = []
+            for step in range(5):
+                group = [r for r in runs if r["shape"] == shape and r["step"] == step]
+                self.assertEqual(len(group), 4)
+                self.assertEqual({r["arm"] for r in group}, arms)
+                if step:
+                    orders.append([r["arm"] for r in group])
+                traffic = {}
+                for sample in group:
+                    self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
+                    for key in ("userMs", "kernelMs", "ms", "allocated"):
+                        self.assertGreater(sample[key], 0)
+                    traffic[sample["arm"]] = sorted(
+                        (c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
+                for arm in ("conventional", "cohesive"):
+                    self.assertEqual(traffic[arm], traffic[arm + "zero"])
+                    expected, = (r["samples"][0] for r in control["runs"]
+                                 if r["shape"] == shape and r["step"] == step and r["arm"] == arm)
+                    self.assertEqual(traffic[arm], sorted(
+                        (c["statement"], c["calls"], c["rows"]) for c in expected["costs"]))
+            for position in zip(*orders):
+                self.assertEqual(set(position), arms)
+            neighbors = [pair for order in orders for pair in zip(order, order[1:])]
+            self.assertCountEqual(neighbors, permutations(arms, 2))
+
     def test_client_stacks(self):
         """Match trace coverage to verified replacements without asserting a performance result."""
         managed = read_json(CASE / "client-stacks.json")
