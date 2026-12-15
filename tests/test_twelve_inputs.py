@@ -522,6 +522,74 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(report["conditions"]["inputs"], inputs)
         self.check_spin_schedule(report)
 
+    def test_linux_phases(self):
+        """Reconcile continuous clocks, exact page counts and SQL traffic against zero-spin controls."""
+        source = read_json(CASE / "linux-spin.json")
+        baseline = source["conditions"]
+
+        def traffic(sample):
+            """Ignore server timings while requiring the original statement counts and rows."""
+            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
+
+        expected = {(r["arm"], r["step"]): traffic(r) for r in baseline["runs"] if r["shape"] == "skew"}
+        paths = ("linux_phases.py", "LinuxPhases.cs", "linux_spin.py", "linux-spin.json", "current-overlap.json")
+        arms = ("conventionalzero", "cohesivezero", "conventionalmeter", "cohesivemeter")
+        orders = [arms, (arms[0], arms[1], arms[3], arms[2]), (arms[1], arms[2], arms[0], arms[3]),
+                  (arms[2], arms[3], arms[1], arms[0]), (arms[3], arms[0], arms[2], arms[1])]
+        for reverse, filename in enumerate(("linux-phases.json", "linux-phases-reverse.json")):
+            report = read_json(CASE / filename)
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], source["postgresImageId"])
+            data = report["conditions"]
+            for key in ("linuxImageId", "mongoImageId", "revision"):
+                self.assertEqual(data[key], baseline[key])
+            self.assertIs(data["reverse"], bool(reverse))
+            inputs = {p: sha(CASE / p) for p in paths}
+            if not reverse:
+                inputs.update(HISTORY["beforeRetirementProbe"]["inputs"])
+            self.assertEqual(data["inputs"], inputs)
+            runs = data["runs"]
+            self.assertEqual([(r["step"], r["arm"]) for r in runs],
+                             [(step, arm) for step, order in enumerate(orders)
+                              for arm in (reversed(order) if reverse else order)])
+            for sample in runs:
+                self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
+                arm = sample["arm"]
+                control = arm.replace("meter", "zero")
+                self.assertEqual(traffic(sample), expected[control, sample["step"]])
+                if arm == control:
+                    self.assertNotIn("phases", sample)
+                    continue
+                phases = sample["phases"]
+                calls = dict(source=2001, projection=2000, pack=2000, write=4000, control=2002)
+                if arm == "cohesivemeter":
+                    calls.update(source=6001, binding=6000, write=2000)
+                self.assertEqual({k: v["calls"] for k, v in phases.items()}, calls)
+                for phase in phases.values():
+                    self.assertGreater(phase["cpuMs"], 0)
+                    self.assertGreater(phase["ms"], 0)
+                self.assertAlmostEqual(sum(v["ms"] for v in phases.values()), sample["ms"], delta=10)
+                # Linux user and system time are reported separately at a coarser resolution.
+                self.assertAlmostEqual(sum(v["cpuMs"] for v in phases.values()),
+                                       sample["userMs"] + sample["kernelMs"], delta=40)
+
+    def test_linux_retirement(self):
+        """Check the rollback experiment exercised the document cascade in opposing orders."""
+        stores = read_json(CASE / "linux-phases-reverse.json")["conditions"]["retirement"]
+        self.assertEqual(set(stores), {"cohesivezero", "cohesivemeter"})
+        for name, store in stores.items():
+            order = [True, False, False, True, True, False]
+            if name == "cohesivemeter":
+                order = [not value for value in order]
+            self.assertEqual([t["enabled"] for t in store["trials"]], order)
+            for trial in store["trials"]:
+                triggers = trial["triggers"]
+                documents = [t for t in triggers if t["Constraint Name"] == "cohesive_root_documents_scope_fkey"]
+                self.assertEqual([t["Calls"] for t in documents], [1])
+                dependency = [t for t in triggers if t["Constraint Name"] == store["constraint"]]
+                self.assertEqual([t["Calls"] for t in dependency], [100000] if trial["enabled"] else [])
+                self.assertGreater(trial["ms"], 0)
+
     def test_linux_spin(self):
         """Verify Linux runtime provenance, both paired builds and the archived Mac schedule."""
         report = read_json(CASE / "linux-spin.json")

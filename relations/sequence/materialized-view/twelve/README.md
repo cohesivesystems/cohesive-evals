@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [skewed Linux profile](#skewed-linux-rebuild-phases) isolates projection CPU and a 100,000-call dependency cascade during retirement, even with no stored memberships.
+
 The [Linux comparison](#linux-thread-pool-comparison) found lower CPU with spinning disabled in 31 of 32 pairs. Elapsed time improved in 18 of 32.
 
 The [untraced macOS thread-pool comparison](#thread-pool-comparison-without-tracing) shows how the runtime setting changes the client CPU ranking. Cohesive used 18.5% less CPU at default and 16.0% more with spinning disabled.
@@ -78,6 +80,48 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Skewed Linux rebuild phases
+
+**Projection accounts for most of the extra client CPU. PostgreSQL also spends time checking for dependencies that this view never stores.** Both costs appeared in each batch. The [original order](linux-phases.json) and [reversed order](linux-phases-reverse.json) use [SDK a842a19e](https://github.com/cohesivesystems/cohesive/commit/a842a19ec2367579bfa581303bb7251c61a6e043), skewed 100K data and zero spin inside the [Linux VM](#linux-thread-pool-comparison). Each round interleaves the two unmodified clients and two instrumented copies. All 40 builds passed the write-set and document verifier. SQL calls and row counts matched the previous zero-spin workload. The means exclude eight initial builds.
+
+### Original clients
+
+Across eight paired replacements, Cohesive averaged 3.16 CPU seconds versus 2.54 for conventional C# (+24.3%) and 8.65 elapsed seconds versus 7.86 (+10.1%). Cohesive used more CPU and took longer in seven pairs each. The summed elapsed difference varied from +32.4% in the first batch to −5.7% in the second. The earlier +26.2% elapsed difference did not repeat at the same magnitude.
+
+### Instrumented clients
+
+The [runner](linux_phases.py) adds a [continuous process CPU clock](LinuxPhases.cs) and elapsed clock to disposable builds. Each phase includes work on all client threads during the interval, including runtime activity. Concurrent reads share one window. The conventional copy materializes documents before JSON serialization to separate the two steps. Across eight replacements per client, the instrumented copies averaged 2.58 and 3.27 CPU seconds and 8.03 and 8.76 elapsed seconds respectively. Use these measurements to locate costs. Use the original clients for the comparison.
+
+| Mean ms per replacement | Conventional CPU | Cohesive CPU | Conventional elapsed | Cohesive elapsed |
+|---|---:|---:|---:|---:|
+| Source reads and input preparation | 1,938 | 2,044 | 4,198 | 3,359 |
+| Projection | 51 | 666 | 43 | 665 |
+| JSON and write preparation | 116 | 134 | 104 | 132 |
+| Page writes, checkpoints and commits | 465 | 416 | 3,602 | 3,877 |
+| Generation control and retirement | 8 | 14 | 84 | 723 |
+
+Cohesive source reads used 1,569 ms of CPU and binding used 475 ms. Conventional source work includes building lookup tables during reads. Projection starts at visit grouping in conventional C# and at evaluation preparation in Cohesive, including indexing, field validation and typed assembly. Cohesive spent more CPU on projection in all eight measured pairs. It saved 839 ms of elapsed time acquiring and binding inputs, then spent an extra 622 ms projecting and 942 ms preparing writes, persisting and managing generations. These boundaries compare full workflows with different divisions of work.
+
+### PostgreSQL evidence
+
+In the instrumented builds, PostgreSQL reported 1,619 ms for Cohesive document upserts versus 982 ms for conventional inserts. Retirement averaged 712 versus 79 ms. The same directions held in the unmodified clients (1,653 versus 935 ms for document writes and 710 versus 168 ms for retirement). Statement execution is already inside elapsed time. The insert comparison includes different SQL, document envelopes and constraints, so it does not isolate a single cause.
+
+After timed workers exited in the second batch, the runner used `EXPLAIN ANALYZE` on the generation delete in both disposable Cohesive databases. Each held 100,000 documents and zero dependency rows because reverse lookups use indexed sources. The [schema](https://github.com/cohesivesystems/cohesive/blob/a842a19ec2367579bfa581303bb7251c61a6e043/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs#L206-L214) still cascades deletes from documents to dependencies. The probe alternated the original schema with a transaction-local removal of that foreign key, reversing order on the second database. It rolled back every trial and rechecked counts. After one warmup per setting per database, the four measured deletes per setting gave these averages.
+
+| Dependency foreign key | Trigger calls per delete | Trigger time | Retirement |
+|---|---:|---:|---:|
+| Present | 100,000 | 568 ms | 614 ms |
+| Removed for the probe | 0 | — | 33 ms |
+
+The 582 ms difference applies to this isolated delete. A production optimization must preserve referential integrity for views with stored dependencies, including views sharing the same tables. No SDK or database defaults changed.
+
+Reproduce with the matching portable build directory from the [Linux comparison](#linux-thread-pool-comparison) and an SDK checkout containing the pinned revision. The runner checks binary manifests against `linux-spin.json`. For new builds, first regenerate that baseline in a disposable eval checkout. The [first runner](https://github.com/cohesivesystems/cohesive-evals/blob/3c0bf2f0a8e19760ff66714d132f70e49fe25e8a/relations/sequence/materialized-view/twelve/linux_phases.py) predates the post-run rollback experiment. The current runner includes it in either order.
+
+```sh
+python3.13 twelve/linux_phases.py /tmp/phases-first /tmp/spin-comparison "$sdk"
+python3.13 twelve/linux_phases.py /tmp/phases-reverse /tmp/spin-comparison "$sdk" --reverse
+```
 
 ## Linux thread-pool comparison
 

@@ -87,6 +87,37 @@ def stage(output, builds, sdk, baseline):
             raise ValueError("Expected zero spin")
 
 
+def retirement(session, database):
+    """Explain retirement on a verified disposable store, rolling back each delete and DDL change."""
+    def sql(statement):
+        """Run one bounded transaction against the current run's isolated PostgreSQL instance."""
+        return capture("docker", "exec", session.container, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                       "-U", "postgres", "-d", database, "-c", statement)
+
+    counts = "select (select count(*) from cohesive_root_documents), (select count(*) from cohesive_root_dependencies)"
+    if sql(counts) != "100000|0":
+        raise ValueError("Expected a complete published view without stored memberships")
+    key = sql("""select conname from pg_constraint where contype='f'
+        and conrelid='cohesive_root_dependencies'::regclass
+        and confrelid='cohesive_root_documents'::regclass""")
+    if not key.replace("_", "").isalnum():
+        raise ValueError("Expected exactly one document foreign key")
+    trials = []
+    # Use both orders on independent stores. The first two repetitions warm the delete paths.
+    order = (True, False, False, True, True, False)
+    for enabled in (order if database.endswith("zero") else tuple(not flag for flag in order)):
+        alter = "" if enabled else f'alter table cohesive_root_dependencies drop constraint "{key}";'
+        plan, = json.loads(sql(f"""begin;
+            {alter}
+            explain (analyze, format json) delete from cohesive_root_generations
+            where name='scale' and last_root is null;
+            rollback;"""))
+        if sql(counts) != "100000|0":
+            raise ValueError("Retirement rollback failed")
+        trials.append(dict(enabled=enabled, ms=plan["Execution Time"], triggers=plan.get("Triggers", [])))
+    return dict(constraint=key, trials=trials)
+
+
 def measure(output, builds, sdk, reverse):
     """Run four balanced rounds per fresh fixture, retaining initial builds separately."""
     prior = read_json(HERE / "linux-spin.json")
@@ -121,9 +152,12 @@ def measure(output, builds, sdk, reverse):
             for process in workers.values():
                 if process.wait(timeout=30):
                     raise ValueError("Failed document verification")
+            # After every worker exits, use the two published stores without perturbing timing.
+            session.condition = "retirement"
+            deletes = {name: retirement(session, "skew" + name) for name in ("cohesivezero", "cohesivemeter")}
         paths = ("linux_phases.py", "LinuxPhases.cs", "linux_spin.py", "linux-spin.json", "current-overlap.json")
         session.report(dict(revision=baseline["revision"], reverse=reverse, linuxImageId=baseline["linuxImageId"],
-                            mongoImageId=image, inputs={p: sha(HERE / p) for p in paths}, runs=runs))
+                            mongoImageId=image, retirement=deletes, inputs={p: sha(HERE / p) for p in paths}, runs=runs))
 
 
 if __name__ == "__main__":
