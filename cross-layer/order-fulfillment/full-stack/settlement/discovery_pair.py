@@ -29,7 +29,9 @@ IDEMPOTENT = PAIR.parent / "settlement-06"
 INTEGRATED = PAIR.parent / "settlement-07"
 ATOMIC = PAIR.parent / "settlement-08"
 OWNERSHIP = PAIR.parent / "settlement-09"
+CONTEXT = PAIR.parent / "settlement-10"
 INTEGRATED_RELEASES = (INTEGRATED, OWNERSHIP)
+DISCOVERY_ONLY = {ATOMIC: INTEGRATED, CONTEXT: OWNERSHIP}
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
 CREATION = IDEMPOTENT / "transactional-creation"
@@ -39,7 +41,7 @@ RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
 RECEIPT_PARENTS = {
     RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT,
-    ATOMIC: INTEGRATED, OWNERSHIP: ATOMIC,
+    OWNERSHIP: ATOMIC, **DISCOVERY_ONLY,
 }
 
 
@@ -47,16 +49,16 @@ def repeat_release(pair):
     """Earlier repeats use the previous replay. A fresh release belongs to its own pair."""
     if pair in INTEGRATED_RELEASES:
         return pair / "release.json"
-    if pair == ATOMIC:
-        return INTEGRATED / "release.json"
+    if pair in DISCOVERY_ONLY:
+        return DISCOVERY_ONLY[pair] / "release.json"
     return RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
 
 
 def tool_pins(pair):
     """Validate the release policy before extracting tools or auditing an archived pair."""
-    if pair == ATOMIC:
+    if pair in DISCOVERY_ONLY:
         tools = read_json(pair / "tools.json")
-        original = tool_pins(INTEGRATED)
+        original = tool_pins(DISCOVERY_ONLY[pair])
         if tools["lookupManifest"] != original["manifest"]:
             raise ValueError("Discovery must keep the original application lookup manifest")
         if any(tools[key] == original[key] for key in ("serverTree", "serverDll", "cliTree")):
@@ -81,9 +83,9 @@ def prepare_tools(destination, feed, *, pair=PAIR):
     configure(destination, feed)
     cli = destination / "host-only/cli"
     extract_tool(feed, "Cohesive.Sdk.Cli", cli)
-    if pair == ATOMIC:
+    if pair in DISCOVERY_ONLY:
         # Only change the discovery binaries. Resolve API signatures against the old SDK.
-        manifest = checked(INTEGRATED / "sdk.json", release["lookupManifest"])
+        manifest = checked(DISCOVERY_ONLY[pair] / "sdk.json", release["lookupManifest"])
     elif pair not in INTEGRATED_RELEASES:
         # Earlier releases froze the CLI tree with its original lookup manifest.
         manifest = checked(REPEAT / "sdk.json", read_json(DELIVERY)["manifestSha256"])
@@ -222,10 +224,10 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     pin = read_json(repeat_release(pair))
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools, pair=pair)
-    if pair != ATOMIC and pair not in INTEGRATED_RELEASES:
+    if pair not in DISCOVERY_ONLY and pair not in INTEGRATED_RELEASES:
         shutil.copyfile(manifest, cli / manifest.name)
     work = shutil.copytree(source, destination / "starter")
-    if pair != ATOMIC:
+    if pair not in DISCOVERY_ONLY:
         upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
 
     # The author sees the exact old guide. Check its example against the installed references
@@ -235,14 +237,14 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     example.write_text((work / GUIDE.name).read_text().replace(guide_version, pin["sourceRevision"][:8]))
     print(check(work, prior["authorImage"], example))
 
-    if pair != ATOMIC and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
+    if pair not in DISCOVERY_ONLY and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
         raise ValueError("Unexpected CLI or lookup manifest")
     stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, pair)
 
 
 def receipt_source(source, updated, *, pair=RECEIPT):
     """Check every dependency hash and reject changes to the historical guide or application."""
-    if pair == ATOMIC:
+    if pair in DISCOVERY_ONLY:
         if source != updated:
             raise ValueError("Unexpected SDK or inherited source change in the discovery-only repeat")
         return
@@ -551,7 +553,7 @@ def audit_pair(*, pair=PAIR):
     source[GUIDE.name] = sha(guide_pair / GUIDE.name)
     if previous:
         source = read_json(pair / PARENT / "dispatch.json")["source"]
-        if pair != ATOMIC:
+        if pair not in DISCOVERY_ONLY:
             hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
     excerpt = None
     if guide_pair == INDEXED:
@@ -632,6 +634,8 @@ if __name__ == "__main__":
     for choice in (trial, receipt.add_mutually_exclusive_group()):
         choice.add_argument("--idempotent", dest="pair", action="store_const", const=IDEMPOTENT,
                             help="Idempotent receipt SDK")
+        choice.add_argument("--context", dest="pair", action="store_const", const=CONTEXT,
+                            help="Service composition guidance with the settlement-09 SDK")
         choice.add_argument("--ownership", dest="pair", action="store_const", const=OWNERSHIP,
                             help="Integrated ownership validation and incremental service registration")
         choice.add_argument("--atomic", dest="pair", action="store_const", const=ATOMIC,
