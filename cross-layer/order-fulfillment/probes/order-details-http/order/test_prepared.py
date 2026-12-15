@@ -988,27 +988,60 @@ class ArchivedComparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pauses"):
             update_tail.counters(data, "baseline", results)
 
+    def check_write_build(self, root):
+        """Replay one SDK build against both declaration styles and the separate traces."""
+        source = HERE.parent / "matrix"
+        explicit = root / "explicit"
+        concise = root / "concise"
+        profile = root / "profile"
+        reference = matrix.replay(explicit, source)
+        result = matrix.authoring_summary(concise, source, explicit, study="authoring")
+        self.assertEqual(read_json(concise / "summary.json"), result)
+        summary = writes.summarize(profile, source, explicit)
+        self.assertEqual(read_json(profile / "summary.json"), summary)
+        return reference, result
+
     def test_write_profiles(self):
         """Recompute paired budgets and both independent allocation profiles."""
         source = HERE.parent / "matrix"
         matrices = []
         for build in ("baseline", "candidate"):
             root = HERE.parent / "writes" / build
-            explicit = root / "explicit"
-            concise = root / "concise"
-            profile = root / "profile"
-            reference = matrix.replay(explicit, source)
-            result = matrix.authoring_summary(
-                concise, source, explicit, study="authoring"
-            )
-            self.assertEqual(read_json(concise / "summary.json"), result)
-            repeat = matrix.repeat_summary(root / "repeat", source, concise)
+            reference, result = self.check_write_build(root)
+            repeat = matrix.repeat_summary(root / "repeat", source, root / "concise")
             self.assertEqual(read_json(root / "repeat/summary.json"), repeat)
             matrices.append((reference, result, repeat))
-            summary = writes.summarize(profile, source, explicit)
-            self.assertEqual(read_json(profile / "summary.json"), summary)
         for before, after in zip(*matrices, strict=True):
             matrix.regression_checks(before, after)
+
+    def test_write_commands(self):
+        """Isolate forwarding, then command reuse, with a separate matched C# control."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/commands"
+        baseline, before = self.check_write_build(root / "baseline")
+        forward = matrix.replay(root / "forward/explicit", source)
+        candidate, after = self.check_write_build(root / "candidate")
+        matrix.regression_checks(baseline, forward)
+        matrix.regression_checks(forward, candidate)
+        matrix.regression_checks(baseline, candidate)
+        matrix.regression_checks(before, after)
+        control = writes.reuse_summary(
+            root / "matched", source, root / "candidate/explicit"
+        )
+        self.assertEqual(read_json(root / "matched/summary.json"), control)
+
+    def test_write_commands_reject_changed_adapter(self):
+        """A matched writer comparison must keep the original SDK binaries."""
+        root = HERE.parent / "writes/commands"
+        inputs = read_json(root / "matched/inputs.json")
+        inputs["binaries"]["Cohesive.Adapters.Postgres.dll"] = "0" * 64
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            dump(folder / "inputs.json", inputs)
+            with self.assertRaisesRegex(ValueError, "only the write matrix client"):
+                writes.reuse_summary(
+                    folder, HERE.parent / "matrix", root / "candidate/explicit"
+                )
 
     def test_write_profiles_reject_mismatched_evidence(self):
         """A swapped writer or unrelated mapping loop must invalidate the profile."""

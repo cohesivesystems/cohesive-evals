@@ -2,12 +2,14 @@
 
 import json
 import re
+import shutil
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.build import export_sdk
-from cohesive_evals.order_details.load import build
+from cohesive_evals.order_details.load import build, build_output
 from cohesive_evals.order_details.placement import runner
+from cohesive_evals.paired import TRIALS
 from cohesive_evals.runtime import capture
 
 OPERATIONS = ("update", "transaction", "insert", "optimistic")
@@ -26,6 +28,50 @@ def collect(source, sdk, work, baseline):
     matrix.allocation_profiles(source, sdk, work, baseline, "writes", labels)
     measure_mapping(source, sdk, work, read_json(baseline / "inputs.json")["sdk"])
     return work
+
+
+def reuse_patches(source):
+    """Identify the conventional command-reuse control for collection and replay."""
+    return (source.parent / "writes/commands/reuse.patch",)
+
+
+def collect_reuse(source, original, work, baseline):
+    """Patch only the conventional writer and run it with the original matrix dependencies."""
+    matrix.replay(baseline, source)
+    inputs = read_json(baseline / "inputs.json")
+    client = build_output(original / source.name)
+    if matrix.binaries(client) != inputs["binaries"]:
+        raise ValueError("Changed original write matrix")
+    patches = reuse_patches(source)
+    # Keep even the SDK and provider assembly hashes fixed across the control.
+    shared = work / "shared" / client.name
+    shutil.copytree(
+        client.parent, shared.parent, ignore=shutil.ignore_patterns(client.name)
+    )
+    shutil.copy2(build(source, work, patch=patches), shared)
+    return matrix.capture_trials(source, shared, work, inputs["sdk"], patches, TRIALS)
+
+
+def reuse_summary(folder, source, baseline):
+    """Require a fresh patched client with the same SDK, provider and runtime."""
+    reference = matrix.replay(baseline, source)
+    original = read_json(baseline / "inputs.json")
+    current = read_json(folder / "inputs.json")
+    client = source.name + ".dll"
+    changed = {
+        name
+        for name in original["binaries"].keys() | current["binaries"].keys()
+        if original["binaries"].get(name) != current["binaries"].get(name)
+    }
+    if current["sdk"] != original["sdk"] or changed != {client}:
+        raise ValueError("Expected only the write matrix client to change")
+    if set(original["trials"].values()) & set(current["trials"].values()):
+        raise ValueError("Reused a write matrix trial")
+    patches = reuse_patches(source)
+    result = matrix.summarize(folder, source, patches=patches)
+    if any(reference[key] != result[key] for key in ("runtime", "strategies")):
+        raise ValueError("Changed write matrix runtime or query strategies")
+    return result
 
 
 def measure_mapping(source, sdk, work, revision):
