@@ -219,6 +219,19 @@ class DeliveryRepeatTests(unittest.TestCase):
                 with self.subTest(pair=pair.name, path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
                     receipt_source(previous, {**updated, path: "edited"}, pair=pair)
 
+    def test_authorization_checkpoint_only_changes_the_pinned_source(self):
+        """Reject a restored store or extra edits, even with the correct guide and tools."""
+        from discovery_pair import AUTHORIZATION, CONTEXT, PARENT, receipt_source, tool_pins
+
+        prior = read_json(CONTEXT / PARENT / "dispatch.json")["source"]
+        updated = read_json(AUTHORIZATION / PARENT / "dispatch.json")["source"]
+        self.assertEqual(tool_pins(CONTEXT), tool_pins(AUTHORIZATION))
+        store = "src/Fulfillment.Application/PaymentAuthorizationStore.cs"
+        self.assertNotIn(store, updated)
+        for path in (store, "src/Fulfillment.Application/PaymentStorage.cs", "tests/verify-payment-authorization.py"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                receipt_source(prior, {**updated, path: prior[store] if path == store else "edited"}, pair=AUTHORIZATION)
+
     def test_conventional_must_match_exactly(self):
         """Even project changes are out of scope for the conventional starter."""
         path = "src/Fulfillment.Application/Fulfillment.Application.csproj"
