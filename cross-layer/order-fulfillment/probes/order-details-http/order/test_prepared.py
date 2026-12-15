@@ -17,6 +17,7 @@ from cohesive_evals.order_details import (
     matrix,
     pagination,
     profiles,
+    rotation,
     scheduler,
     tails,
 )
@@ -996,6 +997,187 @@ class ArchivedComparison(unittest.TestCase):
         self.assertEqual(
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
+
+    def test_tail_rotation_evidence(self):
+        """Recompute the balanced and instrumented summaries on the same two revisions."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        merged = read_json(root / "control/inputs.json")["sdk"]
+        for name, count in (("rotation", 216), ("reverse", 216), ("phases", 72)):
+            folder = root / "rotation" / ("balanced" if name == "rotation" else name)
+            inputs = read_json(folder / "first/inputs.json")
+            self.assertEqual(inputs["builds"]["pooled"]["sdk"], merged)
+            self.assertEqual("sdkPatch" in inputs, name == "phases")
+            result = rotation.summarize(
+                folder, source, root / "native", study=f"tail-{name}"
+            )
+            self.assertEqual(result, read_json(folder / "summary.json"))
+            self.assertEqual(result["combined"]["p99Us"]["vsControls"]["pairs"], count)
+            self.assertEqual(len(result["byOrder"]), 6)
+            self.assertEqual(
+                result["originalBatches"]["p99Us"]["vsPooled"]["pairs"], count * 6
+            )
+
+    def test_tail_rotation_load_confirmation(self):
+        """Pair the same loading sequences at opposite ends of the process schedule."""
+        root = HERE.parent / "page-tail"
+        result = rotation.paired_passes(
+            root / "rotation", HERE.parent / "matrix", root / "native"
+        )
+        self.assertEqual(result, read_json(root / "rotation/joint.json"))
+        for slot in ("first", "second", "third"):
+            self.assertEqual(
+                result["byLoadPosition"][slot]["p99Us"]["vsControls"]["pairs"], 144
+            )
+        self.assertEqual(pagination.rotation_index("tail-reverse", "first"), 5)
+        self.assertEqual(pagination.rotation_index("tail-reverse", "sixth"), 0)
+
+    def test_tail_rotation_rejects_changed_controls_and_schedule(self):
+        """A different clone, wrong load order or repeated cycle invalidates pairing."""
+        root = HERE.parent / "page-tail"
+        record = pagination.read_probe(
+            root / "rotation/balanced/first",
+            HERE.parent / "matrix",
+            root / "native",
+            "tail-rotation",
+        )
+        rows = record["observations"]
+        for edit in (
+            {"cloneHash": record["adapters"]["direct"]},
+            {"loadOrder": [2, 1, 0]},
+            {"orders": record["orders"][:-1]},
+            {"observations": [rows[1], *rows[1:]]},
+            {"observations": [rows[0] | {"phases": []}, *rows[1:]]},
+            {"observations": rows[:-1]},
+        ):
+            with self.assertRaises(ValueError):
+                rotation.checked_rotation(record | edit, 0)
+
+    def test_tail_rotation_reference_uses_both_quantiles(self):
+        """The mean of two percentiles differs from a percentile of pooled samples."""
+        result = rotation.metrics(
+            {
+                "pooled": [[1000, 3000]],
+                "clone": [[2000, 5000]],
+                "direct": [[1000, 4000]],
+            }
+        )
+        self.assertEqual(result["p99Us"]["vsControls"]["pairedRatio"], 1.0)
+        self.assertEqual(result["p99Us"]["vsClone"]["pairedRatio"], 0.8)
+
+    def test_tail_rotation_rejects_inconsistent_stage_times(self):
+        """Reconcile every SDK duration with its own wall clock before ranking tails."""
+        clock = {"setup": [1], "execute": [2], "rows": [3], "finish": [4]}
+        sample = {"ticks": [[10], [10], [10], [8]], "phases": [clock] * 3}
+        rotation.checked_phases({"observations": [sample]})
+        for edit in (
+            {"execute": [0], "rows": [5]},
+            {"rows": [4]},
+            {"setup": [-1], "finish": [6]},
+        ):
+            changed = sample | {"phases": [clock, clock | edit, clock]}
+            with self.assertRaises(ValueError):
+                rotation.checked_phases({"observations": [changed]})
+
+    def test_tail_groups_preserve_rounds_and_both_full_pages(self):
+        """Two eight-row cursors must contribute to the same within-round statistic."""
+        fast = [1000, 2000, 3000, 5000] * 128
+        slow = [3000, 8000, 7000, 9000] * 128
+        reference = [2000] * 512
+        result = pagination.compare_groups(
+            {"trial": {"direct": [fast, slow], "csharp": [reference, reference]}},
+            {},
+            [8, 3, 0, 8],
+        )
+        self.assertEqual(result["0"]["p50Us"]["direct"]["median"], 5)
+        self.assertEqual(result["3"]["p99Us"]["direct"]["median"], 5)
+        full = result["8"]["p50Us"]["direct"]
+        self.assertEqual(full["median"], 4.5)
+        self.assertEqual(full["vsCsharp"]["pairs"], 2)
+        self.assertEqual(full["vsCsharp"]["pairedRatio"], 2.25)
+        self.assertEqual(result["8"]["p99Us"]["direct"]["median"], 7)
+
+    def test_tail_rejects_wrong_rotation(self):
+        """A swapped-order trial cannot be substituted for the original comparison."""
+        root = HERE.parent / "page-tail"
+        with self.assertRaisesRegex(ValueError, "pagination probe patches"):
+            pagination.read_probe(
+                root / "swapped/first",
+                HERE.parent / "matrix",
+                root / "native",
+                "tail-cross",
+            )
+
+    def test_tail_matrix_evidence(self):
+        """Keep the original alerts reproducible alongside the interleaved controls."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        previous = matrix.replay(HERE.parent / "page-buffer/native", source)
+        control = matrix.replay(root / "control", source)
+        repeat = matrix.replay(root / "repeat", source)
+        matrix.regression_checks(previous, control)
+        matrix.regression_checks(control, repeat)
+        self.assertEqual(
+            read_json(root / "control/inputs.json")["sdk"],
+            read_json(root / "repeat/inputs.json")["sdk"],
+        )
+        for folder in ("development/matrix", "native"):
+            candidate = matrix.replay(root / folder, source)
+            with self.assertRaises(SystemExit) as failure:
+                matrix.regression_checks(control, candidate)
+            alerts = str(failure.exception).splitlines()[1:]
+            self.assertEqual(
+                [line.split(":")[0] for line in alerts],
+                ["basket p50Us", "siblings p50Us"],
+            )
+            matrix.regression_checks(repeat, candidate)
+        matrix.regression_checks(previous, matrix.replay(root / "native", source))
+
+    def test_tail_field_evidence(self):
+        """Verify both serial profiles on the unmodified merged control's SQL."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        statements = []
+        for folder, study, counters in (
+            ("fields", "page-fields", pagination.FIELD_COUNTERS),
+            ("stages", "page-tail", pagination.WIRE_COUNTERS),
+        ):
+            report = pagination.summarize_cost(
+                root / folder, source, root / "control", study, counters
+            )
+            self.assertEqual(report, read_json(root / folder / "summary.json"))
+            self.assertEqual(report["combined"]["sdk"]["rows"], 262656)
+            statements.append(report["statements"])
+        self.assertEqual(*statements)
+
+    def test_tail_comparison_evidence(self):
+        """Replay the page and collection workloads against the profiled SDK."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        merged = read_json(root / "control/inputs.json")["sdk"]
+        for folder, study, baseline in (
+            ("development/loops", "tail-pair", "development/matrix"),
+            ("loops", "tail-pair", "native"),
+            ("repeated", "tail-cross", "native"),
+            ("swapped", "tail-swapped", "native"),
+            ("distinct", "tail-distinct-cross", "native"),
+            ("relations", "tail-relations", "native"),
+        ):
+            path = root / folder
+            inputs = read_json(path / "first/inputs.json")
+            self.assertEqual(inputs["builds"]["pooled"]["sdk"], merged)
+            self.assertEqual("sdkPatch" in inputs, study == "tail-pair")
+            self.assertEqual("orderPatch" in inputs, study == "tail-swapped")
+            report = pagination.repeated_crossover(path, source, root / baseline, study)
+            self.assertEqual(report, read_json(path / "summary.json"))
+            if study == "tail-relations":
+                self.assertEqual(set(report), {"basket", "siblings"})
+            else:
+                self.assertEqual(set(report["byRows"]), {"0", "3", "8"})
+        sizes = pagination.summarize_sizes(
+            root / "sizes", source, root / "native", study="tail-sizes"
+        )
+        self.assertEqual(sizes, read_json(root / "sizes/summary.json"))
 
     def test_page_buffer_evidence(self):
         """Check uninstrumented allocation and latency trials against the profiled SDK."""

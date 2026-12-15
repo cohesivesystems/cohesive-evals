@@ -1,0 +1,98 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -43,5 +43,5 @@
+     if (args.Length == 5)
+     {
+-        await Crossover.Run(db, count, rounds, version);
++        await Crossover.Run(db, count, rounds, version, trial);
+         return;
+     }
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -35,46 +35,61 @@
+     }
+
+-    public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
++    public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version, int trial)
+     {
+-        string[] names = ["copy", "reuse", "direct", "csharp"];
++        string[] names = ["pooled", "clone", "direct", "csharp"];
+         int[] cursors = [512, 1021, 1024, 0];
+-        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
++        // Fix C# at the end of each cycle. Rotating its start covers all 24 linear orders.
++        int[][] orders = [
++            [0,1,2,3], [0,2,1,3], [1,0,2,3], [1,2,0,3], [2,0,1,3], [2,1,0,3]
++        ];
++        var readers = new (Func<int, Task> Call, Action<Task, int> Check)[names.Length];
+         var adapters = new Dictionary<string, string>();
+-        foreach (var name in names[..^1])
++        string? cloneHash = null;
++        // Counterbalance assembly load order separately from timed call order.
++        int[] loadOrder = orders[trial][..^1];
++        foreach (int slot in loadOrder)
+         {
+-            var folder = Path.Combine(AppContext.BaseDirectory, name);
++            var name = names[slot];
++            var folder = Path.Combine(AppContext.BaseDirectory, name == "clone" ? "pooled" : name);
+             var context = new ReaderContext(folder);
+             var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
+             var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
+-            readers.Add(bind(db, true));
++            readers[slot] = bind(db, true);
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+-            adapters[name] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
++            var digest = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
++            if (name == "clone") cloneHash = digest;
++            else adapters[name] = digest;
+         }
+-        readers.Add(Bind(db, false));
++        if (cloneHash != adapters["pooled"]) throw new InvalidDataException("Control copy changed");
++        readers[^1] = Bind(db, false);
+
+         var observations = new List<object>();
+-        for (int round = -8; round < rounds * 3; round++)
++        for (int block = -2; block < rounds * 3; block++)
+         {
+-            var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
+-            for (int i = 0; i < times[0].Length; i++)
++            for (int part = 0; part < orders.Length; part++)
+             {
+-                int cursor = cursors[i % cursors.Length];
+-                for (int position = 0; position < names.Length; position++)
++                int cycle = (part + block + trial + orders.Length) % orders.Length;
++                int[] order = orders[cycle];
++                var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
++                for (int i = 0; i < times[0].Length; i++)
+                 {
+-                    // Every reader occupies each position equally often at each cursor.
+-                    int index = (position + i + i / cursors.Length + round + 8) % names.Length;
+-                    var reader = readers[index];
+-                    long start = Stopwatch.GetTimestamp();
+-                    var task = reader.Call(cursor);
+-                    await task;
+-                    times[index][i] = Stopwatch.GetTimestamp() - start;
+-                    reader.Check(task, cursor);
++                    int cursor = cursors[i % cursors.Length];
++                    for (int position = 0; position < names.Length; position++)
++                    {
++                        int index = order[(position + i + i / cursors.Length + block + names.Length) % names.Length];
++                        var reader = readers[index];
++                        long start = Stopwatch.GetTimestamp();
++                        var task = reader.Call(cursor);
++                        await task;
++                        times[index][i] = Stopwatch.GetTimestamp() - start;
++                        reader.Check(task, cursor);
++                    }
+                 }
++                if (block >= 0)
++                    observations.Add(new { block, cycle, ticks = times });
+             }
+-            if (round >= 0)
+-                for (int i = 0; i < names.Length; i++)
+-                    observations.Add(new { round, arm = names[i], ticks = times[i] });
+         }
+-        Console.WriteLine(JsonSerializer.Serialize(new { version, frequency = Stopwatch.Frequency, count, rounds, cursors, adapters, observations }));
++        Console.WriteLine(JsonSerializer.Serialize(new { version, frequency = Stopwatch.Frequency,
++            count, rounds, cursors, adapters, cloneHash, names, loadOrder, orders, observations }));
+     }
+ }

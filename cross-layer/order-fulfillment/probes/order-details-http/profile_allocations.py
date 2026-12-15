@@ -5,7 +5,7 @@ from functools import partial
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import delivery, matrix, pagination
+from cohesive_evals.order_details import delivery, matrix, pagination, rotation
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -32,6 +32,15 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        **{
+            study: (
+                rotation.collect_reverse
+                if study == "tail-reverse"
+                else partial(pagination.collect_probe, study=study),
+                partial(rotation.summarize, study=study),
+            )
+            for study in pagination.ROTATION_STUDIES
+        },
         "page-reader": (
             partial(pagination.collect_probe, study="page-reader"),
             pagination.summarize_reader,
@@ -70,6 +79,7 @@ def main():
             for study, counters in (
                 ("page-fields", pagination.FIELD_COUNTERS),
                 ("page-wire", pagination.WIRE_COUNTERS),
+                ("page-tail", pagination.WIRE_COUNTERS),
             )
         },
         **{
@@ -77,7 +87,7 @@ def main():
                 partial(pagination.collect_probe, study=study),
                 partial(pagination.repeated_crossover, study=study),
             )
-            for study in pagination.PAGE_STUDIES
+            for study in (*pagination.PAGE_STUDIES, *pagination.COLLECTION_STUDIES)
         },
         "project-cross": (
             partial(pagination.collect_probe, study="project-cross"),
@@ -122,7 +132,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

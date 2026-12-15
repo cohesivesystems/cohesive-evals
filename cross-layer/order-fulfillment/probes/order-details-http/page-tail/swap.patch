@@ -1,0 +1,16 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -53,4 +53,6 @@
+         readers.Add(Bind(db, false));
+
++        // Exchange only the SDK slots. Keep loading, output and checks in their original order.
++        int[] order = [2, 1, 0, 3];
+         var observations = new List<object>();
+         for (int round = -8; round < rounds * 3; round++)
+@@ -63,5 +65,5 @@
+                 {
+                     // Every reader occupies each position equally often at each cursor.
+-                    int index = (position + i + i / cursors.Length + round + 8) % names.Length;
++                    int index = order[(position + i + i / cursors.Length + round + 8) % names.Length];
+                     var reader = readers[index];
+                     long start = Stopwatch.GetTimestamp();

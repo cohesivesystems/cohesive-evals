@@ -1,0 +1,87 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -17,19 +17,25 @@
+ static class Crossover
+ {
+-    public static (Func<int, Task>, Action<Task, int>) Bind(NpgsqlDataSource db, bool sdk)
++    public static (Func<string, Task>, Action<Task, string>) Bind(NpgsqlDataSource db, bool sdk)
+     {
+         var reader = new Reads(db);
+-        return (cursor => reader.Page(sdk, cursor), Check);
+-    }
++        // Use the matrix's keys and expected values. Verify after the timed await.
++        Item[] items = [new("l1", 3), new("l2", 6), new("l3", 9), new("l4", 12),
++            new("l5", 15), new("l6", 18), new("l7", 21), new("l8", 24)];
++        Comment[] notes = [new("n1"), new("n2"), new("n3")];
++        return (kind => kind == "basket" ? reader.BasketById(sdk, "o1") : reader.Details(sdk, "o1"), Check);
+
+-    static void Check(Task task, int cursor)
+-    {
+-        var page = ((Task<Header[]>)task).GetAwaiter().GetResult();
+-        if (page.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
+-        for (int j = 0; j < page.Length; j++)
++        void Check(Task task, string kind)
+         {
+-            int expected = cursor + j + 1;
+-            if (page[j] != new Header($"o{expected}", "local", expected))
+-                throw new InvalidDataException("Page values");
++            if (kind == "basket")
++            {
++                var basket = ((Task<Basket?>)task).GetAwaiter().GetResult();
++                if (basket?.Id != "o1" || !basket.Lines.SequenceEqual(items))
++                    throw new InvalidDataException("Basket mismatch");
++                return;
++            }
++            var detail = ((Task<Detail?>)task).GetAwaiter().GetResult();
++            if (detail?.Id != "o1" || !detail.Lines.SequenceEqual(items) || !detail.Notes.SequenceEqual(notes))
++                throw new InvalidDataException("Sibling collections mismatch");
+         }
+     }
+@@ -38,6 +44,6 @@
+     {
+         string[] names = ["pooled", "folded", "direct", "csharp"];
+-        int[] cursors = [512, 1021, 1024, 0];
+-        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
++        string[] workloads = ["basket", "siblings"];
++        var readers = new List<(Func<string, Task> Call, Action<Task, string> Check)>();
+         var adapters = new Dictionary<string, string>();
+         foreach (var name in names[..^1])
+@@ -46,5 +52,5 @@
+             var context = new ReaderContext(folder);
+             var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
+-            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
++            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<string, Task>, Action<Task, string>)>>();
+             readers.Add(bind(db, true));
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+@@ -56,18 +62,18 @@
+         for (int round = -8; round < rounds * 3; round++)
+         {
+-            var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
++            var times = names.Select(_ => new long[count * workloads.Length]).ToArray();
+             for (int i = 0; i < times[0].Length; i++)
+             {
+-                int cursor = cursors[i % cursors.Length];
++                string workload = workloads[i % workloads.Length];
+                 for (int position = 0; position < names.Length; position++)
+                 {
+-                    // Every reader occupies each position equally often at each cursor.
+-                    int index = (position + i + i / cursors.Length + round + 8) % names.Length;
++                    // Every reader occupies each position equally often at each workload.
++                    int index = (position + i + i / workloads.Length + round + 8) % names.Length;
+                     var reader = readers[index];
+                     long start = Stopwatch.GetTimestamp();
+-                    var task = reader.Call(cursor);
++                    var task = reader.Call(workload);
+                     await task;
+                     times[index][i] = Stopwatch.GetTimestamp() - start;
+-                    reader.Check(task, cursor);
++                    reader.Check(task, workload);
+                 }
+             }
+@@ -76,5 +82,5 @@
+                     observations.Add(new { round, arm = names[i], ticks = times[i] });
+         }
+-        Console.WriteLine(JsonSerializer.Serialize(new { version, frequency = Stopwatch.Frequency, count, rounds, cursors, adapters, observations }));
++        Console.WriteLine(JsonSerializer.Serialize(new { version, frequency = Stopwatch.Frequency, count, rounds, workloads, adapters, observations }));
+     }
+ }
