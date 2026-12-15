@@ -34,6 +34,13 @@ def main():
     diagnostics = {
         **{
             study: (
+                partial(matrix.collect_authoring, study=study),
+                partial(matrix.authoring_summary, study=study),
+            )
+            for study in matrix.AUTHORING_PATCHES
+        },
+        **{
+            study: (
                 rotation.collect_reverse
                 if study == "tail-reverse"
                 else partial(pagination.collect_probe, study=study),

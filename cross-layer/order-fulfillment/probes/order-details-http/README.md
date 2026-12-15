@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Typed query authoring
+
+[Compare explicit and concise C# declarations](authoring/README.md) on the same pinned SDK. The matched version produced identical SQL and fingerprints for four readers. The report preserves both direct runs and a basket p50 alert against the second control.
+
 ## Short PostgreSQL page reads
 
 [Two passes through all six loading orders](page-tail/rotation/README.md) checked 5,308,416 repeated-tenant calls and did not reproduce the earlier p99 increase. In separate instrumented trials the candidate spent 97.5% of its mean tail time in `ExecuteReaderAsync`.

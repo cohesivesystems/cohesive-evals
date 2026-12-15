@@ -570,6 +570,55 @@ class ArchivedComparison(unittest.TestCase):
                     matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
                 )
 
+    def test_authoring_comparison(self):
+        """Replay both collection orders and require the original SDK and query patch."""
+        root = HERE.parent / "authoring"
+        source = HERE.parent / "matrix"
+        pairs = (
+            ("forward/concise", "forward/explicit", "authoring-direct"),
+            ("reverse/concise", "reverse/explicit", "authoring-direct"),
+            ("exact", "forward/explicit", "authoring"),
+        )
+        for run, control, study in pairs:
+            with self.subTest(run=run):
+                candidate = root / run
+                baseline = root / control
+                self.assertEqual(
+                    read_json(candidate / "summary.json"),
+                    matrix.authoring_summary(candidate, source, baseline, study=study),
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "Changed native operation inputs"
+                ):
+                    matrix.replay(candidate, source)
+                with TemporaryDirectory() as scratch:
+                    altered = Path(scratch)
+                    inputs = read_json(candidate / "inputs.json")
+                    inputs["sdk"] = "0" * 40
+                    dump(altered / "inputs.json", inputs)
+                    with self.assertRaisesRegex(ValueError, "changed SDK"):
+                        matrix.authoring_summary(altered, source, baseline, study=study)
+
+    def test_authoring_artifacts_and_repeat_alert(self):
+        """Compare generated commands and preserve the basket alert on the second control."""
+        root = HERE.parent / "authoring"
+        reference = read_json(root / "reverse/explicit/definitions.json")
+        direct = read_json(root / "reverse/concise/definitions.json")
+        self.assertEqual(set(reference), {"basket", "detail", "bins", "page"})
+        self.assertEqual(reference, read_json(root / "exact/definitions.json"))
+        self.assertEqual(
+            [key for key in reference if reference[key] != direct[key]], ["page"]
+        )
+        with self.assertRaises(SystemExit) as failure:
+            matrix.authoring_summary(
+                root / "exact",
+                HERE.parent / "matrix",
+                root / "reverse/explicit",
+                study="authoring",
+            )
+        alerts = str(failure.exception).splitlines()[1:]
+        self.assertEqual([line.split(":")[0] for line in alerts], ["basket p50Us"])
+
     def test_sibling_profiles(self):
         """Bind each allocation capture to its actual SDK and independently measured traffic."""
         root = HERE.parent / "siblings"

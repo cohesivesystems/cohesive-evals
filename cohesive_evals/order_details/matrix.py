@@ -46,11 +46,14 @@ class WrongResult(ValueError):
         super().__init__(assertion)
 
 
-def sources(folder):
+def sources(folder, patches=()):
     """Pin the probe separately from each candidate SDK export."""
-    return {
+    files = {
         file.name: sha(file) for file in sorted(folder.glob("*.cs*")) if file.is_file()
     }
+    for patch in patches:
+        files[patch.name] = sha(patch)
+    return files
 
 
 def execute(linux, database, client, *arguments, env=()):
@@ -76,7 +79,7 @@ def execute(linux, database, client, *arguments, env=()):
     return data
 
 
-def collect(source, sdk, work, *, revision="HEAD"):
+def collect(source, sdk, work, *, revision="HEAD", patches=()):
     """Build committed sources and launch a fresh process and database per trial."""
     revision = capture(
         "git",
@@ -87,12 +90,12 @@ def collect(source, sdk, work, *, revision="HEAD"):
         cwd=sdk,
     )
     export_sdk(sdk, revision, work / "sdk")
-    client = build(source, work)
+    client = build(source, work, patch=patches)
     result = work / "results"
     result.mkdir()
     manifest = {
         "sdk": revision,
-        "sources": sources(source),
+        "sources": sources(source, patches),
         "postgres": POSTGRES,
         "linux": IMAGE,
         "binaries": {
@@ -119,7 +122,7 @@ def collect(source, sdk, work, *, revision="HEAD"):
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))
     }
     dump(result / "inputs.json", manifest)
-    dump(result / "summary.json", summarize(result, source))
+    dump(result / "summary.json", summarize(result, source, patches=patches))
     return result
 
 
@@ -163,11 +166,11 @@ def batches(data, index):
         )
 
 
-def summarize(folder, source):
+def summarize(folder, source, *, patches=()):
     """Check the pinned inputs and report within-round ratios independently for each case."""
     manifest = read_json(folder / "inputs.json")
     if (
-        manifest["sources"] != sources(source)
+        manifest["sources"] != sources(source, patches)
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
         or not re.fullmatch("[0-9a-f]{40}", manifest["sdk"])
@@ -213,6 +216,46 @@ def replay(folder, source):
     result = summarize(folder, source)
     if result != read_json(folder / "summary.json"):
         raise ValueError("Stale native operation report")
+    return result
+
+
+AUTHORING_PATCHES = {
+    "authoring-direct": ("queries.patch",),
+    "authoring": ("queries.patch", "exact.patch"),
+}
+
+
+def authoring_patches(source, study):
+    """Keep the direct page variant separate from the matching projection and column mapping."""
+    return tuple(
+        source.parent / "authoring" / name for name in AUTHORING_PATCHES[study]
+    )
+
+
+def collect_authoring(source, sdk, work, baseline, *, study):
+    """Use the verified control's SDK and change only the read declarations."""
+    replay(baseline, source)
+    return collect(
+        source,
+        sdk,
+        work,
+        revision=read_json(baseline / "inputs.json")["sdk"],
+        patches=authoring_patches(source, study),
+    )
+
+
+def authoring_summary(folder, source, baseline, *, study):
+    """Require the same SDK, compiled strategies and regression budgets for both APIs."""
+    control = replay(baseline, source)
+    original = read_json(baseline / "inputs.json")
+    candidate = read_json(folder / "inputs.json")
+    if candidate["sdk"] != original["sdk"]:
+        raise ValueError("Authoring comparison changed SDK")
+    result = summarize(folder, source, patches=authoring_patches(source, study))
+    expected = dict.fromkeys(("basket", "detail", "bins", "page"), True)
+    if control["strategies"] != expected or result["strategies"] != expected:
+        raise ValueError("Authoring comparison lost compiled projections")
+    regression_checks(control, result)
     return result
 
 

@@ -1,0 +1,20 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -56,12 +56,11 @@
+         bins = Storage.Query(byOrder, 64, 65536);
+
+         var ordered = RelationQuery.Where((Header o, int cursor) => o.Tenant == "local" && o.Number > cursor)
+-            .Array("page", rows => rows.OrderBy(o => o.Number).Take(8), "Page");
+-        var pages = PostgresPersistenceBindings.Define(new("pages"), b => b.ReadTables(t =>
+-        {
+-            t.UseOrdinalTextEquality();
+-            t.Table<Header>("orders").OrderedIdentity(o => o.Number);
+-        }));
++            .Array("page", rows => rows.Select(o => new Header(o.Id, o.Tenant, o.Number))
++                .OrderBy(o => o.Number).Take(8), "Page");
++        var pages = PostgresPersistenceBindings.Define(new("pages"), b =>
++            b.ReadTable<Header>("orders", t => t.OrderedIdentity(o => o.Number)
++                .Column(o => o.Tenant, new(textSemantics: new("C", PostgresRelationQueryTextEqualitySemantics.Ordinal)))));
+         page = pages.Bind(db, "bench").Query(ordered, maximumBytes: 65536);
+     }
+
