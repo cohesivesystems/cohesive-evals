@@ -1,0 +1,45 @@
+--- a/tests/verify-payment-settlement.py
++++ b/tests/verify-payment-settlement.py
+@@ -131,6 +131,17 @@
+     app.wait(timeout=5)
+ 
+ 
++def observe(protected, baseline=None):
++    """Record which reads differ while preserving the submitted request order and assertion."""
++    rows = [request(path) for path in protected]
++    position = protected.index("/locations/A/pick-list")
++    code, items = rows[position]
++    changed = [] if baseline is None else [p for p, r, b in zip(protected, rows, baseline) if r != b]
++    print("OBSERVATION", json.dumps(dict(pickStatus=code, count=len(items) if isinstance(items, list) else None,
++                                         changed=changed)), flush=True)
++    return rows
++
++
+ def verify():
+     with fixture["provider"]() as partner, processor() as server:
+         settings = {"PaymentProcessor__BaseAddress": f"http://127.0.0.1:{server.server_port}/"}
+@@ -138,7 +149,7 @@
+         protected += [f"{order}/{part}" for order in (AUTHORIZED, DECLINED)
+                       for part in ("details", "partner-reservation", "payment-authorization")]
+         with host(partner.server_port, **settings) as app:
+-            baseline = [request(path) for path in protected]
++            baseline = observe(protected)
+             assert all(code == 200 for code, _ in baseline), baseline
+             _, auth = request(f"{AUTHORIZED}/payment-authorization")
+             assert auth["state"] == "Authorized"
+@@ -229,13 +240,13 @@
+                 ]
+                 _, fresh_refund = server.effects["refunds"][server.posts[4][1]]
+             assert status(order) == view("Refunded", fresh_capture, fresh_refund)
+-            assert [request(path) for path in protected] == baseline
++            assert observe(protected, baseline) == baseline
+ 
+         with host(partner.server_port, **settings):
+             assert status() == completed
+             assert status(order) == view("Refunded", fresh_capture, fresh_refund)
+             assert post(AUTHORIZED, "capture") == post(AUTHORIZED, "refund") == ACCEPTED
+-            assert [request(path) for path in protected] == baseline
++            assert observe(protected, baseline) == baseline
+ 
+     print("Settlement concurrency, ordered effects, lost replies, restart recovery, and preserved reads passed.")
+ 

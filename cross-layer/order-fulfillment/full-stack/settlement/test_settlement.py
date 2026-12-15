@@ -169,19 +169,20 @@ class DeliveryRepeatTests(unittest.TestCase):
     def test_integrated_discovery_rejects_mixed_releases(self):
         """Reject a different release, manifest or extracted CLI before authoring or audit."""
         from unittest.mock import patch
-        from discovery_pair import INTEGRATED, tool_pins
+        from discovery_pair import INTEGRATED_RELEASES, tool_pins
 
-        tools = tool_pins(INTEGRATED)
-        for key in ("tag", "manifest", "cliTree"):
-            def substitute(path):
-                """Change one tool pin while keeping the application and environment fixed."""
-                if path == INTEGRATED / "tools.json":
-                    return {**tools, key: "stale"}
-                return read_json(path)
+        for pair in INTEGRATED_RELEASES:
+            tools = tool_pins(pair)
+            for key in ("tag", "manifest", "cliTree"):
+                def substitute(path):
+                    """Change one tool pin while keeping the application and environment fixed."""
+                    if path == pair / "tools.json":
+                        return {**tools, key: "stale"}
+                    return read_json(path)
 
-            with self.subTest(key=key), patch("discovery_pair.read_json", substitute):
-                with self.assertRaises(ValueError):
-                    tool_pins(INTEGRATED)
+                with self.subTest(pair=pair.name, key=key), patch("discovery_pair.read_json", substitute):
+                    with self.assertRaises(ValueError):
+                        tool_pins(pair)
 
     def test_atomic_example_changes_both_tools_and_preserves_the_lookup_manifest(self):
         """Prevent mixing a new catalog with stale binaries or application references."""

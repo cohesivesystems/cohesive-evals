@@ -1,0 +1,76 @@
+{
+  "original": [
+    "  File \"/tmp/work/tests/verify-payment-settlement.py\", line 232, in verify",
+    "    assert [request(path) for path in protected] == baseline",
+    "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+    "AssertionError"
+  ],
+  "restores": [
+    {
+      "restore": "submitted-index",
+      "observations": [
+        {
+          "pickStatus": 200,
+          "count": 0,
+          "changed": []
+        },
+        {
+          "pickStatus": 200,
+          "count": 0,
+          "changed": []
+        },
+        {
+          "pickStatus": 200,
+          "count": 0,
+          "changed": []
+        }
+      ],
+      "exitCode": 0,
+      "setupCommands": "compiled host and HTTP command",
+      "indexOverride": true
+    },
+    {
+      "restore": "restored-index",
+      "observations": [
+        {
+          "pickStatus": 200,
+          "count": 50,
+          "changed": []
+        },
+        {
+          "pickStatus": 200,
+          "count": 50,
+          "changed": []
+        },
+        {
+          "pickStatus": 200,
+          "count": 50,
+          "changed": []
+        }
+      ],
+      "exitCode": 0,
+      "setupCommands": "compiled host and HTTP command",
+      "indexOverride": false
+    },
+    {
+      "restore": "submitted-repeat",
+      "observations": [
+        {
+          "pickStatus": 200,
+          "count": 50,
+          "changed": []
+        },
+        {
+          "pickStatus": 200,
+          "count": 0,
+          "changed": [
+            "/locations/A/pick-list"
+          ]
+        }
+      ],
+      "exitCode": 1,
+      "setupCommands": "all submitted commands",
+      "indexOverride": true
+    }
+  ]
+}
