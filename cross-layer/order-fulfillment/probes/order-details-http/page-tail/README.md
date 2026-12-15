@@ -1,5 +1,7 @@
 # Short fields in bounded PostgreSQL pages
 
+[Rebase verification](rebase/README.md) covers SDK `3ed0413a` on `b1d4f786`. The measurements below use the archived pre-rebase revisions.
+
 **Follow-up.** [Balancing assembly loading and call order](rotation/README.md) did not reproduce the earlier repeated-tenant p99 increase across 12 processes. The original measurements and concerns below are preserved.
 
 [SDK #824](https://github.com/cohesivesystems/cohesive/pull/824) reduced **eight-row loop p50 by 4.80% and p99 by 4.44%** against the merged SDK. Whole-page p99 rose 2.08% on the repeated-tenant workload and 0.84% with the SDK positions swapped. It fell 1.68% for distinct tenants. The local gain has not established a whole-page latency improvement.
