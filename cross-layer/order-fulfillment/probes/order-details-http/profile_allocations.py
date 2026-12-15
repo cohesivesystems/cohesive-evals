@@ -45,6 +45,7 @@ def main():
     diagnostics = {
         "writes": (writes.collect, writes.summarize),
         "write-reuse": (writes.collect_reuse, writes.reuse_summary),
+        "write-state": (writes.collect_state, writes.state_summary),
         "update-tail": (update_tail.collect, update_tail.summarize),
         "update-reverse": (
             update_tail.reverse,
@@ -231,7 +232,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat or write-reuse, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat, write-reuse or write-state, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

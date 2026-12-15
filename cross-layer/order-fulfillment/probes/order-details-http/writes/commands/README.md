@@ -1,5 +1,7 @@
 # PostgreSQL entity writes with reusable commands
 
+**[Typed write follow-up](../state/README.md)** removes 168 B per row. With command reuse on both sides the remaining single-row gap is about 552 B.
+
 [SDK #886](https://github.com/cohesivesystems/cohesive/pull/886) cut Cohesive write allocations by **38–44%**. The largest saving came from reusing the command and its parameters. Removing a forwarding async state machine also saved about 240 B per row.
 
 **The C# comparison depends on command lifetime.** Cohesive now allocates 12–26% less than the [original C# writer](../../matrix/Writes.cs), which creates a command on every call. When [C# also reuses commands](reuse.patch), Cohesive allocates 48–61% more. Both keep the usual connection checkout, disposal and pool resets.

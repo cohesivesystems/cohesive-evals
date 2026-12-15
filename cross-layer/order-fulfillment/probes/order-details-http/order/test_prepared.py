@@ -1043,6 +1043,49 @@ class ArchivedComparison(unittest.TestCase):
                     folder, HERE.parent / "matrix", root / "candidate/explicit"
                 )
 
+    def test_write_state(self):
+        """Replay the mapper, command-reuse controls and both native declaration styles."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/state"
+        previous = root.parent / "commands/candidate"
+        current = root / "candidate"
+        # Keep the original cross-session alert visible. Compare fresh repeats
+        # of the exact clients separately from command-reuse and concise runs.
+        old, before = self.check_write_build(previous)
+        new, after = self.check_write_build(current)
+        with self.assertRaisesRegex(SystemExit, "insert p99Us"):
+            matrix.regression_checks(old, new)
+        matrix.regression_checks(before, after)
+        repeats = []
+        matched = []
+        for label, build in (("baseline", previous), ("candidate", current)):
+            repeat = root / label / "repeat"
+            result = matrix.repeat_summary(repeat, source, build / "explicit")
+            self.assertEqual(read_json(repeat / "summary.json"), result)
+            repeats.append(result)
+            control = root / label / "control"
+            explicit = build / "explicit"
+            stages = writes.state_summary(control, source, explicit)
+            self.assertEqual(read_json(control / "summary.json"), stages)
+            reuse = root / label / "matched"
+            result = writes.reuse_summary(reuse, source, explicit)
+            self.assertEqual(read_json(reuse / "summary.json"), result)
+            matched.append(result)
+        matrix.regression_checks(*repeats)
+        matrix.regression_checks(*matched)
+
+    def test_write_state_rejects_stale_sources_and_bad_counters(self):
+        """An older patch or a negative byte count must invalidate a mapping control."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/state/candidate"
+        original = read_json(root / "control/mapping.json")
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            for change in ({"map": -1}, {"wrapperOnly": True}, {"sources": {}}):
+                dump(folder / "mapping.json", {**original, **change})
+                with self.assertRaisesRegex(ValueError, "typed write control"):
+                    writes.state_summary(folder, source, root / "explicit")
+
     def test_write_profiles_reject_mismatched_evidence(self):
         """A swapped writer or unrelated mapping loop must invalidate the profile."""
         source = HERE.parent / "matrix"
