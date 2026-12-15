@@ -32,18 +32,18 @@ def collect(source, sdk, work, baseline):
     )
 
 
-def checked_blocks(data, trial, definition):
+def checked_blocks(data, trial, definition, *, statistic=median, sdk=SDK):
     """Validate setup and all timed permutations before comparing the same calls per reader."""
-    setup = tuple(permutations(SDK))[trial]
+    setup = tuple(permutations(sdk))[trial]
     if tuple(data["assembly"]) != setup or data["strategies"] != {
-        key: {**definition, "compiled": True} for key in SDK
+        key: {**definition, "compiled": True} for key in sdk
     }:
         raise ValueError("Changed basket reader")
-    yield from measured_blocks(data, trial, READERS)
+    yield from measured_blocks(data, trial, (*sdk, "csharp"), statistic=statistic)
 
 
-def measured_blocks(data, trial, readers):
-    """Validate complete permutation coverage and extract per-reader medians in microseconds."""
+def measured_blocks(data, trial, readers, *, statistic=median):
+    """Validate complete permutation coverage and compute a per-reader time statistic in microseconds."""
     orders = tuple(permutations(readers))
     if (
         data["trial"] != trial
@@ -78,7 +78,7 @@ def measured_blocks(data, trial, readers):
                 durations[name].extend(ticks)
         yield (
             schedule,
-            {name: median(values) / 1000 for name, values in durations.items()},
+            {name: statistic(values) / 1000 for name, values in durations.items()},
         )
 
 

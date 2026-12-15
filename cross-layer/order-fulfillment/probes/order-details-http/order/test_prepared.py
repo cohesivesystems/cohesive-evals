@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import (
     basket,
+    basket_tail,
     bursts,
     delivery,
     dispatch,
@@ -743,6 +744,99 @@ class ArchivedComparison(unittest.TestCase):
             read_json(shared / "summary.json"),
             basket.summarize(shared, source, explicit),
         )
+
+    def test_basket_adapter_crossover(self):
+        """Replay the in-process comparison and require all six balanced preparation orders."""
+        root = HERE.parent / "authoring/basket"
+        folder = root / "tail/adapters"
+        result = basket_tail.adapter_summary(folder, HERE.parent / "matrix", root)
+        self.assertEqual(read_json(folder / "summary.json"), result)
+        self.assertEqual(6, len(result["perProcess"]))
+        for mode in basket.SCHEDULES:
+            self.assertEqual(36, result[mode]["candidateVsControls"]["pairs"])
+
+    def test_basket_adapter_control_weight(self):
+        """Compare each candidate to the mean of two equally sized control quantiles."""
+        result = basket_tail.block_effects(
+            [
+                {"integer": 5, "rows": 2, "clone": 6, "csharp": 2},
+                {"integer": 8, "rows": 12, "clone": 8, "csharp": 4},
+            ]
+        )
+        self.assertAlmostEqual(1.025, result["candidateVsControls"]["pairedRatio"])
+        self.assertEqual(1, result["candidateVsControls"]["faster"])
+        self.assertEqual(-0.5, result["differenceUs"])
+
+    def test_basket_tail_replay(self):
+        """Verify hashes, process order, SDK identities and all paired basket measurements."""
+        root = HERE.parent / "authoring/basket"
+        result = basket_tail.summarize(root / "tail", HERE.parent / "matrix", root)
+        self.assertEqual(read_json(root / "tail/summary.json"), result)
+        for runs in result["pairs"].values():
+            self.assertEqual(6, len(runs))
+            for index, pair in enumerate(runs.values()):
+                self.assertEqual(
+                    ["rows", "integer"] if index % 2 == 0 else ["integer", "rows"],
+                    list(pair),
+                )
+
+    def test_basket_tail_rejects_reordered_or_reused_trials(self):
+        """Keep trial pairing meaningful even when every individual file is genuine."""
+        root = HERE.parent / "authoring/basket"
+        record = read_json(root / "tail/inputs.json")
+        first, second, *rest = record["trials"]
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            name = first["name"] + ".json.gz"
+            (path / name).write_bytes((root / "tail" / name).read_bytes())
+            for trials in (
+                [second, first, *rest],
+                [first, {**second, "sha": first["sha"]}, *rest],
+            ):
+                dump(path / "inputs.json", {**record, "trials": trials})
+                with self.assertRaisesRegex(ValueError, "repeated or reordered"):
+                    basket_tail.checked_manifest(path, HERE.parent / "matrix", root)
+
+    def test_basket_tail_takes_percentiles_after_combining_permutations(self):
+        """Thirty-one slow calls reach p99 across 3,072 calls even in a single permutation."""
+        source = HERE.parent / "authoring/basket/rows"
+        expected = read_json(source / "concise/definitions.json")["basket"]
+        data = load.read_trials(source / "shared", ("first",))["first"]
+        for sample in data["samples"]:
+            sample["ticks"]["concise"] = [1000] * 128
+        ticks = data["samples"][0]["ticks"]["concise"]
+        ticks[:31] = [9000] * 31
+        first, second = list(
+            basket.checked_blocks(data, 0, expected, statistic=load.percentile)
+        )[:2]
+        self.assertEqual(9, first[1]["concise"])
+        self.assertEqual(1, second[1]["concise"])
+        ticks[30] = 1000
+        _, changed = next(
+            basket.checked_blocks(data, 0, expected, statistic=load.percentile)
+        )
+        self.assertEqual(1, changed["concise"])
+
+    def test_basket_tail_uses_paired_process_ratios(self):
+        """Cancel common slowdowns and preserve which revision led each adjacent pair."""
+
+        def sample(ticks):
+            """Give both readers the same time scale within this process."""
+            return {
+                "tail": basket_tail.measurement(
+                    [{"sdk": ticks[0], "csharp": ticks[1]}], "sdk"
+                )
+            }
+
+        pairs = {
+            "a": {"rows": sample((10, 10)), "integer": sample((200, 100))},
+            "b": {"integer": sample((5, 10)), "rows": sample((10, 10))},
+        }
+        result = basket_tail.paired_effects(pairs, "tail")
+        self.assertEqual(2.0, result["previousFirst"])
+        self.assertEqual(0.5, result["candidateFirst"])
+        self.assertEqual(1.25, result["pairedRatio"])
+        self.assertEqual(1, result["candidateLower"])
 
     def test_basket_crossover_replay(self):
         """Require balanced process, call and preparation orders in the archived basket measurements."""

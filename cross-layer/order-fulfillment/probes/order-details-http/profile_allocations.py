@@ -5,7 +5,14 @@ from functools import partial
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import basket, delivery, matrix, pagination, rotation
+from cohesive_evals.order_details import (
+    basket,
+    basket_tail,
+    delivery,
+    matrix,
+    pagination,
+    rotation,
+)
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -32,6 +39,8 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "basket-adapters": (basket_tail.collect_adapters, basket_tail.adapter_summary),
+        "basket-tail": (basket_tail.collect, basket_tail.summarize),
         "basket-p50": (basket.collect, basket.summarize),
         "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
         "basket-cost": (basket.collect_cost, basket.cost_summary),
@@ -143,7 +152,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, paired client root for basket-tail or basket-adapters, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
