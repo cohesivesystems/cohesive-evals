@@ -4,6 +4,8 @@
 
 [Baseline ff6f99dc](https://github.com/cohesivesystems/cohesive/commit/ff6f99dc09f2a23e291cb5216a4d98ea429ffcdb) · [Candidate cad33ce5](https://github.com/cohesivesystems/cohesive/commit/cad33ce532133a09dea8aa03f3c79c411cd0b759)
 
+**[Transaction p99 follow-up](latency/README.md)** found a +0.62% interleaved p99 change versus the merged SDK and a +1.36% gap to optimized C#. The prior 7–9% gap did not persist. The fresh native rerun saved 292 B per two-row transaction.
+
 ## Both writers reuse commands
 
 | Write | [SDK before](baseline/matched/summary.json) | [SDK after](candidate/matched/summary.json) | Optimized C# after | Gap before → after | Paired bytes vs C# after |
@@ -44,7 +46,7 @@ The table shows the paired p99 change against optimized C# within each run. Each
 | Optimistic update | −2.5% → −15.0% | −10.2% → +0.8% | −5.9% → +6.2% |
 | Two-row transaction | +5.4% → +8.6% | −2.4% → +8.1% | −0.3% → +7.0% |
 
-Other containers were active during collection. The optimized C# transaction median ranged from 234 to 468 µs across the initial and reversed launches. The candidate had a 4.4–6.2% paired transaction p50 gap in those runs. We added the confirmation after observing the two p99 gaps near 8%. The confirmation showed transaction p50 at +1.6% and p99 at +7.0% against optimized C#. The merged SDK was at +1.4% and −0.3% respectively. All matrix regression checks passed, including the 25% persistent p99 budget. The smaller transaction p99 gap recurred in all three candidate matrices. Each batch contains just 128 calls and the revisions ran in separate processes. A direct interleaved transaction comparison with an identical-build control is needed to attribute it.
+Other containers were active during collection. The optimized C# transaction median ranged from 234 to 468 µs across the initial and reversed launches. The candidate had a 4.4–6.2% paired transaction p50 gap in those runs. We added the confirmation after observing the two p99 gaps near 8%. The confirmation showed transaction p50 at +1.6% and p99 at +7.0% against optimized C#. The merged SDK was at +1.4% and −0.3% respectively. All matrix regression checks passed, including the 25% persistent p99 budget. The smaller transaction p99 gap recurred in all three candidate matrices. Each batch contains just 128 calls and the revisions ran in separate processes. This prompted the [direct interleaved comparison with an identical-build control](latency/README.md).
 
 ## How to verify
 

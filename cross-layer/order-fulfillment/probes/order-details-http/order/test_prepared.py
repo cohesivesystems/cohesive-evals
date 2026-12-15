@@ -904,14 +904,17 @@ class ArchivedComparison(unittest.TestCase):
         matrix.regression_checks(*matrices)
 
     def test_write_tail_replay(self):
-        """Replay both command-reuse studies and reject cross-labeled samples."""
+        """Replay each command-reuse study and reject cross-labeled samples."""
         source = HERE.parent / "matrix"
         baseline = HERE.parent / "writes"
         for operation in update_tail.MATCHED_WRITES:
             with self.subTest(operation=operation):
-                folder = baseline / "latency" / operation
+                root = (
+                    baseline / "execution" if operation == "transaction" else baseline
+                )
+                folder = root / "latency" / operation
                 report = update_tail.summarize(
-                    folder, source, baseline, operation=operation
+                    folder, source, root, operation=operation
                 )
                 self.assertEqual(read_json(folder / "summary.json"), report)
         with self.assertRaisesRegex(ValueError, "Changed write operation"):
@@ -931,6 +934,31 @@ class ArchivedComparison(unittest.TestCase):
             self.assertEqual(read_json(folder / "summary.json"), result)
             repeats.append(result)
         matrix.regression_checks(*repeats)
+
+    def test_write_tail_transaction_repeats(self):
+        """Reject reused trial files or a loss of the transaction allocation saving."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/execution"
+        seen = set()
+        for name in update_tail.REVISIONS:
+            for study in ("matched", "repeat", "confirm"):
+                seen.update(
+                    read_json(root / name / study / "inputs.json")["trials"].values()
+                )
+        repeats = []
+        gaps = []
+        for name in update_tail.REVISIONS:
+            folder = root / "latency" / name
+            report = matrix.repeat_summary(folder, source, root / name / "matched")
+            self.assertEqual(read_json(folder / "summary.json"), report)
+            for digest in read_json(folder / "inputs.json")["trials"].values():
+                self.assertNotIn(digest, seen)
+                seen.add(digest)
+            repeats.append(report)
+            costs = report["cases"]["transaction"]["bytes"]
+            gaps.append(costs["sdk"] - costs["csharp"])
+        matrix.regression_checks(*repeats)
+        self.assertLess(gaps[1], gaps[0])
 
     def test_write_tail_duplicate_threshold_and_alignment(self):
         """Compare unsigned duplicate spreads to a relative change in either direction."""
@@ -987,7 +1015,7 @@ class ArchivedComparison(unittest.TestCase):
     def test_update_tail_duplicate_windows(self):
         """Take the median of ratios before comparing the two identical SDKs."""
         records = [
-            {"ticks": {"primary": [a], "clone": [b], "csharp": [c]}}
+            {"ticks": {"primary": [a], "clone": [b], "single": [2 * c], "csharp": [c]}}
             for a, b, c in (
                 (2, 3, 1),
                 (4, 6, 2),
@@ -997,9 +1025,13 @@ class ArchivedComparison(unittest.TestCase):
                 (3, 3, 5),
             )
         ]
-        self.assertEqual([1.5, 1.0], update_tail.duplicate_windows(records, 3))
+        windows = list(update_tail.matrix_windows(records, 3))
+        self.assertEqual({"primary": 2, "clone": 3, "single": 2}, windows[0])
+        self.assertEqual(
+            [1.5, 1.0], [update_tail.duplicate_spread(row) for row in windows]
+        )
         with self.assertRaises(ValueError):
-            update_tail.duplicate_windows(records[:-1], 3)
+            list(update_tail.matrix_windows(records[:-1], 3))
 
     def test_update_tail_alignment_is_local_to_a_permutation(self):
         """Compare adjacent slow calls with a wrapped control from the same record."""
