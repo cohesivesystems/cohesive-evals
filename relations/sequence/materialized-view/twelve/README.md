@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [matched C# and Cohesive batch-size comparison](#batch-sizes-against-conventional-c) measures 4–64 changes per commit. Size 64 drained the most queued work. Waiting to fill it increased median latency at 2,000 changes/s.
+
 The [SDK batch API](#sdk-batch-application) drained four-change groups faster than sequential calls in all 48 paired streams, with a median 2.44× speedup and identical commit counts.
 
 The [competing writer experiment](#competing-writers-and-repeated-owners) found a median 2.02× speedup from combining repeated owner refreshes inside a transaction. It also demonstrates two ways that dropping notifications can leave documents stale.
@@ -108,6 +110,59 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Batch sizes against conventional C#
+
+[All percentile tables](batch-percentiles.md) · [First run](batch-sizes.json) · [Repeat](batch-sizes-repeat.json) · [Runner and conventional batch method](batch_sizes.py) · [Shared workload](BatchSizes.cs)
+
+### Results
+
+Both full runs passed, covering 1,310,720 timed notifications on 16 fresh stores. Each cell gives **conventional C# / Cohesive**. Throughput and transaction p95 are for a ready backlog. The last three columns include filling and queueing at 2,000 changes/s. Times are milliseconds.
+
+| Owners | Size | Backlog changes/s | Tx p95 | Paced p50 | Paced p95 | Paced p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| Distinct | 4 | 2,126 / 2,050 | 3.10 / 3.77 | 15.52 / 3.81 | 807.16 / 986.41 | 1031.46 / 1266.01 |
+| Distinct | 8 | 3,837 / 3,632 | 3.70 / 3.88 | 4.95 / 5.09 | 490.38 / 50.47 | 516.68 / 224.43 |
+| Distinct | 16 | 6,437 / 5,970 | 4.44 / 4.88 | 7.22 / 7.92 | 11.15 / 262.91 | 12.99 / 418.15 |
+| Distinct | 32 | 9,572 / 8,561 | 5.89 / 6.15 | 13.27 / 13.00 | 23.99 / 20.96 | 70.46 / 45.45 |
+| Distinct | 64 | 9,993 / 11,190 | 16.40 / 9.37 | 22.81 / 23.24 | 37.24 / 37.69 | 39.52 / 40.46 |
+| Repeated | 4 | 2,064 / 1,939 | 3.30 / 3.95 | 4.74 / 4.54 | 343.19 / 328.15 | 425.10 / 614.83 |
+| Repeated | 8 | 3,947 / 4,084 | 3.35 / 3.42 | 4.62 / 4.52 | 7.36 / 7.14 | 15.61 / 16.80 |
+| Repeated | 16 | 6,277 / 6,424 | 4.54 / 4.59 | 7.71 / 7.32 | 53.62 / 11.68 | 75.99 / 20.32 |
+| Repeated | 32 | 11,782 / 10,677 | 5.63 / 5.95 | 12.04 / 12.45 | 19.77 / 20.41 | 27.80 / 26.51 |
+| Repeated | 64 | 20,658 / 20,717 | 5.19 / 4.71 | 21.17 / 21.06 | 35.68 / 35.49 | 38.46 / 38.03 |
+
+**Backlog.** Size 64 gave the highest combined throughput in both implementations for both workloads. On distinct owners Cohesive led by 12% in aggregate but won only four of eight matched streams. With repeated owners the difference was under 1%. At 16 distinct owners C# was faster in all eight pairs. At 32 changes C# won seven of eight pairs for each workload. The earlier comparison with four sequential SDK calls measured a different baseline. Conventional C# also groups work here.
+
+**Paced changes.** Size 8 worked well for repeated owners, with p95 around 7 ms. At size 4, some streams could not keep up with arrivals, pushing pooled p99 above one second on distinct owners. At size 64 the pooled p99 stayed near 40 ms, but filling a group raised the median above 20 ms. Consider 64 for queued catch-up. For live traffic test a bounded wait or drain only what is ready. This fixed-size experiment does not establish a general flush deadline.
+
+**Variability.** In the first reverse flat schedule, distinct-owner Cohesive p99 at size 16 reached 437.94 ms. The slowest transaction took 46.3 ms. In that stream 51 transactions took over 10 ms each, exceeding the 8 ms group arrival interval. Work queued behind them. That stream's p99 fell to 13.53 ms on repeat. At size 8, C# also had a distinct-owner stream with p99 above 500 ms on repeat. The timer records queueing and service, but cannot identify a specific cause for stalls. See [each paced stream](batch-percentiles.md#paced-p99-by-individual-stream) before treating a pooled tail as typical.
+
+**Allocation.** At 64, Cohesive allocated 12,610 vs 8,982 bytes per distinct-owner notification and 7,367 vs 4,486 for repeated owners on the backlog. Comparable throughput still leaves an allocation gap.
+
+### Method
+
+Each arm uses one writer, a 100,000-load store and the same 50-root page limit. The conventional fixture extends its existing C# reference with a batch method that gathers distinct before/after owner IDs, looks up the published generation once and calls its existing Replace in pages inside one transaction. Cohesive uses ApplyBatchAsync on [c5726db3](https://github.com/cohesivesystems/cohesive/commit/c5726db3af78911f5550ca654f93f6b8542a177d). Both pay for building each batch. The conventional path is specialized to these child updates and assumes a single writer without a concurrent rebuild. The SDK retains its usual validation, gate and revision checks.
+
+The clients reuse their stores for 20 consecutive streams, with the clients taking turns. Each pair runs in forward and reverse order on fresh stores for flat and skewed key distributions. Reversing the schedule also reverses which arm runs first for each matched condition. Linux uses the default .NET thread pool. PostgreSQL fsync and synchronous_commit stay on.
+
+Each stream delivers 4,096 Stop updates. Distinct streams change one Stop per load. Repeated streams change two Stops per load, adjacent in the stream. Each update moves its facility key halfway around a 500-key domain. The two delivery profiles perform the same reversible operation in opposite directions. Source mutations commit before delivery and stay fixed through the timed interval. The whole matrix ran twice after an unusually slow paced interval in the first run. Both runs are included. These are bounded streams on reused stores, excluding source ingestion, setup and verification.
+
+- **Backlog** makes all notifications available together. Throughput divides total changes by summed drain seconds. End-to-end latency includes time queued behind earlier groups.
+- **Paced** schedules 2,000 changes/s independently of the writer. Batches wait for the last scheduled arrival, with no early flush. The first change in a group of 64 therefore waits at least 31.5 ms. If the writer falls behind, that delay carries into later groups. Achieved rate is capped by arrivals.
+- **Transaction latency** runs from assembling a full group to successful commit. **End-to-end latency** runs from each scheduled arrival through that commit, including timer delay and queueing. The [report generator](batch_percentiles.py) pools individual observations using nearest ranks. Each combined cell covers 32,768 notifications, with 512 transactions at size 64. A few stalls can shift p99 substantially. Managed bytes include activity across the client process.
+
+The 64-change distinct condition crosses the page limit (50 + 14). The repeated condition has only 32 owners and fits in one page. Before timing, a trigger rejects the last owner in a 64-root batch. Each client verifies zero committed writes and checks all 64 original documents before retry. After every stream, transaction IDs, exact written roots and complete documents are checked independently.
+
+### Reproduction
+
+Run from materialized-view with the [retirement build](#postgresql-generation-retirement), [optimized clients](#fresh-generation-inserts-and-scalar-snapshot-reads) and [SDK batch run](#sdk-batch-application). Only the measuring executable changes from each pinned client. Each archive contains the corresponding report.json with whitespace removed within timing arrays. The tables can also be regenerated from the checked-in archive without Docker.
+
+```sh
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/batch_sizes.py /tmp/batch-sizes /tmp/retirement-first /tmp/optimized-first /tmp/sdk-batches
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/batch_sizes.py /tmp/batch-sizes-repeat /tmp/retirement-first /tmp/optimized-first /tmp/sdk-batches
+python3.13 twelve/batch_percentiles.py twelve/batch-sizes.json twelve/batch-sizes-repeat.json
+```
 
 ## SDK batch application
 

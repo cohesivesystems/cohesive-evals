@@ -637,6 +637,59 @@ class TwelveInputTests(unittest.TestCase):
         order = [(w, mode, None) for w in (1, 2, 4) for mode in ("unique", "repeat", "fold")]
         self.check_writer_streams(data, order)
 
+    def test_batch_sizes(self):
+        """Check size coverage, matched arrivals, runtime provenance and the published percentile tables."""
+        reports = [read_json(CASE / name) for name in ("batch-sizes.json", "batch-sizes-repeat.json")]
+        for report in reports:
+            self.check_batch_sizes(report)
+        stats = import_module("relations.sequence.materialized-view.twelve.batch_percentiles")
+        tables = (CASE / "batch-percentiles.md").read_text()
+        self.assertTrue(tables.endswith("\n".join(stats.render(*reports)) + "\n"))
+
+    def check_batch_sizes(self, report):
+        """Require a full mirrored matrix and preserve the pinned non-host dependencies."""
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "optimized-pages.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        self.assertEqual(data["length"], 4096)
+        paths = ("batch_sizes.py", "BatchSizes.cs", "client_costs.py", "linux_spin.py", "sdk-batches.json",
+                 "optimized-pages.json", "retirement-allocations.json", "retirement.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        sdk = read_json(CASE / "sdk-batches.json")["conditions"]["host"]
+        arms = ("conventional", "compiled")
+        for arm in arms:
+            original = sdk if arm == "compiled" else prior["conditions"]["hosts"][arm]
+            measured = data["hosts"][arm]
+            self.assertEqual(measured, original | {"LoadSearch.dll": measured["LoadSearch.dll"]})
+            self.assertNotEqual(measured["LoadSearch.dll"], original["LoadSearch.dll"])
+        self.assertEqual([(r["shape"], r["reverse"]) for r in data["runs"]],
+                         [(shape, reverse) for shape in ("flat", "skew") for reverse in (False, True)])
+        order = [(size, owners, rate) for size in (4, 8, 16, 32, 64) for owners in (1, 2) for rate in (0, 2000)]
+        for run in data["runs"]:
+            sequence = order[::-1] if run["reverse"] else order
+            self.assertEqual([(s["size"], s["perRoot"], s["rate"]) for s in run["streams"]], sequence)
+            for stream in run["streams"]:
+                size, rate = stream["size"], stream["rate"]
+                self.assertEqual(set(stream["samples"]), set(arms))
+                for sample in stream["samples"].values():
+                    self.assertGreater(sample["allocated"], 0)
+                    self.assertEqual(len(sample["starts"]), 4096 // size)
+                    previous = 0
+                    for i, (start, end) in enumerate(zip(sample["starts"], sample["finishes"], strict=True)):
+                        due = ((i + 1) * size - 1) / 2 if rate else 0
+                        self.assertGreaterEqual(start, max(previous, due))
+                        self.assertGreater(end, start)
+                        previous = end
+
+    def test_batch_percentiles(self):
+        """Charge full group completion to each arrival, including backlog and timer delay."""
+        stats = import_module("relations.sequence.materialized-view.twelve.batch_percentiles")
+        sample = {"starts": [2, 6], "finishes": [6, 8], "allocated": 400}
+        self.assertEqual(stats.metrics([sample], 2, 1000), (500, 100, 2, 4, 4, 5, 6, 6))
+        self.assertEqual(stats.metrics([sample], 2, 0), (500, 100, 2, 4, 4, 6, 8, 8))
+        self.assertEqual(stats.percentiles(range(1, 101)), [50, 95, 99])
+
     def test_sdk_batches(self):
         """Check adapter isolation and one gate call per four deliveries on the SDK path."""
         report = read_json(CASE / "sdk-batches.json")
