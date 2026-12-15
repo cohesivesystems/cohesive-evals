@@ -1,6 +1,10 @@
 # Compact Cohesive starter
 
-Use the [compact workspace builder](../../tasks/driver/command_inputs.py)
+For the Process.Atomic SDK and full cancellation reference, use the
+[atomic qualification](../../campaigns/atomic-01/README.md#replay). It keeps
+the reference code separate from both runnable participant fixtures.
+
+For the historical cancellation study, use the [compact workspace builder](../../tasks/driver/command_inputs.py)
 and [pinned example](../../campaigns/transfer-05/README.md#replay).
 The normal dotnet/cohesive-compact application includes an executable
 [shipping fixture](../../campaigns/transfer-04/fixture/) with Assurance,
