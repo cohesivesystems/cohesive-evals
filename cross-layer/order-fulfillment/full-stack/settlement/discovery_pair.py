@@ -28,6 +28,8 @@ RECEIPT = PAIR.parent / "settlement-05"
 IDEMPOTENT = PAIR.parent / "settlement-06"
 INTEGRATED = PAIR.parent / "settlement-07"
 ATOMIC = PAIR.parent / "settlement-08"
+OWNERSHIP = PAIR.parent / "settlement-09"
+INTEGRATED_RELEASES = (INTEGRATED, OWNERSHIP)
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
 CREATION = IDEMPOTENT / "transactional-creation"
@@ -35,12 +37,17 @@ ADMISSION = ATOMIC / "admission"
 DENIED_BY_GRANT = {"read": ("capture", "refund"), "write": ("settlement",)}
 RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
-RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT, ATOMIC: INTEGRATED}
+RECEIPT_PARENTS = {
+    RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT,
+    ATOMIC: INTEGRATED, OWNERSHIP: ATOMIC,
+}
 
 
 def repeat_release(pair):
     """Earlier repeats use the previous replay. A fresh release belongs to its own pair."""
-    if pair in (INTEGRATED, ATOMIC):
+    if pair in INTEGRATED_RELEASES:
+        return pair / "release.json"
+    if pair == ATOMIC:
         return INTEGRATED / "release.json"
     return RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
 
@@ -55,7 +62,7 @@ def tool_pins(pair):
         if any(tools[key] == original[key] for key in ("serverTree", "serverDll", "cliTree")):
             raise ValueError("Both discovery executables must change")
         return tools
-    if pair != INTEGRATED:
+    if pair not in INTEGRATED_RELEASES:
         return read_json(RELEASE)
     tools = read_json(pair / "tools.json")
     sdk = read_json(repeat_release(pair))
@@ -77,7 +84,7 @@ def prepare_tools(destination, feed, *, pair=PAIR):
     if pair == ATOMIC:
         # Only change the discovery binaries. Resolve API signatures against the old SDK.
         manifest = checked(INTEGRATED / "sdk.json", release["lookupManifest"])
-    elif pair != INTEGRATED:
+    elif pair not in INTEGRATED_RELEASES:
         # Earlier releases froze the CLI tree with its original lookup manifest.
         manifest = checked(REPEAT / "sdk.json", read_json(DELIVERY)["manifestSha256"])
     shutil.copyfile(manifest, cli / "dependency-manifest.json")
@@ -215,7 +222,7 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     pin = read_json(repeat_release(pair))
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools, pair=pair)
-    if pair not in (INTEGRATED, ATOMIC):
+    if pair != ATOMIC and pair not in INTEGRATED_RELEASES:
         shutil.copyfile(manifest, cli / manifest.name)
     work = shutil.copytree(source, destination / "starter")
     if pair != ATOMIC:
@@ -614,6 +621,8 @@ if __name__ == "__main__":
     for choice in (trial, receipt.add_mutually_exclusive_group()):
         choice.add_argument("--idempotent", dest="pair", action="store_const", const=IDEMPOTENT,
                             help="Idempotent receipt SDK")
+        choice.add_argument("--ownership", dest="pair", action="store_const", const=OWNERSHIP,
+                            help="Integrated ownership validation and incremental service registration")
         choice.add_argument("--atomic", dest="pair", action="store_const", const=ATOMIC,
                             help="Original integrated application with the atomic-service discovery tools")
         choice.add_argument("--integrated", dest="pair", action="store_const", const=INTEGRATED,
