@@ -20,6 +20,8 @@ The [asynchronous decoder follow-up](async/README.md) measured 1,890 bytes per b
 
 The [p99 repeat and position swap](variability/README.md) found no reproducible slowdown from the asynchronous decoder. The original short-matrix p99 increase reversed on the same binaries. At 18,432 calls per reader, the candidate's p99 changed by −0.27% batched and −0.56% interleaved.
 
+The [statement study](statement/README.md) separates SQL execution from decoding, then measures shorter intermediate aliases with both SDK builds in the same process.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

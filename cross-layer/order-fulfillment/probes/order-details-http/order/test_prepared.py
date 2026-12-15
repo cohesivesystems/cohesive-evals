@@ -864,6 +864,64 @@ class ArchivedComparison(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     replay(path, source, root, revisions=basket_tail.COMPARISONS[other])
 
+    def test_basket_statement_profiles_and_authoring(self):
+        """Replay every matrix and profile from raw observations on its own pinned SDK."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/statement"
+        explicit_results = []
+        concise_results = []
+        queries = []
+        for revision in basket_variability.STATEMENT:
+            build = root / revision
+            explicit = build / "explicit"
+            concise = build / "concise"
+            explicit_results.append(matrix.replay(explicit, source))
+            api = matrix.authoring_summary(concise, source, explicit, study="authoring")
+            concise_results.append(api)
+            self.assertEqual(read_json(concise / "summary.json"), api)
+            self.assertEqual(
+                read_json(explicit / "definitions.json"),
+                read_json(concise / "definitions.json"),
+            )
+            definitions = read_json(explicit / "definitions.json")
+            queries.append({key: item["query"] for key, item in definitions.items()})
+            shared = basket.summarize(build / "shared", source, explicit)
+            self.assertEqual(read_json(build / "shared/summary.json"), shared)
+            probes = (
+                basket_latency.PROBES
+                if revision == "baseline"
+                else basket_latency.READER_PROBES
+            )
+            profile = basket_latency.summarize(
+                build / "profile", source, explicit, probes=probes
+            )
+            self.assertEqual(read_json(build / "profile/summary.json"), profile)
+            for study in profile.values():
+                for plan in study["setupPlans"].values():
+                    lookup = plan["sdk"]
+                    self.assertEqual("orders_pkey", lookup["index"])
+                    self.assertIn("tenant =", lookup["condition"])
+                    self.assertIn("id =", lookup["condition"])
+                    self.assertEqual(0, lookup["discarded"])
+        self.assertEqual(*queries)
+        matrix.regression_checks(*explicit_results)
+        matrix.regression_checks(*concise_results)
+
+    def test_basket_statement_crossover(self):
+        """Require matched queries and each adapter's own statement after switching roles."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/statement"
+        folder = root / "crossover"
+        result = basket_variability.summarize_statement(folder, source, root)
+        self.assertEqual(read_json(folder / "summary.json"), result)
+        name, index, _ = next(basket_variability.launches(basket_variability.STATEMENT))
+        data = load.read_trials(folder, (name,))[name]
+        original = data["strategies"]
+        first, second = original
+        data["strategies"] = {first: original[second], second: original[first]}
+        with self.assertRaisesRegex(ValueError, "Changed basket reader"):
+            next(basket.verified_schedule(data, index, basket_tail.ADAPTERS, original))
+
     def test_basket_variability_replays_fresh_pinned_builds(self):
         """Require new independent trials on the two SDK revisions from the original comparison."""
         root = HERE.parent / "authoring/basket"

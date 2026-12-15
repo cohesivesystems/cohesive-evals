@@ -245,6 +245,16 @@ def adapter_patches(source):
 
 def collect_adapters(source, original, work, baseline, *, revisions=REVISIONS):
     """Compile the crossover client against pinned DLLs, then isolate the two provider builds."""
+    patches = adapter_patches(source)
+    client = build_adapters(source, original, work, baseline, revisions, patches)
+    sdk = read_json(baseline / revisions[1] / "shared/inputs.json")["sdk"]
+    return matrix.capture_trials(
+        source, client, work, sdk, patches, basket.PROCESSES, "basket"
+    )
+
+
+def build_adapters(source, original, work, baseline, revisions, patches):
+    """Verify both original builds and stage separate adapter loads in one client."""
     reference = work / "reference"
     reference.mkdir()
     for revision in revisions:
@@ -256,17 +266,13 @@ def collect_adapters(source, original, work, baseline, *, revisions=REVISIONS):
             for name in inputs["binaries"]:
                 if name != path.name:
                     copy2(path.parent / name, reference)
-    patches = adapter_patches(source)
     client = build(source, work, patch=patches)
     for arm, revision in zip(ADAPTER_ARMS, revisions, strict=True):
         path = build_output(original / revision / "shared" / source.name)
         target = client.parent / arm
         target.mkdir()
         copy2(path.parent / ADAPTER, target)
-    sdk = read_json(baseline / revisions[1] / "shared/inputs.json")["sdk"]
-    return matrix.capture_trials(
-        source, client, work, sdk, patches, basket.PROCESSES, "basket"
-    )
+    return client
 
 
 def block_effects(blocks):

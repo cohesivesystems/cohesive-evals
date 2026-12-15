@@ -40,10 +40,14 @@ def checked_blocks(data, trial, definition, *, statistic=median, sdk=SDK):
 
 def checked_timings(data, trial, definition, *, sdk=SDK):
     """Verify the preparation order and compiled definition before exposing native timings."""
+    strategies = {key: {**definition, "compiled": True} for key in sdk}
+    yield from verified_schedule(data, trial, sdk, strategies)
+
+
+def verified_schedule(data, trial, sdk, strategies):
+    """Require the expected reader identities and preparation order before decoding ticks."""
     setup = tuple(permutations(sdk))[trial]
-    if tuple(data["assembly"]) != setup or data["strategies"] != {
-        key: {**definition, "compiled": True} for key in sdk
-    }:
+    if tuple(data["assembly"]) != setup or data["strategies"] != strategies:
         raise ValueError("Changed basket reader")
     yield from timed_blocks(data, trial, (*sdk, "csharp"))
 

@@ -52,6 +52,10 @@ def main():
                 ("tail", basket_tail.collect, basket_tail.summarize),
             )
         },
+        "basket-statement": (
+            basket_variability.collect_statement,
+            basket_variability.summarize_statement,
+        ),
         "basket-variability": (
             basket_variability.collect,
             basket_variability.summarize,
