@@ -10,7 +10,9 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
-The [typed page experiment](#direct-typed-page-projection) reduced managed allocation by about 32% and exposed a snapshot failure with mutable inputs.
+The [validated snapshot experiment](#validated-typed-snapshots) fixes the mutable-row failure and saves about 20% of managed allocation across rebuilds and updates.
+
+The earlier [typed page experiment](#direct-typed-page-projection) reduced managed allocation by about 32% and exposed a snapshot failure with mutable inputs.
 
 The [forward identity index experiment](#shared-forward-identity-indexes) saved about 17 MiB per replacement. Skewed replacements slowed in both execution orders.
 
@@ -67,6 +69,42 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Validated typed snapshots
+
+[SDK #837 at 5b5033c0](https://github.com/cohesivesystems/cohesive/commit/5b5033c00766788f54f8c92de912647528fd3ab6) replaces the earlier raw references with page-owned scalar snapshots. Both experiments compare against [dbac5913](https://github.com/cohesivesystems/cohesive/commit/dbac5913a3d799f7f3c6e7d19c5df90917c71012) using the same [twelve-input application](references/current/Cohesive.cs). The switch remains off by default.
+
+[Admission](https://github.com/cohesivesystems/cohesive/blob/5b5033c00766788f54f8c92de912647528fd3ab6/src/Cohesive.Relations/Execution/RootedInputAdmission.cs) reads each supported CLR row into reusable scalar slots and runs the existing shape validator. It copies strings, integers and nulls into an append-only page. Each admitted observation refers to its own range. Decimal and unsupported inputs retain ordinary storage. The evaluator can reconstruct the field view from those captured values without rereading a provider or its objects.
+
+[Projection](https://github.com/cohesivesystems/cohesive/blob/5b5033c00766788f54f8c92de912647528fd3ab6/src/Cohesive.Relations/Authoring/TypedPageProbe.cs) uses the existing placement checks, slot contracts and forward lookups. It verifies complete field coverage and validates each mapped scalar before calling the DTO constructors. Direct output is limited to eligible sealed DTOs with string and integer fields and independent lists. More complex constraints, unsupported output shapes, telemetry and unresolved lookups retain the existing evaluation paths. This still uses scalar observation values and input row handles. It avoids materializing the nested output observation tree on eligible pages.
+
+The [regression test](https://github.com/cohesivesystems/cohesive/blob/5b5033c00766788f54f8c92de912647528fd3ab6/src/Cohesive.Relations.Tests/IndependentCollectionPageTests.cs) changes a visit's position from 1 to 99 inside a subsequent reader. Both direct projection and missing-target fallback now return 1. The later reader runs once. Additional tests check invalid field diagnostics, snapshot isolation across storage chunks and parity with the general evaluator.
+
+### Matched 100K results
+
+The [first](immutable-pages.json) and [reversed](immutable-pages-reverse.json) batches alternate SDK order within each distribution. The runner enables `Cohesive.Experiment.TypedPages` on the snapshot arm and additionally requires direct projection on every timed page. Qualification retains fallback for deliberate gaps. Both arms passed all eleven checks and caught both dropped changes in both batches. The verifier checked 40 publications and 672 changes. SQL statement counts and rows matched across arms.
+
+Percentages compare summed snapshot time with summed baseline time. Positive means slower. Wins count faster paired observations. Allocations are medians per operation. The eight initial publications are excluded.
+
+| Workload | First | Reversed | Combined | Wins | Managed MiB, main / snapshots |
+|---|---:|---:|---:|---:|---:|
+| Flat replacement | −10.73% | −0.56% | −6.10% | 7/8 | 1,447.55 / 1,151.38 |
+| Skewed replacement | −2.05% | +4.47% | +0.84% | 2/8 | 1,433.51 / 1,138.79 |
+| Flat seven-change cycle | +9.47% | −3.54% | +2.63% | 14/24 | 14.61 / 11.69 |
+| Skewed seven-change cycle | +3.43% | −3.35% | +0.30% | 10/24 | 69.64 / 55.30 |
+
+Managed allocations fell in all 16 replacement pairs and 48 cycle pairs. The median replacement saved 295–296 MiB across distributions. The [raw-row experiment](#direct-typed-page-projection) saved 466–471 MiB against the same revision in separate batches, but did not preserve snapshots or validation. The gap includes differences in acquisition and projection, so it cannot be attributed to validation alone.
+
+Total replacement time across both distributions fell from 201.99 to 195.95 seconds. Flat replacements improved in seven of eight pairs. Skewed replacements were slower in six of eight pairs, with a 4.84% median paired increase despite a much smaller change in the sum. Both update distributions changed direction when the execution order reversed. This supports a consistent allocation reduction and leaves skewed throughput open for further testing.
+
+Run sequentially from the materialized-view directory with fresh output paths and both SDK commits available.
+
+```sh
+main=dbac5913a3d799f7f3c6e7d19c5df90917c71012
+snapshot=5b5033c00766788f54f8c92de912647528fd3ab6
+python3.13 twelve/current_pair.py /tmp/immutable-first "$sdk" "$main" "$snapshot" --typed-arm candidate --require-direct
+python3.13 twelve/current_pair.py /tmp/immutable-reverse "$sdk" "$snapshot" "$main" --typed-arm parent --require-direct
+```
+
 ## Direct typed page projection
 
 [SDK #837](https://github.com/cohesivesystems/cohesive/pull/837) asks whether a rooted view can project provider records straight into the result DTO. The [prototype](https://github.com/cohesivesystems/cohesive/blob/79e17f542067e98a0bb12383618e813cef78cb3f/src/Cohesive.Relations/Authoring/TypedPageProbe.cs) branches from [merged main](https://github.com/cohesivesystems/cohesive/commit/dbac5913a3d799f7f3c6e7d19c5df90917c71012), with neither #828 nor #833. The twelve-input [application](references/current/Cohesive.cs) is byte-identical in both arms.
@@ -92,7 +130,7 @@ The prototype assumes trusted immutable records, ordinary CLR field names, strin
 
 The [mutable-row counterexample](https://github.com/cohesivesystems/cohesive/blob/85e3c3c8d043f82e0406cb3bb04642181395c19c/src/Cohesive.Relations.Tests/IndependentCollectionPageTests.cs) shows why retaining raw references cannot be the default. A place reader changes an already acquired visit's position from 1 to 99. Main preserves 1 and the prototype emits 99. The test was added after measurement and changes no SDK implementation.
 
-Keep the switch off. The next experiment should copy required scalars into page-owned typed storage at admission, validate the same contracts and build DTOs from those slots. Prove eligibility before reading providers. Unsupported plans should use the existing path. If a page needs fallback after acquisition, it must use the captured values without invoking getters or providers again.
+Keep the switch off. The [follow-up experiment](#validated-typed-snapshots) captures admitted scalars in page-owned storage and validates direct DTO projection. Prove eligibility before reading providers. Unsupported plans should use the existing path. If a page needs fallback after acquisition, it must use the captured values without invoking getters or providers again.
 
 Run the two batches sequentially with both commits in the SDK clone. Use fresh output paths.
 

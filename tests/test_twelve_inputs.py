@@ -507,7 +507,14 @@ class TwelveInputTests(unittest.TestCase):
         self.check_current_pair("typed-pages.json", main, probe, typed_arm="candidate")
         self.check_current_pair("typed-pages-reverse.json", probe, main, typed_arm="parent")
 
-    def check_current_pair(self, filename, parent, candidate, *, typed_arm=None):
+    def test_immutable_pages(self):
+        """Require direct execution on every timed snapshot page, in both SDK orders."""
+        main = "dbac5913a3d799f7f3c6e7d19c5df90917c71012"
+        snapshot = "5b5033c00766788f54f8c92de912647528fd3ab6"
+        self.check_current_pair("immutable-pages.json", main, snapshot, typed_arm="candidate", direct=True)
+        self.check_current_pair("immutable-pages-reverse.json", snapshot, main, typed_arm="parent", direct=True)
+
+    def check_current_pair(self, filename, parent, candidate, *, typed_arm=None, direct=False):
         """Check the revision order, behavioral verdicts and SQL traffic against the frozen schedule."""
         report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
@@ -519,9 +526,12 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["revisions"], dict(parent=parent, candidate=candidate))
         paths = ("current_pair.py", "current-overlap.json", "references/current/Cohesive.cs")
         self.assertEqual(data.get("typedArm"), typed_arm)
+        self.assertIs(data.get("requireDirect", False), direct)
         expected = {path: sha(CASE / path) for path in paths}
         if typed_arm is None:
             expected["current_pair.py"] = HISTORY["beforeTypedPages"]["inputs"]["current_pair.py"]
+        elif not direct:
+            expected["current_pair.py"] = HISTORY["beforeImmutablePages"]["inputs"]["current_pair.py"]
         self.assertEqual(data["inputs"], expected)
         for arm in ("parent", "candidate"):
             for mode in ("reference", "drop_type", "drop_move"):
