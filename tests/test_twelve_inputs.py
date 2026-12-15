@@ -514,6 +514,13 @@ class TwelveInputTests(unittest.TestCase):
         self.check_current_pair("immutable-pages.json", main, snapshot, typed_arm="candidate", direct=True)
         self.check_current_pair("immutable-pages-reverse.json", snapshot, main, typed_arm="parent", direct=True)
 
+    def test_page_positions(self):
+        """Require typed execution for both the tuple and page position implementations."""
+        snapshot = "5b5033c00766788f54f8c92de912647528fd3ab6"
+        positions = "a842a19ec2367579bfa581303bb7251c61a6e043"
+        self.check_current_pair("page-positions.json", snapshot, positions, typed_arm="both", direct=True)
+        self.check_current_pair("page-positions-reverse.json", positions, snapshot, typed_arm="both", direct=True)
+
     def check_current_pair(self, filename, parent, candidate, *, typed_arm=None, direct=False):
         """Check the revision order, behavioral verdicts and SQL traffic against the frozen schedule."""
         report = read_json(CASE / filename)
@@ -532,6 +539,8 @@ class TwelveInputTests(unittest.TestCase):
             expected["current_pair.py"] = HISTORY["beforeTypedPages"]["inputs"]["current_pair.py"]
         elif not direct:
             expected["current_pair.py"] = HISTORY["beforeImmutablePages"]["inputs"]["current_pair.py"]
+        elif typed_arm != "both":
+            expected["current_pair.py"] = HISTORY["beforePagePositions"]["inputs"]["current_pair.py"]
         self.assertEqual(data["inputs"], expected)
         for arm in ("parent", "candidate"):
             for mode in ("reference", "drop_type", "drop_move"):

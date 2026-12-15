@@ -38,7 +38,7 @@ def prepare(session, port, output, sdk, revisions, baseline, typed_arm=None, req
         for folder in (checks, workload):
             if sha(folder / "references/Cohesive.cs") != baseline["inputs"][REFERENCE]:
                 raise ValueError("Changed current reference")
-            if arm == typed_arm:
+            if typed_arm in (arm, "both"):
                 if not (root / "src/Cohesive.Relations/Authoring/TypedPageProbe.cs").is_file():
                     raise ValueError("Requested SDK lacks the typed page experiment")
                 # Qualification includes gaps that should fall back. Every timed page must be eligible.
@@ -98,8 +98,8 @@ if __name__ == "__main__":
     parser.add_argument("sdk", type=Path)
     parser.add_argument("parent")
     parser.add_argument("candidate")
-    parser.add_argument("--typed-arm", choices=("parent", "candidate"),
-                        help="Opt just this SDK into direct typed page projection")
+    parser.add_argument("--typed-arm", choices=("parent", "candidate", "both"),
+                        help="Enable typed projection for one SDK or both")
     parser.add_argument("--require-direct", action="store_true",
                         help="Reject fallback in the typed timing host, keeping qualification unchanged")
     args = parser.parse_args()

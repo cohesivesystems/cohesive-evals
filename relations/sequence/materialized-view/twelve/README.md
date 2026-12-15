@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [page position experiment](#page-positions-for-admitted-rows) saves another 55–56 MiB per 100K-load replacement. Timing varied across batches.
+
 The [validated snapshot experiment](#validated-typed-snapshots) fixes the mutable-row failure and saves about 20% of managed allocation across rebuilds and updates.
 
 The earlier [typed page experiment](#direct-typed-page-projection) reduced managed allocation by about 32% and exposed a snapshot failure with mutable inputs.
@@ -68,6 +70,42 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Page positions for admitted rows
+
+The [admission probe](https://github.com/cohesivesystems/cohesive/blob/a842a19ec2367579bfa581303bb7251c61a6e043/src/Cohesive.Relations.Benchmarks/PageAdmissionProfile.cs) isolates managed allocation on synthetic 100-row pages. After 100 warmups, it averages 1,000 iterations using the current thread's allocation counter. Conversion and validation with reusable scratch storage allocated zero bytes for both shapes. This measurement says nothing about CPU time.
+
+| Bytes per 100 rows | Scalar storage alone | With row tuples | With page positions |
+|---|---:|---:|---:|
+| Item, three strings | 2,872 | 6,928 | 2,872 |
+| Stop, three strings and an integer | 6,928 | 10,984 | 6,928 |
+
+On this runtime an `ObservationValue` occupies 32 bytes inline. Pairing it with an identity reference costs 40 bytes per array entry. Removing the array and builder saves 4,056 bytes per full page in both examples.
+
+[AdmittedRows at a842a19e](https://github.com/cohesivesystems/cohesive/blob/a842a19ec2367579bfa581303bb7251c61a6e043/src/Cohesive.Relations/Execution/AdmittedRows.cs) keeps the validated scalar page, identity ordinal and count for eligible related inputs. It reconstructs each identity and value by position. Sorted roots, explicit keys, mixed storage and multiple chunks retain tuples. A transition to tuples copies already captured values without reading the provider again. The interpreter can still materialize rows for evidence.
+
+The [first](page-positions.json) and [reversed](page-positions-reverse.json) batches compare against the [validated snapshot revision](#validated-typed-snapshots) at `5b5033c0`. Both arms require direct projection for every timed page. Qualification allows fallback. Each revision passed all eleven checks and detected both dropped changes in both orders.
+
+The verifier checked 40 publications and 672 updates. SQL statement counts and rows matched. Percentages compare summed elapsed time for page positions against tuples, excluding eight initial publications. Positive means slower. Wins count faster pairs. Allocations are medians per operation.
+
+| 100K loads | First | Reversed | Combined | Wins | Managed MiB, tuples / positions |
+|---|---:|---:|---:|---:|---:|
+| Flat replacement | +5.82% | −6.39% | −0.11% | 6/8 | 1,151.37 / 1,094.93 |
+| Skewed replacement | −23.23% | +0.74% | −12.88% | 6/8 | 1,138.73 / 1,083.58 |
+| Flat seven-change cycle | −0.92% | +5.06% | +2.26% | 12/24 | 11.69 / 11.15 |
+| Skewed seven-change cycle | −6.29% | −1.65% | −4.23% | 13/24 | 55.31 / 52.75 |
+
+Managed allocation fell in all 16 replacement pairs and all 48 cycle pairs. Both replacement distributions changed timing direction across batches. In the first batch, one skewed replacement took 19.34 seconds with tuples and 10.64 with positions. That pair accounts for 8.70 seconds of the combined 11.35-second difference. The median paired skewed replacement improved by just 0.95%. Keep the experiment opt-in. The repeatable benefit is 55–56 MiB less allocation per replacement.
+
+To reproduce, set `sdk` to an SDK checkout at `a842a19e` with both revisions available. Run from the materialized-view directory with fresh output paths.
+
+```sh
+dotnet run --project "$sdk/src/Cohesive.Relations.Benchmarks" -c Release -- --page-admission-allocations
+before=5b5033c00766788f54f8c92de912647528fd3ab6
+after=a842a19ec2367579bfa581303bb7251c61a6e043
+python3.13 twelve/current_pair.py /tmp/page-first "$sdk" "$before" "$after" --typed-arm both --require-direct
+python3.13 twelve/current_pair.py /tmp/page-reverse "$sdk" "$after" "$before" --typed-arm both --require-direct
+```
 
 ## Validated typed snapshots
 
