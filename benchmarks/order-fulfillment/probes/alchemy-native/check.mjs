@@ -1,19 +1,25 @@
 import { checkDelivery } from "./receiver.mjs";
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import test from "node:test";
 
 async function phase(adapter, version, check, subscribers = [], receiver = "") {
-  const child = fork("./server.mjs", [version, adapter], {
+  const options = {
     env: {
       ...process.env, SUBSCRIBERS: JSON.stringify(subscribers), RECEIVER: receiver,
       EVENT_VERSION: subscribers.includes("billing") ? "2" : "1"
     }
-  });
+  };
+  const child = adapter === "cohesive"
+    ? spawn("dotnet", ["cohesive/bin/Debug/net10.0/Shipping.dll", version],
+      { ...options, stdio: ["ignore", "pipe", "inherit"] })
+    : fork("./server.mjs", [version, adapter], options);
+  const ready = adapter === "cohesive" ? createInterface({ input: child.stdout }) : child;
   try {
     const [base] = await Promise.race([
-      once(child, "message", { signal: AbortSignal.timeout(15000) }),
+      once(ready, adapter === "cohesive" ? "line" : "message", { signal: AbortSignal.timeout(15000) }),
       once(child, "exit").then(() => { throw Error("Server exited before ready"); })
     ]);
     const call = async (id, action, body, drop = false) => {
@@ -36,7 +42,7 @@ async function phase(adapter, version, check, subscribers = [], receiver = "") {
   }
 }
 
-for (const adapter of ["raw", "native"]) {
+for (const adapter of ["raw", "native", "cohesive"]) {
   test(adapter, async () => {
     const first = { key: "one", quantity: 1 };
     const second = { key: "two", quantity: 2 };

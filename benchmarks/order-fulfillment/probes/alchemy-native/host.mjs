@@ -12,7 +12,7 @@ import { layerEntities } from "@alchemy.run/domain/EffectCluster";
 export function runtimeFor(model) {
   globalThis.__ALCHEMY_RUNTIME__ = true;
   const pg = PgClient.layer({ url: Redacted.make(process.env.CLUSTER_DATABASE_URL) });
-  const cluster = SingleRunner.layer().pipe(Layer.provide([pg, Digest.layerWebCrypto]));
+  const cluster = SingleRunner.layer().pipe(Layer.provideMerge([pg, Digest.layerWebCrypto]));
   const engine = ClusterWorkflowEngine.layer.pipe(Layer.provideMerge(cluster));
   let launch;
   const runner = Layer.succeed(RunnerHost, {

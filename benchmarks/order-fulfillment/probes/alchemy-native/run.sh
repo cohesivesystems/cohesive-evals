@@ -2,6 +2,10 @@
 # Build from the pinned native durability lock in a fresh scratch directory.
 set -eu
 cd "$(dirname "$0")"
+probe=$PWD
+for adapter in ${ADAPTERS:-raw native}; do
+  case "$adapter" in raw|native|cohesive) ;; *) echo "Unknown adapter $adapter" >&2; exit 1 ;; esac
+done
 work=$(mktemp -d)
 container=
 cleanup() {
@@ -19,13 +23,21 @@ cd "$work"
 sed -e 's/Domain.Event("Shipped", { quantity: Schema.Int })/Domain.Event("Shipped", { quantity: Schema.Int, unit: Schema.optional(Schema.String) })/' -e 's/new Shipped({ quantity })/new Shipped({ quantity, unit: "each" })/' src/order.ts > src/order-v2.ts
 npm ci --prefer-offline --ignore-scripts --no-audit
 npm run build
+if [ "${UPSTREAM:-0}" = 1 ]; then sh "$probe/upstream.sh"; fi
+case " ${ADAPTERS:-raw native} " in
+  *" cohesive "*)
+    mkdir cohesive
+    cp "$probe"/cohesive/*.cs* cohesive/
+    dotnet restore cohesive --source "${COHESIVE_FEED:?Set COHESIVE_FEED to the dc49608f SDK folder}" --source https://api.nuget.org/v3/index.json
+    dotnet build cohesive --no-restore ;;
+esac
 container=$(docker run --rm -d -e POSTGRES_PASSWORD=fixture-only -p 127.0.0.1::5432 postgres:16-alpine)
 port=$(docker port "$container" 5432 | cut -d: -f2)
 for attempt in $(seq 1 30); do
   if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -q; then break; fi
   sleep 1
 done
-for adapter in raw native; do
+for adapter in ${ADAPTERS:-raw native}; do
   docker exec "$container" createdb -U postgres "$adapter"
   CLUSTER_DATABASE_URL="postgres://postgres:fixture-only@127.0.0.1:$port/$adapter" \
     node --test --test-name-pattern="^$adapter$" check.mjs
