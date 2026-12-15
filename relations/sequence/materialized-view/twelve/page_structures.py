@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import shutil
 
-from page_setup import REVISION
+from page_setup import COLLECTIONS, REVISION
 from indexed_sources import adapter_project
 from retirement_allocations import (BUILDS, CYCLES, HERE, capture, command, containers, enable_typed_pages,
                                     pilot, read_json, run, sha, substitute, verification_run)
@@ -66,7 +66,44 @@ def identities(page, binding):
         keys?.EnsureCapacity(capacity);"""))
 
 
-def meters(relations, trial):
+def forward_index(author):
+    """Reuse a forward request map for projection, keeping missing targets distinct from row zero."""
+    page = author / "RootedPage.cs"
+    source = page.read_text()
+    if source.count("Dictionary<string, PageOwners>") != 3:
+        raise ValueError("Changed request map declarations")
+    page.write_text(source.replace("Dictionary<string, PageOwners>", "Dictionary<string, RequestEntry>"))
+    substitute(page,
+               ("if (!requests.TryGetValue(key, out var owners))", "if (!requests.TryGetValue(key, out var entry))"),
+               ("requests.Add(key, new(root));", "requests.Add(key, new(new(root)));"),
+               ("else if (owners.First == root)", "else if (entry.Owners.First == root)"),
+               ("else if (owners.Others is null)", "else if (entry.Owners.Others is null)"),
+               ("requests[key] = new(owners.First, [root]);", "requests[key] = new(new(entry.Owners.First, [root]));"),
+               ("else if (!owners.Others.Add(root))", "else if (!entry.Owners.Others.Add(root))"),
+               ("!requests.TryGetValue(key, out affected)", "!requests.TryGetValue(key, out var entry)"),
+               ("if (needsOwners) owners[i] = affected;", """else
+                {
+                    affected = entry.Owners;
+                    if (!inverse) requests[key] = new(default, i);
+                }
+                if (needsOwners) owners[i] = affected;"""),
+               ("inputs.Add(edge.Result, new(rows, owners));", "inputs.Add(edge.Result, new(rows, owners, inverse ? null : requests));"),
+               ("sealed class PageInput(AdmittedRows rows, PageOwners[]? owners)\n    {", """readonly record struct RequestEntry(PageOwners Owners, int Position = -1);
+
+    sealed class PageInput(AdmittedRows rows, PageOwners[]? owners, Dictionary<string, RequestEntry>? positions = null)
+    {
+        public Dictionary<string, RequestEntry>? Positions => positions;"""))
+    substitute(author / "CompiledPageReader.cs",
+               ("readonly Dictionary<string, int> positions;", "readonly Dictionary<string, RequestEntry> positions;"),
+               ("""var rows = input.Rows;
+            positions = new(rows.Length, StringComparer.Ordinal);
+            for (var i = 0; i < rows.Length; i++) positions.Add(rows[i].Id, i);""",
+                "positions = input.Positions ?? throw new InvalidOperationException();"),
+               ("positions.TryGetValue(key, out var position)", "positions.TryGetValue(key, out var entry) && entry.Position >= 0"),
+               ("input.Rows[position].Value", "input.Rows[entry.Position].Value"))
+
+
+def meters(relations, trial, forward):
     """Meter non-overlapping synchronous regions only, outside provider calls and verifier work."""
     shutil.copy(HERE / "RebuildMeter.cs", relations)
     # Qualification can exit projection early for canonical fallback. Only the
@@ -83,15 +120,24 @@ def meters(relations, trial):
     author = relations / "Authoring"
     page = author / "RootedPage.cs"
     binding = relations / "Execution/RelationQueryInMemorySources.cs"
-    if trial:
+    if forward:
+        # The previous identity and grouping probes now run in the published SDK.
+        # Measure just the map, key, owner and projection intervals that remain.
+        if trial:
+            forward_index(author)
+    elif trial:
         requests(page)
         grouping(author)
         identities(page, binding)
+    if not forward:
+        substitute(page,
+                   ("var identities = new HashSet", "RebuildMeter.Start(); var identities = new HashSet"),
+                   ("var capacity = roots switch", 'RebuildMeter.Stop("rootSet"); var capacity = roots switch'),
+                   ("if (!identities.Add(id))", "RebuildMeter.Start(); if (!identities.Add(id))"),
+                   ("rootRows.Add((id, row));", 'RebuildMeter.Stop("rootAdds"); rootRows.Add((id, row));'))
+    extra = ", inverse ? null : requests" if forward and trial else ""
+    attachment = f"inputs.Add(edge.Result, new(rows, owners{extra}));"
     substitute(page,
-               ("var identities = new HashSet", "RebuildMeter.Start(); var identities = new HashSet"),
-               ("var capacity = roots switch", 'RebuildMeter.Stop("rootSet"); var capacity = roots switch'),
-               ("if (!identities.Add(id))", "RebuildMeter.Start(); if (!identities.Add(id))"),
-               ("rootRows.Add((id, row));", 'RebuildMeter.Stop("rootAdds"); rootRows.Add((id, row));'),
                ("var requests = new Dictionary", "RebuildMeter.Start(); var requests = new Dictionary"),
                ("for (var i = 0; i < parents.Rows.Length;", """RebuildMeter.Stop(inverse ? "inverseMap" : "forwardMap");
             RebuildMeter.Start();
@@ -103,18 +149,18 @@ def meters(relations, trial):
             RebuildMeter.Stop(inverse ? "inverseKeys" : "forwardKeys");
             return (edge, new(types[edge.ResultShape], sorted), requests);"""),
                ("var rows = sources.PageRows(edge.Input.Id);", "var rows = sources.PageRows(edge.Input.Id); RebuildMeter.Start();"),
-               ("inputs.Add(edge.Result, new(rows, owners));",
-                'RebuildMeter.Stop(inverse ? "inverseOwners" : "forwardOwners"); inputs.Add(edge.Result, new(rows, owners));'))
-    substitute(binding,
-               ("var keys = children is", "RebuildMeter.Start(); var keys = children is"),
-               ("foreach (var row in rows)\n        {\n            if ((children?.Count",
-                'RebuildMeter.Stop("idSet"); foreach (var row in rows)\n        {\n            if ((children?.Count'),
-               ("if (!keys!.Add(id))", "RebuildMeter.Start(); if (!keys!.Add(id))"),
-               ("snapshot.Add(id, value);", 'RebuildMeter.Stop("idAdds"); snapshot.Add(id, value);'))
-    substitute(author / "IndependentCollections.cs",
-               ("var byOwner = children.Select", "RebuildMeter.Start(); var byOwner = children.Select"),
-               ("}).ToArray();\n            token.ThrowIfCancellationRequested();",
-                '}).ToArray(); RebuildMeter.Stop("grouping");\n            token.ThrowIfCancellationRequested();'))
+               (attachment, 'RebuildMeter.Stop(inverse ? "inverseOwners" : "forwardOwners"); ' + attachment))
+    if not forward:
+        substitute(binding,
+                   ("var keys = children is", "RebuildMeter.Start(); var keys = children is"),
+                   ("foreach (var row in rows)\n        {\n            if ((children?.Count",
+                    'RebuildMeter.Stop("idSet"); foreach (var row in rows)\n        {\n            if ((children?.Count'),
+                   ("if (!keys!.Add(id))", "RebuildMeter.Start(); if (!keys!.Add(id))"),
+                   ("snapshot.Add(id, value);", 'RebuildMeter.Stop("idAdds"); snapshot.Add(id, value);'))
+        substitute(author / "IndependentCollections.cs",
+                   ("var byOwner = children.Select", "RebuildMeter.Start(); var byOwner = children.Select"),
+                   ("}).ToArray();\n            token.ThrowIfCancellationRequested();",
+                    '}).ToArray(); RebuildMeter.Stop("grouping");\n            token.ThrowIfCancellationRequested();'))
     substitute(author / "TypedPageProbe.cs",
                ("var indexes = new ForwardIndex", "RebuildMeter.Start(); var indexes = new ForwardIndex"),
                ("var documents = new TResult[roots.Length];",
@@ -122,16 +168,17 @@ def meters(relations, trial):
                ("return documents;", 'RebuildMeter.Stop("materialize"); return documents;'))
 
 
-def stage(output, builds, sdk, arm):
+def stage(output, builds, sdk, arm, forward):
     """Archive the pinned SDK and rebuild the verified timing and qualification hosts for one arm."""
     folder = output / arm
     folder.mkdir()
-    adapter = adapter_project(folder, sdk, REVISION)
-    root = folder / REVISION
+    revision = COLLECTIONS if forward else REVISION
+    adapter = adapter_project(folder, sdk, revision)
+    root = folder / revision
     archive = root / "targets.tar"
-    run("git", "archive", "-o", archive, REVISION, "eng/PackageReadme.targets", cwd=sdk)
+    run("git", "archive", "-o", archive, revision, "eng/PackageReadme.targets", cwd=sdk)
     run("tar", "-xf", archive, "-C", root)
-    meters(root / "src/Cohesive.Relations", arm == "trial")
+    meters(root / "src/Cohesive.Relations", arm == "trial", forward)
     prior = read_json(HERE / "retirement-allocations.json")["conditions"]["hosts"]["compiled"]
     parent = builds / "build-compiled"
     for checks in (False, True):
@@ -152,17 +199,19 @@ def stage(output, builds, sdk, arm):
         enable_typed_pages(host, not checks)
 
 
-def measure(output, builds, sdk):
+def measure(output, builds, sdk, forward=False):
     """Require both controls, then compare per-operation counters on independent flat and skewed stores."""
-    prior = read_json(HERE / "page-setup.json")
+    archive = "page-collections.json" if forward else "page-setup.json"
+    revision = COLLECTIONS if forward else REVISION
+    prior = read_json(HERE / archive)
     baseline = prior["conditions"]
-    if baseline["revision"] != REVISION:
+    if baseline["revision"] != revision:
         raise ValueError("Unexpected SDK revision")
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
     with verification_run(output, "structures", pilot.VerdictError, server_args=options) as session:
         session.condition = "build"
         for arm in ARMS:
-            stage(output, builds, sdk, arm)
+            stage(output, builds, sdk, arm, forward)
         runs = []
         cases = {}
         with containers(session, baseline["linuxImageId"]) as (client, image):
@@ -191,9 +240,9 @@ def measure(output, builds, sdk):
                             interval.pop("ms")
                     runs.append(dict(arm=arm, shape=shape, samples=samples))
                     print(session.condition, len(samples), flush=True)
-        paths = ("page_structures.py", "ChildPositions.cs", "RebuildMeter.cs", "page-setup.json",
+        paths = ("page_structures.py", "ChildPositions.cs", "RebuildMeter.cs", archive,
                  "retirement-allocations.json", "retirement.json", "linux_spin.py")
-        session.report(dict(revision=REVISION, linuxImageId=baseline["linuxImageId"], mongoImageId=image,
+        session.report(dict(revision=revision, linuxImageId=baseline["linuxImageId"], mongoImageId=image,
                             inputs={p: sha(HERE / p) for p in paths}, cases=cases, runs=runs))
 
 
@@ -202,5 +251,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("builds", type=Path)
     parser.add_argument("sdk", type=Path)
+    parser.add_argument("--forward", action="store_true", help="Probe request map reuse in b4aba26c")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.builds.resolve(), args.sdk.resolve())
+    measure(args.output.resolve(), args.builds.resolve(), args.sdk.resolve(), args.forward)

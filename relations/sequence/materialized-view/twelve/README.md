@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [flat update replay](#flat-incremental-latency-and-forward-lookups) found similar mean latency over 96 pairs. Reusing forward request dictionaries saved 1.4–1.8% of total allocation in a separate probe.
+
 The [uninstrumented SDK comparison](#compact-child-grouping-and-page-identity-reuse) confirmed lower allocations in all 356 matched operations. Timing varied, with a slowdown for flat busy-facility updates.
 
 The [page collection diagnostic](#page-collections-and-owner-tracking) measured about 10% lower allocation on replacements and incremental cycles in a disposable prototype. Child grouping accounts for about half the savings.
@@ -92,6 +94,56 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Flat incremental latency and forward lookups
+
+### Does the flat slowdown repeat?
+
+The [original comparison](#compact-child-grouping-and-page-identity-reuse) saw the 200-root busy update rise from 17.72 to 19.44 ms. The [longer replay](flat-updates.json) found no sustained mean increase. Tail latency remains uncertain.
+
+The [runner](flat_updates.py) kept the same Linux clients, four readers, default thread pool and 100K flat data. It compared just the two SDKs, 025d90ee (`cohesive`) and b4aba26c (`compiled`), with the same application binding. The host added GC counts and extended the workload. Each of two batches used fresh stores per arm, five builds, four warmup cycles and 48 measured seven-change cycles. The first SDK alternated in an ABBA pattern, reversed in batch two. The verifier checked 20 builds and 1,456 updates including warmup. Every matched operation had identical affected root counts and SQL call and row counts.
+
+| Workload | Mean ms, prior → current | Median ms | p95 ms | Current faster |
+|---|---:|---:|---:|---:|
+| Busy facility | 15.824 → 15.743 | 15.460 → 15.222 | 19.744 → 21.154 | 48/96 |
+| Full cycle | 82.199 → 82.563 | 79.698 → 79.634 | 101.691 → 101.810 | 55/96 |
+
+* Busy mean differences were +0.026 and −0.188 ms by batch. The other 200-root changes rose from 14.779 to 15.162 ms (restored) and 14.707 to 14.892 ms (middle).
+* Going first won 64/96 busy pairs. The current SDK averaged 0.926 ms faster going first and 0.764 ms slower going second. In the original three-arm comparison it won only 4/12 in **each** relative order, so position alone cannot explain the original result.
+* Busy client CPU fell from 8.513 to 8.488 ms and PostgreSQL execution from 6.446 to 6.404 ms. Reverse reads rose from 0.327 to 0.475 ms, mostly in batch one. Document writes fell from 2.287 to 2.272 ms. Client CPU and server execution can overlap and omit waits. Neither accounts for the original gap.
+* Busy allocation fell 10.5% to 1.80 MB. Generation 0 collections fell from 25 to 22 with no generation 2 collections. Even among 55 pairs without a collection on either side, p95 rose from 19.29 to 20.91 ms. Overall, 5 prior and 9 current busy updates exceeded 20 ms.
+
+The paired 95% bootstrap intervals for current minus prior were −0.64 to +0.48 ms for busy mean, −3.23 to +4.00 ms for busy p95 and −1.45 to +2.50 ms for cycle mean. These describe two local batches. They cannot establish equivalent tails. Keep balancing run order and measure more independent batches before treating the tail as a regression.
+
+To reproduce the intervals, pair by batch and step from step 9 onward. Sum the seven times for each cycle. Split each batch into twelve consecutive four-pair blocks. For each metric start Python's `random.Random(166)`, draw 12 blocks per batch with `choices` in batch order and recompute the difference across the pooled pairs. Use inclusive p95 and sorted indices 250 and 9749 from 10,000 draws.
+
+### What would reusing forward dictionaries save?
+
+For each 50-root page, `RootedPage.Prepare` creates seven dictionaries from requested key to owners. After validation, `CompiledPageReader.ForwardIndex` builds seven more from returned ID to row position. That adds 14,000 projection dictionaries per 100K replacement.
+
+The [disposable trial](page_structures.py) keeps the first dictionaries through projection. As each admitted row attaches, it copies any owners needed downstream and records the snapshot position in the request entry. Unreturned keys keep −1 so they cannot resolve to row zero. The tradeoff is wider entries and longer retention of missing keys. The SDK branch is unchanged.
+
+[Measured allocations](forward-maps.json) use bytes per affected root for the two phases and process-wide managed MiB for the whole operation. The latter includes work outside both phases.
+
+| Workload | Request creation, SDK → trial | Projection index, SDK → trial | Total MiB, SDK → trial | Saved |
+|---|---:|---:|---:|---:|
+| Flat replacement | 341 → 413 | 238 → 3 | 862.23 → 846.99 | 1.8% |
+| Skew replacement | 336 → 407 | 227 → 3 | 857.87 → 843.32 | 1.7% |
+| Flat cycle | 347 → 419 | 216 → 3 | 8.916 → 8.784 | 1.5% |
+| Skew cycle | 337 → 408 | 200 → 3 | 42.113 → 41.519 | 1.4% |
+
+Wider entries consumed about a third of the gross index savings on replacements. Filling requests still cost 122–155 bytes per root and sorting keys cost 173–179. A single-root move saved only about 1 KiB overall. Before adopting reuse, test a compact position representation with sparse responses and measure uninstrumented latency. Keeping a large request map alive to project a handful of returned rows could erase the benefit.
+
+Both arms passed all eleven checks and caught both negative controls. The trial passed 1,335 Relations tests. The allocation run verified 12 builds and 336 changes, with one initial build and one warmup cycle excluded per arm and shape. Means cover two replacements and eleven cycles per arm and shape. The synchronous counters measure allocation volume, not peak live memory or speed.
+
+### Reproduction
+
+Run from `materialized-view` with the [retirement](#postgresql-generation-retirement) and [collection](#compact-child-grouping-and-page-identity-reuse) build directories and an SDK checkout containing b4aba26c.
+
+```sh
+python3.13 twelve/flat_updates.py /tmp/flat-repeat /tmp/retirement-first /tmp/collections-first
+python3.13 twelve/page_structures.py /tmp/forward /tmp/retirement-first "$sdk" --forward
+```
 
 ## Compact child grouping and page identity reuse
 

@@ -619,19 +619,68 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
-    def test_page_structures(self):
-        """Check fixture identity, fallback qualification and direct meter counts against the verified schedule."""
-        report = read_json(CASE / "page-structures.json")
+    def test_flat_updates(self):
+        """Require mirrored schedules, independent expected root counts and identical traffic in each pair."""
+        report = read_json(CASE / "flat-updates.json")
+        prior = read_json(CASE / "page-collections.json")
         self.assertTrue(report["passed"])
-        prior = read_json(CASE / "page-setup.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        for key in ("parent", "revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], prior["conditions"][key])
+        paths = ("flat_updates.py", "page-collections.json", "current-overlap.json", "retirement-allocations.json",
+                 "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        frozen = {r["step"]: r["samples"] for r in prior["conditions"]["runs"]
+                  if r["shape"] == "flat" and r["arm"] == "compiled"}
+        order = []
+        for batch in range(2):
+            for step in range(57):
+                arms = ["cohesive", "compiled"]
+                if (step % 4 in (1, 2)) != bool(batch):
+                    arms.reverse()
+                order.extend((batch, step, arm) for arm in arms)
+        self.assertEqual([(r["batch"], r["step"], r["arm"]) for r in data["runs"]], order)
+        for a, b in zip(data["runs"][::2], data["runs"][1::2], strict=True):
+            step = a["step"]
+            for x, y, old in zip(a["samples"], b["samples"], frozen[min(step, 16)], strict=True):
+                self.assertEqual(x["profile"], y["profile"])
+                counts = {i: (calls, rows) for i, calls, rows in data["profiles"][x["profile"]]}
+                self.assertEqual(counts[16], ((old["roots"] + 49) // 50, old["roots"]))
+                if step < 17 or old["mode"] == "busy":
+                    self.assertEqual([tuple(c) for c in data["profiles"][x["profile"]]], self.traffic(old))
+                for sample in (x, y):
+                    self.assertEqual((sample["mode"], sample["roots"]), (old["mode"], old["roots"]))
+                    self.assertGreater(sample["ms"], 0)
+                    self.assertGreater(sample["allocated"], 0)
+                    self.assertGreaterEqual(sample["gen0"], sample["gen2"])
+                    self.assertGreaterEqual(sample["sqlMs"], sample["writeMs"])
+
+    def test_page_structures(self):
+        """Require coverage of original request, owner and identity counters."""
+        self.check_structure_probe("page-structures.json", "page-setup.json", forward=False)
+
+    def test_forward_maps(self):
+        """Check the current SDK and request index experiment against independent controls."""
+        self.check_structure_probe("forward-maps.json", "page-collections.json", forward=True)
+
+    def check_structure_probe(self, filename, source, forward):
+        """Check fixture identity, fallback qualification and direct meter counts against the verified schedule."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / source)
         self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
         data = report["conditions"]
         original = prior["conditions"]
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], original[key])
-        paths = ("page_structures.py", "ChildPositions.cs", "RebuildMeter.cs", "page-setup.json",
+        paths = ("page_structures.py", "ChildPositions.cs", "RebuildMeter.cs", source,
                  "retirement-allocations.json", "retirement.json", "linux_spin.py")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in paths}
+        if not forward:
+            # Original collection probe from 4211edb, before the forward index option.
+            inputs["page_structures.py"] = "7cfdafef734bf56191d036bd0d18f285378ff2ca4d4af356e4cd73327163b42c"
+        self.assertEqual(data["inputs"], inputs)
         self.assertEqual(data["cases"], {arm + suffix: original["cases"]["compiled" + suffix]
                                         for arm in ("baseline", "trial")
                                         for suffix in ("_reference", "_drop_type", "_drop_move")})
@@ -651,10 +700,15 @@ class TwelveInputTests(unittest.TestCase):
                     counts[key] = 7 * pages
                 if run["arm"] == "baseline":
                     counts.update(inverseMap=4 * pages, inverseFill=4 * pages)
-                self.assertEqual(set(intervals), set(counts) | {"idAdds"})
+                if forward:
+                    counts = {k: v for k, v in counts.items() if k.startswith("forward") or k == "materialize"}
+                    counts["inverseOwners"] = 4 * pages
+                    self.assertEqual(set(intervals), set(counts))
+                else:
+                    self.assertEqual(set(intervals), set(counts) | {"idAdds"})
+                    self.assertGreater(intervals["idAdds"]["count"], 0)
                 for key, count in counts.items():
                     self.assertEqual(intervals[key]["count"], count)
-                self.assertGreater(intervals["idAdds"]["count"], 0)
                 self.assertTrue(all(v["bytes"] >= 0 for v in intervals.values()))
                 self.assertLessEqual(sum(v["bytes"] for v in intervals.values()), s["allocated"])
 
