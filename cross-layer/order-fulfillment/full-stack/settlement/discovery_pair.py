@@ -27,23 +27,34 @@ INDEXED = PAIR.parent / "settlement-04"
 RECEIPT = PAIR.parent / "settlement-05"
 IDEMPOTENT = PAIR.parent / "settlement-06"
 INTEGRATED = PAIR.parent / "settlement-07"
+ATOMIC = PAIR.parent / "settlement-08"
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
 CREATION = IDEMPOTENT / "transactional-creation"
+ADMISSION = ATOMIC / "admission"
+DENIED_BY_GRANT = {"read": ("capture", "refund"), "write": ("settlement",)}
 RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
-RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT}
+RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT, ATOMIC: INTEGRATED}
 
 
 def repeat_release(pair):
     """Earlier repeats use the previous replay. A fresh release belongs to its own pair."""
-    if pair == INTEGRATED:
-        return pair / "release.json"
+    if pair in (INTEGRATED, ATOMIC):
+        return INTEGRATED / "release.json"
     return RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
 
 
 def tool_pins(pair):
-    """Require one common release for the integrated SDK, CLI and MCP server."""
+    """Validate the release policy before extracting tools or auditing an archived pair."""
+    if pair == ATOMIC:
+        tools = read_json(pair / "tools.json")
+        original = tool_pins(INTEGRATED)
+        if tools["lookupManifest"] != original["manifest"]:
+            raise ValueError("Discovery must keep the original application lookup manifest")
+        if any(tools[key] == original[key] for key in ("serverTree", "serverDll", "cliTree")):
+            raise ValueError("Both discovery executables must change")
+        return tools
     if pair != INTEGRATED:
         return read_json(RELEASE)
     tools = read_json(pair / "tools.json")
@@ -63,7 +74,10 @@ def prepare_tools(destination, feed, *, pair=PAIR):
     configure(destination, feed)
     cli = destination / "host-only/cli"
     extract_tool(feed, "Cohesive.Sdk.Cli", cli)
-    if pair != INTEGRATED:
+    if pair == ATOMIC:
+        # Only change the discovery binaries. Resolve API signatures against the old SDK.
+        manifest = checked(INTEGRATED / "sdk.json", release["lookupManifest"])
+    elif pair != INTEGRATED:
         # Earlier releases froze the CLI tree with its original lookup manifest.
         manifest = checked(REPEAT / "sdk.json", read_json(DELIVERY)["manifestSha256"])
     shutil.copyfile(manifest, cli / "dependency-manifest.json")
@@ -201,10 +215,11 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     pin = read_json(repeat_release(pair))
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools, pair=pair)
-    if pair != INTEGRATED:
+    if pair not in (INTEGRATED, ATOMIC):
         shutil.copyfile(manifest, cli / manifest.name)
     work = shutil.copytree(source, destination / "starter")
-    upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
+    if pair != ATOMIC:
+        upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
 
     # The author sees the exact old guide. Check its example against the installed references
     # using a separate file outside either participant's mount.
@@ -213,13 +228,17 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     example.write_text((work / GUIDE.name).read_text().replace(guide_version, pin["sourceRevision"][:8]))
     print(check(work, prior["authorImage"], example))
 
-    if tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
+    if pair != ATOMIC and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
         raise ValueError("Unexpected CLI or lookup manifest")
     stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, pair)
 
 
 def receipt_source(source, updated, *, pair=RECEIPT):
     """Check every dependency hash and reject changes to the historical guide or application."""
+    if pair == ATOMIC:
+        if source != updated:
+            raise ValueError("Unexpected SDK or inherited source change in the discovery-only repeat")
+        return
     release = repeat_release(pair)
     check_upgrade(PARENT, source, updated, previous=read_json(release)["previous"],
                   release_path=release, manifest_path=pair / "sdk.json")
@@ -407,7 +426,7 @@ def qualify_grants(destination):
     archive = RUN / PARENT / "input"
     seed = read_json(archive / "checkpoint.json")
     approved = read_json(archive / "payment-ledger.json")[0][1]
-    for grant, denied in (("read", ("capture", "refund")), ("write", ("settlement",))):
+    for grant, denied in DENIED_BY_GRANT.items():
         work = destination / f"{grant}-only"
         restricted_identity(destination / "delivery", work, grant)
         observed = {}
@@ -425,6 +444,46 @@ def qualify_grants(destination):
                             equal(f"{grant}-only-{case}-{action}", (403, None), reply)
                             observed[f"{case}/{action}"] = reply[0]
         dump(destination / "results" / f"{grant}-only.json", observed)
+
+
+def check_admission(results):
+    """Check recovery and access decisions independently of the participant's recorded grades."""
+    check_recovery(results, ATOMIC / PARENT)
+    for grant, denied in DENIED_BY_GRANT.items():
+        expected = {f"{case}/{action}": 403 for case in ("authorized", "unknown") for action in denied}
+        if read_json(results / f"{grant}-only.json") != expected:
+            raise ValueError(f"Unexpected decisions for {grant}-only identity")
+    check_ownership_denial(read_json(results / "mixed-fields.json"), read_json(results / "mixed-fields.attempts.json"))
+
+
+def check_ownership_denial(control, calls):
+    """Only credit an early 403 with a complete, empty processor history."""
+    if control != dict(kind="behavioral", assertion="refund-before-capture", expected=409, observed=403):
+        raise ValueError("Expected an ownership denial on the mixed-field control")
+    expected = {f"{method} {route}": 0 for method in ("GET", "POST") for route in ("captures", "refunds")}
+    if calls["committed"] != 0 or calls["total"] != expected:
+        raise ValueError("Unexpected processor traffic before the ownership denial")
+
+
+def replay_admission(submission, destination, *, qualify):
+    """Patch copies of the frozen settlement-08 MCP host on its existing SDK and optionally grade them."""
+    from refund_replay import grade
+    from warehouse_grade import SettlementMode
+
+    trees = read_json(ADMISSION / "trees.json")
+    if tool_digest(submission) != trees["submission"]:
+        raise ValueError("Expected the frozen settlement-08 MCP application")
+    worker = shutil.copytree(submission, destination / "delivery")
+    apply(worker, ADMISSION / "cohesive-mcp.patch")
+    control = shutil.copytree(worker, destination / "control")
+    apply(control, ADMISSION / "mixed-fields.patch")
+    if tool_digest(worker) != trees["delivery"] or tool_digest(control) != trees["control"]:
+        raise ValueError("Unexpected admission replay or mixed-field control")
+    if qualify:
+        results = grade_recovery(submission, destination)
+        qualify_grants(destination)
+        grade(control, results / "mixed-fields.json", SettlementMode.PENDING)
+        check_admission(results)
 
 
 def input_growth(rows):
@@ -474,7 +533,8 @@ def audit_pair(*, pair=PAIR):
     source[GUIDE.name] = sha(guide_pair / GUIDE.name)
     if previous:
         source = read_json(pair / PARENT / "dispatch.json")["source"]
-        hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
+        if pair != ATOMIC:
+            hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
     excerpt = None
     if guide_pair == INDEXED:
         excerpt = index_excerpt((guide_pair / GUIDE.name).read_text(), (PAIR / GUIDE.name).read_text())
@@ -554,8 +614,14 @@ if __name__ == "__main__":
     for choice in (trial, receipt.add_mutually_exclusive_group()):
         choice.add_argument("--idempotent", dest="pair", action="store_const", const=IDEMPOTENT,
                             help="Idempotent receipt SDK")
+        choice.add_argument("--atomic", dest="pair", action="store_const", const=ATOMIC,
+                            help="Original integrated application with the atomic-service discovery tools")
         choice.add_argument("--integrated", dest="pair", action="store_const", const=INTEGRATED,
                             help="Integrated settlement SDK and matching discovery tools")
+    admission = commands.add_parser("admission", help="Replay atomic binding on the existing settlement-08 host")
+    admission.add_argument("submission", type=Path)
+    admission.add_argument("destination", type=Path)
+    admission.add_argument("--qualify", action="store_true", help="Run recovery, grants and ownership checks")
     replay_sdk = commands.add_parser("replay", help="Verify SDK delivery on a frozen receipt trial")
     replay_sdk.add_argument("arm", choices=ARMS)
     replay_sdk.add_argument("submission", type=Path)
@@ -572,6 +638,8 @@ if __name__ == "__main__":
         receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve(), pair=pair)
         if args.rebuild:
             apply_pair(args.destination.resolve(), pair)
+    elif args.action == "admission":
+        replay_admission(args.submission.resolve(), args.destination.resolve(), qualify=args.qualify)
     elif args.action == "replay":
         if args.creation and args.arm != PARENT:
             parser.error("The atomic creation replay requires the settlement-06 MCP submission")
@@ -608,4 +676,7 @@ if __name__ == "__main__":
             if pending["kind"] != "passed" or pending != read_json(IDEMPOTENT / PARENT / "pending.json"):
                 raise ValueError("Prior SDK did not reproduce the pending refund scenario")
             check_movements(read_json(prior / "pending.attempts.json"), 1, 1)
+        if selected == ATOMIC:
+            check_admission(ADMISSION / "results")
+            check_retained(ADMISSION / "results", ATOMIC / PARENT)
         dump(args.report, report)

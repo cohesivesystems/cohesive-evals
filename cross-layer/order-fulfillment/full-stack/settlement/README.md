@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Runnable atomic service discovery](../driver/evidence/settlement-08/README.md)
+
 [Integrated settlement discovery](../driver/evidence/settlement-07/README.md)
 
 [Idempotent receipt discovery and SDK delivery](../driver/evidence/settlement-06/README.md)
@@ -277,19 +279,48 @@ python3.13 "$f/settlement/discovery_pair.py" receipt --integrated --rebuild \
   "$rebuilt/inputs/cohesive-mcp/work" "$feed07" "$feed07" "$trial07"
 python3.13 "$f/settlement/discovery_pair.py" audit --integrated "$trial07/report.json"
 diff -u "$pair07/report.json" "$trial07/report.json"
+pair="$pair07"
+trial="$trial07"
 ```
+
+## Runnable atomic service discovery
+
+[Results and protocol](../driver/evidence/settlement-08/README.md) compare against #254.
+Use `trial07` and `feed07` above. Reuse its unedited payment input and application manifest.
+Only the CLI and MCP server come from the new release.
+
+```sh
+pair="$d/evidence/settlement-08"
+trial=$(mktemp -d)
+tools08=$(mktemp -d)
+gh release download eval-atomic-service-d4e0ff8d -R cohesivesystems/cohesive -D "$tools08"
+python3.13 "$f/settlement/discovery_pair.py" receipt --atomic --rebuild \
+  "$trial07/inputs/cohesive-mcp/work" "$feed07" "$tools08" "$trial"
+python3.13 "$f/settlement/discovery_pair.py" audit --atomic "$trial/report.json"
+diff -u "$pair/report.json" "$trial/report.json"
+```
+
+## Existing host admission replay
+
+After rebuilding settlement-08 above, apply the [post-session substitution](../driver/evidence/settlement-08/admission/README.md) to a copy. Omit `--qualify` to verify just the submission and both patched trees. The live run uses isolated restores for each scenario.
+
+```sh
+python3.13 "$f/settlement/discovery_pair.py" admission "$trial/submitted/cohesive-mcp" "$trial/admission" --qualify
+```
+
+## Live checks for either repeat
 
 The audit checks recorded evidence. To run the live schedules again on isolated restores, use each submission’s own migration argument.
 
 ```sh
 input="$d/evidence/settlement-01/settlement/cohesive-mcp/input"
 for arm in cohesive cohesive-mcp; do
-  migration=$(jq -r '.[0]' "$pair07/$arm/migration-args.json")
-  app="$trial07/submitted/$arm"
-  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial07/$arm-grade.json" "$migration"
-  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial07/$arm-pending.json" "$migration" --settlement-mode pending
-  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial07/$arm-wire.json" "$migration" --fuzz
-  python3.13 "$d/warehouse_grade.py" settlement "$trial07/without-refund/$arm" "$input" "$trial07/$arm-control.json" "$migration" --settlement-mode pending
+  migration=$(jq -r '.[0]' "$pair/$arm/migration-args.json")
+  app="$trial/submitted/$arm"
+  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial/$arm-grade.json" "$migration"
+  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial/$arm-pending.json" "$migration" --settlement-mode pending
+  python3.13 "$d/warehouse_grade.py" settlement "$app" "$input" "$trial/$arm-wire.json" "$migration" --fuzz
+  python3.13 "$d/warehouse_grade.py" settlement "$trial/without-refund/$arm" "$input" "$trial/$arm-control.json" "$migration" --settlement-mode pending
 done
 ```
 

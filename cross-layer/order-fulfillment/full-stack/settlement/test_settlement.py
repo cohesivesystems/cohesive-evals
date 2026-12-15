@@ -82,6 +82,25 @@ class DeliveryRepeatTests(unittest.TestCase):
             with self.subTest(grade=grade, calls=calls), self.assertRaises(ValueError):
                 check_control(grade, calls)
 
+    def test_mixed_fields_require_a_specific_denial_without_processor_traffic(self):
+        """Exclude unrelated host failures, redacted ledgers and denials after payment work."""
+        from discovery_pair import check_ownership_denial
+
+        result = dict(kind="behavioral", assertion="refund-before-capture", expected=409, observed=403)
+        counts = {"GET captures": 0, "POST captures": 0, "GET refunds": 0, "POST refunds": 0}
+        calls = dict(committed=0, total=counts)
+        check_ownership_denial(result, calls)
+        for grade, attempts in [
+            (dict(result, kind="setup"), calls),
+            (dict(result, observed=500), calls),
+            (dict(result, assertion="capture"), calls),
+            (result, dict(calls, committed=1)),
+            (result, dict(calls, total={})),
+            (result, dict(calls, total={**counts, "GET captures": 1})),
+        ]:
+            with self.subTest(grade=grade, attempts=attempts), self.assertRaises(ValueError):
+                check_ownership_denial(grade, attempts)
+
     def test_restricted_identity_removes_only_the_other_grant(self):
         """Reject drift in the demo fixture before running a grant control on a copied host."""
         from tempfile import TemporaryDirectory
@@ -163,6 +182,26 @@ class DeliveryRepeatTests(unittest.TestCase):
             with self.subTest(key=key), patch("discovery_pair.read_json", substitute):
                 with self.assertRaises(ValueError):
                     tool_pins(INTEGRATED)
+
+    def test_atomic_example_changes_both_tools_and_preserves_the_lookup_manifest(self):
+        """Prevent mixing a new catalog with stale binaries or application references."""
+        from unittest.mock import patch
+        from discovery_pair import ATOMIC, INTEGRATED, tool_pins
+
+        original = tool_pins(INTEGRATED)
+        current = tool_pins(ATOMIC)
+        wrong = {key: original[key] for key in ("cliTree", "serverTree", "serverDll")}
+        wrong["lookupManifest"] = current["manifest"]
+        for key, stale in wrong.items():
+            def substitute(path):
+                """Replace one discovery pin while preserving the previous trial."""
+                if path == ATOMIC / "tools.json":
+                    return {**current, key: stale}
+                return read_json(path)
+
+            with self.subTest(key=key), patch("discovery_pair.read_json", substitute):
+                with self.assertRaises(ValueError):
+                    tool_pins(ATOMIC)
 
     def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
         """Reject helpful hints, unrelated package changes and a substituted SDK package."""
