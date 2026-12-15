@@ -269,6 +269,59 @@ class TwelveInputTests(unittest.TestCase):
                     for cycle in range(-builds, 36)
                     for arm in (arms if (i + cycle + builds) % 2 == 0 else arms[::-1])]
         self.assertEqual([(r["pair"], r["cycle"], r["arm"]) for r in data["runs"]], expected)
+        self.check_flat_phases(data, original)
+
+    def test_provider_batches(self):
+        """Check the three binding variants, complete permutations and separate driver probes."""
+        report = read_json(CASE / "provider-batches.json")
+        original = read_json(CASE / "ordinal-comparison.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], original["postgresImageId"])
+        data = report["conditions"]
+        prior = original["conditions"]
+        for key in ("mongoImageId", "dotnet"):
+            self.assertEqual(data[key], prior[key])
+        self.assertEqual(data["revisions"], dict(parent=prior["revisions"]["candidate"],
+                                                candidate="0e36a285babc18c475095422125cfccd0816e829"))
+        binding = prior["bindings"]["candidate"]
+        self.assertEqual(data["bindings"], dict(parent=binding, candidate=binding,
+                         overlap="85ebd6bdad4e72471829cab045eb2081163ead9786c079d111ad79b6788c03df"))
+        paths = set(prior["inputs"]) | {"provider_batches.py", "ordinal_latency.py", "persistence.py",
+                                       "PageLatency.cs"}
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("parent", "candidate", "overlap")
+        for arm in arms:
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], prior["cases"]["candidate_" + mode])
+        self.check_flat_phases(data, original)
+        runs = data["runs"]
+        self.assertEqual([(r["trial"], r["cycle"]) for r in runs],
+                         [(i, cycle) for i in range(3) for cycle in range(-1, 31) for _ in arms])
+        for trial in range(3):
+            steps = [r for r in runs if r["trial"] == trial]
+            for start in range(0, 30, 6):
+                orders = [tuple(r["arm"] for r in steps if r["cycle"] == cycle)
+                          for cycle in range(start, start + 6)]
+                self.assertCountEqual(orders, permutations(arms))
+            for cycle in (-1, 30):
+                self.assertCountEqual([r["arm"] for r in steps if r["cycle"] == cycle], arms)
+            for step in steps:
+                for sample in step["samples"]:
+                    self.assertEqual(sample["driver"] is not None, step["cycle"] == 30)
+            probes = {r["arm"]: r["samples"] for r in steps if r["cycle"] == 30}
+            for parent, candidate, overlap in zip(*(probes[a] for a in arms), strict=True):
+                before = parent["driver"]
+                after = candidate["driver"]
+                self.assertEqual(after, overlap["driver"])
+                self.assertEqual(after["commands"] + after["batches"] + 1,
+                                 before["commands"] + before["batches"])
+                self.assertEqual(after["commands"] + after["batched"], before["commands"] + before["batched"])
+                self.assertEqual(after["finds"], before["finds"])
+                self.assertEqual(after["finds"], 3 * candidate["pages"])
+                self.assertEqual((before["more"], after["more"]), (0, 0))
+
+    def check_flat_phases(self, data, original):
+        """Verify flat writes, SQL volume and complete nonoverlapping phase accounting."""
         changes = [("move", 1), ("vacated", 199), ("joined", 201), ("move", 1),
                    ("restored", 200), ("middle", 200), ("busy", 200)]
         baseline = next(r for r in original["conditions"]["runs"]

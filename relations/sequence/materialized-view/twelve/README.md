@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [three-way provider comparison](#batching-and-independent-provider-reads) reduced median flat update time from 157 to 130 ms by batching metadata and overlapping independent reads.
+
 The [direct row benchmark](#direct-access-to-admitted-page-rows) reduced replacement allocations to 1.96× conventional C#. The [longer latency investigation](#flat-update-latency-after-direct-row-access) found similar warm cycle times across six process pairs.
 
 The [field storage benchmark](#packing-fields-into-page-storage) saved another 4.9% per 100K replacement and 4.7–4.8% per mixed cycle.
@@ -56,6 +58,52 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Batching and independent provider reads
+
+**Use `ConcurrentReads: 4` for this Load Search binding.** On 100,000 loads with flat demand, the median seven-change cycle fell from 157.2 to 130.2 ms. The combined changes reduced total warm time by 17.6% and finished faster in 64 of 72 matched cycles. This is a local incremental benchmark with one writer. It does not establish the same gain for skewed demand, concurrent writers or remote databases.
+
+| Warm cycle | Parent | Batched metadata | Batched metadata and overlap |
+|---|---:|---:|---:|
+| Median elapsed | 157.2 ms | 152.7 ms | 130.2 ms |
+| p95 elapsed | 308.2 ms | 207.8 ms | 197.8 ms |
+| Mean elapsed | 172.6 ms | 160.7 ms | 142.1 ms |
+| Median control and transaction work | 10.4 ms | 7.7 ms | 8.2 ms |
+| Median provider reads | 72.2 ms | 72.5 ms | 49.3 ms |
+| Median persistence | 31.8 ms | 31.7 ms | 32.2 ms |
+| Median allocated | 14.81 MiB | 14.81 MiB | 14.75 MiB |
+
+The [parent](https://github.com/cohesivesystems/cohesive/commit/09d43c18f17364e08186902814db19961992dc80) sends the advisory lock and generation lookup separately. The [new SDK](https://github.com/cohesivesystems/cohesive/commit/0e36a285babc18c475095422125cfccd0816e829) sends both in one Npgsql batch. They remain distinct READ COMMITTED statements so a queued writer sees the generation published while it waited. With default sequential reads, summed elapsed time fell 6.9% and the candidate won 44 of 72 cycles. The control interval fell in 65 pairs. The total saving ranged from 0.1% to 11.5% across trials, so attributing the entire difference to batching would overstate the evidence.
+
+On that same SDK, the third arm changed only the staged reference's `RootedPageLimits` to allow four provider groups. PostgreSQL table lookups share one batch per dependency level. Once the first batch supplies the keys, the equipment type batch and three independent MongoDB lookups can overlap. Compared with batching alone, this saved 11.5% in total and won 63 of 72 cycles. Provider time fell in 70 pairs. Combined savings versus the parent were 17.0%, 18.1% and 17.8% across the three trials. Including warmup, the combined saving was 17.5%.
+
+The SDK still defaults to one provider group. Only opt in when callbacks can run together and do not use the view connection. The [runner](provider_batches.py) stages the setting without changing the [frozen reference](references/Cohesive.cs). It also synchronizes the scorer's concurrent MongoDB observations.
+
+### Driver evidence
+
+The [recorded runs](provider-batches.json) include a separate diagnostic cycle per process after timing. Each cycle touched 23 pages across two moves and five renames. All three trials gave identical counts.
+
+| Per diagnostic cycle | Parent | Batched metadata | Batched metadata and overlap |
+|---|---:|---:|---:|
+| Npgsql single commands | 67 | 53 | 53 |
+| Npgsql batch calls | 69 | 76 | 76 |
+| Total Npgsql command and batch calls | 136 | 129 | 129 |
+| SQL statements in those calls | 274 | 274 | 274 |
+| PostgreSQL top-level calls including transaction control | 288 | 288 | 288 |
+| MongoDB finds | 69 | 69 | 69 |
+| MongoDB getMore | 0 | 0 | 0 |
+
+Each change combines two commands into one batch. The Npgsql counters observe driver operations before verification and exclude separate transaction control. They do not count network packets. Overlap saves waiting time without changing the number of calls. Page writes were already batched. Persistence still took about 32 ms at the median.
+
+### Reproduction
+
+Run from the materialized-view directory with both SDK revisions in a trusted clone.
+
+```sh
+python3.13 twelve/provider_batches.py /tmp/provider-batches "$sdk"
+```
+
+All three arms passed the 11 checks and failed the dropped type and move controls at the expected checks. Each of three trials used fresh processes and databases, one verified initial publication per arm, six warmup cycles, 24 measured cycles and one diagnostic cycle. Every six-cycle block covers all six arm orders. The verifier checked the exact write set and document contents outside each timer. In total, nine builds and 1,953 incremental changes passed. The phase boundaries follow the [flat latency investigation](#flat-update-latency-after-direct-row-access). For each arm and trial, sum the seven operation times per cycle, then use cycles 6–29 inclusive for the table. Percentiles use nearest rank. Warm cycles share process state, and only three trials contribute to the tail estimate.
 
 ## Flat update latency after direct row access
 
