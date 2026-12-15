@@ -251,6 +251,46 @@ class TwelveInputTests(unittest.TestCase):
         """Match the direct row repeat to the original workload and SQL dictionary."""
         self.check_flat_repeat("ordinal-comparison.json", "ordinal-flat.json")
 
+    def test_ordinal_latency(self):
+        """Verify phase accounting, process order and the full flat workload without time gates."""
+        report = read_json(CASE / "ordinal-latency.json")
+        original = read_json(CASE / "ordinal-comparison.json")
+        data = report["conditions"]
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], original["postgresImageId"])
+        for key in ("mongoImageId", "revisions", "dotnet"):
+            self.assertEqual(data[key], original["conditions"][key])
+        inputs = ("ordinal-comparison.json", "ordinal_latency.py", "PageLatency.cs")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in inputs})
+        histories = [1, 1, 5, 5, 1, 1]
+        self.assertEqual(data["histories"], histories)
+        arms = ("parent", "candidate")
+        expected = [(i, cycle, arm) for i, builds in enumerate(histories)
+                    for cycle in range(-builds, 36)
+                    for arm in (arms if (i + cycle + builds) % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["pair"], r["cycle"], r["arm"]) for r in data["runs"]], expected)
+        changes = [("move", 1), ("vacated", 199), ("joined", 201), ("move", 1),
+                   ("restored", 200), ("middle", 200), ("busy", 200)]
+        baseline = next(r for r in original["conditions"]["runs"]
+                        if r["shape"] == "flat" and r["step"] == 5 and r["arm"] == "parent")
+        calls = [sum(cost["calls"] for cost in sample["costs"]) for sample in baseline["samples"]]
+        for run in data["runs"]:
+            rebuild = run["cycle"] < 0
+            if not rebuild:
+                self.assertEqual([s["calls"] for s in run["samples"]], calls)
+            self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]],
+                             [("rebuild", 100000)] if rebuild else changes)
+            for sample in run["samples"]:
+                self.assertEqual(sample["pages"], (sample["roots"] + 49) // 50)
+                phases = ["control", "binding", "providers", "projection", "dto", "pack", "persist"]
+                if not rebuild:
+                    phases.extend(["reverse", "rootRead"])
+                for key in phases + ["ms", "allocated", "execMs", "calls"]:
+                    self.assertGreater(sample[key], 0)
+                for key in ("planMs", "pauseMs", "jitMs"):
+                    self.assertGreaterEqual(sample[key], 0)
+                self.assertAlmostEqual(sum(sample[k] for k in phases), sample["ms"], delta=1)
+
     def check_flat_repeat(self, comparison, filename):
         """Resolve the repeat's SQL statement IDs against its original benchmark."""
         original = read_json(CASE / comparison)

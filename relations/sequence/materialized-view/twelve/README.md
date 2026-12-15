@@ -10,7 +10,7 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
-The [direct row benchmark](#direct-access-to-admitted-page-rows) reduced replacement allocations to 1.96× conventional C#. Flat update cycles were slower in both runs.
+The [direct row benchmark](#direct-access-to-admitted-page-rows) reduced replacement allocations to 1.96× conventional C#. The [longer latency investigation](#flat-update-latency-after-direct-row-access) found similar warm cycle times across six process pairs.
 
 The [field storage benchmark](#packing-fields-into-page-storage) saved another 4.9% per 100K replacement and 4.7–4.8% per mixed cycle.
 
@@ -56,6 +56,45 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Flat update latency after direct row access
+
+**Keep direct reads for the allocation savings.** The longer [phase timing run](ordinal-latency.json) found no consistent steady-state slowdown. Across 180 warmed cycle pairs, total elapsed time fell 0.4%. The candidate finished faster in 89 pairs and allocated 3.7% less overall, with savings in every pair. The 95th percentile was slightly higher. This evidence leaves room for small regressions and intermittent stalls.
+
+The [original run](ordinal-comparison.json) had a 1,233 ms gap over twelve flat cycles. A single rename affecting 199 loads in the first cycle took 688 ms versus 128 ms, accounting for 45% of the gap. PostgreSQL recorded 590 versus 86 ms of statement execution during that operation. The four tracking event queries alone took 196 versus 14 ms for the same 398 rows. The [original repeat](ordinal-flat.json) narrowed the twelve-cycle gap to 59 ms.
+
+### What changed during a cycle
+
+The [runner](ordinal_latency.py) used the same verified binding and pinned SDK revisions as the [direct row comparison](#direct-access-to-admitted-page-rows). Each of six fresh process pairs used separate databases on the same PostgreSQL and MongoDB instances. Four pairs started after one publication and two after five, in the order 1, 1, 5, 5, 1, 1. The starting revision switched between pairs and execution order alternated each step. Each arm ran 36 seven-change cycles per pair. The independent verifier checked the exact writes and documents after each operation, outside the timer. All 28 publications and 3,024 changes passed.
+
+| Flat cycles | Pairs | Parent median | Direct median | Change in total time |
+|---|---:|---:|---:|---:|
+| All cycles | 216 | 143.5 ms | 142.9 ms | +1.1% |
+| First 12 after five publications, matching the original schedule | 24 | 143.1 ms | 142.4 ms | +0.2% |
+| Warm after one publication | 120 | 146.0 ms | 143.8 ms | −1.3% |
+| Warm after five publications | 60 | 138.9 ms | 140.8 ms | +1.6% |
+| All warm cycles | 180 | 142.8 ms | 142.5 ms | −0.4% |
+
+Warm summaries use zero-based cycles 6 through 35. The table includes overlapping subsets. Sum the seven operation times for each cycle, then compare totals across the same pairs. Warm p95 by nearest rank rose from 207.4 to 215.7 ms. Warm total time fell 2.7% for the two single-load moves and 0.2% for the five facility renames. The candidate took 2.8% less time when it ran first and 2.1% more when it ran second. Each process pair contributes repeated observations, so the six pairs give limited precision.
+
+| Warm phase | Parent mean per cycle | Direct mean per cycle |
+|---|---:|---:|
+| Provider reads | 69.84 ms | 69.88 ms |
+| Persistence | 32.07 ms | 31.90 ms |
+| Reverse lookup | 16.21 ms | 15.93 ms |
+| Control and transaction work | 10.38 ms | 10.51 ms |
+| Root reads | 9.86 ms | 9.81 ms |
+| Projection | 8.39 ms | 8.29 ms |
+| Binding | 5.14 ms | 4.95 ms |
+| Packing and DTO conversion | 2.09 ms | 2.09 ms |
+
+Binding time fell in all six pairs. Provider reads and persistence accounted for 66% of candidate warm time. After five publications, provider reads accounted for 119 ms of the 134 ms total warm gap. The largest first-cycle spike in the new run was 868 versus 205 ms in pair 1. Provider reads took 458 versus 96 ms and persistence took 133 versus 38 ms. PostgreSQL execution rose by only 17 ms in that cycle. The timers include driver, network and scheduling waits. They cannot identify which caused the spike. PostgreSQL planning, execution, JIT and GC counters overlap the timed phases and should not be added to them. Both revisions recorded 288 top-level PostgreSQL calls per cycle. Calls can share a driver round trip.
+
+Reproduce from the materialized-view directory using a trusted SDK clone with both revisions. The phase timers modify only disposable copies. The archived report retains every cycle, including warmup.
+
+```sh
+python3.13 twelve/ordinal_latency.py /tmp/ordinal-latency "$sdk"
+```
 
 ## Direct access to admitted page rows
 
