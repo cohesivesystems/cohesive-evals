@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Contextual service discovery](../driver/evidence/settlement-10/README.md)
+
 [Incremental adoption and ownership validation](../driver/evidence/settlement-09/README.md)
 
 [Runnable atomic service discovery](../driver/evidence/settlement-08/README.md)
@@ -323,6 +325,22 @@ gh release download eval-ownership-a84bf476 -R cohesivesystems/cohesive -D "$fee
 python3.13 "$f/settlement/discovery_pair.py" receipt --ownership --rebuild \
   "$trial08/inputs/cohesive-mcp/work" "$feed09" "$feed09" "$trial"
 python3.13 "$f/settlement/discovery_pair.py" audit --ownership "$trial/report.json"
+diff -u "$pair/report.json" "$trial/report.json"
+```
+
+## Contextual service discovery
+
+Use the settlement-09 payment input and application feed above. Only the discovery packages change. The lookup manifest still describes the original application.
+
+```sh
+trial09="$trial"
+pair="$d/evidence/settlement-10"
+trial=$(mktemp -d)
+tools10=$(mktemp -d)
+gh release download eval-service-context-c15ad4ae -R cohesivesystems/cohesive -D "$tools10"
+python3.13 "$f/settlement/discovery_pair.py" receipt --context --rebuild \
+  "$trial09/inputs/cohesive-mcp/work" "$feed09" "$tools10" "$trial"
+python3.13 "$f/settlement/discovery_pair.py" audit --context "$trial/report.json"
 diff -u "$pair/report.json" "$trial/report.json"
 ```
 
