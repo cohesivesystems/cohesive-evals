@@ -1,0 +1,17 @@
+--- a/tests/verify-payment-settlement.py
++++ b/tests/verify-payment-settlement.py
+@@ -173,7 +173,13 @@
+             repeat(AUTHORIZED + "/capture")
+             repeat(AUTHORIZED + "/refund")
+             assert request(route) == view("Refunded", capture, refund)
+-            assert [request(path) for path in protected] == before
++            after = [request(path) for path in protected]
++            for route, old, new in zip(protected, before, after):
++                if route == "/locations/A/pick-list":
++                    print("PICK",len(old[1]),len(new[1]),flush=True)
++                if old != new:
++                    print("DIFF",route,repr(old)[:240],repr(new)[:240],flush=True)
++            assert after == before
+             with server.lock:
+                 assert server.submissions == {"captures": [(capture_key, source)], "refunds": [(refund_key, capture)]}
+                 assert server.lookups == {"captures": {capture_key}, "refunds": {refund_key}}

@@ -147,6 +147,23 @@ class DeliveryRepeatTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "MCP server"):
             check_tool_change(pins, pins)
 
+    def test_integrated_discovery_rejects_mixed_releases(self):
+        """Reject a different release, manifest or extracted CLI before authoring or audit."""
+        from unittest.mock import patch
+        from discovery_pair import INTEGRATED, tool_pins
+
+        tools = tool_pins(INTEGRATED)
+        for key in ("tag", "manifest", "cliTree"):
+            def substitute(path):
+                """Change one tool pin while keeping the application and environment fixed."""
+                if path == INTEGRATED / "tools.json":
+                    return {**tools, key: "stale"}
+                return read_json(path)
+
+            with self.subTest(key=key), patch("discovery_pair.read_json", substitute):
+                with self.assertRaises(ValueError):
+                    tool_pins(INTEGRATED)
+
     def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
         """Reject helpful hints, unrelated package changes and a substituted SDK package."""
         from discovery_pair import GUIDE, PARENT, RECEIPT_PARENTS, receipt_source

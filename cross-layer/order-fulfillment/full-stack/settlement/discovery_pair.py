@@ -26,24 +26,47 @@ PAIR = REPEAT.parent / "settlement-03"
 INDEXED = PAIR.parent / "settlement-04"
 RECEIPT = PAIR.parent / "settlement-05"
 IDEMPOTENT = PAIR.parent / "settlement-06"
+INTEGRATED = PAIR.parent / "settlement-07"
 WORKER = INDEXED / "sdk-delivery"
 REPLAY = RECEIPT / "sdk-delivery"
 CREATION = IDEMPOTENT / "transactional-creation"
 RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
-RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT}
+RECEIPT_PARENTS = {RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT}
 
 
-def prepare_tools(destination, feed):
+def repeat_release(pair):
+    """Earlier repeats use the previous replay. A fresh release belongs to its own pair."""
+    if pair == INTEGRATED:
+        return pair / "release.json"
+    return RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
+
+
+def tool_pins(pair):
+    """Require one common release for the integrated SDK, CLI and MCP server."""
+    if pair != INTEGRATED:
+        return read_json(RELEASE)
+    tools = read_json(pair / "tools.json")
+    sdk = read_json(repeat_release(pair))
+    if (tools["tag"], tools["manifest"]) != (sdk["tag"], sdk["manifestSha256"]):
+        raise ValueError("Application and discovery tools must share the integrated SDK")
+    if tools["cliTree"] != read_json(pair / "environment.json")["cliTree"]:
+        raise ValueError("Integrated CLI must expose the application manifest")
+    return tools
+
+
+def prepare_tools(destination, feed, *, pair=PAIR):
     """Check both published tool packages and expose only the CLI to participant shells."""
-    release = read_json(RELEASE)
-    checked(feed / "dependency-manifest.json", release["manifest"])
+    release = tool_pins(pair)
+    manifest = checked(feed / "dependency-manifest.json", release["manifest"])
     checked(feed / "development-tools.sha256", release["checksums"])
     configure(destination, feed)
     cli = destination / "host-only/cli"
     extract_tool(feed, "Cohesive.Sdk.Cli", cli)
-    shutil.copyfile(checked(REPEAT / "sdk.json", read_json(DELIVERY)["manifestSha256"]),
-                    cli / "dependency-manifest.json")
+    if pair != INTEGRATED:
+        # Earlier releases froze the CLI tree with its original lookup manifest.
+        manifest = checked(REPEAT / "sdk.json", read_json(DELIVERY)["manifestSha256"])
+    shutil.copyfile(manifest, cli / "dependency-manifest.json")
     launcher = cli / "cohesive"
     launcher.write_text('#!/bin/sh\nexec dotnet /opt/cohesive/Cohesive.Sdk.Cli.dll "$@"\n')
     launcher.chmod(0o755)
@@ -175,10 +198,11 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     prior = read_json(parent / PARENT / "dispatch.json")
     if files(source) != prior["source"]:
         raise ValueError("Expected the preceding payment starter before settlement")
-    pin = read_json(parent / "sdk-delivery/release.json")
+    pin = read_json(repeat_release(pair))
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
-    cli = prepare_tools(destination, tools)
-    shutil.copyfile(manifest, cli / manifest.name)
+    cli = prepare_tools(destination, tools, pair=pair)
+    if pair != INTEGRATED:
+        shutil.copyfile(manifest, cli / manifest.name)
     work = shutil.copytree(source, destination / "starter")
     upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
 
@@ -196,7 +220,7 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
 
 def receipt_source(source, updated, *, pair=RECEIPT):
     """Check every dependency hash and reject changes to the historical guide or application."""
-    release = RECEIPT_PARENTS[pair] / "sdk-delivery/release.json"
+    release = repeat_release(pair)
     check_upgrade(PARENT, source, updated, previous=read_json(release)["previous"],
                   release_path=release, manifest_path=pair / "sdk.json")
 
@@ -443,7 +467,7 @@ def audit_pair(*, pair=PAIR):
     parent = read_json(REPEAT / PARENT / "dispatch.json")
     seed = checkpoint(PARENT)
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
-    hashes = read_json(RELEASE)
+    hashes = tool_pins(pair)
     source = dict(parent["source"])
     previous = RECEIPT_PARENTS.get(pair)
     guide_pair = INDEXED if previous else pair
@@ -525,10 +549,13 @@ if __name__ == "__main__":
     receipt.add_argument("tools", type=Path)
     receipt.add_argument("destination", type=Path)
     receipt.add_argument("--rebuild", action="store_true", help="Also apply both submissions and controls")
-    receipt.add_argument("--idempotent", action="store_true", help="Use the later idempotent receipt SDK")
     trial = audit.add_mutually_exclusive_group()
-    trial.add_argument("--receipt", action="store_true", help="Verify the receipt SDK repeat")
-    trial.add_argument("--idempotent", action="store_true", help="Verify the idempotent receipt repeat")
+    trial.add_argument("--receipt", dest="pair", action="store_const", const=RECEIPT, help="Receipt guard SDK")
+    for choice in (trial, receipt.add_mutually_exclusive_group()):
+        choice.add_argument("--idempotent", dest="pair", action="store_const", const=IDEMPOTENT,
+                            help="Idempotent receipt SDK")
+        choice.add_argument("--integrated", dest="pair", action="store_const", const=INTEGRATED,
+                            help="Integrated settlement SDK and matching discovery tools")
     replay_sdk = commands.add_parser("replay", help="Verify SDK delivery on a frozen receipt trial")
     replay_sdk.add_argument("arm", choices=ARMS)
     replay_sdk.add_argument("submission", type=Path)
@@ -541,7 +568,7 @@ if __name__ == "__main__":
     if args.action == "prepare":
         prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
     elif args.action == "receipt":
-        pair = IDEMPOTENT if args.idempotent else RECEIPT
+        pair = args.pair or RECEIPT
         receipt_starter(args.starter, args.feed, args.tools, args.destination.resolve(), pair=pair)
         if args.rebuild:
             apply_pair(args.destination.resolve(), pair)
@@ -561,22 +588,19 @@ if __name__ == "__main__":
     elif args.action == "rebuild":
         reconstruct(args.parents, args.packages, args.delivery, args.tools, args.destination.resolve(), pair=selected)
     else:
-        if (args.receipt or args.idempotent) and args.indexed:
+        if args.pair and args.indexed:
             parser.error("Choose one archived pair")
-        if args.idempotent:
-            selected = IDEMPOTENT
-        elif args.receipt:
-            selected = RECEIPT
+        selected = args.pair or selected
         report = audit_pair(pair=selected)
         if args.indexed:
             results = WORKER / "results"
             check_delivery(results)
             check_retained(results, INDEXED / PARENT)
-        if args.receipt:
+        if selected == RECEIPT:
             for arm in ARMS:
                 check_receipt_replay(arm, REPLAY / arm)
                 check_retained(REPLAY / arm, RECEIPT / arm)
-        if args.idempotent:
+        if selected == IDEMPOTENT:
             # Separate post-session check. No retroactive changes to either author's grade.
             check_receipt_replay(PARENT, CREATION / "results", baseline=IDEMPOTENT)
             prior = IDEMPOTENT / "prior-sdk"
