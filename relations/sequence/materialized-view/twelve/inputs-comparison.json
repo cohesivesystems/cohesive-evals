@@ -1,0 +1,772 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "revisions": {
+      "parent": "67f325e72d4f7d510d8beb7eab20042f6b0175bb",
+      "candidate": "6127d9aae3c9fdc4b24c6292e08aef74d29f36a4"
+    },
+    "host": [
+      "Darwin",
+      "27.2.0",
+      "arm64"
+    ],
+    "cases": {
+      "parent_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "parent_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "parent_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      },
+      "candidate_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "candidate_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "candidate_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "inputs": {
+      "compare.py": "24ab01bcfcb8a546e55b914c6dda42a9fa2c6c4bf8d4ca29265f040ee1d4e19e",
+      "benchmark.py": "df123aea73ab7335068b50942b5f470d6b3634d8daabf8751a5c2cacfaefb582",
+      "benchmark/Program.cs": "482199844c3c0608058799f487c313de7e7b4e1c099081c9aae4b2ebea2a1c93",
+      "qualified.json": "336b2f4fc5187d958ade6fe63adbba5eff020411921e9dc04107c83c91eed999",
+      "benchmark/Sustained.cs": "c1ae04dc21aad2db4a8df0d321d84c6013ce44d3b845fe6696e3dd8916343143"
+    },
+    "diagnostics": false,
+    "runs": [
+      {
+        "arm": "conventional",
+        "round": 0,
+        "peakBytes": 132726784,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 195.7035,
+            "allocated": 5422056,
+            "selects": 157,
+            "rows": 5120,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 6.08,
+            "allocated": 140000,
+            "selects": 7,
+            "rows": 10,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 29.8291,
+            "allocated": 761176,
+            "selects": 25,
+            "rows": 640,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 0,
+        "peakBytes": 153878528,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 308.5824,
+            "allocated": 17662096,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.6577,
+            "allocated": 229216,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 42.289,
+            "allocated": 2363912,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 0,
+        "peakBytes": 156254208,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 276.2428,
+            "allocated": 15821232,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 8.3625,
+            "allocated": 223904,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 29.4039,
+            "allocated": 2131360,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "conventional",
+        "round": 1,
+        "peakBytes": 131874816,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 205.7903,
+            "allocated": 5668232,
+            "selects": 157,
+            "rows": 5120,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 9.8215,
+            "allocated": 140736,
+            "selects": 7,
+            "rows": 10,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 25.502,
+            "allocated": 762376,
+            "selects": 25,
+            "rows": 640,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 1,
+        "peakBytes": 155320320,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 296.6087,
+            "allocated": 16020208,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 6.7142,
+            "allocated": 224576,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 43.0574,
+            "allocated": 2163160,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 1,
+        "peakBytes": 154370048,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 300.2691,
+            "allocated": 17661784,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 8.4021,
+            "allocated": 229272,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 33.3304,
+            "allocated": 2363160,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 2,
+        "peakBytes": 159170560,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 271.6026,
+            "allocated": 17407384,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 5.5967,
+            "allocated": 229592,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 33.2676,
+            "allocated": 2311136,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "conventional",
+        "round": 2,
+        "peakBytes": 130629632,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 194.2293,
+            "allocated": 5667864,
+            "selects": 157,
+            "rows": 5120,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.52,
+            "allocated": 142784,
+            "selects": 7,
+            "rows": 10,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 26.8931,
+            "allocated": 769568,
+            "selects": 25,
+            "rows": 640,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 2,
+        "peakBytes": 155025408,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 267.8725,
+            "allocated": 16019968,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.4251,
+            "allocated": 223904,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 31.677,
+            "allocated": 2130808,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 3,
+        "peakBytes": 158089216,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 286.6471,
+            "allocated": 17639240,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 8.3131,
+            "allocated": 229272,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 34.5431,
+            "allocated": 2362976,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 3,
+        "peakBytes": 158253056,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 293.5973,
+            "allocated": 15824320,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 10.8387,
+            "allocated": 225080,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 54.6812,
+            "allocated": 2131328,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "conventional",
+        "round": 3,
+        "peakBytes": 130711552,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 199.8725,
+            "allocated": 5665832,
+            "selects": 157,
+            "rows": 5120,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 9.094,
+            "allocated": 142592,
+            "selects": 7,
+            "rows": 10,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 27.8707,
+            "allocated": 768184,
+            "selects": 25,
+            "rows": 640,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 4,
+        "peakBytes": 155041792,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 275.1159,
+            "allocated": 15793848,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.0673,
+            "allocated": 223904,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 29.3855,
+            "allocated": 2131984,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "conventional",
+        "round": 4,
+        "peakBytes": 130744320,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 199.249,
+            "allocated": 5677728,
+            "selects": 157,
+            "rows": 5120,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.1443,
+            "allocated": 142888,
+            "selects": 7,
+            "rows": 10,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 27.008,
+            "allocated": 766328,
+            "selects": 25,
+            "rows": 640,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 4,
+        "peakBytes": 155975680,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 281.044,
+            "allocated": 17639920,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.5239,
+            "allocated": 228416,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 32.1283,
+            "allocated": 2332744,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "candidate",
+        "round": 5,
+        "peakBytes": 157843456,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 308.112,
+            "allocated": 16020776,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 9.6287,
+            "allocated": 224576,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 33.5568,
+            "allocated": 2161816,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "parent",
+        "round": 5,
+        "peakBytes": 158679040,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 296.377,
+            "allocated": 17634896,
+            "selects": 235,
+            "rows": 4712,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 10.2493,
+            "allocated": 229272,
+            "selects": 9,
+            "rows": 13,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 55.6057,
+            "allocated": 2362240,
+            "selects": 36,
+            "rows": 592,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      },
+      {
+        "arm": "conventional",
+        "round": 5,
+        "peakBytes": 132104192,
+        "samples": [
+          {
+            "mode": "rebuild",
+            "roots": 512,
+            "ms": 199.1871,
+            "allocated": 5687136,
+            "selects": 157,
+            "rows": 5120,
+            "finds": 78,
+            "returned": 83
+          },
+          {
+            "mode": "single",
+            "roots": 1,
+            "ms": 7.9913,
+            "allocated": 141520,
+            "selects": 7,
+            "rows": 10,
+            "finds": 3,
+            "returned": 4
+          },
+          {
+            "mode": "group",
+            "roots": 64,
+            "ms": 27.846,
+            "allocated": 762384,
+            "selects": 25,
+            "rows": 640,
+            "finds": 12,
+            "returned": 17
+          }
+        ]
+      }
+    ]
+  }
+}

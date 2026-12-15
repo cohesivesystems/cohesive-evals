@@ -1,0 +1,1901 @@
+# Load Search with twelve inputs
+
+The [blind multi-defect benchmark](authors/blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged. The [Gemini 4 Neon extension](authors/neon/README.md) uses the same 18 cases. The [matched 200K comparison](authors/matched/README.md) pairs both Cohesive layouts on each of six inputs.
+
+The [diagnosis and repair experiment](authors/repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
+
+See the [reader experiment](authors/readers/README.md) for predictions, dependency tracing and a graded change across six arms, the [randomized guide comparison](authors/randomized/README.md) for the fixed SDK experiment and [application LOC](authors/LOC.md) for the six-arm breakdown.
+
+The [36-trial authoring comparison](authors/repeated/README.md) reports token usage across six configurations and a separate replay with three additional recovery and collection checks.
+
+How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
+
+The [current 100K comparison](#current-100k-reference-comparison) covers rebuilds and updates on flat and skewed data. With both references overlapping independent reads, Cohesive saved 9–11% of total replacement time and allocated about 1.95× as many managed bytes.
+
+The [three-way provider comparison](#batching-and-independent-provider-reads) reduced median flat update time from 157 to 130 ms by batching metadata and overlapping independent reads.
+
+The [direct row benchmark](#direct-access-to-admitted-page-rows) reduced replacement allocations to 1.96× conventional C#. The [longer latency investigation](#flat-update-latency-after-direct-row-access) found similar warm cycle times across six process pairs.
+
+The [field storage benchmark](#packing-fields-into-page-storage) saved another 4.9% per 100K replacement and 4.7–4.8% per mixed cycle.
+
+The [snapshot reuse benchmark](#reusing-validated-input-snapshots) reduced managed allocations by about 12% per replacement and 11% per mixed update cycle.
+
+The [100K allocation profile](#allocation-profile-at-100k) measured 2.43× the conventional allocation volume on replacements. Input binding accounts for 402–432 MiB per SDK replacement.
+
+The [dependency allocation rerun](#allocations-with-source-lookups) saved about 110 MiB per 100K replacement. Elapsed time varied across runs.
+
+The [published SDK comparison](#published-sdk-source-lookups) measured 37–45% less total replacement time and 21–24% less total cycle time with opt-in source lookups.
+
+The [source index experiment](#deriving-reverse-lookups-from-source-indexes) cut replacement time by 41–45% and exposed a correctness tradeoff when owner changes arrive late.
+
+The [100K reference comparison](#comparing-the-two-references-at-100k) found faster conventional rebuilds and similar one-root move times. Cohesive spent 5.7–6.3 seconds per replacement writing dependencies.
+
+The [interleaved rebuild and update benchmark](#interleaved-rebuilds-and-sustained-updates) measured 20 rebuilds and 336 incremental changes. Dependency WAL fell 98.6%, while the rebuild timing gap varied by distribution.
+
+The [100,000-load SDK comparison](#publication-statistics-and-unchanged-dependency-arrays) eliminated unchanged dependency WAL and sped up the busiest facility rename. Replacement rebuilds took longer.
+
+The [reverse lookup and WAL diagnostics](#reverse-plans-and-unchanged-membership-wal) reproduce slow plans for both sparse and busy origins. Heap locks explain WAL on unchanged memberships.
+
+The [scale study](#scale-and-key-sharing) compares synthetic flat and skewed demand at 10,000 and 100,000 loads. The busiest origin at 100,000 loads affected 4,451 documents.
+
+The [committed rebuilds](#committed-rebuilds-across-generations) show why dependency costs changed across generations. After GIN posting trees appeared, median dependency writes settled near 18 ms.
+
+The [dependency replay](#dependency-packing-and-gin-maintenance) measured 6.5–11.8 ms for GIN maintenance and 2.9–3.6 ms for SQL packing with the index present, depending on generation history.
+
+The [persistence and round-trip comparison](#persistence-and-database-round-trips) reduced median rebuild time by 34.5% by fitting this fixture into 11 pages instead of 26.
+
+The [compact child projection](#compact-child-fields-and-collection-assembly) reduced grouped rebuild allocations by 15%. The [latency investigation](#end-to-end-latency-investigation) found substantial warmup after the first cycle. The earlier end-to-end slowdown did not recur consistently.
+
+The [single-owner and evaluator changes](#single-owner-tracking-and-deferred-evaluator-binding) reduced grouped rebuild allocations by about 8% across two series. Rebuild timing was mixed.
+
+The [buffered GIN comparison](#buffered-gin-maintenance) supports keeping immediate index maintenance.
+
+The [optimized rebuild profile](#rebuild-costs-after-single-key-paging) separates GIN maintenance costs from .NET allocation sites.
+
+The [single-key optimization](#single-key-paging-in-the-sdk) on SDK #764 improved grouped reverse lookup for widely shared keys. On the optimized build grouping won five of six sustained cycles against default storage, up from two of six in the [earlier comparison](#storage-on-the-same-sdk-revision).
+
+The [six-arm comparison](typescript/README.md) adds conventional TypeScript, Effect and Alchemy Domain. Grouped Cohesive and conventional TypeScript each won three of six incremental cycles. Conventional TypeScript rebuilt faster in five of six rounds.
+
+The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submissions. The [rebuild diagnostic](#where-rebuild-time-goes) measures PostgreSQL costs on the final replacement.
+
+See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
+
+
+## Current 100K reference comparison
+
+The [current Cohesive reference](references/current/Cohesive.cs) uses `ConcurrentReads: 4` with the [SDK from PR #764](https://github.com/cohesivesystems/cohesive/commit/0e36a285babc18c475095422125cfccd0816e829). It is the exact binding from the [four-provider trial](#batching-and-independent-provider-reads). Ready PostgreSQL table reads share one batch, which can run alongside the independent facility, preference and profile queries. Indexed source lookups cover all traversal paths here. The [sequential reference](references/Cohesive.cs) stays frozen for the original qualification, earlier SDKs and authoring studies.
+
+### Unchanged conventional C#
+
+In the [first comparison](current-scale.json), Cohesive finished all eight replacement rebuilds and all 24 mixed update cycles faster than the [conventional reference](references/Conventional.cs). Summed replacement time fell 24.7% flat and 29.5% skewed. Summed cycle time fell 22.1% and 31.4% respectively. Cohesive allocated about 1.95× as many managed bytes per replacement.
+
+Each cell lists **conventional C# / Cohesive**. Initial publications are single observations. Replacement figures are medians of four builds. Each update cycle includes two single-load moves and five facility renames. The per-operation medians pool 24 moves, 48 smaller renames and 12 busiest renames per distribution. Each cycle median uses 12 sums of seven operation times.
+
+| Demand | Initial (s) | Replacement (s) | Replacement allocation (MiB) | Replacement WAL (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 14.18 / 10.64 | 13.76 / 9.80 | 742 / 1,447 | 142 / 158 |
+| Skewed | 15.16 / 9.39 | 13.62 / 9.61 | 735 / 1,434 | 157 / 133 |
+
+| Demand | Move (ms) | Smaller rename (ms) | Busiest rename (ms) | Cycle (ms) | All cycles (s) | Cycle allocation (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat | 4.99 / 3.65 | 30.47 / 23.24 | 31.49 / 22.21 | 169 / 127 | 2.07 / 1.61 | 7.48 / 14.60 |
+| Skewed | 5.22 / 4.58 | 20.76 / 15.15 | 608.78 / 407.64 | 706 / 474 | 8.82 / 6.05 | 35.25 / 69.68 |
+
+The busiest facility affects 200 loads on flat data and 4,451 on skewed data. The latter accounted for 2.47 of the 2.77 seconds saved across twelve skewed cycles.
+
+### Overlapping reads on both sides
+
+The [second comparison](current-overlap.json) gave conventional C# the same opportunity to overlap I/O. After reading the roots and stops, the staged control starts the three MongoDB reads alongside the remaining child queries. Those SQL queries still run sequentially on their single connection. The checked-in conventional source is unchanged. Cohesive uses the same reference as in the first run.
+
+| Demand | Initial (s) | Replacement (s) | Replacement allocation (MiB) | Replacement WAL (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 11.80 / 11.66 | 14.93 / 13.30 | 742 / 1,447 | 140 / 158 |
+| Skewed | 21.49 / 16.91 | 16.00 / 14.13 | 735 / 1,434 | 162 / 137 |
+
+| Demand | Move (ms) | Smaller rename (ms) | Busiest rename (ms) | Cycle (ms) | All cycles (s) | Cycle allocation (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat | 7.35 / 6.85 | 47.42 / 37.12 | 41.70 / 39.66 | 252 / 212 | 3.49 / 2.66 | 7.49 / 14.60 |
+| Skewed | 3.64 / 3.39 | 16.10 / 14.15 | 418.13 / 385.71 | 483 / 452 | 6.01 / 5.82 | 35.23 / 69.68 |
+
+Cohesive finished three of four replacement pairs faster on each distribution. Summed replacement time fell 9.1% flat and 11.4% skewed. PostgreSQL spent 34–35% more aggregate execution time on Cohesive replacements despite the lower elapsed time. Managed allocations remained about 1.95× conventional C#.
+
+Cohesive finished 11 of 12 flat update cycles faster, saving 23.7% in total. It finished eight of 12 skewed cycles faster, saving 3.2%. The busiest facility consumed about 87% of Cohesive's skewed update time and the difference on that rename was only 2.0% in total. With twelve cycles in one process pair, the evidence for a skewed update advantage is limited.
+
+### Scope and reproduction
+
+Each comparison used separate fresh processes and databases for each arm and distribution. The [runner](current_scale.py) alternates first position across steps and reverses the starting arm for skew. Both arms use 50-root pages and the same write-set and document verifier. Each comparison verified 20 publications and 336 changes. Both arms passed all 11 checks and detected both dropped deliveries at the expected chain and move checks in each comparison. The MongoDB probe synchronizes concurrent evidence writes. Verification and SQL diagnostics run outside the measured operations.
+
+This is a single-writer test on local PostgreSQL and MongoDB. The conventional implementation uses SQL joins and indexed reverse lookups. It omits the SDK's concurrent rebuild and replay protocol. Cohesive's source lookups require reliable delivery of changes, including the old and new owners of a move. The two runs used separate databases and occurred at different times. Compare arms within each run. These data cannot isolate the effect of concurrency from differences in SQL batching, mapping and publication.
+
+From the materialized-view directory, point `$sdk` at a trusted clone containing the pinned SDK commit. The [original runner](https://github.com/cohesivesystems/cohesive-evals/blob/ad826a8afb6fb27e5a998a55fcdc62370c51493e/relations/sequence/materialized-view/twelve/current_scale.py) produced the first report before the optional control was added.
+
+```sh
+python3.13 twelve/current_scale.py /tmp/current-refs "$sdk"
+python3.13 twelve/current_scale.py /tmp/overlap-refs "$sdk" --overlap
+```
+
+## Batching and independent provider reads
+
+**Use `ConcurrentReads: 4` for this Load Search binding.** On 100,000 loads with flat demand, the median seven-change cycle fell from 157.2 to 130.2 ms. The combined changes reduced total warm time by 17.6% and finished faster in 64 of 72 matched cycles. This is a local incremental benchmark with one writer. It does not establish the same gain for skewed demand, concurrent writers or remote databases.
+
+| Warm cycle | Parent | Batched metadata | Batched metadata and overlap |
+|---|---:|---:|---:|
+| Median elapsed | 157.2 ms | 152.7 ms | 130.2 ms |
+| p95 elapsed | 308.2 ms | 207.8 ms | 197.8 ms |
+| Mean elapsed | 172.6 ms | 160.7 ms | 142.1 ms |
+| Median control and transaction work | 10.4 ms | 7.7 ms | 8.2 ms |
+| Median provider reads | 72.2 ms | 72.5 ms | 49.3 ms |
+| Median persistence | 31.8 ms | 31.7 ms | 32.2 ms |
+| Median allocated | 14.81 MiB | 14.81 MiB | 14.75 MiB |
+
+The [parent](https://github.com/cohesivesystems/cohesive/commit/09d43c18f17364e08186902814db19961992dc80) sends the advisory lock and generation lookup separately. The [new SDK](https://github.com/cohesivesystems/cohesive/commit/0e36a285babc18c475095422125cfccd0816e829) sends both in one Npgsql batch. They remain distinct READ COMMITTED statements so a queued writer sees the generation published while it waited. With default sequential reads, summed elapsed time fell 6.9% and the candidate won 44 of 72 cycles. The control interval fell in 65 pairs. The total saving ranged from 0.1% to 11.5% across trials, so attributing the entire difference to batching would overstate the evidence.
+
+On that same SDK, the third arm changed only the staged reference's `RootedPageLimits` to allow four provider groups. PostgreSQL table lookups share one batch per dependency level. Once the first batch supplies the keys, the equipment type batch and three independent MongoDB lookups can overlap. Compared with batching alone, this saved 11.5% in total and won 63 of 72 cycles. Provider time fell in 70 pairs. Combined savings versus the parent were 17.0%, 18.1% and 17.8% across the three trials. Including warmup, the combined saving was 17.5%.
+
+The SDK still defaults to one provider group. Only opt in when callbacks can run together and do not use the view connection. The [runner](provider_batches.py) stages the setting without changing the [frozen reference](references/Cohesive.cs). It also synchronizes the scorer's concurrent MongoDB observations.
+
+### Driver evidence
+
+The [recorded runs](provider-batches.json) include a separate diagnostic cycle per process after timing. Each cycle touched 23 pages across two moves and five renames. All three trials gave identical counts.
+
+| Per diagnostic cycle | Parent | Batched metadata | Batched metadata and overlap |
+|---|---:|---:|---:|
+| Npgsql single commands | 67 | 53 | 53 |
+| Npgsql batch calls | 69 | 76 | 76 |
+| Total Npgsql command and batch calls | 136 | 129 | 129 |
+| SQL statements in those calls | 274 | 274 | 274 |
+| PostgreSQL top-level calls including transaction control | 288 | 288 | 288 |
+| MongoDB finds | 69 | 69 | 69 |
+| MongoDB getMore | 0 | 0 | 0 |
+
+Each change combines two commands into one batch. The Npgsql counters observe driver operations before verification and exclude separate transaction control. They do not count network packets. Overlap saves waiting time without changing the number of calls. Page writes were already batched. Persistence still took about 32 ms at the median.
+
+### Reproduction
+
+Run from the materialized-view directory with both SDK revisions in a trusted clone.
+
+```sh
+python3.13 twelve/provider_batches.py /tmp/provider-batches "$sdk"
+```
+
+All three arms passed the 11 checks and failed the dropped type and move controls at the expected checks. Each of three trials used fresh processes and databases, one verified initial publication per arm, six warmup cycles, 24 measured cycles and one diagnostic cycle. Every six-cycle block covers all six arm orders. The verifier checked the exact write set and document contents outside each timer. In total, nine builds and 1,953 incremental changes passed. The phase boundaries follow the [flat latency investigation](#flat-update-latency-after-direct-row-access). For each arm and trial, sum the seven operation times per cycle, then use cycles 6–29 inclusive for the table. Percentiles use nearest rank. Warm cycles share process state, and only three trials contribute to the tail estimate.
+
+## Flat update latency after direct row access
+
+**Keep direct reads for the allocation savings.** The longer [phase timing run](ordinal-latency.json) found no consistent steady-state slowdown. Across 180 warmed cycle pairs, total elapsed time fell 0.4%. The candidate finished faster in 89 pairs and allocated 3.7% less overall, with savings in every pair. The 95th percentile was slightly higher. This evidence leaves room for small regressions and intermittent stalls.
+
+The [original run](ordinal-comparison.json) had a 1,233 ms gap over twelve flat cycles. A single rename affecting 199 loads in the first cycle took 688 ms versus 128 ms, accounting for 45% of the gap. PostgreSQL recorded 590 versus 86 ms of statement execution during that operation. The four tracking event queries alone took 196 versus 14 ms for the same 398 rows. The [original repeat](ordinal-flat.json) narrowed the twelve-cycle gap to 59 ms.
+
+### What changed during a cycle
+
+The [runner](ordinal_latency.py) used the same verified binding and pinned SDK revisions as the [direct row comparison](#direct-access-to-admitted-page-rows). Each of six fresh process pairs used separate databases on the same PostgreSQL and MongoDB instances. Four pairs started after one publication and two after five, in the order 1, 1, 5, 5, 1, 1. The starting revision switched between pairs and execution order alternated each step. Each arm ran 36 seven-change cycles per pair. The independent verifier checked the exact writes and documents after each operation, outside the timer. All 28 publications and 3,024 changes passed.
+
+| Flat cycles | Pairs | Parent median | Direct median | Change in total time |
+|---|---:|---:|---:|---:|
+| All cycles | 216 | 143.5 ms | 142.9 ms | +1.1% |
+| First 12 after five publications, matching the original schedule | 24 | 143.1 ms | 142.4 ms | +0.2% |
+| Warm after one publication | 120 | 146.0 ms | 143.8 ms | −1.3% |
+| Warm after five publications | 60 | 138.9 ms | 140.8 ms | +1.6% |
+| All warm cycles | 180 | 142.8 ms | 142.5 ms | −0.4% |
+
+Warm summaries use zero-based cycles 6 through 35. The table includes overlapping subsets. Sum the seven operation times for each cycle, then compare totals across the same pairs. Warm p95 by nearest rank rose from 207.4 to 215.7 ms. Warm total time fell 2.7% for the two single-load moves and 0.2% for the five facility renames. The candidate took 2.8% less time when it ran first and 2.1% more when it ran second. Each process pair contributes repeated observations, so the six pairs give limited precision.
+
+| Warm phase | Parent mean per cycle | Direct mean per cycle |
+|---|---:|---:|
+| Provider reads | 69.84 ms | 69.88 ms |
+| Persistence | 32.07 ms | 31.90 ms |
+| Reverse lookup | 16.21 ms | 15.93 ms |
+| Control and transaction work | 10.38 ms | 10.51 ms |
+| Root reads | 9.86 ms | 9.81 ms |
+| Projection | 8.39 ms | 8.29 ms |
+| Binding | 5.14 ms | 4.95 ms |
+| Packing and DTO conversion | 2.09 ms | 2.09 ms |
+
+Binding time fell in all six pairs. Provider reads and persistence accounted for 66% of candidate warm time. After five publications, provider reads accounted for 119 ms of the 134 ms total warm gap. The largest first-cycle spike in the new run was 868 versus 205 ms in pair 1. Provider reads took 458 versus 96 ms and persistence took 133 versus 38 ms. PostgreSQL execution rose by only 17 ms in that cycle. The timers include driver, network and scheduling waits. They cannot identify which caused the spike. PostgreSQL planning, execution, JIT and GC counters overlap the timed phases and should not be added to them. Both revisions recorded 288 top-level PostgreSQL calls per cycle. Calls can share a driver round trip.
+
+Reproduce from the materialized-view directory using a trusted SDK clone with both revisions. The phase timers modify only disposable copies. The archived report retains every cycle, including warmup.
+
+```sh
+python3.13 twelve/ordinal_latency.py /tmp/ordinal-latency "$sdk"
+```
+
+## Direct access to admitted page rows
+
+**Managed allocations fell another 3.9–4.0% per replacement.** The [paired run](ordinal-comparison.json) compares [186fd716](https://github.com/cohesivesystems/cohesive/commit/186fd716f64f0d31e0d92abdde74b7bbdf38de50) with [09d43c18](https://github.com/cohesivesystems/cohesive/commit/09d43c18f17364e08186902814db19961992dc80) on the same source lookup binding. Complete scalar inputs now use an ObservationValue containing a page reference and a slot offset. Direct property reads resolve the name through the shared layout and index the validated slots. Asking for Fields still creates a dictionary view. Rows skip the identity-based structural validation cache because multiple rows share one page. Full observations and unsupported CLR projections keep their existing paths.
+
+Both SDKs passed all 11 reference checks. Dropping a type change and dropping a move failed at chain and move respectively. The [matched workload](#comparing-the-two-references-at-100k) verified 20 builds and 336 changes. The [flat repeat](ordinal-flat.json) verified another 10 builds and 168 changes in fresh processes and databases using the same binaries and alternating order. Its statement IDs use the first report's SQL dictionary. Each row below shows medians over four replacements or twelve seven-change cycles per revision, excluding initial builds.
+
+| Operation | Before MiB | After MiB | Before time | After time |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,513.1 | 1,452.1 | 14.49 s | 19.19 s |
+| Flat replacement, repeat | 1,513.3 | 1,453.7 | 14.64 s | 14.87 s |
+| Skewed replacement | 1,497.9 | 1,439.4 | 15.10 s | 14.63 s |
+| Flat cycle | 15.25 | 14.67 | 219 ms | 275 ms |
+| Flat cycle, repeat | 15.25 | 14.69 | 199 ms | 213 ms |
+| Skewed cycle | 72.67 | 69.96 | 822 ms | 766 ms |
+| Busiest skewed facility rename | 65.20 | 62.75 | 728 ms | 652 ms |
+
+All 12 replacement pairs and 36 cycle pairs allocated less. Summed cycle allocations fell 3.8% flat, 3.7% in the repeat and 3.7% skewed.
+
+**Flat update latency remains a concern.** Summed cycle time rose 42.1% flat and 2.5% on repeat. Only nine of 24 flat cycle pairs finished faster. Summed flat replacement time rose 31.1% in the first run and fell 6.4% in the repeat. The candidate won zero and three replacement pairs respectively. PostgreSQL execution time for flat replacements also varied, rising 14.0% then falling 3.9%. On skewed data, summed replacement time rose 1.1% and cycle time fell 4.9%. The allocation reduction is consistent. These measurements do not establish a latency improvement.
+
+The [separate allocation profile](ordinal-profile.json) verified eight builds and 112 changes. Process counters measured 1,453 versus 742 MiB flat and 1,439 versus 734 MiB skewed. Cohesive allocated 1.96× conventional C# on each distribution, down from 2.04× in the [prior profile](field-profile.json). The 4,451-load facility rename averaged 62.70 versus 31.48 MiB.
+
+No events were lost. Replacement samples were within 0.2% of the process counters. OrdinalObservationFields disappeared from the reported top types. Input binding still accounted for an estimated 289 MiB flat and 230 MiB skewed, led by value arrays and row snapshots. Sampled attribution shifted substantially even for unchanged code such as the MongoDB reader. Use the paired process counters for the size of the savings.
+
+Reproduce the main comparison and profile from the materialized-view directory with both revisions in a trusted SDK clone. The profiler uses the checked-in comparison.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/ordinal-pairs "$sdk" \
+  --baseline 186fd716f64f0d31e0d92abdde74b7bbdf38de50 \
+  --candidate 09d43c18f17364e08186902814db19961992dc80
+python3.13 twelve/allocations.py /tmp/ordinal-profile "$sdk" --scale ordinal-comparison.json
+```
+
+## Packing fields into page storage
+
+**Each 100,000-load replacement saved about 77 MiB of managed allocations.** The [matched comparison](field-comparison.json) used the same application and indexed source lookups on [b88450e3](https://github.com/cohesivesystems/cohesive/commit/b88450e3412f005d3468c81f1e5852b2b2f06f3d) and [186fd716](https://github.com/cohesivesystems/cohesive/commit/186fd716f64f0d31e0d92abdde74b7bbdf38de50). The SDK now writes complete scalar inputs directly into separate ranges of a shared array. Independent collection projections use the same approach for parents and children with up to 16 fields. Wider objects keep dictionary lookup. Each range belongs to one observation for its lifetime, so retaining one row can retain the rest of its chunk. Chunks hold at most 1,024 fields unless a single input exceeds that width.
+
+Both SDKs passed all 11 checks and detected both dropped changes at the expected chain and move checks. The [matched workload](#comparing-the-two-references-at-100k) verified 20 publications and 336 changes. The medians below exclude initial builds. Each SDK ran four replacements and twelve seven-operation cycles per distribution, alternating which SDK went first.
+
+| Operation | Before MiB | After MiB | Before time | After time |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,590.7 | 1,513.2 | 15.61 s | 15.60 s |
+| Skewed replacement | 1,574.7 | 1,497.9 | 12.45 s | 11.75 s |
+| Flat cycle | 16.00 | 15.25 | 140 ms | 142 ms |
+| Skewed cycle | 76.36 | 72.69 | 575 ms | 561 ms |
+| Busiest skewed rename | 68.53 | 65.20 | 492 ms | 481 ms |
+
+All eight replacements allocated less, saving 4.9% in total on each distribution. All 24 cycles allocated less, saving 4.7% flat and 4.8% skewed. The two single-root moves per cycle together still allocated about 0.325 MiB.
+
+Elapsed time varied. The candidate finished two of four flat replacements faster and all four skewed replacements faster. Summed replacement time fell 1.2% flat and 6.1% skewed. Total cycle time rose 0.7% flat and fell 2.3% skewed. This run supports an allocation reduction across both distributions. With only four pairs and flat replacements ranging from 13.7 to 19.2 seconds, the latency effect is less certain.
+
+The [allocation profile](field-profile.json) independently verified eight builds and 112 changes. Process counters measured 1,513 versus 742 MiB for a flat replacement and 1,498 versus 735 MiB for a skewed replacement. Cohesive now allocates 2.04× conventional C# on both distributions, down from 2.14× in the [previous profile](snapshot-profile.json). Renaming a facility shared by 4,451 loads averaged 65.18 versus 31.49 MiB.
+
+EventPipe lost no events and sampled totals were within 0.2% of replacement counters. Input binding remains the largest sampled SDK category, rising from 362 to 432 MiB flat and 347 to 381 MiB skewed. The field values still need storage. The new arrays hold multiple rows, and allocation ticks attribute an interval to a sampled allocation. Changing array sizes can shift those estimates. Independent collections plus nested assembly fell from 264 to 234 MiB flat and 287 to 262 MiB skewed. Only the combined saving is established by the paired counters. Separate runs with each optimization enabled independently would quantify their individual contributions.
+
+Reproduce from the materialized-view directory with both revisions in a trusted SDK clone. The profiler reads the checked-in comparison.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/field-pairs "$sdk" \
+  --baseline b88450e3412f005d3468c81f1e5852b2b2f06f3d \
+  --candidate 186fd716f64f0d31e0d92abdde74b7bbdf38de50
+python3.13 twelve/allocations.py /tmp/field-profile "$sdk" --scale field-comparison.json
+```
+
+## Reusing validated input snapshots
+
+**Managed allocations fell by 208–211 MiB per 100K replacement.** The [matched run](snapshot-comparison.json) used the same source lookup binding on [4957bb8d](https://github.com/cohesivesystems/cohesive/commit/4957bb8d945543cdc44f35df67062c8ef8f7f1dc) and [b88450e3](https://github.com/cohesivesystems/cohesive/commit/b88450e3412f005d3468c81f1e5852b2b2f06f3d). The new SDK returns validated scalar values directly when callers only consume the value. It keeps the existing wrapper for callers needing the full observation and retains the general validation path for unsupported inputs. Projection now indexes rows in the immutable input snapshot and associates traversal owners by position, instead of allocating a PageRow object per input.
+
+| Median operation | Before MiB | After MiB | Before time | After time |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,801.5 | 1,590.8 | 13.48 s | 12.61 s |
+| Skewed replacement | 1,781.9 | 1,574.3 | 13.79 s | 12.74 s |
+| Flat cycle | 17.98 | 16.00 | 136 ms | 145 ms |
+| Skewed cycle | 86.00 | 76.36 | 635 ms | 641 ms |
+| Busiest skewed rename | 77.22 | 68.52 | 537 ms | 537 ms |
+
+All eight replacement pairs and all 24 cycle pairs allocated less. Total replacement allocations fell 11.7% flat and 11.6% skewed. Mixed cycles saved 11.0% and 11.2%. One-root moves saved less than 1%. These measurements capture the two code changes together.
+
+**Elapsed time varied.** The candidate finished seven of eight replacements faster and reduced summed replacement time by about 6% on each distribution. It won only four flat and five skewed cycle pairs. Summed cycle time rose 18.8% flat and 2.2% skewed. Two flat cycles took 321 and 390 ms for the candidate versus 134 and 128 ms for the parent.
+
+The [flat repeat](snapshot-flat.json) used the same binaries in fresh processes and databases. It retained all five builds, twelve cycles and the original order per arm. Statement IDs refer to the main report's SQL dictionary. This added 10 builds and 168 verified changes. Replacement allocations again fell 11.7% and cycle allocations fell 11.0%. Total replacement time fell 1.8% and cycle time fell 1.9%. Median cycle time went from 152 to 145 ms. The first run's flat slowdown did not reproduce. These runs establish an allocation reduction, with no consistent incremental latency effect.
+
+### Where the savings appeared
+
+The [new EventPipe profile](snapshot-profile.json) repeated the [previous profile](#allocation-profile-at-100k) on fresh databases. Process counters measured 1,590 versus 742 MiB for a flat replacement and 1,575 versus 734 MiB for a skewed replacement. Cohesive now allocates 2.14× conventional C# on each distribution, down from 2.43×. For a rename affecting 4,451 loads the new mean was 68.50 MiB versus 31.49 MiB.
+
+| Estimated MiB per replacement | Flat before | Flat after | Skewed before | Skewed after |
+|---|---:|---:|---:|---:|
+| Input binding | 432 | 362 | 402 | 347 |
+| Attaching rows to the page | 156 | 39 | 159 | 36 |
+| Independent collections and nested assembly | 260 | 264 | 276 | 287 |
+
+The old Observation and PageRow objects no longer appear among the top sampled types for the optimized paths. Input binding remains the largest SDK category. Its field arrays account for about 148–172 MiB per replacement. The new owner arrays account for roughly 31–35 MiB in rooted page execution. The profiler recorded no lost events. For every replacement the sampled total was within 0.2% of the managed allocation counter. Individual stack estimates can shift with inlining and sampling. They cannot establish the exact saving from either change in isolation.
+
+The [benchmark](indexed_sources.py) reran all 11 checks and both dropped-change controls for each SDK. Each passed the reference schedule and failed at the expected chain and move checks. The main comparison verified 20 builds and 336 changes using the [matched 100K workload](#comparing-the-two-references-at-100k). Each arm and distribution has one initial publication, four replacements and twelve seven-operation cycles. The table excludes the initial publications. The [allocation profiler](allocations.py) independently verified eight builds and 112 changes. Trace timings are excluded.
+
+Reproduce from the materialized-view directory with both revisions in a trusted SDK clone. The profiler uses the checked-in verified comparison.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/snapshots "$sdk" \
+  --baseline 4957bb8d945543cdc44f35df67062c8ef8f7f1dc \
+  --candidate b88450e3412f005d3468c81f1e5852b2b2f06f3d
+python3.13 twelve/allocations.py /tmp/snapshot-profile "$sdk" --scale snapshot-comparison.json
+```
+
+## Allocation profile at 100K
+
+**Cohesive allocated 2.43 times as much as conventional C# on each replacement.** Input binding was the largest sampled SDK category. Its largest site was converting each typed input row to a validated observation. The same site was prominent on the busiest skewed facility rename.
+
+| Operation | Conventional MiB | Cohesive MiB | Extra MiB |
+|---|---:|---:|---:|
+| Flat replacement | 742.32 | 1,801.52 | 1,059.20 |
+| Skewed replacement | 734.51 | 1,781.83 | 1,047.32 |
+| Flat rename, 200 loads | 1.43 | 3.50 | 2.08 |
+| Skewed rename, 4,451 loads | 31.48 | 77.19 | 45.70 |
+
+These are process counter totals per replacement and means of three warmed renames. Differences use unrounded values. The [recorded profile](scale-allocations.json) pairs conventional C# with [SDK 4957bb8d](https://github.com/cohesivesystems/cohesive/commit/4957bb8d945543cdc44f35df67062c8ef8f7f1dc) using the same source lookup binding as the [dependency allocation rerun](#allocations-with-source-lookups).
+
+### Where the bytes went
+
+The table shows selected, disjoint EventPipe stack categories in MiB per operation. Values are estimates. The first three rows break down SDK work, while conventional C# does much of the equivalent work in application code. Removing an SDK category would save only the work its replacement avoids.
+
+| Sampled Cohesive work | Flat replacement | Skewed replacement | Skewed rename |
+|---|---:|---:|---:|
+| Input binding | 432 | 402 | 14.2 |
+| Rooted page execution excluding lookup preparation and independent collections | 273 | 268 | 11.0 |
+| Independent collections and nested assembly | 260 | 276 | 15.2 |
+| Lookup preparation | 103 | 113 | 5.9 |
+| PostgreSQL adapter | 140 | 136 | 5.5 |
+| Model conversion and field storage | 114 | 98 | 1.5 |
+
+Within input binding, [scalar admission](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive.Relations/Execution/RootedInputAdmission.cs) accounted for 322 MiB flat and 311 MiB skewed. The main sampled types in the binding category were field arrays (153–154 MiB), Observation objects (99–103 MiB) and ordinal field views (59–65 MiB). Method and type totals describe the same samples and overlap.
+
+**First experiment.** Have the [complete projection validator](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive/Model/Observation.cs#L182-L197) return the validated value directly where [binding](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L216-L245) immediately extracts it from an Observation. Preserve scalar guards, detailed diagnostics, immutable field ownership and fallback for unsupported rows. This targets the wrapper alone. The estimated wrapper bytes are not a measured saving.
+
+A second candidate is [attaching admitted rows to the page](https://github.com/cohesivesystems/cohesive/blob/4957bb8d945543cdc44f35df67062c8ef8f7f1dc/src/Cohesive.Relations/Authoring/RootedPage.cs#L239-L251), which accounted for 156–159 MiB per replacement. Test reusing snapshot storage or pre-sizing row buffers separately. Preserve owner propagation, coverage checks and canonical evaluation fallback.
+
+Driver costs alone explain little of the overall difference. Npgsql's sampled costs were 97–102 MiB higher per replacement for Cohesive. MongoDB costs were 7 MiB higher on flat demand and 18 MiB lower on skewed demand. Conventional reference code itself accounted for 322–384 MiB versus 3–4 MiB in the Cohesive reference. The complete category breakdown is in the recorded profile.
+
+### Profile method
+
+The [profiler](allocations.py) reused the independent 100K verifier on fresh stores. One process per arm and distribution ran an initial publication, one replacement and four seven-change cycles. Conventional ran first for flat demand and second for skewed demand. Only the replacement and the busiest rename in cycles two through four were marked. This excludes initial setup, source mutations and document verification. All eight builds and 112 changes were verified.
+
+The [analyzer](allocations/Program.cs) attributes each allocation tick to the first recognized frame from the allocating leaf outward. The triggering type receives the entire interval, so individual type and method estimates can vary with sampling and inlining. No events were lost. Sampled totals were within 0.2% of counters for each replacement and within 0.4% for each set of three renames. Flat renames had only 41 conventional and 102 SDK ticks combined across their three windows per arm, too few for detailed attribution. These are managed allocation volumes. The trace does not measure retained memory or establish a timing improvement.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned commit.
+
+```sh
+python3.13 twelve/allocations.py /tmp/load-search-scale-profile "$sdk" --scale
+```
+
+## Allocations with source lookups
+
+**The SDK allocated about 110–111 MiB less per 100,000-load replacement (5.8%).** It allocated 5.6–5.8% less per mixed cycle. A flat repeat reproduced the allocation savings but reversed the rebuild timing result. These measurements support lower allocation volume. They do not establish a consistent speedup.
+
+The [paired run](source-allocations.json) compares [2a5dbb0d](https://github.com/cohesivesystems/cohesive/commit/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f) with [4957bb8d](https://github.com/cohesivesystems/cohesive/commit/4957bb8d945543cdc44f35df67062c8ef8f7f1dc). Both use the same source lookup binding from the [earlier comparison](#published-sdk-source-lookups). The adapter used to build a dependency set for the entire page even when no route would store it. It now uses the existing request owners to count distinct root, input and lookup key combinations. Only stored routes produce dependency records. The page limit still includes repeated references once per distinct owner, even when the target is absent. Public page reads still return all dependencies.
+
+Each row shows medians per operation, with four replacements or 12 cycles per arm and distribution. Allocations are in MiB. Cycle time sums seven verified changes.
+
+| Operation | Before, MiB | After, MiB | Before | After |
+|---|---:|---:|---:|---:|
+| Flat replacement | 1,913.0 | 1,801.6 | 12.74 s | 11.65 s |
+| Skewed replacement | 1,891.9 | 1,782.0 | 13.91 s | 12.49 s |
+| Flat cycle | 19.06 | 17.99 | 165 ms | 163 ms |
+| Skewed cycle | 91.27 | 86.00 | 735 ms | 642 ms |
+| Busiest skewed rename | 81.95 | 77.21 | 633 ms | 545 ms |
+
+Across the four replacements, summed elapsed time fell 8.2% on flat data and 8.8% on skewed data. The candidate won all eight pairs. It allocated less on all 24 cycles and finished faster on 10 of 12 skewed cycles. Single-root moves saved less than 1% in managed bytes.
+
+**Flat cycle timing was unstable.** The candidate won five of 12 pairs. Its total time rose from 2.26 to 3.84 s. At steps 10 and 11 the candidate took 1,665 and 536 ms with 42 and 39 ms of PostgreSQL execution. The parent also slowed at step 10 to 398 ms. The measurements cannot identify the cause. All observations are included.
+
+A [flat-only repeat](source-allocations-flat.json) reused the compiled binaries in new processes with fresh databases on the same image versions. It kept the original flat order, five generations, 12 cycles and all document checks. Its statement IDs refer to the first run's SQL dictionary. This adds 10 builds and 168 changes. Replacement allocations again fell 5.8% (median 1,913.3 to 1,802.0 MiB), while summed replacement time rose 8.0% (49.26 to 53.19 s). The two long stalls did not recur. Median cycle time went from 184 to 177 ms, with a maximum of 217 ms for the candidate. Cycle allocations fell 5.6%.
+
+Both SDKs passed all 11 checks. Suppressing type and shipment move deliveries failed at the expected chain and move checks. The [runner](indexed_sources.py) alternated isolated processes on the same servers and verified 20 builds and 336 changes using the [100K schedule](#comparing-the-two-references-at-100k). Neither arm issued dependency SQL during measurement. The allocation counter measures managed bytes allocated during each operation. It does not measure peak memory or retained heap size.
+
+Reproduce from the materialized-view directory with both commits in a trusted SDK clone.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/source-allocations "$sdk" --candidate 4957bb8d945543cdc44f35df67062c8ef8f7f1dc
+```
+
+## Published SDK source lookups
+
+The [matched run](indexed-sources.json) uses [SDK 2a5dbb0d](https://github.com/cohesivesystems/cohesive/commit/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f) in both arms. The [runner](indexed_sources.py) changes only the application binding between arms. It builds the adapter directly from the archived commit, with no SDK edits. Both arms enable grouped storage. The source arm adds one call before opening the view.
+
+```csharp
+.GroupDependenciesByRoot()
+.UseSourceLookups()
+.Open(name, Plan, d => d.Id, operators);
+```
+
+Use `.UseSourceLookup<Facility>()` to select only facility changes. The SDK retains stored memberships for unselected and unsupported paths, including paths through custom intermediate readers. Inspect `view.SourceLookupInputs` to see the effective input IDs. The application must provide suitable indexes. A change to the effective lookup strategy requires a new generation.
+
+**Choose the owner semantics first.** A facility arriving before a stop move can refresh the new load while the old load still contains the stop. Source routing requires reliable delivery of both images of the move. See the [delayed owner experiment](#when-a-move-or-delete-arrives-late) and [SDK contract](https://github.com/cohesivesystems/cohesive/blob/2a5dbb0dc7247e0d0678fcffe60b700263e96e1f/eng/examples/load-search/README.md#optional-source-lookups).
+
+**Source lookup finished faster in all eight replacement pairs and all 24 cycle pairs.** Summed replacement times fell 36.8% on flat demand and 44.8% on skewed demand. Summed cycle times fell 20.6% and 24.2%. The table shows medians except for the single initial publication per arm and distribution.
+
+| Measurement | Flat grouped | Flat source | Skewed grouped | Skewed source |
+|---|---:|---:|---:|---:|
+| Initial build (s) | 31.43 | 16.06 | 18.53 | 11.84 |
+| Replacement (s) | 25.09 | 15.68 | 20.26 | 11.36 |
+| Replacement statement WAL (MiB) | 1,091 | 135 | 1,067 | 168 |
+| Replacement managed allocation (MiB) | 1,948 | 1,913 | 1,927 | 1,892 |
+| Seven-change cycle (ms) | 197 | 155 | 693 | 529 |
+| Busiest rename (ms) | 37.1 | 30.9 | 597 | 450 |
+| Reverse SQL within busiest rename (ms) | 1.22 | 0.34 | 53.83 | 5.19 |
+
+The source arm issued no dependency statements in the measured operations. Summed replacement WAL fell 87.7% and 84.8%. The busiest skewed rename still wrote 4,451 documents across 90 pages with an additional empty lookup. Its median statement WAL stayed at 4.29 MiB. That revision still built the full dependency set in memory. Managed allocation decreased about 1.8% on replacements and 2% on cycles.
+
+Both settings passed all 11 checks. The dropped type and move deliveries failed at chain and move respectively in both arms. The [same alternating 100K histories](#comparing-the-two-references-at-100k) verified all 20 builds and 336 changes. Each distribution has one initial build, four replacements and 12 seven-operation cycles per arm. Timings exclude fixture edits and verification. These sequential measurements do not establish concurrent throughput. The benchmark exercises the full opt-in. PostgreSQL conformance tests separately cover mixed routes and a writer active during rebuild.
+
+Reproduce from the materialized-view directory using a trusted clone with the pinned commit.
+
+```sh
+python3.13 twelve/indexed_sources.py /tmp/indexed-sources "$sdk"
+```
+
+## Deriving reverse lookups from source indexes
+
+**Source lookups reduced rebuild time and sped up the busiest rename after tuning the query.** They also changed which documents get refreshed when source changes arrive out of order. Keep this strategy experimental until the delivery contract is explicit.
+
+The [experimental compiler](SourceRoutes.cs) walks each traversal back through its parent binding and uses the table and lookup column registered by the application. It stops on the referencing side of the final edge. This matters when the target is missing, inserted late or deleted. MongoDB hosts three leaf inputs, but their referencing rows are all in PostgreSQL. No additional index or application query was needed on the [existing schema](scorer/Schema.cs).
+
+| Changed input | How to find current loads |
+|---|---|
+| Stop, Shipment, TrackingEvent, DispatchNote | Look up the old and new load IDs from the change images against the load primary key. |
+| Carrier, Customer, Equipment | Use the corresponding foreign-key column on loads, indexed with load ID. |
+| Facility | Use the stops index on facility ID and load ID. Join to existing loads and deduplicate multiple matching stops. |
+| EquipmentType | Find equipment by type ID and join to loads by equipment ID. |
+| Profile, Preferences | Join through existing carriers or customers to loads. The intermediate row must exist. |
+
+The generated SQL pages distinct root IDs in C order using a cursor and a limit. Backfill still computes page dependencies in memory and enforces the same limits. The [runner](source_routes.py) modifies only a disposable SDK archive. It skips dependency persistence and post-publication analysis for the entire view, while retaining document writes, checkpoints and publication. The existing grouped SDK is the control. This experiment isolates the combined effect of these changes. It does not provide a production planner or change the SDK default.
+
+### Performance at 100,000 loads
+
+The source prototype won every replacement pair. Summed replacement time fell 40.8% on flat data and 45.0% on skewed data. Statement WAL fell 88.4% and 85.3% respectively. Managed allocation dropped only 1.8% on each distribution.
+
+| Median per operation | Grouped, flat | Source, flat | Grouped, skewed | Source, skewed |
+|---|---:|---:|---:|---:|
+| Replacement (s) | 25.67 | 15.81 | 22.45 | 12.28 |
+| Replacement WAL (MiB) | 1,123 | 133 | 1,060 | 168 |
+| Replacement managed allocation (MiB) | 1,949 | 1,913 | 1,927 | 1,892 |
+| Seven-change cycle (ms) | 229 | 203 | 762 | 1,285 |
+| Busiest rename (ms) | 40 | 36 | 670 | 1,186 |
+
+The first generated query lost every skewed cycle. For a single busy facility it bound a one-element array and put the cursor on loads alone. PostgreSQL scanned stops in load order and discarded other facilities. The [query diagnostic](SourcePages.sql) replayed all 91 pages against a fresh skewed fixture, rotating six variants through six positions. Each returned the same ordered 4,451 IDs including a final empty page. Times include dynamic planning and array capture. The buffer column counts shared hits for a separate EXPLAIN ANALYZE at cursor 050000.
+
+| Cursor predicate | Key predicate | Median full traversal (ms) | Middle page buffer hits |
+|---|---|---:|---:|
+| Load ID | Array | 870 | 102,505 |
+| Load ID | Equality | 33 | 381 |
+| Stop owner ID | Array | 213 | 2,756 |
+| Stop owner ID | Equality | 188 | 550 |
+| Both | Array | 36 | 2,232 |
+| Both | Equality | 18 | 26 |
+
+With equality and both cursors the merge join can seek into both the load primary key and the stops index on facility and load. Filtering on just one side can leave the other reading from the beginning on every page.
+
+The [end-to-end follow-up](source_seek.py) used scalar equality for one key and applied the cursor to both IDs on inverse joins. It repeated qualification and both controls, then alternated 12 skewed cycles per arm after one initial publication per arm. The optimized version won all 12 pairs. [Raw results](source-seek.json) cover another 168 verified changes.
+
+| Median, skewed | Grouped | Optimized source |
+|---|---:|---:|
+| Seven-change cycle | 676 ms | 501 ms |
+| Busiest rename | 597 ms | 424 ms |
+| Reverse SQL execution within that rename | 46.6 ms | 11.0 ms |
+| Managed allocation per cycle | 93.2 MiB | 91.3 MiB |
+
+Compare within each run. The follow-up used a fresh database and one generation, while the original paired workload used five generations. The follow-up measures the tuned source strategy against grouped storage. It cannot attribute the whole elapsed difference to the SQL change alone.
+
+### When a move or delete arrives late
+
+The [delayed delivery check](DelayedOwner.cs) first published stop a on load A, then moved it to Z or deleted it. The facility appeared before the stop event was delivered. Grouped storage refreshed A, the owner in the published view. Source lookup refreshed Z after the move and no load after the delete. Until the stop event arrived, the source prototype showed the stop on **both A and Z** after the move and still showed it on A after deletion. Both versions converged after the stop event, including a full check of the published documents.
+
+**Keep grouped storage as the default.** Source-derived invalidation is a candidate for explicit opt-in where consumers accept eventual convergence and reliably deliver every root and intermediate change with old and new owner keys. If the owner event is lost, current source rows alone cannot reconstruct the old owner. Applications requiring the published owner set need persisted dependencies or equivalent history. A production implementation should also fall back for opaque intermediate readers, unsupported field mappings or missing indexes and version the strategy with the generation so a writer cannot read an empty dependency store. The experiment assumes the fixture's simple string IDs, compatible collations and one intermediate table at most. Concurrent change delivery during rebuilds, switching strategies and mixed persisted and derived routes remain untested.
+
+### Reproduction
+
+The same [reference workload](#comparing-the-two-references-at-100k) alternates the two builds of SDK 7db37a74. Each has its own databases. The first development attempt hit the scorer's refresh bounds check because it classified an array in the first parameter position as a root read. Binding the cursor first and the lookup array second let the unchanged scorer observe the paged query. All 11 checks then passed, and dropping a type or shipment move delivery failed at chain or move respectively. The [measurements](source-routes.json) cover 20 verified builds and 336 changes. The [delayed delivery and query plans](delayed-owner.json) use separate fixtures.
+
+Run from the materialized-view directory with a trusted SDK clone and fresh output paths.
+
+```sh
+python3.13 twelve/source_routes.py /tmp/routes "$sdk"
+python3.13 twelve/delayed_owner.py /tmp/delayed /tmp/routes
+python3.13 twelve/source_seek.py /tmp/seek "$sdk"
+```
+
+## Comparing the two references at 100K
+
+**Conventional C# finished all eight replacement rebuilds faster.** Across four replacements per distribution, Cohesive took 36% longer with flat demand and 70% longer with skewed demand. Incremental performance was closer. The busiest skewed rename accounted for 637 ms of the 799 ms cumulative gap over 12 cycles.
+
+The [conventional reference](references/Conventional.cs) joins SQL lookups on read and finds a facility's owners through the indexed stops table. For a stop move it already knows the owner from the change. The [Cohesive reference](references/Cohesive.cs) uses [SDK 7db37a74](https://github.com/cohesivesystems/cohesive/commit/7db37a747197dc4debd16597be0543b98386d29a) with grouped dependencies. It writes a sorted dependency array per root and maintains a GIN index for reverse lookup. Both produce the same document contract. The benchmark measures the cost of these particular implementations. The conventional reference does not implement the SDK's concurrent rebuild and change replay protocol.
+
+### Rebuilds
+
+Each pair lists conventional C# first and Cohesive second. Replacement figures are medians of four observations. The percentages above use summed elapsed time.
+
+| Distribution | Initial (s) | Replacement (s) | Replacement managed allocations (MiB) | Replacement WAL (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 19.10 / 21.67 | 17.85 / 24.98 | 742 / 1,949 | 162 / 1,062 |
+| Skewed | 12.17 / 17.32 | 11.78 / 20.62 | 735 / 1,927 | 165 / 1,069 |
+
+Cohesive allocated about 2.6 times as many managed bytes on both distributions. Compare within each distribution because the skewed run followed the flat run on the same host.
+
+### Sustained changes
+
+Pairs again list conventional C# first. Each row covers 12 cycles. The individual operation medians pool 24 moves, 48 smaller renames and 12 busiest renames per implementation. Cycle time sums the seven measured operations before taking the median.
+
+| Distribution | Move (ms) | Smaller rename (ms) | Busiest rename (ms) | Cycle (ms) | All cycles (s) | Median allocated per cycle (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat | 5.31 / 5.84 | 32.10 / 32.30 | 34.94 / 37.63 | 176 / 185 | 2.96 / 2.30 | 7.49 / 19.46 |
+| Skewed | 5.39 / 5.42 | 19.67 / 20.65 | 569 / 636 | 668 / 745 | 8.27 / 9.07 | 35.23 / 93.20 |
+
+Three conventional flat cycles took 408–505 ms with only 44–49 ms of PostgreSQL execution. Those observations reverse the ordering between median and total time. The counters cannot explain the stalls. Cohesive finished first in seven flat cycles and three skewed cycles.
+
+### Database costs
+
+The largest measured rebuild cost specific to Cohesive was writing dependencies. The median replacement spent 6.30 s on this statement with flat demand and 5.67 s with skewed demand, generating 767 and 775 MiB of write-ahead log (WAL). Retiring the previous generation took another 1.11 and 0.87 s respectively, compared with 0.10 and 0.07 s for conventional C#. These are individual PostgreSQL execution medians. Server work can overlap client work, so the differences cannot be added to predict wall time.
+
+For a skewed rename affecting 4,451 loads, both references issued 91 paged owner queries including the final empty page. Median PostgreSQL execution across those queries was 4.4 ms for the conventional join and 52.3 ms for the grouped index. Cohesive spent another 42.3 ms checking dependency arrays even though the rename generated zero dependency WAL. Across all skewed cycles, document statements accounted for 88.85 of Cohesive's 89.79 MiB of WAL and 64.66 of the conventional 64.66 MiB (rounded).
+
+The next comparison should isolate dependency writes during rebuilds and test whether a name-only change can safely skip membership checks. A fast path would need to preserve moves and any concurrent changes to related inputs.
+
+### Method
+
+The [runner](reference_scale.py) reuses the [seeded fixture](Scale.cs), [move and rename schedule](ScaleCycles.cs) and [alternating process barriers](scale_cycles.py). The synthetic distributions, key pools and child counts match the [scale study](#scale-and-key-sharing). The two processes run one at a time on separate databases on the same PostgreSQL and MongoDB servers. The starting position alternates each step and reverses for skewed demand. Both use 50-root pages, normal .NET tiering and automatic database maintenance. The runner uses the qualified SDK source without phase instrumentation. The C# application references are unchanged except for the previously qualified grouped-storage opt-in on Cohesive.
+
+Each process makes one initial publication, then four replacements and 12 cycles against the last generation. Each cycle moves a stop, renames the old and new facilities, moves the stop back, renames both facilities again and renames the busiest facility. This writes 1,002 documents per flat cycle and 4,937 per skewed cycle. The verifier checks every rebuilt document, the exact set of writes and the contents of each refreshed document after every operation. Timing excludes source mutations and verification. The [raw results](reference-scale.json) include elapsed time, managed bytes allocated during each operation and PostgreSQL statement counters.
+
+These are sequential operations on a shared host, with one process per implementation per distribution. They do not establish concurrent throughput or production latency. Allocation totals measure managed allocation volume. Peak memory was not measured. PostgreSQL WAL totals sum observed top-level statements including trigger work. They exclude source mutations, commit records and background work.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned revision.
+
+```sh
+python3.13 twelve/reference_scale.py /tmp/load-search-references "$sdk"
+```
+
+## Interleaved rebuilds and sustained updates
+
+**The earlier 6.6–10.1% rebuild penalty did not recur consistently.** The candidate averaged 0.5% faster on flat replacements and 4.1% slower on skewed replacements. The strongest sustained result was lower dependency WAL. Across the same 168 changes per SDK, it fell from 59.27 to 0.83 MiB. Client cycle times varied much more than the database counters.
+
+We compared [parent 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) with [candidate 7db37a74](https://github.com/cohesivesystems/cohesive/commit/7db37a747197dc4debd16597be0543b98386d29a) on the same [100,000-load distributions](#scale-and-key-sharing) with 50-root pages. The [runner](scale_cycles.py) kept two processes on separate databases on the same local servers. One process ran at a time, alternating first position across steps and reversing the starting order for skewed demand. Both used normal tiering and automatic maintenance. [Raw measurements](scale-cycles.json) include client phases, server counters and the schedule.
+
+### Rebuilds
+
+Each process made one initial publication and four consecutive replacements. This separates rebuilds from the subsequent update workload. The [prior comparison](#publication-statistics-and-unchanged-dependency-arrays) used separate servers and interspersed three renames per generation. These runs add phase timers to disposable SDK copies, so compare within each experiment.
+
+| Distribution | First build, parent | First build, candidate | Mean replacement, parent | Mean replacement, candidate | Faster candidate replacements |
+|---|---:|---:|---:|---:|---:|
+| Flat | 20.97 s | 20.22 s | 20.35 s | 20.26 s | 2/4 |
+| Skewed | 20.37 s | 19.55 s | 26.19 s | 27.25 s | 2/4 |
+
+Mean replacement seconds by client phase. Persistence covers write batches, page commits and disposal. Statistics covers the entire post-publication call, including any wait. Other time includes root scans, lifecycle operations, binding, projection and preparing writes.
+
+| Distribution and SDK | Providers | Persistence | Retirement | Statistics | Other |
+|---|---:|---:|---:|---:|---:|
+| Flat parent | 5.58 | 11.47 | 0.83 | — | 2.47 |
+| Flat candidate | 5.18 | 11.28 | 0.85 | 0.18 | 2.78 |
+| Skewed parent | 8.14 | 14.12 | 0.97 | — | 2.95 |
+| Skewed candidate | 8.11 | 14.75 | 1.00 | 0.40 | 2.99 |
+
+Statistics refresh took a median 151 ms across eight replacements, ranging from 116 to 1,148 ms. For skewed demand it accounted for 0.40 s of the 1.06 s mean gap. The persistence phase added 0.63 s. The prefilter runs only on changes and replay. These scans had no concurrent changes, so they used the existing dependency insertion path.
+
+The third skewed replacement took 7.54 s longer on the candidate. Provider reads added 2.75 s, persistence added 2.89 s and statistics added 1.15 s. In the fourth pair the candidate finished 4.46 s sooner, including 3.15 s less provider time. The flat runs also showed variation in unchanged code, including an extra 0.23 s on average projecting documents on the candidate. This experiment measures the direct cost of analysis. It cannot attribute the other differences to a specific SDK change or explain the exact timing of the earlier run.
+
+### Sustained changes
+
+Each [cycle](ScaleCycles.cs) moves one stop from the least-used origin to a middle-ranked origin and renames both facilities. It moves the stop back, renames both again, then renames the busiest origin. The moved load rotates within the original set. The verifier checks the exact write set and every rewritten document after each operation. Moves change the dependency array. Renames change documents while leaving memberships unchanged.
+
+The flat cycle refreshes 1,002 documents, including two single-load moves. The skewed cycle refreshes 4,937, including the 4,451-owner rename. Each process runs 12 cycles against its fifth published generation. Cycle time sums the seven SDK operations. It excludes source mutations, statistics collection and verification. These are sequential service times with verification gaps. They do not measure concurrent throughput.
+
+| Distribution | Parent median | Candidate median | Faster candidate cycles | Total time, parent | Total time, candidate |
+|---|---:|---:|---:|---:|---:|
+| Flat | 167.27 ms | 163.55 ms | 7/12 | 2.047 s | 1.960 s |
+| Skewed | 941.66 ms | 877.82 ms | 6/12 | 11.503 s | 11.244 s |
+
+Total client time fell 4.2% on flat demand and 2.3% on skewed demand. For skewed demand the candidate saved 0.58 s in the first six cycles and lost 0.32 s in the last six. The 4,451-owner rename alone had median client times of 812 and 778 ms. Its reverse lookup and dependency upsert execution times both improved in all 12 pairs. Reverse medians fell from 91.5 to 53.6 ms and dependency upserts from 65.9 to 45.5 ms. Additional provider time across the full skewed workload offset part of those server savings.
+
+### Write volume and interpretation
+
+Statement WAL totals in MiB across the 12 cycles per distribution. These exclude source mutations, transaction records and other database work.
+
+| Distribution | Parent dependencies | Candidate dependencies | Parent documents | Candidate documents |
+|---|---:|---:|---:|---:|
+| Flat | 5.56 | 0.47 | 18.04 | 17.18 |
+| Skewed | 53.71 | 0.36 | 85.99 | 92.87 |
+
+All 120 candidate renames produced zero dependency WAL. All 48 candidate moves changed one dependency row each. Document writes remained necessary. Checkpoint timing affects image volume, so the 98.6% reduction applies to dependency statements in this run.
+
+**Keep the prefilter.** It preserved actual membership changes and consistently reduced work for renames. Statistics maintenance has a visible cost. On skewed demand one average replacement cost an extra 1.06 s, more than the 0.26 s saved across 12 cycles. The observed variability makes a precise break-even estimate unreliable. These histories use one process per SDK per distribution and no concurrent writers. They do not establish a general latency improvement or measure contention on a shared dependency table.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing both pinned revisions.
+
+```sh
+python3.13 twelve/scale_cycles.py /tmp/load-search-cycles "$sdk"
+```
+
+## Publication statistics and unchanged dependency arrays
+
+**The 4,451-owner rename took 20.2% less time, and unchanged dependency upserts produced zero WAL in all 18 candidate renames.** The rebuild tradeoff matters. The two replacement rebuilds per distribution averaged 6.6–10.1% longer with the changes. The statistics statement accounts for only part of that difference.
+
+[SDK 7db37a74](https://github.com/cohesivesystems/cohesive/commit/7db37a747197dc4debd16597be0543b98386d29a) adds two changes to grouped storage relative to [2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789).
+
+- The operator runs `ANALYZE` on the shared dependency table after publication commits and releases the write gate. Backfill awaits the attempt with a two-second limit per lock acquisition or a shorter existing lock timeout. This does not cap the execution time of the analysis itself. Permissions or contention may prevent statistics refresh. Statistics apply to every view sharing the table.
+- Live changes and replay compare each incoming array with the existing row by generation and root. Identical arrays bypass the conflict path and its tuple locks. Missing rows and changed arrays still reach the upsert. The initial scan skips the extra read.
+
+### Results at 100,000 loads
+
+| Distribution | First rebuild, parent | First rebuild, candidate | Replacement mean, parent | Replacement mean, candidate |
+|---|---:|---:|---:|---:|
+| Flat | 23.10 s | 26.26 s | 23.19 s | 25.52 s |
+| Skewed | 22.74 s | 24.54 s | 23.17 s | 24.69 s |
+
+All six candidate publications had the current generation in the statistics snapshot. None of the six parent snapshots did. The median analysis statement took 161 ms, with five at 126–216 ms and one at 1,165 ms. The replacement means include that cost. The largest statement time was on the final skewed rebuild. The measurements do not isolate lock wait time.
+
+| Origin | Owners | Parent client ms | Candidate client ms | Parent reverse ms | Candidate reverse ms |
+|---|---:|---:|---:|---:|---:|
+| Flat, all three keys | 200 | 53.48 | 52.38 | 10.12 | 1.83 |
+| Skewed, least used | 100 | 30.93 | 23.16 | 6.14 | 0.68 |
+| Skewed, middle | 142 | 40.54 | 40.56 | 7.35 | 1.09 |
+| Skewed, busiest | 4,451 | 1,001.63 | 799.51 | 313.69 | 60.29 |
+
+Values are medians of nine flat changes or three per skewed key. Reverse time is the sum of PostgreSQL reverse queries per change, inside the client timer. The three busiest candidate changes took 801, 695 and 800 ms, compared with 1,002, 1,142 and 1,002 ms on the parent. Small changes showed mixed client latency despite lower reverse times.
+
+### Write-ahead logging
+
+Across the 18 renames per build, dependency upserts generated 81.44 MiB on the parent and zero bytes on the candidate. This is the statement-level WAL counter for unchanged arrays. The documents still changed. Document upserts generated 107.18 MiB on the parent and 108.28 MiB on the candidate. Checkpoint timing affects image volume, and these counters exclude other statements and transaction records.
+
+### Why the operator waits briefly
+
+The [first implementation](https://github.com/cohesivesystems/cohesive/commit/4a80306fa11b8546fab80d0a1e7fdcb8a9d7a47a) used `SKIP_LOCKED`. It passed [qualification](refresh-skip-qualification.json), but the [initial run](refresh-skip-scale.json) caught a missed refresh on the third flat publication. The statement returned in 0.07 ms and the new UUID was absent from the most-common-values statistics. Reverse lookup for three 200-owner keys took 43–53 ms each. A completed statement alone cannot verify the statistics are current. The first run overlapped other development builds and is retained for this diagnostic, outside the final comparison.
+
+### Verification and reproduction
+
+Both SDKs passed all eleven [qualification checks](refresh-qualification.json) and detected both seeded omissions. The [comparison runner](refresh_scale.py) used fresh local PostgreSQL and MongoDB servers for each SDK and distribution. It ran the parent first for flat and the candidate first for skew. Each process ran three rebuilds and nine verified renames using the [same inputs and 50-root pages](#scale-and-key-sharing). The [raw samples](refresh-scale.json) include statement counters, timings and an extra check of the published scope in PostgreSQL's most-common-values statistics outside the timer.
+
+These are two combined changes. The paired histories cannot isolate the latency contribution of each change. One process per arm and two replacement rebuilds per process limit timing precision. The workload uses one view with no competing writers. The cost of analyzing a larger shared table remains unmeasured.
+
+Use a trusted SDK checkout and fresh output paths from the materialized-view directory.
+
+```sh
+python3.13 twelve/compare.py /tmp/refresh-qualification "$sdk" 7db37a747197dc4debd16597be0543b98386d29a --baseline 2b6b6696488c655adba93a7ed1782a7b8065c789 --diagnose --grouped --grouped-baseline
+python3.13 twelve/refresh_scale.py /tmp/refresh-scale /tmp/refresh-qualification
+```
+
+## Reverse plans and unchanged membership WAL
+
+**Statistics affected the two keys in opposite ways.** The 200-owner lookup slowed when PostgreSQL scanned nearly the entire primary key. The 4,451-owner lookup slowed when it repeatedly intersected primary-key and GIN bitmaps. Current statistics let the planner choose different paths for each. Separately, unchanged memberships still generated WAL because the conflict check locked each matching tuple.
+
+The [runner](lookup_probe.py) repeated the [100,000-load histories](#scale-and-key-sharing) using the same SDK and inputs. The [session probe](LookupProbe.cs) collected actual `auto_explain` plans through PostgreSQL notices only during live renames. It enabled execution, buffer and WAL counters with per-node timing off. The [report](lookup-probe.json) retains each cursor page's duration, access paths and buffer counters, representative plans, and WAL for the dependency heap from `pg_walinspect`. Instrumentation adds work, so these are diagnostic runs.
+
+After three generations, each database repeated one selected change, ran `ANALYZE cohesive_root_dependencies`, repeated the change, forced a checkpoint in the disposable instance and repeated the change twice more. The selected keys were flat `o0` (200 owners) and skewed `o0` (4,451 owners). Every rename changed an actual facility name. The verifier checked exact writes and each resulting document, including the four extra controls per database.
+
+### Reverse lookup
+
+Numbers sum all queries for one rename, including the terminal empty page. Each query's root plan node supplies buffer counts, so a block accessed on multiple pages counts multiple times. Reads are shared-buffer misses and can hit the operating system cache.
+
+| Key | Generation or control | Reverse ms | Hits | Reads | Access paths |
+|---|---|---:|---:|---:|---|
+| Flat | 1 | 10.52 | 1,266 | 554 | 5 intersections |
+| Flat | 2 | 10.56 | 1,749 | 1,090 | 5 intersections |
+| Flat | 3 | 11.18 | 1,741 | 1,093 | 5 intersections |
+| Flat | Repeat | 9.93 | 2,834 | 0 | 5 intersections |
+| Flat | After analysis | 1.67 | 1,429 | 200 | 4 GIN, 1 intersection |
+| Skewed | 1 | 63.89 | 5,199 | 15,953 | 86 primary, 5 intersections |
+| Skewed | 2 | 77.23 | 13,606 | 13,293 | 68 primary, 23 intersections |
+| Skewed | 3 | 46.13 | 465 | 17,435 | 91 primary |
+| Skewed | Repeat | 50.53 | 347 | 17,553 | 91 primary |
+| Skewed | After analysis | 53.68 | 1,468 | 16,463 | 85 primary, 6 intersections |
+
+The flat history did not reproduce the previous jump from 1.85 to 43.17 ms. In this run PostgreSQL intersected a primary-key bitmap with a GIN bitmap on every page before manual analysis. In generation three the first page estimated 6,250 primary-key entries and actually read 100,000. Even the middle page read 54,632. After analysis four of five queries used the GIN bitmap alone. The terminal query still intersected both. The warm repeat fell from 9.93 to 1.67 ms despite 200 buffer reads after analysis.
+
+For the busy origin the ordered primary-key scan can stop at 50 matches and resume at the last root. In generation three it rejected 95,554 rows across all 91 queries to return 4,451 matches. After analysis, the first scan estimated 4,598 matches instead of one, but the overall time barely changed. A better estimate alone does not guarantee a faster plan.
+
+### Controlling statistics history
+
+The original scale benchmark recorded one automatic vacuum by the first flat publication and none in the skewed history. This diagnostic's maintenance timing differed. To isolate planner state, the [second runner](lookup_statistics.py) disabled automatic maintenance on the disposable dependency table only. It analyzed the flat table after generation one, then deliberately left those statistics unchanged. It left the skewed table unanalyzed. Both received the same final controls as the first run. The [controlled results](lookup-statistics.json) reproduce a mechanism for the earlier slowdown. The original run did not preserve its plans.
+
+| Statistics history | Generation 1 ms | Generation 2 ms | Generation 3 ms | Repeat ms | After analysis ms |
+|---|---:|---:|---:|---:|---:|
+| Flat, analyzed after first publication | 0.97 | 45.49 | 44.22 | 39.54 | 1.97 |
+| Skewed, no manual analysis until final controls | 350.37 | 308.56 | 328.29 | 301.95 | 52.58 |
+
+The flat key's owners stayed fixed, but every publication introduced a new scope UUID. With statistics describing the old scope, PostgreSQL estimated one matching row on the first primary-key scan. Across five queries it filtered out 99,800 of 100,000 rows in generation two and again in generation three. The first, middle and terminal queries in generation three read 3,845, 4,848 and 40 shared blocks respectively. The repeat used 17,154 reads and 416 hits. With current statistics it used 404 reads and 2,026 hits, with four GIN-only bitmap queries and one intersection.
+
+The skewed key used both bitmaps on all 91 queries before analysis. In generation three the first, middle and terminal primary-key bitmaps included 100,000, 49,868 and 5 entries. The GIN bitmap returned 13,353 entries on each of those queries, including earlier generations. Rebuilding both bitmaps repeatedly was expensive even with cached data. The repeat used 220,555 hits and 74 reads. After analysis 84 queries used ordered primary-key scans and seven used both bitmaps. Accesses fell to 4,433 hits and 13,693 reads. These controls changed the timing and access paths within one database per distribution. They do not measure the cost of running analysis on each publication.
+
+### Why unchanged keys generate WAL
+
+The SQL uses `ON CONFLICT DO UPDATE … WHERE stored.keys IS DISTINCT FROM excluded.keys`. All conflicts failed the update predicate. PostgreSQL had already locked each conflicting heap tuple. The plans count the rejected updates, and the WAL inspection independently counts one heap `LOCK` record per owner. The lock records can include full page images after a checkpoint. Concurrent maintenance can also emit records for this relation, so image totals below count only heap locks. The dependency statement counters exclude document writes.
+
+| Key | Control | Locks | Full page images | Image bytes | Dependency WAL bytes |
+|---|---|---:|---:|---:|---:|
+| Flat | Before checkpoint | 200 | 0 | 0 | 10,800 |
+| Flat | First rename after | 200 | 200 | 1,505,352 | 1,517,152 |
+| Flat | Immediate repeat | 200 | 0 | 0 | 10,800 |
+| Skewed | Before checkpoint | 4,451 | 0 | 0 | 240,354 |
+| Skewed | First rename after | 4,451 | 3,978 | 29,895,704 | 30,155,948 |
+| Skewed | Immediate repeat | 4,451 | 0 | 0 | 240,354 |
+
+The busiest rename logged 54 bytes per lock on the immediate repeat. On the first rename after a checkpoint, images accounted for 99.1% of dependency WAL. Checkpoint timing explains why zero changed memberships can produce very different amounts of WAL.
+
+The [SDK comparison](#publication-statistics-and-unchanged-dependency-arrays) tests publication-time analysis and a prefilter for unchanged arrays. These earlier diagnostics left the SDK unchanged.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing `2b6b6696`. The runner uses only local disposable servers.
+
+```sh
+python3.13 twelve/lookup_probe.py /tmp/load-search-lookups "$sdk"
+python3.13 twelve/lookup_statistics.py /tmp/load-search-statistics "$sdk"
+```
+
+## Scale and key sharing
+
+**Rebuild time grew about elevenfold for ten times as many loads.** Skew mattered most for individual updates. At 100,000 loads, renaming the middle-ranked origin took 33 ms in the skewed fixture. Renaming the busiest took 1.01 seconds and rewrote 4,451 documents in one transaction.
+
+The [fixture](Scale.cs) uses synthetic demand, without production telemetry. Both distributions have 200 carriers, 1,000 customers, 5,000 equipment units, ten equipment types and 500 facilities in each of two separate pools for origin and destination. All keys occur at least once. The flat case distributes the remaining loads evenly. The skewed case squares the normalized rank before assigning a key, concentrating demand on a few hubs. Each dimension is shuffled separately with a fixed seed. Equipment types follow the unit number modulo ten. Carrier profiles and customer preferences follow their owners.
+
+The busiest 10% of origins serve 10% of loads with flat demand and about 31% with skew. Two stops and two rows in each other child collection keep the 50-root pages within the same 100-row limit. Distinct origin and destination keys yield exactly 12 memberships per load. These choices hold cardinalities and child counts fixed between distributions. They omit geographic correlations, sparse joins, changing fan-out per load and concurrent writes.
+
+### Rebuilds
+
+The first column of timings includes initial publication. Remaining timing and WAL columns are medians across subsequent rebuilds. Dependency execution and retirement are PostgreSQL statement times within elapsed time. WAL covers only dependency upserts.
+
+| Loads | Sharing | First rebuild s | Later rebuild s | Dependencies s | Retirement s | Dependency WAL MiB |
+|---:|---|---:|---:|---:|---:|---:|
+| 10,000 | Flat | 2.50 | 1.91 | 0.46 | 0.07 | 49 |
+| 10,000 | Skew | 2.93 | 2.04 | 0.49 | 0.07 | 57 |
+| 100,000 | Flat | 19.74 | 21.11 | 6.03 | 0.88 | 882 |
+| 100,000 | Skew | 19.93 | 23.55 | 6.24 | 1.00 | 827 |
+
+Later rebuilds allocated 20.2–20.5 kB per load across all four histories. These counters measure cumulative managed allocations. Peak memory was not recorded. At 100,000 loads the dependency statement took about 27–29% of elapsed time. The two skewed replacements took 20.30 and 26.80 seconds. The flat replacements took 22.42 and 19.80 seconds.
+
+The [small fixture's transition](#committed-rebuilds-across-generations) did not generalize to a fixed generation number. At 100,000 loads, GIN already had 40 data pages after the first flat build and 87 after the first skewed build. After three builds those counts were 500 and 638. Index sizes were both about 102 MiB. One automatic dependency-table vacuum was recorded in the flat history and none in the skewed history. These runs do not establish steady state.
+
+### Facility renames
+
+Medians across one rename per generation for each selected origin. The three flat origins are separate keys with equal owner counts.
+
+| Loads | Sharing | Owners, low / middle / high | Refresh ms, low / middle / high |
+|---:|---|---:|---:|
+| 10,000 | Flat | 20 / 20 / 20 | 7.6 / 7.2 / 6.9 |
+| 10,000 | Skew | 10 / 14 / 426 | 8.9 / 6.9 / 66.0 |
+| 100,000 | Flat | 200 / 200 / 200 | 79.8 / 81.4 / 71.1 |
+| 100,000 | Skew | 100 / 142 / 4,451 | 27.8 / 32.6 / 1,008.3 |
+
+The busiest origin at 100,000 loads needed 90 nonempty pages and one final empty lookup. Reverse lookup alone took a median 296 ms of server execution. Its dependency upserts reported zero changed rows yet generated a median 21.95 MiB of WAL. The counters do not identify the underlying WAL records.
+
+Even fixed fan-out exposed a change. For flat origin `o0`, five reverse queries returned the same 200 owners each generation, but total server execution went from 1.85 to 42.79 to 43.17 ms. Client time went from 52.6 to 79.8 to 84.0 ms. The [follow-up](#reverse-plans-and-unchanged-membership-wal) captures actual plans and buffer usage by cursor position and generation. This observation alone cannot distinguish plan selection, index history and caching.
+
+### Method and limitations
+
+The [runner](scale.py) used [SDK 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) with grouped storage, immediate GIN maintenance and normal autovacuum. One fresh database and process per size and distribution ran six generations at 10,000 loads and three at 100,000. Flat ran first at 10,000 and skew ran first at 100,000. Each generation included a full rebuild followed by three separate atomic renames of the least-used, middle-ranked and most-used origins. Ties use ordinal ID order. MongoDB changes, inspection and verification occur outside the timer.
+
+The [evidence](scale.json) includes the origin histogram, server statements, WAL, managed allocation counters and GIN page counts. A trigger records the exact write set. The scorer compares every rebuilt document and each refreshed document with expectations derived from the generated inputs. It reads persisted JSON in bulk to keep verification practical. The smaller qualification covers the public read API. These are successive observations in a shared local environment. Only two subsequent rebuilds contribute to each 100,000-load median. Small differences between distributions need replication.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned revision.
+
+```sh
+python3.13 twelve/scale.py /tmp/load-search-scale "$sdk"
+```
+
+## Committed rebuilds across generations
+
+**The earlier 31 ms dependency cost included a change in GIN storage.** The [page-size study](#persistence-and-database-round-trips) measured 30.74 ms over generations 3–7. Repeating that window here gave 31.91 ms. Across generations 6–12 the normal-run median was 18.29 ms, close to the [older index replay](#dependency-packing-and-gin-maintenance) at 16.29 ms. Retiring the old generation took a separate 3.71 ms over generations 6–12.
+
+The [runner](generations.py) used the untouched [SDK at 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789), 512 loads, 50-root pages and immediate GIN maintenance. Four pairs of fresh databases alternated which history ran first. Both ran 12 continuous cycles of rebuild, single-owner refresh and 64-owner refresh. The control added one `VACUUM (INDEX_CLEANUP ON)` on the dependency table after cycle four. Normal autovacuum remained enabled. The [probe](GenerationProbe.cs) read PostgreSQL statistics and inspected the index before and after each rebuild outside the client timer.
+
+[All 96 rebuilds](generations.json) committed 11 pages plus setup and publication. Each left one newly published generation, 512 documents and 5,696 dependency memberships. Every operation passed the original document and exact-write checks. A digest over the ordered root and key arrays stayed constant across histories and after the refreshes.
+
+### What changed during the run
+
+Each cell is a median across four databases at the same generation. Times and write-ahead log (WAL) bytes cover the dependency upsert only. Page counts show GIN data pages after publication. These pages hold posting trees for keys with many matching rows.
+
+| Generation | Normal ms | Normal WAL MiB | Normal pages | Control ms | Control WAL MiB | Control pages |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 21.38 | 3.01 | 0 | 20.98 | 3.01 | 0 |
+| 2 | 29.26 | 4.61 | 0 | 23.90 | 4.62 | 0 |
+| 3 | 32.94 | 6.62 | 0 | 26.76 | 6.62 | 0 |
+| 4 | 41.30 | 8.64 | 0 | 36.75 | 8.64 | 0 |
+| 5 | 38.41 | 5.09 | 7 | 24.00 | 4.61 | 0 |
+| 6 | 18.75 | 1.27 | 7 | 34.11 | 6.62 | 0 |
+| 7 | 18.82 | 1.29 | 7 | 41.63 | 8.65 | 0 |
+| 8 | 18.66 | 1.30 | 7 | 33.16 | 5.10 | 7 |
+| 9 | 18.05 | 1.30 | 7 | 18.26 | 1.26 | 7 |
+| 10 | 17.86 | 1.32 | 7 | 19.19 | 1.28 | 7 |
+| 11 | 18.29 | 1.33 | 7 | 17.63 | 1.30 | 7 |
+| 12 | 17.36 | 1.35 | 7 | 18.38 | 1.30 | 7 |
+
+The control ran one extra vacuum between generations 4 and 5. The vacuum itself took a median 1.65 ms, excluded from the table.
+
+All four normal databases gained seven GIN data pages during generation 5. With the extra vacuum, all four gained seven during generation 8. In both cases, dependency WAL fell to about 1.3 MiB on the next rebuild. The same pattern moving by three generations after cleanup points to index history as a major contributor to the discrepancy. The experiment did not independently control heap state or cache residency.
+
+The extra vacuum made generation 5 cheaper but repeated the earlier rise in cost. Summing generations 5–12 per database, then taking medians, dependency execution totaled 165.82 ms normally and 207.38 ms with the extra vacuum. Corresponding WAL totaled 14.25 and 30.12 MiB. By generations 9–12 execution medians converged at 17.99 and 18.29 ms. One control database also reported an automatic vacuum by generation 9. None of the normal databases reported one during measurement.
+
+**Keep normal maintenance enabled.** This fixture gives no reason to add a vacuum between rebuilds. For comparisons, report the first publication, the transition and later generations separately. Record actual posting-tree pages and WAL because the transition point can vary with key distribution and cleanup.
+
+These are successive observations on four databases per arm. The first rebuild includes startup work and has no prior generation to retire. PostgreSQL statement execution and statement WAL exclude client work and commit records. Retirement includes cascaded deletes. Inspection reads the index and can warm its pages. This workload keeps the same shared keys across generations and has no concurrent writers.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned commit.
+
+```sh
+python3.13 twelve/generations.py /tmp/load-search-generations "$sdk"
+```
+
+## Dependency packing and GIN maintenance
+
+The [50-root comparison](#persistence-and-database-round-trips) measured about 31 ms of PostgreSQL dependency execution on later rebuilds. To isolate that work, the [runner](packing.py) first ran the same SDK on a fresh database, verifying all documents and writes. The [SQL replay](packing.sql) then read the stored memberships, reconstructed the SDK's input arrays and replayed the normalized upsert in 11 pages. Every variant produced the exact same ordered key arrays for 512 roots and 5,696 memberships.
+
+Two controls separate the costs. The **prepacked** input passes ready-made arrays of composite rows directly to PostgreSQL. This bypasses token construction, grouping, sorting and joining to root IDs. It excludes the cost of preparing or transferring such arrays in an application. The **plain** table retains the primary key and foreign key but lacks the GIN reverse lookup index. Both tables are logged. The indexed copy uses immediate maintenance (`fastupdate=off`).
+
+All copies start the measurement with one prior generation. The second history also inserts and deletes five older generations before timing, without vacuum. Each replacement precedes the previous generation's deletion. The [192 observations](packing.json) cover all 24 orders of the four combinations per history, alternating which history goes first. Each observation sums PostgreSQL `EXPLAIN (ANALYZE, WAL, TIMING OFF)` execution and WAL across a new generation. Setup, retirement and verification are excluded.
+
+### Results
+
+Median dependency execution in milliseconds per 512-root replay. Each row has 24 measurements per history.
+
+| Packing | Reverse index | One prior generation | One prior plus five retired |
+|---|---|---:|---:|
+| SDK SQL | GIN | 22.08 | 16.29 |
+| Prepacked | GIN | 18.03 | 13.13 |
+| SDK SQL | Plain | 10.02 | 9.98 |
+| Prepacked | Plain | 6.93 | 6.87 |
+
+The following effects are median differences within each four-arm round, so they can differ from subtracting column medians.
+
+| Paired cost | One prior generation | One prior plus five retired |
+|---|---:|---:|
+| GIN with SDK packing | 11.83 ms | 6.54 ms |
+| GIN with prepacked arrays | 10.98 ms | 6.23 ms |
+| SQL packing with GIN | 3.60 ms | 2.88 ms |
+| SQL packing without GIN | 2.99 ms | 2.84 ms |
+| Additional WAL from GIN with SDK packing | 4,136,796 bytes | 642,712 bytes |
+
+GIN was the larger cost in both histories. The older index was cheaper to maintain here. PostgreSQL `pageinspect` found zero GIN data pages in the first history and seven in the second, both before and after each indexed replay. Data pages hold posting trees for keys with many matching rows. This layout difference coincided with much less write-ahead logging. The histories also differ in heap and cache state, so the comparison cannot attribute the entire effect to posting trees. A preliminary run without page inspection showed the same direction (10.96 and 5.81 ms of GIN overhead with SDK packing).
+
+**Keep the indexed SQL path for now.** The plain table loses indexed reverse lookup. Moving packing to C# would have to cover its own CPU, allocation and transfer costs out of roughly 3 ms of server savings. The previous [buffering comparison](#buffered-gin-maintenance) also found little reason to defer maintenance. The history check did not explain the slower live upserts. The [committed rebuild follow-up](#committed-rebuilds-across-generations) tracks this transition and retirement on live generations.
+
+The synthetic histories share one PostgreSQL transaction and one fixture. They omit per-page commits, application work, network waits and concurrent maintenance. The reconstructed inputs preserve memberships but can differ in order from the original SDK inputs. Use the paired differences to compare mechanisms within this replay. They cannot predict the end-to-end improvement from an SDK change.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing `2b6b6696`.
+
+```sh
+python3.13 twelve/packing.py /tmp/load-search-packing "$sdk"
+```
+
+## Persistence and database round trips
+
+We varied one setting on [SDK 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) with grouped dependencies and immediate GIN maintenance. Increasing the root page from 20 to 50 keeps this two-stop fixture within the original limits of 100 rows per source and 1,200 dependencies per page. The 512 loads, expected writes and 5,696 dependency memberships stayed the same. PostgreSQL had both `fsync` and `synchronous_commit` on.
+
+[Raw results and SQL](persistence.json) include two series with normal .NET tiering. The first used the untouched SDK. The second added SDK phase timers and Npgsql callbacks. Both collected PostgreSQL planning and execution statistics. Each series used six fresh process pairs with isolated databases. One warmup cycle preceded six measured cycles per process. Page sizes alternated first position across pairs and measured cycles. Each cycle verified documents and exact writes before the next process ran.
+
+### Untouched SDK
+
+Medians in milliseconds. Wins compare the two sizes within the same round and cycle. Cycles 2–6 share six process pairs.
+
+| Operation | Timed cycles | 20 roots | 50 roots | Faster at 50 |
+|---|---|---:|---:|---:|
+| 512-load rebuild | 1 | 211.66 | 145.49 | 6/6 |
+| 512-load rebuild | 2–6 | 166.81 | 109.22 | 30/30 |
+| 64-owner refresh | 1 | 26.64 | 15.23 | 6/6 |
+| 64-owner refresh | 2–6 | 18.87 | 12.37 | 29/30 |
+| Single owner | 1 | 5.70 | 6.01 | 2/6 |
+| Single owner | 2–6 | 5.00 | 5.06 | 17/30 |
+
+Later rebuilds took 34.5% less time and allocated 24.6% less (10.41 to 7.84 MiB). Both multi-page workloads improved in all six pairs by process median. The single-owner control used one page in both configurations and showed little change.
+
+### How many database calls disappeared?
+
+| Per rebuild | 20 roots | 50 roots |
+|---|---:|---:|
+| Nonempty pages | 26 | 11 |
+| PostgreSQL source SELECTs | 235 | 100 |
+| Npgsql command or batch calls | 115 | 55 |
+| MongoDB finds | 78 | 33 |
+| PostgreSQL commits | 28 | 13 |
+
+Each eliminated page removes four Npgsql calls (root scan, two lookup batches, one write batch), three MongoDB finds and one page commit. Start and publication still commit once each. The final empty root scan still runs. Npgsql callbacks count each batch once, while PostgreSQL counts its statements individually. Transaction control is measured separately. These counts describe logical calls and waits. We did not capture network packets.
+
+### Where the savings came from
+
+The traced series also favored 50 roots in 29 of 30 later rebuilds. A preliminary traced run before adding the untouched control showed the same direction (160.80 to 110.57 ms). The table uses the final traced series only. Compare sizes within each series because tracing adds overhead and host conditions varied.
+
+| Later rebuild, ms | 20 roots | 50 roots | Median paired saving |
+|---|---:|---:|---:|
+| Entire operation | 189.43 | 123.21 | 63.13 |
+| Source provider batches | 68.13 | 28.43 | 35.44 |
+| Write batch | 72.60 | 60.34 | 14.64 |
+| Page commit and disposal | 18.31 | 10.01 | 7.50 |
+| Retire old generation | 4.30 | 4.39 | 0.02 |
+| PostgreSQL planning and execution, all observed top-level statements | 63.13 | 55.26 | 8.18 |
+| PostgreSQL dependency upsert execution | 32.70 | 30.74 | 1.79 |
+| PostgreSQL document upsert execution | 10.53 | 9.40 | 1.08 |
+
+The largest saving came from fewer provider batches. At 50 roots the write batch was the largest remaining client phase, and grouped dependency upserts still took about 31 ms on PostgreSQL. The [dependency replay](#dependency-packing-and-gin-maintenance) isolates packing and indexing at this page size. Each saving is the median of 20-root minus 50-root elapsed times within the same pair and cycle. Medians do not add.
+
+Each write batch already combines document upserts, dependency reconciliation and checkpoint advancement. The client checks the checkpoint row count before committing. Live refreshes commit once for the whole change, so their commit falls outside the page timer. PostgreSQL statement counters overlap client phases and omit client work, transport and some transaction completion costs. The difference between client and server time cannot be assigned entirely to the network.
+
+Fifty roots leave no spare capacity for another child in a full page of this fixture. A five-stop page would exceed the source limit. Larger pages also increase the working set and the amount of work repeated after a failed checkpoint. Keep the 20-root comparison baseline and choose page size against actual fan-out and memory limits. This experiment compares two settings on one SDK and provides no conventional C# comparison.
+
+Reproduce from the materialized-view directory with a trusted SDK clone containing the pinned commit.
+
+```sh
+python3.13 twelve/persistence.py /tmp/load-search-persistence "$sdk"
+```
+
+## End-to-end latency investigation
+
+Why did [compact child projection](#compact-child-fields-and-collection-assembly) speed up an isolated page while two short database runs got slower? The first measured rebuild still showed substantial warmup. On later rebuilds with normal tiering, projection and DTO conversion together took about 2.4% of elapsed time. Even a 10% saving there would remove less than half a millisecond from a 177 ms rebuild.
+
+We compared parent `2236b0a0` and candidate `2b6b6696` in six fresh process pairs per setting. Each pair used separate databases on the same PostgreSQL and MongoDB servers. After one warmup cycle, each process ran six timed cycles of a 512-load rebuild, a single-owner refresh and a 64-owner refresh. Each cycle finished its document and write checks before the other process ran. First position alternated across pairs and measured cycles. Both arms used 20-root pages, two stops per load and grouped dependencies with immediate GIN maintenance.
+
+### Where rebuild time went
+
+[Instrumented SDKs](child-latency.json) with [phase timers](PageLatency.cs). Values are medians in milliseconds. The paired column takes the median of candidate minus parent within each round and cycle. Its values need not equal differences of medians or add up to the total. The 30 later observations per arm share six processes.
+
+| Tiering | Cycle | Work | Parent | Candidate | Paired change |
+|---|---|---|---:|---:|---:|
+| Default | 1 | Entire rebuild | 238.90 | 230.42 | −5.55 |
+| Default | 1 | Projection and DTO conversion | 17.11 | 16.62 | −0.78 |
+| Default | 2–6 | Entire rebuild | 177.13 | 177.43 | +5.51 |
+| Default | 2–6 | Projection and DTO conversion | 4.52 | 4.30 | −0.12 |
+| Default | 2–6 | Provider batches | 58.21 | 58.51 | +0.08 |
+| Default | 2–6 | Persistence | 87.81 | 86.30 | +3.96 |
+| Disabled | 2–6 | Entire rebuild | 179.30 | 173.18 | −3.42 |
+| Disabled | 2–6 | Projection and DTO conversion | 5.94 | 5.09 | −1.04 |
+
+The isolated page experiment disabled tiering. With that setting the candidate projected and converted faster in 27 of 30 later rebuilds, versus 17 of 30 under normal tiering. With tiering disabled the parent already spent only 5.81 ms in this phase on cycle one. A single warmup cycle makes the default runtime particularly sensitive to when sampling starts.
+
+Provider batches include driver work, materialization and waits. Persistence includes batch execution and commit. Under normal tiering the largest later paired increase was in persistence. PostgreSQL dependency inserts accounted for a paired +0.43 ms, and source SELECTs changed by −0.19 ms. These server counters overlap client phases. Root scans and lifecycle work fall under `control`. Process-wide JIT time can overlap foreground work, and GC pause time fell slightly. The timings cannot isolate a particular database wait or explain the exact cause of either earlier run.
+
+### Untouched SDK control
+
+The [control](child-control.json) repeated the default-tier schedule with only the benchmark barriers and cycle count changed. The last column compares medians within each fresh process pair.
+
+| Operation | Cycle | Parent ms | Candidate ms | Paired change ms | Faster process pairs |
+|---|---|---:|---:|---:|---:|
+| Rebuild | 1 | 218.19 | 206.54 | −17.01 | 4/6 |
+| Rebuild | 2–6 | 165.39 | 161.33 | −1.54 | 4/6 |
+| Single owner | 1 | 5.53 | 5.75 | −0.005 | 3/6 |
+| Single owner | 2–6 | 4.96 | 4.90 | −0.03 | 3/6 |
+| 64 owners | 1 | 24.99 | 23.00 | −1.87 | 4/6 |
+| 64 owners | 2–6 | 18.39 | 18.07 | −0.09 | 4/6 |
+
+The candidate won 17 of 30 later rebuilds here and 12 of 30 with timers. The 64-owner refresh also changed direction, from a paired +0.66 ms with timers to −0.09 ms without. The series ran separately on a shared host, so these differences cannot be attributed to the timers alone. Neither an end-to-end regression nor a speedup is established. Rebuild allocations fell in all 36 control comparisons, from 12.32 to 10.41 MiB at the later medians. Keep the change for memory savings and report the first measured cycle separately in future comparisons.
+
+Run from the materialized-view directory with a trusted SDK clone containing both commits. The [original probe runner](https://github.com/cohesivesystems/cohesive-evals/blob/288e9758ee6232bb919ab45955c506b9a62b1c7d/relations/sequence/materialized-view/twelve/child_latency.py) predates the control flag. The current runner supports both schedules.
+
+```sh
+python3.13 twelve/child_latency.py /tmp/child-timing "$sdk"
+python3.13 twelve/child_latency.py /tmp/child-control "$sdk" --control
+```
+
+## Compact child fields and collection assembly
+
+[SDK #764 at 2b6b6696](https://github.com/cohesivesystems/cohesive/commit/2b6b6696488c655adba93a7ed1782a7b8065c789) projects up to eight child fields into the SDK's existing small immutable field storage. Wider children keep the dictionary path. Each independent collection reuses a page-local identity map and sort buffer across roots. The shared assembler checks conflicting duplicate identities, sorts by the optional numeric field with ordinal identity as the tie breaker, and transfers a fresh immutable array to the parent. A large collection can retain scratch capacity until its page ends.
+
+All comparisons use [2236b0a0](https://github.com/cohesivesystems/cohesive/commit/2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f) as the parent, grouped storage with immediate GIN maintenance on both SDKs, and conventional C# as a control. Both SDKs passed all eleven checks and caught both seeded omissions. The timing runs used all six orders. The two changes are measured together.
+
+### Short runs and allocation trace
+
+[First series](children-comparison.json) / [repeat](children-repeat.json), 512 loads with two stops each. Cells show medians and the final column counts paired wins over the parent SDK.
+
+| Workload | Conventional | Parent SDK | New SDK | Paired wins |
+|---|---:|---:|---:|---:|
+| Rebuild, MiB | 5.078 / 5.333 | 12.461 / 12.705 | 10.573 / 10.796 | 12/12 |
+| Refresh 1, MiB | 0.131 / 0.134 | 0.184 / 0.191 | 0.184 / 0.189 | 9/12 |
+| Refresh 64, MiB | 0.720 / 0.729 | 1.652 / 1.722 | 1.432 / 1.484 | 12/12 |
+| Rebuild, ms | 378.87 / 213.41 | 321.79 / 243.49 | 369.74 / 252.31 | 5/12 |
+| Refresh 1, ms | 11.87 / 5.65 | 11.91 / 6.47 | 12.80 / 7.76 | 4/12 |
+| Refresh 64, ms | 43.38 / 28.13 | 38.95 / 26.27 | 41.83 / 31.53 | 4/12 |
+
+Rebuild allocations fell 15.2% and 15.0%. Median rebuild time rose 14.9% and 3.6%. Both short refresh medians also rose in both series. The conventional rebuild median varied from 379 to 213 ms across series. The mixed-store measurements show a latency risk that the isolated timings below cannot resolve.
+
+A [separate allocation trace](children-allocations.json) measured 20 verified rebuilds per arm without losing events. Process allocations averaged 5.05 MiB conventional, 12.28 MiB on the parent and 10.49 MiB on the candidate. Samples attributed to independent collections and nested assembly fell from 3.52 to 1.56 MiB. Sampling estimates differ from process counters.
+
+### In-memory page control
+
+The [focused comparison](child-pages.json) retains the twelve-input relation and calls `ReadPageAsync` with precomputed arrays, two children per collection and shared targets. It includes input admission, dependency tracking, projection, validation and DTO conversion. It excludes database work, provider I/O and persistence. Each process verifies ordered document contents and dependency counts before and after timing. Each shape gets 500 warmup pages and 2,000 measured pages. Six pairs alternate order, with tiered compilation disabled for this control only.
+
+| Roots per page | Parent µs | New µs | Faster | Parent KiB | New KiB |
+|---|---:|---:|---:|---:|---:|
+| 1 | 58.13 | 53.89 | 5/6 | 85.94 | 83.84 |
+| 20 | 265.95 | 240.50 | 6/6 | 342.04 | 265.42 |
+
+These are medians of process means. At 20 roots the page took 9.6% less time and allocated 22.4% less. Keep the change for the repeatable memory reduction. An end-to-end throughput benefit remains unproven.
+
+### Sustained child updates
+
+The [sustained series](children-sustained.json) used 2,048 loads with five stops each. Each process verified 17,216 document writes over eight cycles, then checked all documents before and after a final replacement. Both SDKs retained 28,736 memberships. Values are median process means in milliseconds.
+
+| Operation | Conventional | Parent SDK | New SDK | Change | Faster than parent |
+|---|---:|---:|---:|---:|---:|
+| Reassign stop | 7.80 | 7.33 | 7.15 | −2.5% | 4/6 |
+| Rename vacated facility | 1.62 | 1.83 | 1.77 | −3.6% | 3/6 |
+| Rename new facility | 9.06 | 7.24 | 6.79 | −6.3% | 5/6 |
+| Fixed single owner | 8.52 | 6.84 | 7.04 | +2.9% | 3/6 |
+| 64 owners | 33.97 | 27.23 | 27.81 | +2.1% | 5/6 |
+| 2,047 owners | 806.50 | 718.93 | 696.43 | −3.1% | 4/6 |
+| Full cycle | 1,205.30 | 1,088.69 | 1,045.62 | −4.0% | 4/6 |
+
+The new build won all six cycles against conventional C#. Elapsed times varied widely on the shared host. In one pair the new SDK took 1,405 ms against 931 ms on the parent. The vacated-facility control also shifted despite skipping child assembly. Treat the timing differences as local observations.
+
+From the materialized-view directory, use the benchmark prerequisites and a trusted SDK clone containing both revisions. The profiler takes the pair and storage options from the checked-in first series.
+
+```sh
+revision=2b6b6696488c655adba93a7ed1782a7b8065c789
+python3.13 twelve/compare.py /tmp/children-short "$sdk" "$revision" --grouped --grouped-baseline
+python3.13 twelve/compare.py /tmp/children-long "$sdk" "$revision" --grouped --grouped-baseline --sustained
+python3.13 -c 'from pathlib import Path
+import sys
+sys.path.insert(0, "twelve")
+from allocations import profile
+profile(Path("/tmp/children-alloc"), Path(sys.argv[1]).resolve(), "children")' "$sdk"
+python3.13 twelve/compare.py /tmp/children-repeat "$sdk" "$revision" --grouped --grouped-baseline
+python3.13 twelve/child_pages.py /tmp/child-pages /tmp/children-short
+```
+
+## Single-owner tracking and deferred evaluator binding
+
+[SDK #764 at 2236b0a0](https://github.com/cohesivesystems/cohesive/commit/2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f) stores the first owner inline and adds a list only for additional distinct roots. The dependency set deduplicates repeated visits, including visits to absent targets. The SDK still checks source coverage and prepares placement before projection. It creates the fallback readers and evaluator only when needed, using the already admitted page.
+
+Both arms use grouped storage with immediate GIN maintenance and the same application binding. The comparison measures both code changes together against [aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495). Each SDK passed all eleven checks and failed both omission controls as expected. Each timing series used all six orders of conventional C#, previous SDK and new SDK.
+
+### Rebuilds and short refreshes
+
+[First run](owners-comparison.json) and [repeat](owners-repeat.json) on 512 loads with two stops each. Cells show medians for the first run / repeat. Paired wins count the lower value against the previous SDK.
+
+| Workload | Conventional | Previous SDK | New SDK | Paired wins |
+|---|---:|---:|---:|---:|
+| Rebuild, MiB | 5.405 / 5.421 | 13.811 / 13.810 | 12.733 / 12.709 | 12/12 |
+| Refresh 1, MiB | 0.137 / 0.137 | 0.211 / 0.211 | 0.191 / 0.191 | 12/12 |
+| Refresh 64, MiB | 0.769 / 0.769 | 1.875 / 1.876 | 1.722 / 1.722 | 12/12 |
+| Rebuild, ms | 160.10 / 151.15 | 234.37 / 184.62 | 204.11 / 190.40 | 6/12 |
+| Refresh 1, ms | 5.97 / 5.29 | 6.20 / 5.53 | 6.45 / 5.94 | 5/12 |
+| Refresh 64, ms | 21.79 / 20.32 | 25.69 / 25.20 | 25.58 / 24.70 | 7/12 |
+
+**Keep both changes for the allocation savings.** Grouped rebuild allocations fell 7.8% and 8.0%. Rebuild time fell 12.9% in the first series and rose 3.1% in the repeat. The single-owner refresh median rose in both runs. Conventional C# still won 11 of 12 rebuilds and allocated about 42% as much.
+
+The [separate trace](owners-allocations.json) measured 20 rebuilds per arm with no lost events. Mean process allocations were 5.13 MiB conventional, 13.48 MiB on the parent and 12.40 MiB on the candidate, an 8.0% SDK reduction. The existing stack classifier counts the new `Request` helper under other rooted relation work. Including that site (1.11 MiB) with lookup preparation (0.12 MiB) gives about 1.24 MiB versus 2.04 MiB previously, using unrounded values. These are sampled estimates. The trace does not separate the causal contributions of the two changes.
+
+### Repeated updates
+
+The [sustained run](owners-sustained.json) used 2,048 loads with five stops each and eight 63-change cycles after warmup and analysis. Every process checked 17,216 writes and all documents before and after a final replacement. Both SDKs retained 28,736 memberships in 2,048 rows. Times are milliseconds, taking the median of six process means.
+
+| Operation | Conventional | Previous SDK | New SDK | Change | Faster than previous |
+|---|---:|---:|---:|---:|---:|
+| Reassign stop | 8.11 | 7.99 | 7.20 | −9.9% | 6/6 |
+| Rename vacated facility | 1.72 | 1.99 | 1.79 | −10.2% | 6/6 |
+| Rename new facility | 9.44 | 7.74 | 7.00 | −9.5% | 6/6 |
+| Fixed single owner | 9.39 | 7.46 | 6.68 | −10.5% | 5/6 |
+| 64 owners | 40.99 | 31.84 | 26.93 | −15.4% | 5/6 |
+| 2,047 owners | 897.27 | 771.91 | 736.21 | −4.6% | 5/6 |
+| Full cycle | 1,320.03 | 1,178.26 | 1,090.77 | −7.4% | 5/6 |
+
+The new SDK finished the cycle faster than conventional C# in all six pairs in this run. However, the vacated-facility path also sped up in all six pairs against the parent. That path has no roots to project and skips both optimizations. Host variability is a plausible contributor. Treat the elapsed differences as observations on this machine.
+
+Run from the materialized-view directory with the benchmark prerequisites and a trusted SDK clone containing both commits. Each output directory must be new.
+
+```sh
+revision=2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f
+python3.13 twelve/compare.py /tmp/owners-short "$sdk" "$revision" --grouped --grouped-baseline
+python3.13 twelve/compare.py /tmp/owners-long "$sdk" "$revision" --grouped --grouped-baseline --sustained
+python3.13 twelve/allocations.py /tmp/owners-alloc "$sdk" --owners
+python3.13 twelve/compare.py /tmp/owners-repeat "$sdk" "$revision" --grouped --grouped-baseline
+```
+
+## Buffered GIN maintenance
+
+[First run](gin-updates.json) and [repeat](gin-updates-repeat.json) on [#764 at aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495). Each series used six pairs at each size. Every process started with a fresh database, warmed the same grouped view with immediate maintenance, then set `fastupdate` to `off` or `on` before timing a replacement. Each round reversed the preceding order. All runs checked every document, the exact write set, the number of stored roots and the total memberships.
+
+**Keep `fastupdate=off`.** Buffered upserts were faster in all 24 pairs. After charging cleanup, buffering won 23 of 24 comparisons of dependency execution plus cleanup but only 9 of 24 full replacements. The apparent large-fixture speedup reversed in the repeat. Elapsed times varied substantially on the shared host.
+
+| Loads | Series | Immediate rebuild | Buffered rebuild | Cleanup | Buffered including cleanup | Faster including cleanup |
+|---:|---|---:|---:|---:|---:|---:|
+| 512 | First | 222.2 | 239.6 | 4.9 | 244.6 | 1/6 |
+| 512 | Repeat | 222.6 | 222.1 | 4.8 | 227.3 | 3/6 |
+| 2,048 | First | 726.2 | 598.2 | 33.2 | 631.4 | 5/6 |
+| 2,048 | Repeat | 726.2 | 771.7 | 34.6 | 806.6 | 0/6 |
+
+Times are median client milliseconds. Totals add cleanup to each buffered observation before taking the median. The immediate side needs no cleanup and excludes its diagnostic no-op. Cleanup includes one round trip. The statement comparison below adds that same cleanup cost to PostgreSQL dependency execution. WAL includes dependency upserts and cleanup only.
+
+| Loads | Series | Immediate upserts, ms | Buffered upserts, ms | Buffered including cleanup, ms | Immediate WAL, MiB | Buffered WAL including cleanup, MiB |
+|---:|---|---:|---:|---:|---:|---:|
+| 512 | First | 24.0 | 14.9 | 19.7 | 4.61 | 1.68 |
+| 512 | Repeat | 24.1 | 15.2 | 20.4 | 4.62 | 1.67 |
+| 2,048 | First | 104.8 | 58.1 | 91.3 | 8.68 | 8.89 |
+| 2,048 | Repeat | 99.3 | 61.7 | 96.4 | 8.68 | 8.92 |
+
+The [probe](GinProbe.cs) recorded the SDK's single-key query during warmup. After publication it ran `ANALYZE`, checked one warm first page and measured 30 more first pages for each key. It repeated these reads after `gin_clean_pending_list`. Each page had to return the exact ordered IDs. Lookup times measure PostgreSQL execution only. The first page contains one root for the rare key and 20 for the other two.
+
+| Loads | Owners | Immediate | Buffered before cleanup | Buffered after cleanup |
+|---:|---:|---:|---:|---:|
+| 512 | 1 | 9.2 / 10.1 | 87.7 / 93.4 | 8.5 / 11.2 |
+| 512 | 64 | 13.6 / 13.0 | 15.6 / 15.6 | 12.1 / 12.5 |
+| 512 | 511 | 15.9 / 16.3 | 12.5 / 13.5 | 15.9 / 16.8 |
+| 2,048 | 1 | 5.8 / 5.4 | 430.9 / 526.2 | 5.6 / 5.7 |
+| 2,048 | 64 | 19.9 / 21.5 | 14.7 / 15.4 | 19.4 / 21.9 |
+| 2,048 | 2,047 | 15.3 / 15.9 | 16.0 / 16.3 | 15.0 / 15.9 |
+
+Values are first / repeat in microseconds per lookup, taking the median of the six process means. The single-owner query slowed in all 24 buffered runs before cleanup. At 2,048 loads, shared buffer hits per rare lookup rose from 7 to 821 and returned to 7 after cleanup. Broad first pages stayed close to 16 microseconds.
+
+Autovacuum was disabled on the dependency table for the measurement so background cleanup could not hide pending work. The buffered index held 86 pending pages at 512 loads and 413 at 2,048 loads. Both stayed below the 4 MiB pending-list limit and retained one pending tuple per root until explicit cleanup. The immediate index had no pending pages. Every cleanup emptied the list.
+
+These runs isolate one replacement without concurrent writers. They do not measure automatic cleanup during larger builds. The GIN index is shared across generations. Changing its setting for a rebuild would also affect live updates. Reads ran before the forced cleanup, which may warm pages. Adding the measured cleanup time to the rebuild estimates the cost of paying both, without modeling publication delays or locking.
+
+To reproduce each series from the materialized-view directory, use a fresh output directory and an SDK clone containing `aec25cab`. The PostgreSQL fixture uses `pg_stat_statements` and `pgstattuple`.
+
+```sh
+python3.13 twelve/gin_updates.py /tmp/gin-updates "$sdk"
+```
+
+## Rebuild costs after single-key paging
+
+The [optimized comparison](#effect-of-grouping-on-the-optimized-build) measured 181.81 ms grouped versus 139.81 ms conventional on 512 loads. The rebuild never uses the new reverse lookup. Two different costs stand out on [#764 at aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495). PostgreSQL maintains a reverse index while writing the new generation. In .NET the SDK prepares lookup keys, admits inputs and assembles intermediate objects before producing the final DTOs.
+
+### What the reverse index costs
+
+The [first series](rebuild-phases.json) and [repeat](rebuild-phases-repeat.json) each alternated the order of six conventional and grouped pairs. Every process warmed all three modes, reset statement statistics and measured a replacement across 26 pages. Each verified 512 writes and compared every document. The [runner](rebuild_phases.py) snapshots top-level PostgreSQL costs before verification, including trigger and cascade time in the owning statement. Conventional C# resolves changes from source relationships and has no separate dependency table.
+
+| Paired cost per rebuild | First | Repeat |
+|---|---:|---:|
+| Client elapsed difference | +128.0 | +75.3 |
+| PostgreSQL planning and execution difference | +42.7 | +43.6 |
+| ↳ Dependency upserts | +34.9 | +35.6 |
+| ↳ Document inserts | +5.7 | +6.1 |
+| ↳ Retiring the previous generation | +5.2 | +5.1 |
+| ↳ Source SELECTs | −2.2 | −2.2 |
+| Client elapsed less tracked PostgreSQL time, difference | +82.4 | +32.1 |
+
+Times are milliseconds. Differences are medians of grouped minus conventional within each pair. Individual medians do not add. A preliminary run included a verifier read and was discarded. Before adding the index replay, a corrected development run measured a 45 ms paired gap including 28 ms in tracked PostgreSQL work. The first archived series included a 984 ms grouped outlier. Keep the uninstrumented comparison as the latency reference. These diagnostics enable planning statistics, add SDK counters and run on a shared host. The remaining elapsed time includes application work, MongoDB, network waits and untracked database work.
+
+The [index replay](rebuild_index.sql) runs after verification. It decodes the 5,696 memberships into page arrays and replays the recorded grouped upsert on two logged copies. Both have a prior generation with the same memberships, a primary key and a document foreign key. Only one has the SDK's GIN index with `fastupdate=off`. The order alternates, and both copies must reproduce all 512 key arrays. This isolates index maintenance for the statement. It excludes commits, index creation, the document writes and retiring a generation. It cannot predict the savings of a different production design.
+
+The indexed copy took 38.9 versus 18.5 ms in the first series and 35.8 versus 16.2 ms in the repeat. GIN added a median 20.3 and 18.1 ms within pairs and cost time in all twelve. Statement write-ahead log (WAL) volume was 4.58 MiB indexed and 0.64 MiB without GIN in every pair. The actual grouped dependency statements accounted for about 4.62 MiB of 5.11–5.12 MiB of total statement WAL.
+
+Keep the index for selective changes. The [follow-up](#buffered-gin-maintenance) includes pending-list cleanup and checks rare-key latency. The [earlier insert-only test](#fresh-grouped-generations) found little benefit from removing conflict handling.
+
+### Where managed allocations go
+
+An [independent EventPipe trace](ordered-allocations.json) covered 20 warmed rebuilds per arm with no lost events. Process counters averaged 5.17 MiB conventional, 13.46 MiB default SDK and 13.57 MiB grouped. Sampled stacks attributed 3.71 MiB per grouped rebuild to independent collections and nested assembly. Sampling can charge a whole allocation interval to its last allocation.
+
+The [synchronous counters](RebuildMeter.cs) in the two statement runs measure disjoint regions of a disposable SDK build. They count current-thread bytes between explicit boundaries, reject overlapping or cross-thread intervals and exclude provider awaits. The table shows gross SDK allocations per rebuild. Conventional C# also allocates while reading, mapping and serializing, so these are not individually recoverable savings. Do not add the sample estimates to the counters.
+
+| Median MiB per grouped rebuild | First | Repeat |
+|---|---:|---:|
+| Setup, lookup preparation, admission, attachment and evaluator construction | 5.18 | 5.19 |
+| Projection indexes, parent and child assembly, validation and DTO conversion | 4.03 | 4.03 |
+| Document checks and batch construction | 0.87 | 0.87 |
+| All measured synchronous regions | 10.08 | 10.08 |
+| Whole grouped process during rebuild | 13.57 | 13.62 |
+| Whole conventional process during rebuild | 5.09 | 5.09 |
+
+The largest individual regions were admitting 286 traversal batches (2.07–2.08 MiB) and preparing lookup requests and dependencies (1.76 MiB). Building 4,096 child field dictionaries cost 1.13 MiB, inserting those children into identity maps cost 0.41 MiB and finishing 512 documents cost 1.00 MiB. DTO conversion cost 0.33 MiB. Shape validation allocated no measured bytes.
+
+The [follow-up](#single-owner-tracking-and-deferred-evaluator-binding) tests two changes suggested by this profile. In [RootedPage.cs](https://github.com/cohesivesystems/cohesive/blob/aec25cab6806347491498113c8ee864c04ef8495/src/Cohesive.Relations/Authoring/RootedPage.cs), each requested key originally got a hash set of root IDs even when only one root requested it. The 1.76 MiB includes other work and is an upper bound on savings from lookup preparation. Separately, evaluator construction cost 0.51 MiB before direct projection succeeded. Some of that work validates placement and must still run.
+
+### Reproduce the optimized rebuild profiles
+
+Run from the materialized-view directory with the benchmark prerequisites and a trusted SDK clone at `$sdk` containing `aec25cab`. For the repeat run the first command again with a new output directory. The allocation profiler reads both layouts from [the optimized comparison](ordered-comparison.json).
+
+```sh
+python3.13 twelve/rebuild_phases.py /tmp/rebuild-phases "$sdk"
+python3.13 -c 'from pathlib import Path
+import sys
+sys.path.insert(0, "twelve")
+from allocations import profile
+profile(Path("/tmp/ordered-allocations"), Path(sys.argv[1]).resolve(), "ordered")' "$sdk"
+```
+
+## Fresh grouped generations
+
+[SDK issue #768](https://github.com/cohesivesystems/cohesive/issues/768) asked whether bulk insertion could reduce the grouped rebuild cost. The grouped adapter already packs a page with unnest and array_agg. The [experiment](fresh-grouped.patch) omits ON CONFLICT only when the returned generation UUID matches the newly proposed UUID. A resumed generation can already contain rows even with an empty cursor. Resume, replay and live updates retain reconciliation.
+
+In [six balanced pairs](fresh-grouped.json) on #749, both variants issued 103 dependency statements and stored 28,736 memberships in 2,048 rows. Both passed the original schedule and caught both omission controls. Median dependency execution fell from 93.8 to 86.8 ms, faster in all six pairs. Median statement WAL fell from 6,870,863 to 6,772,559 bytes. The measured rebuild window rose from 693 to 804 ms, with insert-only faster in one pair. Concurrent authoring and grading make wall time noisy. Keep the existing upsert path. There is no demonstrated end-to-end gain.
+
+Run `python3.13 twelve/fresh_grouped.py /tmp/fresh-comparison /path/to/cohesive` with the rebuild prerequisites. The script applies the patch in an extracted archive. For the exact measured runner use compare.py from d9329e6eecd1ded3312997b9af10048e4f1d1cba, recorded in history.json.
+
+## Where rebuild time goes
+
+[Issue #231](https://github.com/cohesivesystems/cohesive-evals/issues/231) follows the six-arm comparison. The largest measured cost on #741 was **writing dependencies**. In all six paired rounds grouping reduced the execution time of that statement by 468–511 ms. Source SELECTs took about 12 ms in each SDK. Tuning the source joins alone has little room to close this gap.
+
+The [diagnostic](rebuild-costs.json) uses all six orders of conventional C#, #741 and opt-in #749. Each of the 18 runs warms and updates the same 2,048-load database as the [sustained benchmark](#sustained-updates-after-analyze). Immediately before the final replacement it resets pg_stat_statements. It reads top-level counters before the verifier reads anything. All 18 runs passed the write checks and comparison of all documents before and after replacement.
+
+| Median per rebuild | Conventional C# | #741 | #749 |
+| --- | ---: | ---: | ---: |
+| Client elapsed ms | 759 | 1,362 | 796 |
+| PostgreSQL planning ms | 75 | 62 | 51 |
+| Source SELECT execution ms | 17 | 12 | 12 |
+| Document INSERT execution ms | 19 | 32 | 32 |
+| Dependency statement execution ms | — | 583 | 101 |
+| Prior generation DELETE execution ms | 1 | 23 | 16 |
+| Other execution ms | 4 | 3 | 2 |
+| Total tracked planning and execution ms | 117 | 716 | 214 |
+| Client elapsed less tracked time, ms | 642 | 645 | 568 |
+| Total statement WAL, MiB | 2.29 | 19.18 | 9.05 |
+| Dependency statement WAL, MiB | — | 15.34 | 6.55 |
+
+The 103 dependency statements on #741 compare requested keys with existing rows, delete stale memberships and insert 28,736 rows into the new generation. The grouped statements pack the same memberships into 2,048 rows. Grouping reduced dependency statement WAL by 57%. It changed both the SQL and the physical layout. The experiment cannot isolate the individual costs of index maintenance, conflict checks and packing. The remaining 101 ms makes the grouped insert path a useful target for a controlled fresh-generation insert experiment. Keep incremental reconciliation and recovery checks in that comparison.
+
+Each component is a separate median. Source queries read the nine relational source tables. INSERTs include trigger time and generation retirement includes cascades. Other statements include checkpoints and transaction control. The untracked remainder includes MongoDB, network, serialization, runtime work and unmeasured database time. It cannot be assigned to the SDK. This trace enables planning statistics and overlapped with authoring and grading on a shared host. Use the [original six-arm series](typescript/README.md) for comparative end-to-end timings.
+
+From the materialized-view directory with the same prerequisites as the six-arm run, use a fresh output directory and a trusted checkout containing both SDK commits.
+
+```sh
+python3.13 twelve/rebuild_costs.py /tmp/load-search-rebuild /path/to/cohesive
+```
+
+## Inferred source bindings
+
+The [candidate constructor](bindings.cs) on [SDK #747](https://github.com/cohesivesystems/cohesive/pull/747) removes nine repeated SQL selectors and the application’s MongoDB query helper. For example, `Children<Stop>(s => s.LoadId)` already specifies the owner. The application binds `.Table<Stop>("stops")` and the SDK resolves `load_id`. The three MongoDB sources use `db.ById<T>(collection)` with a bounded string `_id` lookup. The application still selects physical sources, page limits and the output document key.
+
+[All eleven checks passed](bindings.json). Skipping an equipment type update failed at `chain` and skipping an owner move failed at `move`, both on affected roots. This run checks behavior only. The pilot inputs, performance measurements and baseline remain unchanged.
+
+From the materialized-view directory, use a fresh output path and a local SDK clone containing `90250be98e70a41890aa8053db746890a80e493c`. The runner stages the original reference, replaces only its constructor, adds the MongoDB adapter import and builds both adapters from that commit.
+
+```sh
+python3.13 twelve/bindings.py "$output" "$sdk"
+```
+
+## SDK comparison baseline
+
+Use [#741 at 67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) for new PostgreSQL performance comparisons on this workload. Pass the revision explicitly so later commits on an experimental branch retain the same comparison point.
+
+```sh
+python3.13 twelve/compare.py "$output" "$sdk" "$candidate" --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb
+```
+
+Run from the materialized-view directory with a fresh output path and a trusted SDK checkout containing both commits. The [frozen authoring task](task.md) retains its original packages.
+
+- [Input binding (#759)](#input-binding-and-root-evidence) reduced median rebuild allocations by 9.7% on the original projection.
+- [Direct projection (#756)](#direct-projection-of-independent-collections) reduced rebuild allocations 8.7% in two series. Single-owner latency rose in both short series and was nearly unchanged in the [sustained run](#sustained-refreshes-with-direct-projection).
+- [Scalar joins (#742)](#scalar-join-review-rerun) remain experimental. Both series reduced source SELECTs from 235 to 131 per rebuild. Neither series showed a median latency benefit for rebuilds or either refresh size.
+- [Fresh generation inserts (#745)](#fresh-generation-follow-up) branch independently from #741. The small rebuild improvements varied across rounds and the two refresh sizes showed no consistent advantage.
+- [Driver and server diagnostics](#driver-and-server-diagnostics) identify dependency writes as the larger measured server cost. The [per-root experiment](#dependency-persistence-per-root) measures that cost directly. The [opt-in SDK prototype](#opt-in-grouped-sdk-storage) then tests it end to end. The [larger workloads](#grouped-storage-at-larger-scale) test the tradeoff at up to 2,048 loads and five stops per load.
+
+## Graph and contract
+
+| Path from Load | PostgreSQL inputs | MongoDB inputs | Result |
+| --- | --- | --- | --- |
+| Root | Load | | ID and reference |
+| Carrier | Carrier | Profile by carrier ID | Carrier name and profile |
+| Customer | Customer | Preferences by customer ID | Customer name and preferences |
+| Equipment | Equipment, EquipmentType | | Type name |
+| Visits | Stop | Facility by facility ID | Stops ordered by sequence then ordinal ID |
+| Other children | Shipment, TrackingEvent, DispatchNote | | Three independent arrays ordered by ordinal ID |
+
+The [contract](Contract.cs) requires one durable document per existing Load. Optional lookups may be absent. A child belongs to one Load. Preserve empty arrays and ignore orphan rows. Use keyset pages of two Loads and at most 100 supplied rows per related source per page. Detect overflow with an extra row. The fixture is stable during a backfill and delivers committed changes sequentially. No cross-store snapshot or change capture is assumed.
+
+* The [conventional reference](references/Conventional.cs) joins the scalar SQL sources, reads each child table in a separate batch and resolves the three external lookups with MongoDB finds. It uses indexed reverse queries and maintains publication and progress in SQL.
+* The [Cohesive reference](references/Cohesive.cs) declares typed branches and binds nine tables and three external sources. The SDK maintains reverse dependencies, progress and publication. Source-row limits do not bound the product of sibling joins. The SDK's execution-row limit still applies.
+
+The source files contain 239 and 73 physical lines respectively, counting SQL, comments and whitespace. The common fixture, contract and packages are excluded. Runtime measurements use these references. Agent submissions are graded separately.
+
+## Obligations
+
+The [scorer](scorer/Program.cs) constructs expected documents from explicit fixture values. It reads published keys from storage and compares public reads with those expectations on fresh connections. It uses the existing driver probe for root pages and bulk reads and a trigger for committed writes and injected failures.
+
+| Check | Required observation |
+| --- | --- |
+| page | Six roots form three full two-root batches, with three Stop reads and nine MongoDB finds across the three collections. No duplicate IDs within a find. |
+| collections | Independent arrays contain exactly their expected children. Tied Stops, a missing Facility, an empty root and repeated IDs across arrays preserve their meanings. |
+| shared | One Facility rename refreshes five distinct roots across three batches, excluding the orphan and unrelated Load. |
+| late | Inserting the missing Facility updates only its owner. |
+| chain | Changing a shared EquipmentType and deleting a Carrier Profile traverse the intervening entities and update just their owners. |
+| reassign | Move one Load to another Equipment. The old type now refreshes four owners and the new type refreshes just the moved Load. |
+| move | Move a Shipment to the empty Load. Both owners change and unrelated arrays remain intact. |
+| retry | Fail the second page of a Preferences delivery. No writes survive. Retrying on a fresh connection updates all five owners. |
+| recovery | Fail a replacement on the second page. Keep the earlier publication and only the first pending page. Reopen and resume from page two. |
+| overflow | Reject 101 DispatchNotes on a page, preserve publication and resume after repairing the input. |
+| rebuild | Delete a Load, leave its orphan Stop and compare incremental and clean publications against independent expectations. |
+
+Two negative controls skip delivery after a committed type change or shipment move. The scorer must reject the missing refresh at the corresponding checkpoint on each stack. These controls exercise detection of missed deliveries, not the frequency of implementation defects. Checks run in order and stop at the first mismatch. The probes cover these reference query shapes and do not establish a general SQL cost bound.
+
+## Agent extension
+
+Each author started from the qualified stage 6 source for its stack and received the [extension](task.md) after the [six earlier requirements](../pilot/tasks.md). The supplied contract already had the twelve input types. Both Cohesive workspaces used the [package-only guide](../pilot/package-only/README.md). The authors could compile offline. They had no database, private fixture, scorer or feedback. Each had a fresh context, 45 minutes and 60,000 uncached input plus output tokens, stopped at the first reported crossing. The isolated grader exercised the submitted Search.cs once against the eleven checks above. A pass covers only those checks. In particular, we sample changes along the graph and do not exercise every operation on every entity.
+
+**Three of four submissions passed all eleven checks.** Both authors changed fewer lines on the Cohesive stack. GPT used more charged tokens on Cohesive and Claude used fewer. With one graded attempt per cell we cannot estimate success rates or rank models.
+
+| Submission | Result | Uncached input | Output | Charged | Commands | Seconds | Lines + / − |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [GPT conventional](results/7-gpt-Conventional.cs) | Pass | 15,577 | 21,059 | 36,636 | 14 | 443 | 221 / 97 |
+| [GPT Cohesive](results/7-gpt-Cohesive.cs) | Pass at limit | 54,137 | 9,021 | 63,158 | 33 | 216 | 39 / 4 |
+| [Claude conventional](results/7-claude-Conventional.cs) | Failed shared | 16,523 | 9,339 | 25,862 | 2 | 62 | 130 / 50 |
+| [Claude Cohesive](results/7-claude-Cohesive.cs) | Pass | 10,822 | 4,382 | 15,204 | 10 | 39 | 32 / 2 |
+
+[Run evidence](results/results.json) includes input and submission hashes. Line changes use Git against each supplied starting file. Commands are completed shell calls and differ by controller. GPT's Cohesive file passed as frozen at the first budget crossing. The other three graded sessions finished normally. Anthropic interrupted an earlier conventional attempt at its provider limit after 7,111 uncached input and 12,081 output tokens. We excluded those 19,192 tokens from the table and retried after reset in a fresh context with a byte-identical dispatch. No partial solution or feedback carried over.
+
+Claude's conventional reverse query grouped Stop owners without checking whether their Loads existed. The shared rename wrote the correct set of keys but fetched an extra root for an orphan Stop. This repeats the [earlier fan-out failure](../pilot/README.md#what-failed). Only the first two checks passed before the failure. Eight were unobserved. Adding `join loads on loads.id=stops.load_id` after `from stops` in that one query made a diagnostic copy pass all eleven. The recorded grade and source remain unchanged.
+
+One gap remains in the schedule. The conventional Claude code uses the Load's foreign keys for Profile and Preferences even when the corresponding Carrier or Customer is missing. A fixture with a dangling foreign key and a matching MongoDB row would distinguish that behavior from traversing through the matched SQL row. This was outside the scored observations.
+
+## Reference runtime
+
+The [managed allocation profile](#managed-allocation-profile) compares the two current storage layouts with conventional C#. [Phase profile and controlled variations](profile.md) examine the cost of sibling combinations, source round trips and dependency writes separately.
+
+Cohesive took **4.3× as long for a replacement** and **3.7× as long for a 64-owner change** by median. The one-owner medians differed by 3.9 ms. Cohesive allocated about 28× as many managed bytes on rebuild. Both stacks issued the same MongoDB traffic. The conventional reference combines scalar SQL lookups in one join, while the adapter reads the tables separately. These measurements do not isolate how much time is due to SQL, relation execution or maintaining dependencies.
+
+| Operation | Stack | Median ms (min–max) | Allocated MiB | SQL calls / rows | Mongo finds / documents |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Replace 512 | Conventional | 170.8 (145.7–319.8) | 5.26 | 157 / 5,120 | 78 / 83 |
+| Replace 512 | Cohesive | 736.6 (651.6–980.7) | 145.16 | 261 / 5,224 | 78 / 83 |
+| Refresh 1 | Conventional | 7.7 (5.6–10.3) | 0.13 | 7 / 10 | 3 / 4 |
+| Refresh 1 | Cohesive | 11.5 (9.9–64.9) | 0.63 | 9 / 13 | 3 / 4 |
+| Refresh 64 | Conventional | 21.6 (18.9–25.4) | 0.73 | 25 / 640 | 12 / 17 |
+| Refresh 64 | Cohesive | 80.8 (73.4–101.3) | 18.16 | 36 / 592 | 12 / 17 |
+
+Median replacement throughput was about 2,997 and 695 Loads/s respectively using the median times. Median process peak RSS was 124.5 and 166.3 MiB. Allocation figures are medians. Call and row counts were constant across repeats. The first measurement attempt returned zero for peak RSS via .NET on macOS. We repeated the full series using the OS counter. An offline author session was still open on this machine. These are local measurements with substantial variation, particularly for small changes.
+
+The [workload](benchmark/Program.cs) uses 512 Loads and pages of 20. Each Load has two children in each of four collections, giving 16 possible sibling combinations. All share a customer, carrier and equipment. Each fresh process first builds a publication and delivers both Facility changes. It then times a replacement backfill, a rename affecting one Load and a rename affecting 64 Loads, in that order. Source mutations occur outside the timer. A trigger records document inserts and updates inside it. After each operation the harness verifies exactly one such write per expected owner and reads all 512 documents against independent expectations.
+
+The [six pairs](benchmark.json) alternate which stack runs first. Each process has fresh PostgreSQL and MongoDB databases on the same local Docker services. Timing includes the adapter's transactions, source access, storage and publication. Allocation counts are process-wide managed bytes during each call. Peak RSS covers the entire client process including warmup and verification. Database memory is excluded.
+
+PostgreSQL counts come from pg_stat_statements for SELECTs from source tables, including key scans and reverse lookups on those tables. They exclude SDK dependency reads and other storage work. A joined SQL result counts as one row regardless of its column count. MongoDB counts come from completed finds and their returned documents. A nonzero cursor fails the measurement. These figures describe traffic for these queries, not a general measure of database cost.
+
+### Independent collection follow-up
+
+[SDK PR #728](https://github.com/cohesivesystems/cohesive/pull/728) avoids the sibling product on eligible pages. In [six balanced rounds](comparison.json), the candidate reduced median time by 49% for both replacement and the 64-owner refresh. Both operations were faster than the parent in every round. Rebuild allocations fell 84%. The candidate still took about twice as long as conventional C# on replacement. Single-owner times varied widely and show no clear benefit.
+
+| Operation | Conventional | SDK parent | SDK candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 193.7 | 753.1 | 383.1 |
+| Refresh 1, ms | 6.9 | 9.4 | 9.7 |
+| Refresh 64, ms | 25.2 | 91.0 | 46.3 |
+| Replace 512, allocated MiB | 5.41 | 145.64 | 23.84 |
+| Refresh 1, allocated MiB | 0.14 | 0.64 | 0.24 |
+| Refresh 64, allocated MiB | 0.75 | 18.48 | 3.12 |
+
+These medians come from a separate series using each ordering of the three implementations once. Compare within this table. The [runner](compare.py) builds the same application source against [40ce9a2d](https://github.com/cohesivesystems/cohesive/commit/40ce9a2d1fe76987f0d0c68c001a3c277e226d59) and its [direct successor af089011](https://github.com/cohesivesystems/cohesive/commit/af08901184508ffac1f8fae18b85442777a84bcc) using project references. Conventional C# retains its package lock. The original packages, agent evidence and benchmark above remain unchanged.
+
+Both SDK revisions passed all eleven checks and failed both negative controls as expected. Source calls and returned row counts matched across revisions. The timed data have complete lookups. A missing forward target can send the entire page through general evaluation, so the measured gains may shrink on sparse data. The scorer exercises missing targets separately. The candidate leaves SQL batching and dependency writes unchanged.
+
+### PostgreSQL batching follow-up
+
+[SDK PR #731](https://github.com/cohesivesystems/cohesive/pull/731) batches ready PostgreSQL reads and page writes. It keeps unchanged dependency rows when replacing a document. The [six new rounds](postgres-comparison.json) compare [af089011](https://github.com/cohesivesystems/cohesive/commit/af08901184508ffac1f8fae18b85442777a84bcc) with [bc52d657](https://github.com/cohesivesystems/cohesive/commit/bc52d657c47eba2392cb4c42240095887f59c60d) and conventional C# in all six orders. Compare medians within this series. Each SDK passed all eleven checks and rejected both controls before timing.
+
+| Operation | Conventional | SDK parent | SDK candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 300.2 | 463.8 | 400.1 |
+| Refresh 1, ms | 12.4 | 16.8 | 9.9 |
+| Refresh 64, ms | 37.2 | 59.5 | 52.9 |
+| Replace 512, allocated MiB | 5.11 | 23.69 | 21.93 |
+| Refresh 1, allocated MiB | 0.13 | 0.23 | 0.23 |
+| Refresh 64, allocated MiB | 0.72 | 3.07 | 2.85 |
+
+The candidate beat its parent in all six rebuilds and all six single-owner refreshes. Median time fell 14% and 41% respectively. The 64-owner refresh was faster in four rounds, with a wide candidate range of 35–94 ms. That result is less certain. The single-owner median was below conventional C# but the candidate beat it in only four rounds. Six local samples per operation cannot establish a general latency advantage.
+
+The two SDK versions made identical source queries by count and returned the same row counts. A rebuild still issued 261 source SELECTs versus 157 for conventional C# and allocated 4.3 times as much managed memory. Both used 78 MongoDB finds.
+
+In a separate diagnostic run ([reproduction](postgres-diagnostics.json)), we counted each Npgsql command or batch once during the call using the command and batch tracing callbacks. A rebuild went from 375 to 141 driver calls, a single-owner rename from 16 to 8 and a 64-owner rename from 55 to 23. These counts exclude transaction control and do not measure network packets. The rebuild still inserted 5,696 dependencies. For the two renames, PostgreSQL reported 12 and 768 inserted dependencies on the parent and zero on the candidate. An [SDK integration test](https://github.com/cohesivesystems/cohesive/blob/bc52d657/src/Cohesive.Tests/Storage/Conformance/PostgresRootedTablesTests.cs) separately checks inserts and deletes on rename and reassignment.
+
+The scorer now inspects each statement inside a batch with the same rules as standalone commands. Requalifying the locked packages reproduced all reference and control outcomes in both schedules. Only the observer digest changed. The original benchmark and sibling comparison use the [original qualification](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/twelve/qualified.json) and [original observer](https://github.com/cohesivesystems/cohesive-evals/blob/b7e5cca75bf6f9226a16ec2e020dc587cafb52b3/relations/sequence/materialized-view/scorer/Probe.cs).
+
+### Root scan and allocation follow-up
+
+[SDK PR #741](https://github.com/cohesivesystems/cohesive/pull/741) reads each ordered root page once and builds a nested document without copying the parent for each child collection. The [six balanced rounds](scan-comparison.json) compare [ab3f1c1e](https://github.com/cohesivesystems/cohesive/commit/ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6) with [67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb). The parent differs from the previous candidate only in the recovery example. Compare medians within this series. The two changes were measured together.
+
+| Operation | Conventional | SDK parent | SDK candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 194.1 | 329.2 | 293.0 |
+| Refresh 1, ms | 8.4 | 6.3 | 7.6 |
+| Refresh 64, ms | 29.5 | 33.5 | 27.8 |
+| Replace 512, allocated MiB | 5.34 | 21.96 | 16.82 |
+| Refresh 1, allocated MiB | 0.13 | 0.23 | 0.22 |
+| Refresh 64, allocated MiB | 0.73 | 2.88 | 2.24 |
+
+The candidate was faster than the parent in five of six rebuilds. Median rebuild time fell 11% and managed allocation fell 23%. Rebuilds still took 1.51 times as long and allocated about 3.1 times as much as conventional C#. The single-owner median increased in both series, with three wins and three losses in the repeat. The 64-owner median improved in the repeat but moved the other way in the first series. These local timings give limited evidence about incremental latency. Both SDK revisions passed all eleven checks and failed both controls as expected.
+
+The [first series](scan-overlap.json) overlapped the end of six-stage qualification in its opening rounds. We repeated all six orders with no concurrent qualification. In the first series, parent and candidate median rebuild times were 356 and 330 ms, with 22.14 and 16.62 MiB allocated. Single-owner medians were 8.5 and 11.0 ms, and 64-owner medians were 37.2 and 40.1 ms. The table above uses only the repeat.
+
+The combined scan removes 26 source SELECTs and 512 returned rows per rebuild. The remaining difference is three statements per nonempty page. Conventional C# reads IDs and then joins Loads with Carrier, Customer, Equipment and EquipmentType. Cohesive reads Loads and issues four separate scalar lookups. Both read four child tables per page and check for an empty final page. Batching makes the statement count an imperfect measure of network cost.
+
+For a scan that returns full rows, the scorer checks the ordered query, page limits, cursor sequence through the terminal empty scan and the owner IDs sent to Stops. Resume must start after B and fetch C, D, E and Z. Incremental checks still inspect exact root IDs and committed writes. The [previous qualification](https://github.com/cohesivesystems/cohesive-evals/blob/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/qualified.json) records the [batching scorer](https://github.com/cohesivesystems/cohesive-evals/tree/daa5f0ad393771ea04d4e7bfe579f6c70b6e02b4/relations/sequence/materialized-view/twelve/scorer). The locked references, fixtures and control outcomes remain unchanged.
+
+### Scalar join follow-up
+
+[SDK PR #742](https://github.com/cohesivesystems/cohesive/pull/742) left joins Carrier, Customer, Equipment and EquipmentType after limiting the Load page. All four child tables stay separate. The [six balanced rounds](joins-comparison.json) compare [67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) and [684ed4e0](https://github.com/cohesivesystems/cohesive/commit/684ed4e0407e5be23debcfd42ede8332c2639f6b). The references, workload and benchmark runner are unchanged. Compare medians within this series.
+
+**Keep #741 as the baseline.** Both revisions passed all eleven obligations and failed both negative controls at the expected checks. The joins reduced statement counts but yielded no local speedup. The candidate was slower in four of six rebuilds, all six single-owner refreshes and four of six 64-owner refreshes. The small rebuild difference is within the variation across runs.
+
+| Operation | Conventional | SDK parent | Joined candidate |
+| --- | ---: | ---: | ---: |
+| Replace 512, ms | 125.6 | 216.8 | 218.5 |
+| Refresh 1, ms | 4.6 | 5.2 | 5.8 |
+| Refresh 64, ms | 18.0 | 23.3 | 24.3 |
+| Replace 512, allocated MiB | 5.40 | 16.82 | 17.06 |
+| Refresh 1, allocated MiB | 0.137 | 0.219 | 0.224 |
+| Refresh 64, allocated MiB | 0.77 | 2.25 | 2.28 |
+| Replace 512, source SELECTs | 157 | 235 | 131 |
+| Refresh 1, source SELECTs | 7 | 9 | 5 |
+| Refresh 64, source SELECTs | 25 | 36 | 20 |
+
+Each nonempty page saves four SQL lookups. On a rebuild the candidate runs 26 sets of five source SELECTs plus one terminal scan. Conventional C# also reads the root IDs separately on each page. The joined rows now repeat the shared target columns once per Load, so the lower count of result rows does not establish a reduction in bytes. MongoDB traffic stayed at 78 finds and 83 returned documents on both SDK revisions. This fixture measures short scalar fields with extensive sharing. Wider fields or different key distributions could change the tradeoff.
+
+The observer checks the bounded root scan inside a join independently of the outer projection, alias and overflow expression. Every scan must expose the expected cursor sequence, including the terminal empty scan. An unsupported scan shape stops qualification. The scorer checks page owners from root lookups or, for full-row scans, the Stop queries. The [previous qualification](https://github.com/cohesivesystems/cohesive-evals/blob/24f43c704875d3a25f75e5317917182149dfb70a/relations/sequence/materialized-view/twelve/qualified.json) retains the [earlier observer](https://github.com/cohesivesystems/cohesive-evals/blob/24f43c704875d3a25f75e5317917182149dfb70a/relations/sequence/materialized-view/scorer/Probe.cs). The locked references and negative controls reproduced their prior outcomes.
+
+A separate diagnostic ran parent, candidate, candidate, parent with Npgsql command and batch callbacks and PostgreSQL planning statistics enabled. Counting each batch once, a rebuild used 115 driver calls on the parent and 89 on the candidate. The difference was only one call per page because the parent already batches ready lookups. Source planning took 2.3–3.7 ms on the parent and 5.5–5.8 ms on the candidate. Across all four rebuilds, executing source SELECTs took 5.3–7.4 ms while the dependency reconciliation statement took 55–64 ms. These are server execution times, excluding client and network costs. This diagnostic suggests profiling dependency writes on fresh generations next. Results may differ with more network latency.
+
+### Scalar join review rerun
+
+The [review revision](https://github.com/cohesivesystems/cohesive/commit/46e8753d5294ffc56c329d2c2b9c71a996d73b87) skips ambiguous scalar bindings during join planning and falls back to table reads when admission requests differ from the captured keys or exceed the available budget. The [new six-round series](joins-review.json) uses the same #741 baseline as the original comparison. Both SDK revisions passed all eleven checks and rejected the missing-type and stale-owner controls at the expected checks.
+
+| Operation | Conventional median ms | #741 median ms | Revised #742 median ms | Source SELECTs, #741 → #742 |
+| --- | ---: | ---: | ---: | ---: |
+| Replace 512 | 206.97 | 271.84 | 281.48 | 235 → 131 |
+| Refresh 1 | 6.85 | 7.76 | 8.75 | 9 → 5 |
+| Refresh 64 | 21.62 | 33.45 | 34.15 | 36 → 20 |
+
+Keep #741 as the baseline. The revised joins took longer in four of six rebuilds, four of six single-owner refreshes and three of six group refreshes. Timings varied considerably across rounds, especially for group refreshes. All three arms ran slower than in the original series, so compare revisions within each series. The reduction in SQL statements replicated. A latency benefit remains unproven.
+
+### Fresh generation follow-up
+
+[SDK PR #745](https://github.com/cohesivesystems/cohesive/pull/745) branches directly from [#741](https://github.com/cohesivesystems/cohesive/pull/741), excluding the scalar joins. During the first scan of a new generation, documents and dependency rows are inserted directly. A resumed build can have replayed rows beyond its cursor. It still reconciles dependencies, as do live refreshes and replay. Each page commits with its checkpoint. Storage, foreign keys and indexes are unchanged.
+
+The [first series](fresh-comparison.json) and [repeat](fresh-repeat.json) each ran all six orders of conventional C#, [67f325e7](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) and [fcef247e](https://github.com/cohesivesystems/cohesive/commit/fcef247e6e2afed8cb34667eaf56c820d9a13d97). The small first difference prompted the repeat. Compare medians within each series. Both SDK revisions passed all eleven obligations and rejected both controls in both series. Source traffic matched across revisions.
+
+| Series | Operation | Conventional | SDK parent | Fresh inserts |
+| --- | --- | ---: | ---: | ---: |
+| First | Replace 512, ms | 164.1 | 263.0 | 258.7 |
+| Repeat | Replace 512, ms | 230.8 | 289.2 | 279.5 |
+| First | Replace 512, allocated MiB | 5.40 | 16.71 | 16.67 |
+| Repeat | Replace 512, allocated MiB | 5.24 | 16.82 | 16.78 |
+| First | Refresh 1, ms | 6.5 | 7.3 | 8.2 |
+| Repeat | Refresh 1, ms | 8.4 | 7.9 | 8.2 |
+| First | Refresh 64, ms | 24.0 | 34.7 | 32.1 |
+| Repeat | Refresh 64, ms | 31.0 | 30.3 | 33.9 |
+
+The candidate rebuilt faster in four of six rounds in each series. Median rebuild time fell 1.6% and 3.4%. The differences are small relative to local timing variation. Single-owner medians rose in both series and the 64-owner comparison changed direction. Incremental operations use the same reconciliation statements on both revisions. These samples do not establish a reliable end-to-end speedup.
+
+#### Where dependency insert time goes
+
+In separate instrumented rebuilds on the same workload, the dependency statement inserted 5,696 rows on each revision. Across two runs per revision in parent, candidate, candidate, parent order, PostgreSQL reported 3.5–4.3 ms planning and 64–74 ms executing reconciliation. Direct insertion took 0.5–0.6 ms planning and 56–61 ms executing. These measurements include server-side work on the dependency statement only.
+
+A separate [EXPLAIN ANALYZE diagnostic](dependency-insert-plan.txt) copied the 5,696 dependencies of one completed candidate build into a temporary source table. Each trial inserted that set into an empty destination in one transaction and rolled it back. With the normal persistent table, PostgreSQL recorded 5,696 foreign-key trigger calls taking 33.6 of 46.8 ms and 33.3 of 45.7 ms. Temporary destinations took about 1 ms without indexes, 8 ms with the primary key and 10 ms with both indexes. Temporary and persistent tables differ in logging and buffer usage. The trigger timings come directly from the persistent table's plans. This single-statement diagnostic excludes page boundaries and does not measure an entire backfill.
+
+### Dependency persistence per root
+
+[Issue #226](https://github.com/cohesivesystems/cohesive-evals/issues/226) compares two logged PostgreSQL layouts on the same 5,696 dependencies from a validated 512-Load build at #741. The [SQL experiment](dependencies.sql) copies the current table and indexes for the edge layout. The owner layout stores a sorted array of length-prefixed input and lookup pairs per root, with a GIN index for containment. GIN fast updates are off so the write includes index maintenance. Both layouts reference the same documents with a cascading foreign key.
+
+**Grouping by root reduced median insert execution by 63%** and cut foreign-key calls from 5,696 to 512. Trigger time fell from 33.48 to 3.37 ms. The owner layout inserted faster in all six rounds. The 64-owner lookup took longer in all six. Planning also cost more for every reverse lookup size.
+
+| Operation | Edge execution ms | Owner execution ms | Edge planning ms | Owner planning ms |
+| --- | ---: | ---: | ---: | ---: |
+| Insert 26 pages | 46.656 | 17.053 | 0.287 | 0.785 |
+| Reconcile 20 unchanged roots | 0.396 | 0.354 | 0.121 | 0.040 |
+| Change one lookup on that page | 1.042 | 0.394 | 0.090 | 0.033 |
+| Find 1 owner | 0.023 | 0.024 | 0.091 | 0.150 |
+| Find 64 owners | 0.060 | 0.219 | 0.079 | 0.193 |
+| Find 512 owners | 0.365 | 0.304 | 0.398 | 0.995 |
+
+The table gives medians of [per-round totals](dependencies.json) from EXPLAIN ANALYZE. One warmup preceded six measured rounds alternating layout order. The input is a temporary copy of the actual dependency set. Each insert reads a page of up to 20 roots. The owner timing includes grouping and encoding. The edge timing measures direct insertion without reconciliation on an empty destination. Reverse queries use a single key and ordered pages of 20 including a final empty read. Cursors come from the source. The checks compare every reverse owner set, verify exact membership after changing a key, reject an orphan, and confirm cascade and rollback. Both test tables disappear on rollback.
+
+These are server timings within one transaction. They exclude client work, network traffic, page commits and document writes. They do not estimate total backfill latency. The test has one generation and every root has dependencies. The owner upsert would need explicit handling for roots that lose their last dependency. Before adopting a new schema, test that case, high fan-out, multiple generations, migration and restart recovery in the SDK. Keep #741 as the baseline.
+
+To reproduce, run `python3.13 twelve/dependencies.py /tmp/new-dependency-run /path/to/cohesive` from the materialized-view directory with the same prerequisites as the comparison. The [runner](dependencies.py) builds #741 from its pinned revision and verifies the original workload before measuring storage.
+
+### Opt-in grouped SDK storage
+
+[SDK #749](https://github.com/cohesivesystems/cohesive/pull/749) tests the [per-root layout](#dependency-persistence-per-root) end to end. Both [the first run](grouped-comparison.json) and [the repeat](grouped-repeat.json) cover all six orderings of conventional C#, [#741](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb) and [the grouped SDK](https://github.com/cohesivesystems/cohesive/commit/f9d7669f83774873e34fd7e3f35ce84686ce9110). Each SDK passed all eleven obligations and failed the missing-type and stale-owner controls at the intended checks. Only the candidate adds `.GroupDependenciesByRoot()` to the frozen binding. The comparison excludes scalar joins and the fresh-generation shortcut.
+
+**The grouped SDK rebuilt faster in all twelve paired rounds.** Median rebuild latency fell 17.3% and 19.9%. Conventional C# remained faster. Single-owner latency rose about 2% in both series. The 64-owner improvement shrank from 10.6% to 0.7% on repeat, with the grouped version faster in only three of the six repeat rounds. These local results support a rebuild benefit. They do not establish a general refresh benefit. Compare within each series because host timings varied.
+
+| Series | Median latency, ms | Conventional | #741 v3 | #749 v4 |
+| --- | --- | ---: | ---: | ---: |
+| First | Rebuild 512 | 147.76 | 223.42 | 184.66 |
+| Repeat | Rebuild 512 | 123.52 | 218.37 | 174.86 |
+| First | Refresh 1 | 4.87 | 5.52 | 5.63 |
+| Repeat | Refresh 1 | 4.53 | 5.08 | 5.19 |
+| First | Refresh 64 | 18.33 | 25.20 | 22.53 |
+| Repeat | Refresh 64 | 17.40 | 21.97 | 21.81 |
+
+After timing, each SDK database showed 5,696 memberships. The v3 baseline stored 5,696 dependency rows. The v4 candidate stored 512. Both use a document foreign key and the same source reads. The [separate diagnostic](grouped-diagnostics.json) counted 115 driver calls per rebuild for both. PostgreSQL execution of dependency writes fell from 55.8–57.5 ms to 22.8–23.1 ms. Neither layout rewrote dependency rows during the measured refreshes. For 64 owners, the dependency reconciliation statement took 2.41–2.43 ms on v3 and 0.89–0.91 ms on v4. This work is separate from finding owners, which was slower for that group in the SQL-only probe.
+
+The SDK [integration tests](https://github.com/cohesivesystems/cohesive/blob/f9d7669f83774873e34fd7e3f35ce84686ce9110/src/Cohesive.Tests/Storage/Conformance/PostgresRootedGroupedTests.cs) cover a failed migration with v3 recovery, a pending generation and receipt across a successful migration and reconnect, loss of the last key, deletion, and a 512-owner lookup. The timing series uses fresh stores and excludes migration. The layout is schema-wide. The [offline migration](https://github.com/cohesivesystems/cohesive/blob/f9d7669f83774873e34fd7e3f35ce84686ce9110/eng/examples/load-search/README.md#experimental-dependency-storage) requires stopping all workers and has no in-place downgrade. V3 remains the default.
+
+To reproduce the timed series, use the following command from the materialized-view directory. Repeat with a fresh output directory. For the separate diagnostic, append `--diagnose` and use another fresh directory.
+
+```sh
+python3.13 twelve/compare.py /tmp/grouped-run /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped
+```
+
+### Independent grouped implementation
+
+[SDK #751](https://github.com/cohesivesystems/cohesive/pull/751) independently tested the same storage idea using a single array overlap predicate for all changed keys and the unchanged application binding. Use [#749](https://github.com/cohesivesystems/cohesive/pull/749) for further evaluation. Its explicit migration preserves table grants and leaves existing stores on v3. The #751 prototype replaces the dependency table automatically at initialization. Neither migration ran on a deployed store.
+
+In [six balanced rounds](overlap-owners.json), #751 rebuilt 512 loads faster than #741 in every pair. Median latency dropped 20.4% from 232.56 to 185.14 ms. Conventional C# took 133.44 ms. Both SDKs allocated 16.82 MiB. Single-owner medians moved from 5.51 to 5.34 ms and 64-owner medians from 24.04 to 23.46 ms, with only three wins in six pairs for 64 owners. Both SDKs passed the eleven checks and failed both controls as expected.
+
+The [separate diagnostic](overlap-owners-diagnostics.json) recorded 115 driver calls per rebuild for both SDKs. Across 26 dependency statements, inserted rows fell from 5,696 to 512 and execution fell from 61.4–61.7 to 24.4–24.6 ms. This runner predates the post-run membership count. Compare each prototype against its paired baseline. These runs do not isolate the effect of the reverse query or establish that either prototype is faster than the other.
+
+To reproduce, use the [runner at 1c1f5c8](https://github.com/cohesivesystems/cohesive-evals/tree/1c1f5c8f7ba8aa136b8a2664d4f63f9d876c4797/relations/sequence/materialized-view/twelve) with the baseline command above, candidate `a854723863958b889e7506f749d254680a439a44` and no `--grouped` flag. Append `--diagnose` in a fresh output directory for the traced run.
+
+### Grouped storage at larger scale
+
+[Issue #228](https://github.com/cohesivesystems/cohesive-evals/issues/228) crosses load count with stops per load. At five stops, a full 20-load page hits the 100-row source limit. Each additional stop has a distinct facility. The first 64 loads share one facility, the first load alone uses another, and every load except the first uses the broad refresh target. Repeated visits to that target still require one refresh per owner.
+
+**Grouped storage rebuilt faster in 22 of 24 pairs and refreshed the broad target faster in 21 of 24.** The largest workload had 28,736 logical memberships in both stores. V4 stored them in 2,048 rows. Conventional C# had the lowest median latency for every operation and shape. Rebuild allocations on the largest shape were 24.71 MiB for conventional C#, 81.51 MiB for #741 and 81.48 MiB for #749.
+
+The [72 timed runs](grouped-scale.json) use all six orders of the three arms per shape. The table shows median milliseconds. The last column counts paired rounds where #749 was faster than #741. The broad refresh updates 511 or 2,047 loads.
+
+| Loads | Stops per load | Operation | Conventional | #741 v3 | #749 v4 | Faster pairs |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | 2 | Rebuild | 141.44 | 244.26 | 204.51 | 6/6 |
+| 512 | 2 | Refresh 1 | 5.29 | 6.99 | 5.79 | 4/6 |
+| 512 | 2 | Refresh 64 | 18.49 | 49.55 | 22.85 | 6/6 |
+| 512 | 2 | Broad refresh | 131.60 | 257.31 | 136.97 | 5/6 |
+| 512 | 5 | Rebuild | 172.63 | 262.63 | 222.78 | 4/6 |
+| 512 | 5 | Refresh 1 | 5.36 | 8.36 | 7.77 | 3/6 |
+| 512 | 5 | Refresh 64 | 21.03 | 66.20 | 26.94 | 6/6 |
+| 512 | 5 | Broad refresh | 126.44 | 399.75 | 171.58 | 6/6 |
+| 2,048 | 2 | Rebuild | 459.02 | 808.03 | 642.80 | 6/6 |
+| 2,048 | 2 | Refresh 1 | 4.58 | 5.02 | 5.36 | 3/6 |
+| 2,048 | 2 | Refresh 64 | 16.39 | 25.29 | 18.09 | 5/6 |
+| 2,048 | 2 | Broad refresh | 459.05 | 694.96 | 477.82 | 4/6 |
+| 2,048 | 5 | Rebuild | 468.11 | 1,024.75 | 579.57 | 6/6 |
+| 2,048 | 5 | Refresh 1 | 4.51 | 14.75 | 5.78 | 5/6 |
+| 2,048 | 5 | Refresh 64 | 16.17 | 147.00 | 19.18 | 6/6 |
+| 2,048 | 5 | Broad refresh | 432.91 | 4,137.37 | 478.63 | 6/6 |
+
+Each fresh process warms all four operations, then measures them in order. Each step checks exactly which documents were written and compares every document to independently generated expected values. SQL and MongoDB source traffic matched across the SDK layouts within each shape and operation. Both SDKs passed the original eleven checks and rejected both controls before timing. Migration is outside this workload.
+
+The new broad refresh also runs during warmup. This changes database history relative to the earlier three-operation series. Compare within this series. The six v3 broad refreshes on the largest shape ranged from 648 to 4,330 ms. The v4 range was 408 to 711 ms. The measurements cover fresh local databases.
+
+#### Planner sensitivity at 2,048 loads and five stops
+
+The [separate diagnostic](grouped-scale-diagnostics.json) ran each SDK twice per policy in opposite orders. One policy let PostgreSQL maintain its own statistics. The other ran `ANALYZE cohesive_root_dependencies` before each measured operation, excluding that maintenance from the counters. Both layouts used 104 reverse queries to return 2,047 owners and 103 reconciliation statements. Neither rewrote any unchanged dependencies. The table gives PostgreSQL execution time ranges in milliseconds for that broad refresh.
+
+| Statistics policy | #741 find owners | #749 find owners | #741 reconcile | #749 reconcile |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic | 2.09–2.29 | 30.21–31.79 | 241.43–242.08 | 30.05–30.60 |
+| Explicit ANALYZE | 2.20 | 48.75–50.95 | 37.21–39.01 | 29.81–30.14 |
+
+With refreshed statistics the v3 reconciliation cost fell substantially, and v3 spent less time across these two statements combined. The v4 reverse lookup cost more under both policies. For rebuilds, v4 dependency writes took 91–94 ms across policies versus 366–507 ms on v3. The trace did not reproduce the full multi-second gap in the uninstrumented runs. It measures a subset of server work and cannot establish how much of the client latency difference planner statistics explain.
+
+Keep grouping opt-in. Rebuild-heavy workloads are the strongest candidates. For workloads dominated by shared-key changes, measure end-to-end latency on a long-lived store with representative planner statistics before switching.
+
+From the materialized-view directory use a fresh path for each invocation. The [timing revision](https://github.com/cohesivesystems/cohesive-evals/commit/2040e31981df448af8843de52f898475aff7141d) predates the extra diagnostic counters. The current runner supports both schedules.
+
+```sh
+python3.13 twelve/compare.py /tmp/grouped-scale /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale
+python3.13 twelve/compare.py /tmp/grouped-trace /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --scale --diagnose
+```
+
+### Sustained updates after ANALYZE
+
+[Issue #229](https://github.com/cohesivesystems/cohesive-evals/issues/229) follows the planner diagnostic with [18 client runs](grouped-sustained.json). Each of the six rounds uses a different order of conventional C#, #741 (v3) and opt-in #749 (v4). Each process starts with fresh PostgreSQL and MongoDB databases, backfills 2,048 loads with five stops each, runs one warmup cycle and issues one database-wide `ANALYZE`. The same published view then handles eight measured cycles without a forced statistics refresh or intervening rebuild.
+
+Each cycle moves the third stop of 20 loads to different facilities, rotating through four cohorts. Each move is followed by renaming the vacated facility and its replacement. The expected write counts are one, zero and one. Three further renames affect one, 64 and 2,047 loads respectively. That makes 504 timed changes and 17,216 document writes per process. Only `ApplyAsync` is timed. Source mutations and verification happen outside the timer.
+
+A trigger records the exact multiset of written roots for every event. The fixture checks the first affected document after every nonempty event, then compares all 2,048 documents with independently constructed expectations both before and after a final rebuild. Both SDKs must retain 28,736 memberships through warmup, churn and rebuild.
+
+All 18 runs passed. PostgreSQL initially estimated exactly 2,048 loads, 10,240 stops and the correct dependency row counts in every applicable run. After churn the dependency table including indexes occupied 11.27–11.28 MiB on v3 and 6.69–6.75 MiB on v4.
+
+Times below are milliseconds. Compute a mean per operation within each process, then take the median across six processes per arm. The cycle row sums all 63 calls per cycle before averaging. The eight cycles share state and are repeated observations within a run.
+
+| Change | Conventional C# | #741 v3 | #749 v4 |
+| --- | ---: | ---: | ---: |
+| Reassign stop | 4.87 | 7.67 | 5.46 |
+| Rename vacated facility | 1.07 | 1.88 | 1.43 |
+| Rename new facility | 5.75 | 7.30 | 5.33 |
+| Rename fixed single-owner facility | 6.07 | 6.92 | 4.97 |
+| Rename 64-owner facility | 21.52 | 27.81 | 21.63 |
+| Rename 2,047-owner facility | 550.55 | 678.60 | 591.34 |
+| Full cycle | 821.96 | 1,050.06 | 861.55 |
+
+**Keep grouping opt-in.** The median cycle was 18% shorter with v4 than v3 and 5% longer than conventional C#. The broad refresh accounted for most of a cycle. Its earlier multi-second gap did not recur at the median. The workload, maintenance and observation schedule all changed, so this comparison cannot isolate the effect of planner statistics.
+
+| Execution order (C means conventional) | C ms/cycle | v3 ms/cycle | v4 ms/cycle |
+| --- | ---: | ---: | ---: |
+| C, v3, v4 | 740 | 1,125 | 819 |
+| C, v4, v3 | 796 | 975 | 805 |
+| v3, C, v4 | 848 | 1,696 | 904 |
+| v3, v4, C | 857 | 1,445 | 782 |
+| v4, C, v3 | 753 | 723 | 1,251 |
+| v4, v3, C | 908 | 951 | 1,374 |
+
+V4 won four pairs and lost both rounds where it ran first, by 73% and 45%. Those were also the last two rounds, so order and time are confounded. Comparing the first two cycles with the last two, median cycle times fell from 895 to 724 ms for C#, 1,056 to 1,028 ms for v3 and 957 to 838 ms for v4. These short, serial, synthetic runs cannot establish long-term maintenance costs or production latency. A repeat with randomized order across multiple balanced blocks would test whether the reversal persists.
+
+From the materialized-view directory run
+
+```sh
+python3.13 twelve/compare.py /tmp/grouped-sustained /path/to/cohesive f9d7669f83774873e34fd7e3f35ce84686ce9110 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb --grouped --sustained
+```
+
+### Managed allocation profile
+
+**Start with the two projections of each parent and child.** On the 512-load fixture, projecting independent collections and assembling nested results together account for about 5 MiB per SDK rebuild. The two storage layouts have nearly identical managed allocation totals. The [earlier phase profile](profile.md) describes a different SDK revision that still produced a Cartesian product.
+
+| MiB per warmed rebuild | Conventional | #741 v3 | #749 grouped v4 |
+| --- | ---: | ---: | ---: |
+| Mean process allocation counter | 5.06 | 16.48 | 16.52 |
+| Sampled independent collections | — | 2.65 | 2.55 |
+| Sampled nested assembly | — | 2.34 | 2.48 |
+| Sampled input binding | — | 2.69 | 2.81 |
+| Sampled lookup preparation | — | 1.95 | 1.92 |
+| Sampled PostgreSQL adapter | — | 0.88 | 0.75 |
+| Sampled MongoDB, Npgsql and JSON | 3.47 | 3.29 | 3.35 |
+| Sampled application reference | 1.58 | 0.01 | <0.01 |
+| Remaining samples including model conversion and other SDK work | 0.00 | 2.72 | 2.68 |
+
+[IndependentCollections.TryProject](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Authoring/IndependentCollections.cs#L109-L150) creates a dictionary of intermediate slots. [NestedQueryResultAssembler.Project](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Execution/NestedQueryResultAssembler.cs#L126-L138) then copies selected values into a dictionary keyed by output field name. This path handles 512 parents and 4,096 children per rebuild. On #741 the two Project methods account for about 1.54 and 1.08 MiB respectively, **already included** in the first two sampled rows. The first experiment should write output fields directly from bound slots where the mapping permits. Retain missing-field, identity, conflict, ordering and shape checks. The output still needs storage, so these figures do not predict the savings.
+
+The next two areas are [binding source records](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L216-L251) and [preparing reverse dependencies](https://github.com/cohesivesystems/cohesive/blob/67f325e72d4f7d510d8beb7eab20042f6b0175bb/src/Cohesive.Relations/Authoring/RootedPage.cs#L190-L214). Samples include observation arrays, hash set entries and the backing arrays for RootDependency. Grouping rows in PostgreSQL leaves the in-memory membership work in place.
+
+#### Reproduce the allocation profile
+
+Run from the materialized-view directory with the comparison prerequisites, .NET 10 and an SDK clone containing both commits from [the grouped comparison](grouped-comparison.json). The [trace reader](allocations/Program.cs) uses TraceEvent 3.2.8. Use a fresh path outside the checkout. Keep raw traces local because they can include process and database details.
+
+```sh
+python3.13 twelve/allocations.py /tmp/new-allocation-run /path/to/cohesive
+```
+
+The [runner](allocations.py) instruments disposable copies of the benchmark. It runs conventional, #741 and #749 in fresh processes, then reverses the order. Each process warms up with a rebuild and two refreshes, then repeats ten rebuilds of 512 loads with two stops per load and 20 loads per page. Every rebuild checks the exact written roots and all documents outside the allocation window. Each SDK database finishes with 5,696 memberships. This diagnostic excludes migration and model calls.
+
+[Recorded results](allocations.json) retain each process-wide GC.GetTotalAllocatedBytes delta, the sampled bytes per window and the top three methods and types per group. Means use 20 rebuilds per arm. Repeated rebuilds allocate slightly less than the first measured one, which explains why the means differ from the single-rebuild timing runs. The counter measures allocation volume. Retained memory was outside the scope of this run.
+
+Each EventPipe GC allocation tick assigns the bytes since the previous sampling point to the first recognized stack frame from the leaf outward. The sampled type is the allocation that triggered the tick. Framework helpers, inlining and boundary effects make individual estimates approximate. A dash means the conventional arm has no matching SDK frame. No events were reported lost. In each process the sum of sampled bytes was within 0.3% of the counter total. This measures coverage. Attribution to individual frames remains approximate. Use the separate untraced runs for latency.
+
+### Direct projection of independent collections
+
+[SDK #756](https://github.com/cohesivesystems/cohesive/pull/756) compiles each output field and grouping key to a position in a page-local buffer. A 512-load rebuild avoids one intermediate field dictionary for each of 512 parents and 4,096 children. Each output still owns its final dictionary.
+
+[First series](projection-comparison.json) and [repeat](projection-repeat.json) each used all six orderings of conventional C#, #741 and [the candidate](https://github.com/cohesivesystems/cohesive/commit/461605371e3a97efc01042bb33986a7349f94876). The application and the v3 database layout stayed fixed. Both SDK revisions passed all eleven checks and rejected the skipped type update at `chain` and the skipped move at `move`. Both issued the same source reads.
+
+**Rebuild allocation dropped 8.7% in both series.** The candidate allocated less in all 12 paired rebuilds, although it still allocated 15.35 MiB against 5.40 MiB conventional. Rebuild and 64-owner refresh latency changed direction on repeat. Single-owner refresh latency rose 6.0% and 8.4% at the median and the candidate was slower in eight of twelve pairs. The repeat had substantial timing variation across all three arms. The [sustained follow-up](#sustained-refreshes-with-direct-projection) checks whether the same pattern persists after warmup.
+
+| Series | Operation | Conventional ms | #741 ms | #756 ms | #741 MiB | #756 MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First | Rebuild 512 | 139.95 | 238.51 | 240.99 | 16.818 | 15.354 |
+| First | Refresh 1 | 5.04 | 5.46 | 5.79 | 0.218 | 0.217 |
+| First | Refresh 64 | 19.68 | 23.95 | 25.57 | 2.253 | 2.071 |
+| Repeat | Rebuild 512 | 192.63 | 276.29 | 272.27 | 16.816 | 15.354 |
+| Repeat | Refresh 1 | 6.70 | 6.47 | 7.01 | 0.219 | 0.217 |
+| Repeat | Refresh 64 | 22.60 | 31.15 | 28.87 | 2.238 | 2.048 |
+
+The table reports untraced medians. The [separate allocation profile](projection-allocations.json) repeated 20 verified rebuilds per arm across six processes. Mean process allocations were 5.12 MiB conventional, 16.48 MiB on #741 and 15.06 MiB on #756. The combined samples for independent collections and nested assembly fell from 4.97 to 3.53 MiB. Combine the two categories because the final dictionary now originates in the independent collection code. Input binding stayed near 2.80 MiB. No trace events were reported lost. Both SDKs retained 5,696 dependency memberships.
+
+To reproduce, run the [baseline comparison](#sdk-comparison-baseline) twice with candidate `461605371e3a97efc01042bb33986a7349f94876`, using fresh output paths and no storage flag. For the traced run, use `python3.13 twelve/allocations.py /tmp/new-projection-profile /path/to/cohesive --projection`. This selects the SDK pair recorded in the first series and checks v3 storage for both.
+
+#### Sustained refreshes with direct projection
+
+The two short series above raised a question about single-owner latency. [Eighteen sustained runs](projection-sustained.json) compared #756 directly with #741, both on v3. The [sustained schedule](#sustained-updates-after-analyze) reuses one analyzed store for eight cycles per process with 2,048 loads and five stops each. It differs from the 512-load, two-stop fixture in scale, warmup and source churn. Each of the six rounds used a different order of the three arms.
+
+**The fixed single-owner slowdown did not recur here.** Each SDK was faster in three rounds. The median difference was under 0.01 ms. Renaming the new facility just after a move also showed similar medians. The full cycle favored #756 in five pairs, but the candidate-to-baseline cycle ratios ranged from 0.78 to 1.28. The most consistent reason to consider #756 remains lower allocation volume.
+
+| Change | Conventional ms | #741 ms | #756 ms | Pairs faster on #756 |
+| --- | ---: | ---: | ---: | ---: |
+| Reassign stop | 4.68 | 5.53 | 5.32 | 4/6 |
+| Rename vacated facility | 1.01 | 1.34 | 1.32 | 4/6 |
+| Rename new facility | 5.49 | 5.25 | 5.23 | 5/6 |
+| Rename fixed single-owner facility | 5.72 | 5.07 | 5.06 | 3/6 |
+| Rename 64-owner facility | 20.61 | 20.33 | 20.33 | 4/6 |
+| Rename 2,047-owner facility | 534.98 | 552.73 | 531.49 | 5/6 |
+| Full cycle | 780.90 | 815.18 | 794.51 | 5/6 |
+
+Each entry is the median of six process means. Each process verified 504 changes, exactly 17,216 document writes and all 2,048 final documents before and after rebuilding. Both SDK arms retained 28,736 dependency memberships. Both passed the eleven qualification checks and rejected both negative controls. To reproduce, append `--sustained` to the direct projection comparison command with a fresh output directory. Leave `--grouped` off.
+
+### Input binding and root evidence
+
+[SDK #759](https://github.com/cohesivesystems/cohesive/pull/759) branches directly from #741. It sizes the owned snapshot and identity set from bounded arrays and lists, transfers the full buffer to immutable storage and delays sorted root evidence until canonical evaluation needs it. For example, a page of 40 stops can populate one snapshot array without intermediate growth or a final copy. The original projection and v3 storage stay in place.
+
+**The candidate allocated less in all six pairs for each operation.** [Six balanced rounds](inputs-comparison.json) show 9.7% lower median rebuild allocations and 9.8% lower allocations on a 64-owner refresh. The candidate was faster in four pairs for those two modes and three for single-owner refreshes. The small latency differences are sensitive to run order and variation. Both SDKs passed all eleven checks, rejected both negative controls and made the same source reads.
+
+| Median | Conventional ms | #741 ms | #759 ms | Conventional MiB | #741 MiB | #759 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rebuild 512 | 199.22 | 291.51 | 284.92 | 5.405 | 16.822 | 15.185 |
+| Refresh 1 | 7.76 | 7.99 | 7.89 | 0.135 | 0.219 | 0.214 |
+| Refresh 64 | 27.43 | 33.94 | 32.62 | 0.729 | 2.253 | 2.033 |
+
+The [separate trace](inputs-allocations.json) covered 60 verified rebuilds. Mean process allocations were 5.07 MiB conventional, 16.35 MiB on #741 and 14.84 MiB on #759. Samples attributed to input binding fell from 2.60 to 1.33 MiB per rebuild. Within that category, the Bind method fell from about 1.74 to 0.68 MiB. Both SDKs retained 5,696 dependency memberships and the reader reported no lost events. The [sampling limitations](#reproduce-the-allocation-profile) apply to individual methods.
+
+Use the [baseline command](#sdk-comparison-baseline) with candidate `6127d9aae3c9fdc4b24c6292e08aef74d29f36a4` and no flags. Then run `python3.13 twelve/allocations.py /tmp/new-inputs-profile /path/to/cohesive --inputs` in a fresh directory. The profile uses the two SDK commits pinned in the timing report. These runs do not measure #759 combined with direct projection or grouped storage.
+
+## Combined SDK results
+
+[SDK #764](https://github.com/cohesivesystems/cohesive/pull/764) combines [grouped storage](#opt-in-grouped-sdk-storage), [direct projection](#direct-projection-of-independent-collections) and [input snapshot sizing](#input-binding-and-root-evidence) on [#741](https://github.com/cohesivesystems/cohesive/commit/67f325e72d4f7d510d8beb7eab20042f6b0175bb). The only application edit is calling `.GroupDependenciesByRoot()` before `.Open(...)` in the candidate. Both SDKs passed all eleven checks. Skipping the equipment type update failed at `chain` and skipping the owner move failed at `move`. The new runs compare the three changes together. They cannot isolate each change's contribution.
+
+**Keep #741 as the baseline and grouping opt-in.** #764 reduced median rebuild allocations 17.9% in both series and rebuilt faster in 10 of 12 pairs against #741. Conventional C# still rebuilt faster than #764 in 11 of 12 pairs. Short refresh timings varied across series. The sustained update cycle was 12.6% slower at the median on #764 and slower in every pair against #741.
+
+### Short runs with 512 loads
+
+The [first series](combined-comparison.json) and [repeat](combined-repeat.json) each used all six orders of conventional C#, #741 and [the combined revision](https://github.com/cohesivesystems/cohesive/commit/bdad3ebdb23c3c612f9a26e6e828d73c7ef90177). Each fresh process measured a warmed rebuild and two facility refreshes. The SDKs returned the same source row counts with the same query counts and retained 5,696 memberships, stored in 5,696 rows on #741 and 512 on #764. The table shows medians. The final columns count rounds where #764 had the lower value.
+
+| Operation | Conventional | #741 | #764 | Change vs #741 | Lower than #741 | Lower than conventional |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First · Rebuild 512, ms | 209.40 | 293.27 | 262.51 | -10.5% | 4/6 | 0/6 |
+| First · Rebuild 512, MiB | 5.245 | 16.817 | 13.808 | -17.9% | 6/6 | 0/6 |
+| First · Refresh 1, ms | 7.65 | 6.46 | 8.30 | +28.5% | 1/6 | 2/6 |
+| First · Refresh 1, MiB | 0.133 | 0.218 | 0.212 | -3.0% | 6/6 | 0/6 |
+| First · Refresh 64, ms | 24.28 | 27.60 | 32.28 | +16.9% | 2/6 | 2/6 |
+| First · Refresh 64, MiB | 0.727 | 2.224 | 1.863 | -16.2% | 6/6 | 0/6 |
+| Repeat · Rebuild 512, ms | 191.63 | 267.16 | 211.95 | -20.7% | 6/6 | 1/6 |
+| Repeat · Rebuild 512, MiB | 5.404 | 16.817 | 13.808 | -17.9% | 6/6 | 0/6 |
+| Repeat · Refresh 1, ms | 7.39 | 6.57 | 6.52 | -0.9% | 3/6 | 5/6 |
+| Repeat · Refresh 1, MiB | 0.135 | 0.219 | 0.212 | -3.4% | 6/6 | 0/6 |
+| Repeat · Refresh 64, ms | 23.60 | 27.37 | 28.08 | +2.6% | 3/6 | 1/6 |
+| Repeat · Refresh 64, MiB | 0.732 | 2.253 | 1.879 | -16.6% | 6/6 | 0/6 |
+
+The [separate allocation trace](combined-allocations.json) confirmed the reduction across 60 verified rebuilds. Mean process allocations were 5.14 MiB conventional, 16.37 MiB on #741 and 13.35 MiB on #764. Samples attributed to independent projection and nested assembly fell from 5.01 to 3.33 MiB per rebuild. Input binding fell from 2.46 to 1.22 MiB. The trace reader reported no lost events. See the [sampling method](#reproduce-the-allocation-profile) for attribution limits.
+
+### Sustained changes with 2,048 loads
+
+The [sustained run](combined-sustained.json) reused an analyzed database for [eight cycles per process](#sustained-updates-after-analyze) with five stops per load. Each of 18 processes checked 504 changes, exactly 17,216 writes and all documents before and after a final rebuild. Both SDKs retained 28,736 memberships throughout. Times are milliseconds per operation, calculated as the median of six process means. A full cycle includes all 63 changes.
+
+| Operation | Conventional | #741 | #764 | Change vs #741 | Faster than #741 | Faster than conventional |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reassign stop | 6.01 | 5.74 | 6.63 | +15.5% | 0/6 | 1/6 |
+| Vacated facility | 1.35 | 1.41 | 1.71 | +21.1% | 0/6 | 0/6 |
+| New facility | 7.31 | 5.81 | 6.47 | +11.4% | 1/6 | 3/6 |
+| Fixed single owner | 7.35 | 5.56 | 5.97 | +7.4% | 1/6 | 4/6 |
+| 64 owners | 27.88 | 23.41 | 27.35 | +16.9% | 1/6 | 3/6 |
+| 2,047 owners | 685.90 | 626.15 | 689.22 | +10.1% | 0/6 | 3/6 |
+| Full cycle | 1016.59 | 904.48 | 1018.65 | +12.6% | 0/6 | 2/6 |
+
+The dependency table including indexes occupied 11.27–11.28 MiB after churn on #741 and 6.69–6.75 MiB on #764. Both retained 28,736 memberships. The 2,047-owner refresh accounted for most of the cycle. Even the vacated-facility path with zero document writes slowed down in all six pairs, so the slowdown also appears on a path that skips document projection. The earlier grouped-only series ran separately. The [follow-up](#storage-on-the-same-sdk-revision) holds the integrated revision fixed.
+
+### Storage on the same SDK revision
+
+Both SDK arms used [#764 at bdad3ebd](https://github.com/cohesivesystems/cohesive/commit/bdad3ebdb23c3c612f9a26e6e828d73c7ef90177). The only application change was calling `GroupDependenciesByRoot()` for the candidate. The parent used the default layout with one row per membership (v3). The candidate used one row per root (v4). Each passed all eleven checks and failed the two negative controls at the expected checks. Each timing series ran all six orders of the three arms on fresh databases. Migration costs are excluded.
+
+The [sustained series](layout-sustained.json) repeated the 2,048-load workload above. Values are medians of six process means in milliseconds. The final column counts paired rounds where grouping was faster than the default.
+
+| Operation | Conventional | Default | Grouped | Change vs default | Faster with grouping |
+|---|---:|---:|---:|---:|---:|
+| Reassign stop | 4.41 | 5.46 | 5.27 | −3.6% | 4/6 |
+| Vacated facility | 0.97 | 1.35 | 1.36 | +1.1% | 2/6 |
+| New facility | 5.25 | 5.37 | 5.15 | −4.1% | 3/6 |
+| Fixed single owner | 4.89 | 5.61 | 5.46 | −2.7% | 3/6 |
+| 64 owners | 19.14 | 22.59 | 20.98 | −7.1% | 3/6 |
+| 2,047 owners | 520.35 | 557.38 | 586.19 | +5.2% | 2/6 |
+| Full cycle | 757.75 | 831.27 | 852.95 | +2.6% | 2/6 |
+
+Grouping reduced dependency storage including indexes by about 40% (11.27–11.28 to 6.74–6.75 MiB) while preserving 28,736 memberships. The broad refresh dominated each cycle. Grouping lost four of six cycles, with paired differences ranging from 9.9% faster to 8.0% slower. The two slowest SDK runs both came in the last round. This mixed result gives little reason to enable grouping for sustained update speed. The previous #741 comparison ran separately, so subtracting the two percentages cannot isolate the cost of the other SDK changes.
+
+The [short series](layout-comparison.json) measured 512 loads with two stops each. Both layouts retained 5,696 memberships and read identical numbers of source rows. Rebuild allocations differed by less than 0.1%, consistent with the earlier allocation savings coming from the other SDK changes. Short refresh timings varied. For 64 owners the grouped median was higher even though grouping won four pairs.
+
+| Operation | Conventional | Default | Grouped | Change vs default | Lower with grouping |
+|---|---:|---:|---:|---:|---:|
+| Rebuild 512, ms | 152.00 | 276.85 | 231.45 | −16.4% | 5/6 |
+| Rebuild 512, MiB | 5.385 | 13.812 | 13.808 | <0.1% lower | 5/6 |
+| Refresh 1, ms | 6.56 | 7.63 | 9.05 | +18.6% | 2/6 |
+| Refresh 1, MiB | 0.136 | 0.211 | 0.212 | +0.4% | 1/6 |
+| Refresh 64, ms | 22.32 | 26.00 | 27.97 | +7.6% | 4/6 |
+| Refresh 64, MiB | 0.747 | 1.848 | 1.874 | +1.4% | 1/6 |
+
+The [PostgreSQL diagnostic](layout-diagnostics.json) ran the 2,048-load fixture separately in both SDK orders. With explicit `ANALYZE` on the dependency table before each operation, both orders showed the same tradeoff. Values below are server execution milliseconds for the two runs in matching order.
+
+| Statement | Default | Grouped |
+|---|---:|---:|
+| Rebuild dependency inserts | 666.0 / 669.8 | 96.0 / 129.4 |
+| Find 2,047 owners across 104 queries | 3.8 / 4.2 | 75.1 / 83.8 |
+| Reconcile those owners’ dependencies | 52.1 / 58.8 | 35.4 / 39.7 |
+
+The extra lookup time exceeded the reconciliation savings in both analyzed pairs. Without explicit statistics the results varied sharply. Default reconciliation took 328 and 4,270 ms, and grouped lookups took 44.4 and 2.5 ms. All observations are retained. The sustained run analyzed once after warmup and included repeated changes, so the diagnostic identifies a likely bottleneck without accounting for the exact cycle difference.
+
+**Keep grouping opt-in.** It helps rebuilds and storage footprint. The [reverse lookup plans](#why-a-shared-key-is-expensive) explain the cost for a widely shared key.
+
+### Why a shared key is expensive
+
+On #764, the grouped query puts the facility key behind `unnest` and a lateral join. PostgreSQL sees a variable in the array containment test. Even after `ANALYZE`, it estimated **10 matches for a key with 2,047 owners**. On the first page it used the GIN index, visited 820 heap blocks and sorted the matches to return 20 roots. Halfway through, at cursor `1041`, it still touched the same 820 heap blocks and rejected 1,040 rows already passed. Near the end it switched to the ordered primary key.
+
+The [SQL probe](reverse_plans.sql) also tried supplying the one key directly to the same containment test. PostgreSQL could then estimate 2,047 matches and walk the existing `(scope, root)` primary key in order. It stopped after 20 matches. For the 1- and 64-owner keys it kept using the GIN index. Both SDK queries and the alternative returned exactly the expected ordered roots for every page of all three keys, including the empty final page.
+
+| 2,047 owners, 104 calls | Shared buffer hits | Execution, ms | Planning, ms |
+|---|---:|---:|---:|
+| Default SDK | 2,102 | 2.26 | 2.90 |
+| Grouped SDK | 67,272 | 47.15 | 4.06 |
+| Grouped, direct single key | 731 | 1.51 | 1.45 |
+
+[Captured plans](reverse-plans.json) include the first, middle, last populated and empty pages. Totals sum the top-level counters across every page. Hits count repeated accesses and all shared reads were zero. This is one warm PostgreSQL replay with value-specific plans, using the statements recorded by `pg_stat_statements` after a verified refresh. The probe restores the normalized colon in the grouped key and executes each page again to verify the roots. It excludes network time, writes and application work. Generic prepared plans may behave differently.
+
+The [SDK follow-up](#single-key-paging-in-the-sdk) measures this change end to end.
+
+### Single-key paging in the SDK
+
+[SDK #764 at aec25cab](https://github.com/cohesivesystems/cohesive/commit/aec25cab6806347491498113c8ee864c04ef8495) now uses the direct lookup for grouped changes with one key. Multiple keys still use the ordered merge with deduplication. The schema and application binding are unchanged.
+
+#### Effect of the SDK change
+
+The [sustained comparison](key-sustained.json) and [short comparison](key-comparison.json) enabled grouped storage on both the previous commit (`bdad3ebd`) and its successor (`aec25cab`). Each ran all six orders with conventional C# as a third arm. The sustained fixture measured eight 63-change cycles per process on 2,048 loads. Each process verified 17,216 writes and all documents before and after rebuilding. Short runs used 512 loads. Times are medians in milliseconds, using process means for sustained operations. The final column counts paired wins over the previous grouped build.
+
+| Workload | Conventional | Previous grouped | New grouped | Change | Faster |
+|---|---:|---:|---:|---:|---:|
+| Sustained cycle | 1,301.05 | 1,340.70 | 1,177.46 | −12.2% | 5/6 |
+| ↳ Refresh 2,047 owners | 848.91 | 867.22 | 764.06 | −11.9% | 5/6 |
+| ↳ Refresh 64 owners | 33.40 | 32.02 | 29.75 | −7.1% | 4/6 |
+| ↳ Refresh fixed single owner | 8.57 | 8.12 | 8.08 | −0.5% | 3/6 |
+| ↳ Reassign stop | 8.59 | 9.02 | 8.50 | −5.8% | 4/6 |
+| ↳ Rename vacated facility | 1.81 | 2.37 | 2.13 | −10.0% | 5/6 |
+| ↳ Rename new facility | 10.11 | 8.72 | 8.11 | −6.9% | 5/6 |
+| Short rebuild | 137.41 | 188.56 | 200.56 | +6.4% | 2/6 |
+| Short refresh 1 | 5.74 | 6.08 | 5.56 | −8.5% | 4/6 |
+| Short refresh 64 | 20.23 | 23.91 | 24.59 | +2.9% | 3/6 |
+
+The new build won five cycles against the previous grouped build and four against conventional C#. Host performance varied considerably. Conventional cycles ranged from 775 to 1,802 ms. The short rebuild does not exercise reverse lookup and its median increased. Rebuild allocations stayed close at 13.812 and 13.811 MiB respectively. Treat these as local observations and compare within each series.
+
+The [sustained repeat](key-repeat.json) used the same six orders after the other measurements below. The conventional control was steadier (627–707 ms per cycle). Median cycle time fell from 717.52 to 665.77 ms (7.2% faster, five of six pairs). The 2,047-owner refresh fell from 499.20 to 456.98 ms (8.5% faster, six of six). Conventional C# took 656.42 ms per cycle and split the pairs evenly with the new build. Across the two series the optimization won 10 of 12 cycles and 11 of 12 broad refreshes against the previous grouped SDK. The direction held, while the size of the gain varied.
+
+#### Effect of grouping on the optimized build
+
+The [sustained](ordered-sustained.json) and [short](ordered-comparison.json) series held both SDK arms at `aec25cab`. The only binding difference was `GroupDependenciesByRoot()`. The final column counts paired wins over default storage.
+
+| Workload, ms | Conventional | Default | Grouped | Change | Faster |
+|---|---:|---:|---:|---:|---:|
+| Sustained cycle | 669.74 | 670.14 | 648.51 | −3.2% | 5/6 |
+| ↳ Refresh 2,047 owners | 454.81 | 456.58 | 442.15 | −3.2% | 5/6 |
+| ↳ Refresh 64 owners | 17.77 | 18.22 | 17.76 | −2.6% | 3/6 |
+| ↳ Refresh fixed single owner | 4.54 | 4.19 | 3.99 | −4.7% | 5/6 |
+| ↳ Reassign stop | 3.93 | 4.21 | 4.18 | −0.7% | 3/6 |
+| ↳ Rename vacated facility | 0.87 | 1.07 | 1.03 | −3.8% | 5/6 |
+| ↳ Rename new facility | 4.73 | 4.22 | 4.05 | −4.0% | 4/6 |
+| Short rebuild | 139.81 | 229.43 | 181.81 | −20.8% | 6/6 |
+| Short refresh 1 | 5.14 | 5.73 | 5.45 | −4.9% | 3/6 |
+| Short refresh 64 | 19.03 | 26.45 | 23.24 | −12.1% | 5/6 |
+
+The dependency table and indexes used 6.69–6.75 MiB grouped versus 11.27–11.28 MiB by default after churn. Both retained 28,736 memberships. Conventional C# won all six short rebuilds and allocated 5.40 MiB against 13.81 MiB on either SDK layout. Both SDK arms passed the eleven checks and both seeded faults failed as expected.
+
+The [separate SDK diagnostic](ordered-diagnostics.json) measured 104 reverse queries for 2,047 roots. With explicit `ANALYZE`, grouped lookup took 1.88 and 1.86 ms in the two orders, against 2.33 and 2.79 ms by default. This is consistent with the [direct query experiment](#why-a-shared-key-is-expensive). Without explicit statistics the grouped runs took 33.59 and 1.80 ms. A fast plan is still sensitive to planner statistics after a bulk load.
+
+Keep the single-key path. Leave grouping opt-in given the offline migration and the variable results without fresh statistics.
+
+### Reproduction
+
+Run from the materialized-view directory with a trusted SDK clone containing both commits. Use a fresh output path for each command. The grouped layout requires [explicit offline migration](#opt-in-grouped-sdk-storage) for existing stores. All measured databases started empty.
+
+```sh
+candidate=bdad3ebdb23c3c612f9a26e6e828d73c7ef90177
+baseline=67f325e72d4f7d510d8beb7eab20042f6b0175bb
+python3.13 twelve/compare.py /tmp/combined-first "$sdk" "$candidate" --baseline "$baseline" --grouped
+python3.13 twelve/compare.py /tmp/combined-repeat "$sdk" "$candidate" --baseline "$baseline" --grouped
+python3.13 twelve/compare.py /tmp/combined-long "$sdk" "$candidate" --baseline "$baseline" --grouped --sustained
+python3.13 twelve/allocations.py /tmp/combined-trace "$sdk" --combined
+
+# Hold the SDK fixed and vary the storage layout.
+python3.13 twelve/compare.py /tmp/layout-long "$sdk" "$candidate" --baseline "$candidate" --grouped --sustained
+python3.13 twelve/compare.py /tmp/layout-short "$sdk" "$candidate" --baseline "$candidate" --grouped
+python3.13 twelve/compare.py /tmp/layout-diagnostics "$sdk" "$candidate" --baseline "$candidate" --grouped --scale --diagnose
+python3.13 twelve/reverse_plans.py /tmp/reverse-plans /tmp/layout-diagnostics
+
+# Single-key SDK change, both grouped, then isolate grouping on the new build.
+optimized=aec25cab6806347491498113c8ee864c04ef8495
+python3.13 twelve/compare.py /tmp/key-long "$sdk" "$optimized" --grouped --grouped-baseline --sustained
+python3.13 twelve/compare.py /tmp/key-short "$sdk" "$optimized" --grouped --grouped-baseline
+python3.13 twelve/compare.py /tmp/ordered-long "$sdk" "$optimized" --baseline "$optimized" --grouped --sustained
+python3.13 twelve/compare.py /tmp/ordered-short "$sdk" "$optimized" --baseline "$optimized" --grouped
+python3.13 twelve/compare.py /tmp/ordered-diagnostics "$sdk" "$optimized" --baseline "$optimized" --grouped --scale --diagnose
+python3.13 twelve/compare.py /tmp/key-repeat "$sdk" "$optimized" --grouped --grouped-baseline --sustained
+```
+
+## Reproduce
+
+The [original timing runner and evidence](https://github.com/cohesivesystems/cohesive-evals/tree/105ff938f13ca8c66ea8d739602d4a8778d83d34/relations/sequence/materialized-view/twelve) predate the diagnostic flag. [History](history.json) stores the runner hashes and only the scorer hashes needed to reconstruct each historical qualification digest. Tests rebuild those digests from the unchanged cases and fixture inputs. They compare traffic across repetitions of each SDK revision and against independently collected diagnostic samples. The reduction in SQL calls is a measurement, not a pass criterion.
+
+From the materialized-view directory, with the [original prerequisites](../README.md#reference-qualification), run `python3.13 twelve/qualify.py /tmp/new-twelve-run` with a fresh output path. This runs trusted references only. It reuses the original locked dependencies, database lifecycle and observation code. Each schedule has a fresh database. Build diagnostics and run logs are retained separately from named mismatches.
+
+For the reference measurements run `python3.13 twelve/benchmark.py /tmp/new-twelve-bench` from the same directory after qualification. Use a fresh path and macOS or GNU `/usr/bin/time` for peak RSS.
+
+For agent trials follow the [pilot setup](../pilot/README.md#reproduce) from the pilot directory. Use stage `7` with `--package-only` for both arms. Grade each frozen submission with `grade.py` at stage 7 into its own `grade` directory. Reconcile with `python3.13 collect.py "$out" "$out/results" --twelve`. Use the isolated grader for submitted code. The benchmark runs trusted references only.
+
+To reproduce the sibling comparison with a trusted local Cohesive clone containing both commits, run
+`python3.13 twelve/compare.py /tmp/new-sibling-run /path/to/cohesive af08901184508ffac1f8fae18b85442777a84bcc`.
+The runner archives the two SDK revisions without changing either checkout.
+
+For the PostgreSQL comparison run
+`python3.13 twelve/compare.py /tmp/new-postgres-run /path/to/cohesive bc52d657c47eba2392cb4c42240095887f59c60d`.
+The timing runner omits the separate driver tracing diagnostic.
+
+For the combined scan comparison run
+`python3.13 twelve/compare.py /tmp/new-scan-run /path/to/cohesive 67f325e72d4f7d510d8beb7eab20042f6b0175bb`.
+Run separately from qualification and other benchmarks.
+
+For the scalar join comparison run
+`python3.13 twelve/compare.py /tmp/new-join-run /path/to/cohesive 684ed4e0407e5be23debcfd42ede8332c2639f6b`.
+The additional driver and planning diagnostics are separate from the timed comparison.
+
+For the fresh generation comparison run
+`python3.13 twelve/compare.py /tmp/new-fresh-run /path/to/cohesive fcef247e6e2afed8cb34667eaf56c820d9a13d97`.
+Use a second fresh output directory for the repeat. The SQL diagnostics are separate from these timings.
+
+To repeat the review series with #741 as the fixed baseline, run
+`python3.13 twelve/compare.py /tmp/new-join-review /path/to/cohesive 46e8753d5294ffc56c329d2c2b9c71a996d73b87 --baseline 67f325e72d4f7d510d8beb7eab20042f6b0175bb`.
+The [earlier runner](https://github.com/cohesivesystems/cohesive-evals/blob/075eb5d7b7e25230b5fef4330943c2c698e45e0a/relations/sequence/materialized-view/twelve/compare.py) always selected the immediate parent.
+
+### Driver and server diagnostics
+
+Run the same comparison with `--diagnose` and a fresh directory. Both SDK revisions must pass qualification and reject both controls. This mode runs parent, candidate, candidate, parent. It omits conventional C# and reports no client timings. For example, to reproduce the scalar join investigation, run
+
+```sh
+python3.13 twelve/compare.py /tmp/trace-joins /path/to/cohesive 684ed4e0407e5be23debcfd42ede8332c2639f6b --diagnose
+```
+
+For revised joins, add `--diagnose` to the fixed baseline command above and use a new output directory. Use the PostgreSQL or fresh generation revision above to repeat the other diagnostics. The following results come from new runs of the committed diagnostic. Earlier timing observations above are retained separately.
+
+| Rebuild experiment | Driver calls, parent → candidate | Source execution, ms across both arms | Dependency execution, ms across both arms |
+| --- | ---: | ---: | ---: |
+| [Batching](postgres-diagnostics.json) | 375 → 141 | 5.6–5.8 | 48.2–55.6 |
+| [Scalar joins](joins-diagnostics.json) | 115 → 89 | 5.3–7.2 | 55.7–57.1 |
+| [Revised joins](joins-review-diagnostics.json) | 115 → 89 | 5.0–6.8 | 54.3–56.0 |
+| [Fresh generation](fresh-diagnostics.json) | 115 → 115 | 5.0–5.1 | 47.8–54.9 |
+
+In `report.json`, each sample counts an Npgsql command or batch once under `driver.calls` and counts individual statements under `driver.statements`. Both counts cover the operation only. They exclude transaction control and do not count network packets. The disposable server enables planning statistics. After each reset the runner sums top-level pg_stat_statements entries for source SELECTs and for statements inserting dependencies, including reconciliation CTEs. Each group reports planning and execution separately. Dependency `inserted` counts the outer INSERT rows, excluding deletes. The historical numbers vary with server load. The reproduced scalar join runs again spent substantially more server time writing dependencies than executing source SELECTs.

@@ -1,0 +1,1971 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "revisions": {
+      "parent": "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
+      "candidate": "2b6b6696488c655adba93a7ed1782a7b8065c789"
+    },
+    "inputs": {
+      "allocations.py": "72e34c9f3dc8cd49adf269ab295669d1c3ae72eaa454fd1593c9eeedc39119bb",
+      "allocations/Program.cs": "11a22bd0da02a7eac1e2d4702a478d24cf870b30d3493e3fd73d7c4f2962143e",
+      "allocations/Allocations.csproj": "b5245c4de624aa23c15b8bc4dc3c5187f6ccced0c7e891c6f446a4b059e17684",
+      "compare.py": "8a030dddda14d3f6da036ba19d9cf4cfb5c97fe68deeec8f6cb492cf4c8251bf",
+      "benchmark/Program.cs": "482199844c3c0608058799f487c313de7e7b4e1c099081c9aae4b2ebea2a1c93",
+      "benchmark/Sustained.cs": "c1ae04dc21aad2db4a8df0d321d84c6013ce44d3b845fe6696e3dd8916343143",
+      "qualified.json": "336b2f4fc5187d958ade6fe63adbba5eff020411921e9dc04107c83c91eed999",
+      "children-comparison.json": "70fe95227b125de81e41a5955def95ab9d8ac9cdc3e56b06a175aae760440cd3"
+    },
+    "runs": [
+      {
+        "arm": "Conventional",
+        "storage": null,
+        "allocated": [
+          5351688,
+          5323776,
+          5280928,
+          5281152,
+          5283568,
+          5281344,
+          5282696,
+          5284480,
+          5280848,
+          5280984
+        ],
+        "windows": [
+          5375136,
+          5377048,
+          5257760,
+          5276736,
+          5256808,
+          5259952,
+          5268536,
+          5368328,
+          5268112,
+          5275496
+        ],
+        "groups": [
+          {
+            "group": "MongoDB",
+            "ticks": 258,
+            "bytes": 27577304,
+            "sites": [
+              {
+                "site": "MongoDB.Bson.RawBsonDocument.TryGetValue",
+                "bytes": 1919944
+              },
+              {
+                "site": "MongoDB.Driver.MongoCollectionImpl`1[System.__Canon].CreateFindOperation",
+                "bytes": 1174928
+              },
+              {
+                "site": "MongoDB.Driver.MongoCollectionSettings.ToString",
+                "bytes": 1068288
+              }
+            ],
+            "types": [
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReader",
+                "bytes": 1814488
+              },
+              {
+                "type": "System.String",
+                "bytes": 1602432
+              },
+              {
+                "type": "System.RuntimeMethodInfoStub",
+                "bytes": 1178216
+              }
+            ]
+          },
+          {
+            "group": "Reference",
+            "ticks": 148,
+            "bytes": 15911320,
+            "sites": [
+              {
+                "site": "Search+<Children>d__14`1[System.ValueTuple`2[System.__Canon,System.__Canon]].MoveNext",
+                "bytes": 4953024
+              },
+              {
+                "site": "Search+<>c__DisplayClass16_0+<<Replace>g__ReadItems|1>d.MoveNext",
+                "bytes": 2478160
+              },
+              {
+                "site": "Search.Command",
+                "bytes": 2474904
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 3659952
+              },
+              {
+                "type": "System.ValueTuple`2[System.String,Item][]",
+                "bytes": 1185280
+              },
+              {
+                "type": "Item[]",
+                "bytes": 1185224
+              }
+            ]
+          },
+          {
+            "group": "JSON",
+            "ticks": 46,
+            "bytes": 5082136,
+            "sites": [
+              {
+                "site": "System.Text.Json.JsonReaderHelper.TranscodeHelper",
+                "bytes": 3056736
+              },
+              {
+                "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                "bytes": 1492400
+              },
+              {
+                "site": "System.Text.Json.Serialization.JsonCollectionConverter`2[System.__Canon,System.__Canon].OnTryWrite",
+                "bytes": 533000
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 3056736
+              },
+              {
+                "type": "Item[]",
+                "bytes": 852800
+              },
+              {
+                "type": "System.SZGenericArrayEnumerator`1[Item]",
+                "bytes": 533000
+              }
+            ]
+          },
+          {
+            "group": "Npgsql",
+            "ticks": 41,
+            "bytes": 4413152,
+            "sites": [
+              {
+                "site": "Npgsql.Internal.Converters.StringBasedTextConverter`1[System.__Canon].Read",
+                "bytes": 1185232
+              },
+              {
+                "site": "Npgsql.NpgsqlDataReader.GetFieldValueCore",
+                "bytes": 751960
+              },
+              {
+                "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext",
+                "bytes": 646520
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 2691440
+              },
+              {
+                "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+                "bytes": 646520
+              },
+              {
+                "type": "Npgsql.NpgsqlBatchCommand",
+                "bytes": 431016
+              }
+            ]
+          }
+        ],
+        "lost": 0
+      },
+      {
+        "arm": "parent",
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "allocated": [
+          13095728,
+          13080256,
+          12952568,
+          12916336,
+          12915144,
+          12915552,
+          12912880,
+          12914312,
+          12914016,
+          12913688
+        ],
+        "windows": [
+          13225408,
+          13138928,
+          13036264,
+          12893152,
+          12913360,
+          12917096,
+          12906328,
+          13027800,
+          12914504,
+          12902488
+        ],
+        "groups": [
+          {
+            "group": "Independent collections",
+            "ticks": 250,
+            "bytes": 26502736,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>g__Project|3",
+                "bytes": 16316000
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections[System.__Canon].TryProject",
+                "bytes": 5295400
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>b__0",
+                "bytes": 4787320
+              }
+            ],
+            "types": [
+              {
+                "type": "Entry[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 9384440
+              },
+              {
+                "type": "System.Collections.Generic.Dictionary`2[System.String,Cohesive.Model.ObservationValue]",
+                "bytes": 4692960
+              },
+              {
+                "type": "PageRow[Document][]",
+                "bytes": 2288352
+              }
+            ]
+          },
+          {
+            "group": "Other rooted relation",
+            "ticks": 211,
+            "bytes": 22610240,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Request|13",
+                "bytes": 11764024
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<ReadPageAsync>d__10`1[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 6152208
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Attach|4",
+                "bytes": 4368016
+              }
+            ],
+            "types": [
+              {
+                "type": "Entry[Cohesive.Relations.Authoring.RootDependency][]",
+                "bytes": 7347256
+              },
+              {
+                "type": "PageRow[Document]",
+                "bytes": 3097640
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Relations.Authoring.RootedRelation`1+PageOwners[Document]][]",
+                "bytes": 2169288
+              }
+            ]
+          },
+          {
+            "group": "MongoDB",
+            "ticks": 175,
+            "bytes": 18421944,
+            "sites": [
+              {
+                "site": "MongoDB.Bson.RawBsonDocument.TryGetValue",
+                "bytes": 842464
+              },
+              {
+                "site": "MongoDB.Driver.MongoCollectionSettings.ToString",
+                "bytes": 834712
+              },
+              {
+                "site": "MongoDB.Bson.IO.MultiChunkBuffer.ExpandCapacity",
+                "bytes": 741032
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Byte[]",
+                "bytes": 1060832
+              },
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReader",
+                "bytes": 1058248
+              },
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReaderContext[]",
+                "bytes": 845048
+              }
+            ]
+          },
+          {
+            "group": "Input binding",
+            "ticks": 159,
+            "bytes": 16938568,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.RootedInputAdmission`1+<>c__DisplayClass2_0[System.__Canon].<Prepare>b__1",
+                "bytes": 9384440
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.Bind",
+                "bytes": 4154816
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RootedInputAdmission`1[System.__Canon].Prepare",
+                "bytes": 854344
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 5444384
+              },
+              {
+                "type": "Cohesive.Model.Observation",
+                "bytes": 2452096
+              },
+              {
+                "type": "System.ValueTuple`2[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 1916216
+              }
+            ]
+          },
+          {
+            "group": "Nested assembly",
+            "ticks": 110,
+            "bytes": 11731296,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler.Finish",
+                "bytes": 7893696
+              },
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler.AddChild",
+                "bytes": 3837600
+              }
+            ],
+            "types": [
+              {
+                "type": "Node[System.Collections.Generic.KeyValuePair`2[System.String,Cohesive.Model.ObservationValue]]",
+                "bytes": 3198000
+              },
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 1599000
+              },
+              {
+                "type": "System.Collections.Generic.TreeWalkPredicate`1[System.Collections.Generic.KeyValuePair`2[System.String,Cohesive.Model.ObservationValue]]",
+                "bytes": 1066000
+              }
+            ]
+          },
+          {
+            "group": "Other SDK",
+            "ticks": 74,
+            "bytes": 7809840,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Source",
+                "bytes": 6117680
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Place",
+                "bytes": 951648
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedPageSources+<>c__DisplayClass3_0`1+<<Bind>b__0>d[System.__Canon].MoveNext",
+                "bytes": 314632
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 5695928
+              },
+              {
+                "type": "System.Collections.Generic.Dictionary`2[Cohesive.Model.FieldPath,System.String]",
+                "bytes": 530416
+              },
+              {
+                "type": "InputDeclaration",
+                "bytes": 421232
+              }
+            ]
+          },
+          {
+            "group": "JSON",
+            "ticks": 69,
+            "bytes": 7688264,
+            "sites": [
+              {
+                "site": "System.Text.Json.JsonReaderHelper.TranscodeHelper",
+                "bytes": 7368464
+              },
+              {
+                "site": "System.Text.Json.Serialization.JsonCollectionConverter`2[System.__Canon,System.__Canon].OnTryWrite",
+                "bytes": 213200
+              },
+              {
+                "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                "bytes": 106600
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 7368464
+              },
+              {
+                "type": "Enumerator[Item]",
+                "bytes": 213200
+              },
+              {
+                "type": "Enumerator[Visit]",
+                "bytes": 106600
+              }
+            ]
+          },
+          {
+            "group": "Postgres adapter",
+            "ticks": 59,
+            "bytes": 6380712,
+            "sites": [
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<ReadTables>d__16[System.__Canon].MoveNext",
+                "bytes": 2605584
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<>c__DisplayClass15_0`1+<<Table>b__0>d[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 1841280
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<Persist>d__59[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 1079216
+              }
+            ],
+            "types": [
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 1410296
+              },
+              {
+                "type": "System.String[]",
+                "bytes": 867384
+              },
+              {
+                "type": "System.Threading.Tasks.Task`1[System.Action`1[Cohesive.Relations.Execution.RelationQueryInMemorySources]]",
+                "bytes": 541296
+              }
+            ]
+          },
+          {
+            "group": "Model",
+            "ticks": 50,
+            "bytes": 5337240,
+            "sites": [
+              {
+                "site": "Cohesive.Model.DefaultObservationValueConverterCache+ConverterBuilder.ReadList",
+                "bytes": 2132000
+              },
+              {
+                "site": "Cohesive.Model.ObservationValue.SnapshotArray",
+                "bytes": 1920320
+              },
+              {
+                "site": "Cohesive.Model.Observation+CompleteProjectionAdmission.Admit",
+                "bytes": 852800
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 1920320
+              },
+              {
+                "type": "Item",
+                "bytes": 852800
+              },
+              {
+                "type": "Cohesive.Model.OrdinalObservationFields",
+                "bytes": 533000
+              }
+            ]
+          },
+          {
+            "group": "Npgsql",
+            "ticks": 44,
+            "bytes": 4736760,
+            "sites": [
+              {
+                "site": "Npgsql.NpgsqlDataReader.GetFieldValueCore",
+                "bytes": 1394096
+              },
+              {
+                "site": "Npgsql.NpgsqlParameterCollection.AddWithValue",
+                "bytes": 867328
+              },
+              {
+                "site": "Npgsql.Internal.Converters.StringBasedTextConverter`1[System.__Canon].Read",
+                "bytes": 643776
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 2575120
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 867328
+              },
+              {
+                "type": "WriteState",
+                "bytes": 434696
+              }
+            ]
+          },
+          {
+            "group": "Lookup preparation",
+            "ticks": 12,
+            "bytes": 1293608,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Prepare|3",
+                "bytes": 1293608
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String[]",
+                "bytes": 434656
+              },
+              {
+                "type": "OrderedIterator`2[System.String,System.String]",
+                "bytes": 317656
+              },
+              {
+                "type": "System.Int32[]",
+                "bytes": 217328
+              }
+            ]
+          },
+          {
+            "group": "Reference",
+            "ticks": 3,
+            "bytes": 314632,
+            "sites": [
+              {
+                "site": "Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[System.__Canon].MoveNext",
+                "bytes": 314632
+              }
+            ],
+            "types": [
+              {
+                "type": "AsyncStateMachineBox`1[Preferences[],Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[Preferences]]",
+                "bytes": 106600
+              },
+              {
+                "type": "Facility[]",
+                "bytes": 104016
+              },
+              {
+                "type": "AsyncStateMachineBox`1[Facility[],Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[Facility]]",
+                "bytes": 104016
+              }
+            ]
+          },
+          {
+            "group": "Other",
+            "ticks": 1,
+            "bytes": 109488,
+            "sites": [
+              {
+                "site": "No recognized frame",
+                "bytes": 109488
+              }
+            ],
+            "types": [
+              {
+                "type": "System.ModuleHandle",
+                "bytes": 109488
+              }
+            ]
+          }
+        ],
+        "lost": 0
+      },
+      {
+        "arm": "candidate",
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "allocated": [
+          11317520,
+          11085440,
+          10982368,
+          10943736,
+          10910504,
+          10909376,
+          10909120,
+          10908256,
+          10908808,
+          10908624
+        ],
+        "windows": [
+          11338768,
+          11181344,
+          10990360,
+          10983168,
+          10987144,
+          10897744,
+          10889904,
+          10990712,
+          10893928,
+          11007144
+        ],
+        "groups": [
+          {
+            "group": "MongoDB",
+            "ticks": 199,
+            "bytes": 20910040,
+            "sites": [
+              {
+                "site": "MongoDB.Bson.RawBsonDocument.TryGetValue",
+                "bytes": 2000264
+              },
+              {
+                "site": "MongoDB.Bson.IO.BsonBinaryReader..ctor",
+                "bytes": 1373728
+              },
+              {
+                "site": "MongoDB.Driver.Core.WireProtocol.CommandUsingCommandMessageWireProtocol`1[System.__Canon].ProcessResponse",
+                "bytes": 951648
+              }
+            ],
+            "types": [
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReaderContext[]",
+                "bytes": 1680608
+              },
+              {
+                "type": "System.String",
+                "bytes": 1362544
+              },
+              {
+                "type": "System.Byte[]",
+                "bytes": 1268864
+              }
+            ]
+          },
+          {
+            "group": "Other rooted relation",
+            "ticks": 177,
+            "bytes": 19059832,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Request|13",
+                "bytes": 11357224
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Attach|4",
+                "bytes": 4157616
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<ReadPageAsync>d__10`1[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 3332312
+              }
+            ],
+            "types": [
+              {
+                "type": "Entry[Cohesive.Relations.Authoring.RootDependency][]",
+                "bytes": 5867832
+              },
+              {
+                "type": "PageRow[Document]",
+                "bytes": 2665216
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Relations.Authoring.RootedRelation`1+PageOwners[Document]][]",
+                "bytes": 2169256
+              }
+            ]
+          },
+          {
+            "group": "Input binding",
+            "ticks": 153,
+            "bytes": 16305912,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.RootedInputAdmission`1+<>c__DisplayClass2_0[System.__Canon].<Prepare>b__1",
+                "bytes": 10763792
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.Bind",
+                "bytes": 2665000
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.FindInput",
+                "bytes": 745680
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 6286816
+              },
+              {
+                "type": "Cohesive.Model.Observation",
+                "bytes": 2984576
+              },
+              {
+                "type": "System.ValueTuple`2[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 1492400
+              }
+            ]
+          },
+          {
+            "group": "Independent collections",
+            "ticks": 141,
+            "bytes": 14853416,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>b__0",
+                "bytes": 5515432
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>g__ProjectChild|4",
+                "bytes": 4686344
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>g__Project|5",
+                "bytes": 2665000
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Collections.Generic.KeyValuePair`2[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 4686344
+              },
+              {
+                "type": "PageRow[Document][]",
+                "bytes": 2496384
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 2236016
+              }
+            ]
+          },
+          {
+            "group": "Postgres adapter",
+            "ticks": 97,
+            "bytes": 10511856,
+            "sites": [
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<Persist>d__59[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 3907000
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<>c__DisplayClass15_0`1+<<Table>b__0>d[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 3034480
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<ReadTables>d__16[System.__Canon].MoveNext",
+                "bytes": 1511128
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String[]",
+                "bytes": 2713712
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 1301968
+              },
+              {
+                "type": "System.String",
+                "bytes": 1193248
+              }
+            ]
+          },
+          {
+            "group": "Npgsql",
+            "ticks": 71,
+            "bytes": 7665720,
+            "sites": [
+              {
+                "site": "Npgsql.NpgsqlDataReader.GetFieldValueCore",
+                "bytes": 2706344
+              },
+              {
+                "site": "Npgsql.Internal.Converters.StringBasedTextConverter`1[System.__Canon].Read",
+                "bytes": 1076360
+              },
+              {
+                "site": "Npgsql.NpgsqlParameterCollection.AddWithValue",
+                "bytes": 976864
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 3995968
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 976864
+              },
+              {
+                "type": "System.Data.CommandBehavior",
+                "bytes": 432632
+              }
+            ]
+          },
+          {
+            "group": "Model",
+            "ticks": 60,
+            "bytes": 6398464,
+            "sites": [
+              {
+                "site": "Cohesive.Model.DefaultObservationValueConverterCache+ConverterBuilder.ReadList",
+                "bytes": 3627608
+              },
+              {
+                "site": "Cohesive.Model.SmallObservationFields.FromOwnedProperties",
+                "bytes": 1492400
+              },
+              {
+                "site": "Cohesive.Model.Observation+CompleteProjectionAdmission.Admit",
+                "bytes": 428464
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.SmallObservationFields",
+                "bytes": 1492400
+              },
+              {
+                "type": "Item",
+                "bytes": 1066000
+              },
+              {
+                "type": "System.Collections.Generic.List`1[Item]",
+                "bytes": 856008
+              }
+            ]
+          },
+          {
+            "group": "Other SDK",
+            "ticks": 57,
+            "bytes": 6049128,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Source",
+                "bytes": 5204080
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Place",
+                "bytes": 423816
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Encode",
+                "bytes": 317216
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 4778912
+              },
+              {
+                "type": "InputDeclaration",
+                "bytes": 423816
+              },
+              {
+                "type": "SourceDeclaration",
+                "bytes": 319800
+              }
+            ]
+          },
+          {
+            "group": "JSON",
+            "ticks": 42,
+            "bytes": 4674264,
+            "sites": [
+              {
+                "site": "System.Text.Json.JsonReaderHelper.TranscodeHelper",
+                "bytes": 3501608
+              },
+              {
+                "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                "bytes": 533000
+              },
+              {
+                "site": "System.Text.Json.Serialization.JsonCollectionConverter`2[System.__Canon,System.__Canon].OnTryWrite",
+                "bytes": 533000
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 3501608
+              },
+              {
+                "type": "Enumerator[Visit]",
+                "bytes": 533000
+              },
+              {
+                "type": "Enumerator[Item]",
+                "bytes": 533000
+              }
+            ]
+          },
+          {
+            "group": "Nested assembly",
+            "ticks": 21,
+            "bytes": 2230848,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler+ChildCollection.Finish",
+                "bytes": 2124248
+              },
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler.Finish",
+                "bytes": 106600
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 1700432
+              },
+              {
+                "type": "Builder[Cohesive.Model.ObservationValue]",
+                "bytes": 319800
+              },
+              {
+                "type": "Cohesive.Model.OwnedObservationFields",
+                "bytes": 106600
+              }
+            ]
+          },
+          {
+            "group": "Lookup preparation",
+            "ticks": 12,
+            "bytes": 1292704,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Prepare|3",
+                "bytes": 1292704
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String[]",
+                "bytes": 645352
+              },
+              {
+                "type": "EnumerableSorter`2[System.String,System.String]",
+                "bytes": 321344
+              },
+              {
+                "type": "OrderedIterator`2[System.String,System.String]",
+                "bytes": 217336
+              }
+            ]
+          },
+          {
+            "group": "Reference",
+            "ticks": 2,
+            "bytes": 208032,
+            "sites": [
+              {
+                "site": "Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[System.__Canon].MoveNext",
+                "bytes": 208032
+              }
+            ],
+            "types": [
+              {
+                "type": "AsyncStateMachineBox`1[Facility[],Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[Facility]]",
+                "bytes": 208032
+              }
+            ]
+          }
+        ],
+        "lost": 0
+      },
+      {
+        "arm": "candidate",
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "allocated": [
+          11318136,
+          11315040,
+          11068056,
+          10946968,
+          10917768,
+          10909784,
+          10909672,
+          10908000,
+          10909616,
+          10936936
+        ],
+        "windows": [
+          11326056,
+          11254616,
+          10998408,
+          10884872,
+          10986784,
+          10880816,
+          11007280,
+          10888824,
+          10897600,
+          10996144
+        ],
+        "groups": [
+          {
+            "group": "MongoDB",
+            "ticks": 200,
+            "bytes": 21009104,
+            "sites": [
+              {
+                "site": "MongoDB.Bson.RawBsonDocument.TryGetValue",
+                "bytes": 2836856
+              },
+              {
+                "site": "MongoDB.Bson.IO.BsonBinaryReader..ctor",
+                "bytes": 946480
+              },
+              {
+                "site": "MongoDB.Driver.MongoCollectionSettings.ToString",
+                "bytes": 938728
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Byte[]",
+                "bytes": 1679760
+              },
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReader",
+                "bytes": 1679760
+              },
+              {
+                "type": "System.String",
+                "bytes": 1677176
+              }
+            ]
+          },
+          {
+            "group": "Other rooted relation",
+            "ticks": 187,
+            "bytes": 20181288,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Request|13",
+                "bytes": 10750104
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<ReadPageAsync>d__10`1[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 4520768
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Attach|4",
+                "bytes": 4155960
+              }
+            ],
+            "types": [
+              {
+                "type": "Entry[Cohesive.Relations.Authoring.RootDependency][]",
+                "bytes": 5788592
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Relations.Authoring.RootedRelation`1+PageOwners[Document]][]",
+                "bytes": 2714624
+              },
+              {
+                "type": "PageRow[Document]",
+                "bytes": 2350872
+              }
+            ]
+          },
+          {
+            "group": "Input binding",
+            "ticks": 142,
+            "bytes": 15132864,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.RootedInputAdmission`1+<>c__DisplayClass2_0[System.__Canon].<Prepare>b__1",
+                "bytes": 9069584
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.Bind",
+                "bytes": 3621816
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.get_Inputs",
+                "bytes": 1060832
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 5762920
+              },
+              {
+                "type": "Cohesive.Model.Observation",
+                "bytes": 2027464
+              },
+              {
+                "type": "System.ValueTuple`2[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 1599000
+              }
+            ]
+          },
+          {
+            "group": "Independent collections",
+            "ticks": 126,
+            "bytes": 13276560,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>b__0",
+                "bytes": 3744576
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>g__ProjectChild|4",
+                "bytes": 3406032
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>g__Project|5",
+                "bytes": 3400864
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Collections.Generic.KeyValuePair`2[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 3406032
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 2654664
+              },
+              {
+                "type": "PageRow[Document][]",
+                "bytes": 1664256
+              }
+            ]
+          },
+          {
+            "group": "Postgres adapter",
+            "ticks": 88,
+            "bytes": 9498888,
+            "sites": [
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<>c__DisplayClass15_0`1+<<Table>b__0>d[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 3124432
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<Persist>d__59[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 2929976
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<ReadTables>d__16[System.__Canon].MoveNext",
+                "bytes": 1080536
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String[]",
+                "bytes": 2064752
+              },
+              {
+                "type": "DispatchNote",
+                "bytes": 746200
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 651984
+              }
+            ]
+          },
+          {
+            "group": "Other SDK",
+            "ticks": 79,
+            "bytes": 8387976,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Source",
+                "bytes": 6272000
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Encode",
+                "bytes": 837296
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Place",
+                "bytes": 639080
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 6256400
+              },
+              {
+                "type": "InputDeclaration",
+                "bytes": 532480
+              },
+              {
+                "type": "System.Collections.Generic.Dictionary`2[Cohesive.Model.FieldPath,System.String]",
+                "bytes": 319800
+              }
+            ]
+          },
+          {
+            "group": "Npgsql",
+            "ticks": 73,
+            "bytes": 7891264,
+            "sites": [
+              {
+                "site": "Npgsql.Internal.Converters.StringBasedTextConverter`1[System.__Canon].Read",
+                "bytes": 3032448
+              },
+              {
+                "site": "Npgsql.NpgsqlDataReader.GetFieldValueCore",
+                "bytes": 1734616
+              },
+              {
+                "site": "Npgsql.NpgsqlParameterCollection.AddWithValue",
+                "bytes": 325992
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 4982376
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 325992
+              },
+              {
+                "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+                "bytes": 323984
+              }
+            ]
+          },
+          {
+            "group": "Model",
+            "ticks": 54,
+            "bytes": 5746600,
+            "sites": [
+              {
+                "site": "Cohesive.Model.DefaultObservationValueConverterCache+ConverterBuilder.ReadList",
+                "bytes": 3087224
+              },
+              {
+                "site": "Cohesive.Model.Observation+CompleteProjectionAdmission.Admit",
+                "bytes": 1174664
+              },
+              {
+                "site": "Cohesive.Model.SmallObservationFields.FromOwnedProperties",
+                "bytes": 1060832
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.SmallObservationFields",
+                "bytes": 1060832
+              },
+              {
+                "type": "Cohesive.Model.Observation",
+                "bytes": 748264
+              },
+              {
+                "type": "Item",
+                "bytes": 746200
+              }
+            ]
+          },
+          {
+            "group": "JSON",
+            "ticks": 49,
+            "bytes": 5479608,
+            "sites": [
+              {
+                "site": "System.Text.Json.JsonReaderHelper.TranscodeHelper",
+                "bytes": 4619504
+              },
+              {
+                "site": "System.Text.Json.Serialization.JsonCollectionConverter`2[System.__Canon,System.__Canon].OnTryWrite",
+                "bytes": 319800
+              },
+              {
+                "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                "bytes": 213200
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 4619504
+              },
+              {
+                "type": "Enumerator[Item]",
+                "bytes": 426400
+              },
+              {
+                "type": "System.Byte[]",
+                "bytes": 220448
+              }
+            ]
+          },
+          {
+            "group": "Nested assembly",
+            "ticks": 23,
+            "bytes": 2444672,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler+ChildCollection.Finish",
+                "bytes": 2340656
+              },
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler+ChildCollection.Add",
+                "bytes": 104016
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 1703640
+              },
+              {
+                "type": "Builder[Cohesive.Model.ObservationValue]",
+                "bytes": 533000
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 104016
+              }
+            ]
+          },
+          {
+            "group": "Lookup preparation",
+            "ticks": 9,
+            "bytes": 968560,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Prepare|3",
+                "bytes": 968560
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Int32[]",
+                "bytes": 325992
+              },
+              {
+                "type": "OrderedIterator`2[System.String,System.String]",
+                "bytes": 217208
+              },
+              {
+                "type": "System.String[]",
+                "bytes": 212680
+              }
+            ]
+          },
+          {
+            "group": "Reference",
+            "ticks": 1,
+            "bytes": 104016,
+            "sites": [
+              {
+                "site": "Search+<>c__DisplayClass2_1`1+<<-ctor>b__11>d[System.__Canon].MoveNext",
+                "bytes": 104016
+              }
+            ],
+            "types": [
+              {
+                "type": "Profile[]",
+                "bytes": 104016
+              }
+            ]
+          }
+        ],
+        "lost": 0
+      },
+      {
+        "arm": "parent",
+        "storage": {
+          "version": 4,
+          "rows": 512,
+          "memberships": 5696
+        },
+        "allocated": [
+          12831136,
+          12830312,
+          12786872,
+          12784680,
+          12783112,
+          12783056,
+          12783168,
+          12784296,
+          12784672,
+          12782120
+        ],
+        "windows": [
+          12921880,
+          12909240,
+          12804416,
+          12804336,
+          12812128,
+          12823128,
+          12812816,
+          12808432,
+          12811736,
+          12805736
+        ],
+        "groups": [
+          {
+            "group": "Independent collections",
+            "ticks": 221,
+            "bytes": 23380304,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>g__Project|3",
+                "bytes": 13520112
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections[System.__Canon].TryProject",
+                "bytes": 4864840
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+IndependentCollections+<>c__DisplayClass7_0[System.__Canon].<TryProject>b__0",
+                "bytes": 4579288
+              }
+            ],
+            "types": [
+              {
+                "type": "Entry[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 7878064
+              },
+              {
+                "type": "System.Collections.Generic.Dictionary`2[System.String,Cohesive.Model.ObservationValue]",
+                "bytes": 3939032
+              },
+              {
+                "type": "PageRow[Document][]",
+                "bytes": 2808432
+              }
+            ]
+          },
+          {
+            "group": "MongoDB",
+            "ticks": 211,
+            "bytes": 22140968,
+            "sites": [
+              {
+                "site": "MongoDB.Bson.RawBsonDocument.TryGetValue",
+                "bytes": 3570760
+              },
+              {
+                "site": "MongoDB.Driver.Core.WireProtocol.CommandUsingCommandMessageWireProtocol`1[System.__Canon].ProcessResponse",
+                "bytes": 1050496
+              },
+              {
+                "site": "MongoDB.Bson.IO.MultiChunkBuffer.ExpandCapacity",
+                "bytes": 943896
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Byte[]",
+                "bytes": 2428544
+              },
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReader",
+                "bytes": 1679760
+              },
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReaderContext[]",
+                "bytes": 1578328
+              }
+            ]
+          },
+          {
+            "group": "Other rooted relation",
+            "ticks": 176,
+            "bytes": 18944584,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Request|13",
+                "bytes": 10280328
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Attach|4",
+                "bytes": 4372352
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<ReadPageAsync>d__10`1[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 4074568
+              }
+            ],
+            "types": [
+              {
+                "type": "Entry[Cohesive.Relations.Authoring.RootDependency][]",
+                "bytes": 6082056
+              },
+              {
+                "type": "PageRow[Document]",
+                "bytes": 2990680
+              },
+              {
+                "type": "Entry[System.String,Cohesive.Relations.Authoring.RootedRelation`1+PageOwners[Document]][]",
+                "bytes": 2060608
+              }
+            ]
+          },
+          {
+            "group": "Input binding",
+            "ticks": 147,
+            "bytes": 15673656,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.RootedInputAdmission`1+<>c__DisplayClass2_0[System.__Canon].<Prepare>b__1",
+                "bytes": 10022808
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.Bind",
+                "bytes": 4052368
+              },
+              {
+                "site": "Cohesive.Relations.Execution.RelationQueryInMemorySources.get_Inputs",
+                "bytes": 533000
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 4903600
+              },
+              {
+                "type": "Cohesive.Model.Observation",
+                "bytes": 2985104
+              },
+              {
+                "type": "System.ValueTuple`2[System.String,Cohesive.Model.ObservationValue][]",
+                "bytes": 2240168
+              }
+            ]
+          },
+          {
+            "group": "Nested assembly",
+            "ticks": 115,
+            "bytes": 12236608,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler.Finish",
+                "bytes": 7878928
+              },
+              {
+                "site": "Cohesive.Relations.Execution.NestedQueryResultAssembler.AddChild",
+                "bytes": 4357680
+              }
+            ],
+            "types": [
+              {
+                "type": "Node[System.Collections.Generic.KeyValuePair`2[System.String,Cohesive.Model.ObservationValue]]",
+                "bytes": 3827264
+              },
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 2128360
+              },
+              {
+                "type": "Node[System.Collections.Generic.KeyValuePair`2[System.String,Cohesive.Model.ObservationValue]][]",
+                "bytes": 1066000
+              }
+            ]
+          },
+          {
+            "group": "Postgres adapter",
+            "ticks": 95,
+            "bytes": 10275576,
+            "sites": [
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedTables`1+<>c__DisplayClass15_0`1+<<Table>b__0>d[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 3343192
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<Persist>d__59[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 2278696
+              },
+              {
+                "site": "Cohesive.Adapters.Postgres.PostgresRootedView`2+<Scan>d__54[System.__Canon,System.__Canon].MoveNext",
+                "bytes": 1303888
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String[]",
+                "bytes": 1739456
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 1304104
+              },
+              {
+                "type": "System.String",
+                "bytes": 758632
+              }
+            ]
+          },
+          {
+            "group": "Npgsql",
+            "ticks": 75,
+            "bytes": 8130336,
+            "sites": [
+              {
+                "site": "Npgsql.NpgsqlDataReader.GetFieldValueCore",
+                "bytes": 2495288
+              },
+              {
+                "site": "Npgsql.Internal.Converters.StringBasedTextConverter`1[System.__Canon].Read",
+                "bytes": 1845392
+              },
+              {
+                "site": "Npgsql.Internal.Converters.PgArrayConverter.GetSize",
+                "bytes": 869312
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 4775336
+              },
+              {
+                "type": "WriteState",
+                "bytes": 869312
+              },
+              {
+                "type": "Npgsql.NpgsqlParameter",
+                "bytes": 652024
+              }
+            ]
+          },
+          {
+            "group": "Other SDK",
+            "ticks": 61,
+            "bytes": 6488216,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Source",
+                "bytes": 5635416
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RelationQueryPlacementBuilder.Place",
+                "bytes": 746200
+              },
+              {
+                "site": "Cohesive.Relations.Authoring.RootedPageSources+<>c__DisplayClass3_1`1[System.__Canon].<Bind>b__1",
+                "bytes": 106600
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 5101872
+              },
+              {
+                "type": "SourceDeclaration",
+                "bytes": 320344
+              },
+              {
+                "type": "InputDeclaration",
+                "bytes": 319800
+              }
+            ]
+          },
+          {
+            "group": "Model",
+            "ticks": 49,
+            "bytes": 5250592,
+            "sites": [
+              {
+                "site": "Cohesive.Model.DefaultObservationValueConverterCache+ConverterBuilder.ReadList",
+                "bytes": 3096224
+              },
+              {
+                "site": "Cohesive.Model.ObservationValue.SnapshotArray",
+                "bytes": 1383216
+              },
+              {
+                "site": "Cohesive.Model.Serialization.LengthPrefixedFingerprintEncoding.Append",
+                "bytes": 771152
+              }
+            ],
+            "types": [
+              {
+                "type": "Cohesive.Model.ObservationValue[]",
+                "bytes": 1383216
+              },
+              {
+                "type": "Item[]",
+                "bytes": 1068632
+              },
+              {
+                "type": "System.Byte[]",
+                "bytes": 771152
+              }
+            ]
+          },
+          {
+            "group": "JSON",
+            "ticks": 42,
+            "bytes": 4710392,
+            "sites": [
+              {
+                "site": "System.Text.Json.JsonReaderHelper.TranscodeHelper",
+                "bytes": 3431136
+              },
+              {
+                "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                "bytes": 1172600
+              },
+              {
+                "site": "System.Text.Json.JsonSerializer.WriteBytes",
+                "bytes": 106656
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 3431136
+              },
+              {
+                "type": "Enumerator[Visit]",
+                "bytes": 533000
+              },
+              {
+                "type": "Enumerator[Item]",
+                "bytes": 533000
+              }
+            ]
+          },
+          {
+            "group": "Lookup preparation",
+            "ticks": 10,
+            "bytes": 1082616,
+            "sites": [
+              {
+                "site": "Cohesive.Relations.Authoring.RootedRelation`1+<>c__DisplayClass10_0`1[System.__Canon,System.__Canon].<ReadPageAsync>g__Prepare|3",
+                "bytes": 1082616
+              }
+            ],
+            "types": [
+              {
+                "type": "System.Collections.Generic.Dictionary`2[System.String,Cohesive.Relations.Authoring.RootedRelation`1+PageOwners[Document]]",
+                "bytes": 432632
+              },
+              {
+                "type": "System.String[]",
+                "bytes": 323992
+              },
+              {
+                "type": "OrderedIterator`2[System.String,System.String]",
+                "bytes": 217328
+              }
+            ]
+          }
+        ],
+        "lost": 0
+      },
+      {
+        "arm": "Conventional",
+        "storage": null,
+        "allocated": [
+          5381920,
+          5351992,
+          5306136,
+          5281800,
+          5283376,
+          5280664,
+          5281088,
+          5284368,
+          5280712,
+          5281640
+        ],
+        "windows": [
+          5371944,
+          5367688,
+          5377224,
+          5252136,
+          5257856,
+          5268120,
+          5268536,
+          5260368,
+          5374832,
+          5375136
+        ],
+        "groups": [
+          {
+            "group": "MongoDB",
+            "ticks": 259,
+            "bytes": 27680360,
+            "sites": [
+              {
+                "site": "MongoDB.Bson.RawBsonDocument.TryGetValue",
+                "bytes": 2349816
+              },
+              {
+                "site": "MongoDB.Driver.Linq.Linq3Implementation.Misc.PartialEvaluator+SubtreeEvaluator.Evaluate",
+                "bytes": 1179552
+              },
+              {
+                "site": "MongoDB.Driver.MongoCollectionImpl`1[System.__Canon].CreateFindOperation",
+                "bytes": 856272
+              }
+            ],
+            "types": [
+              {
+                "type": "MongoDB.Bson.IO.BsonBinaryReaderContext[]",
+                "bytes": 1922240
+              },
+              {
+                "type": "System.Type[]",
+                "bytes": 1710216
+              },
+              {
+                "type": "System.String",
+                "bytes": 1174888
+              }
+            ]
+          },
+          {
+            "group": "Reference",
+            "ticks": 145,
+            "bytes": 15590160,
+            "sites": [
+              {
+                "site": "Search+<Children>d__14`1[System.ValueTuple`2[System.__Canon,System.__Canon]].MoveNext",
+                "bytes": 5278496
+              },
+              {
+                "site": "Search+<>c__DisplayClass16_0+<<Replace>g__ReadItems|1>d.MoveNext",
+                "bytes": 3122344
+              },
+              {
+                "site": "Search+<Replace>d__16.MoveNext",
+                "bytes": 2575600
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 3124704
+              },
+              {
+                "type": "Item",
+                "bytes": 1721624
+              },
+              {
+                "type": "System.ValueTuple`2[System.String,Item][]",
+                "bytes": 1508464
+              }
+            ]
+          },
+          {
+            "group": "Npgsql",
+            "ticks": 46,
+            "bytes": 4953432,
+            "sites": [
+              {
+                "site": "Npgsql.Internal.Converters.StringBasedTextConverter`1[System.__Canon].Read",
+                "bytes": 1832528
+              },
+              {
+                "site": "Npgsql.NpgsqlDataReader+<NextResult>d__52.MoveNext",
+                "bytes": 1398080
+              },
+              {
+                "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext",
+                "bytes": 754216
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 2046872
+              },
+              {
+                "type": "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__52]",
+                "bytes": 1398080
+              },
+              {
+                "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+                "bytes": 754216
+              }
+            ]
+          },
+          {
+            "group": "JSON",
+            "ticks": 45,
+            "bytes": 4949888,
+            "sites": [
+              {
+                "site": "System.Text.Json.JsonReaderHelper.TranscodeHelper",
+                "bytes": 2924488
+              },
+              {
+                "site": "System.Text.Json.Serialization.Converters.IEnumerableDefaultConverter`2[System.__Canon,System.__Canon].OnWriteResume",
+                "bytes": 1492400
+              },
+              {
+                "site": "System.Text.Json.Serialization.JsonCollectionConverter`2[System.__Canon,System.__Canon].OnTryWrite",
+                "bytes": 533000
+              }
+            ],
+            "types": [
+              {
+                "type": "System.String",
+                "bytes": 2924488
+              },
+              {
+                "type": "Item[]",
+                "bytes": 533000
+              },
+              {
+                "type": "System.SZGenericArrayEnumerator`1[Item]",
+                "bytes": 533000
+              }
+            ]
+          }
+        ],
+        "lost": 0
+      }
+    ]
+  }
+}

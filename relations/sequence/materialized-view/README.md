@@ -4,6 +4,10 @@
 
 **Example.** A dispatcher renames a Facility used by five Loads. With a page size of two, all five documents must change, including the last one. An unrelated Load must stay untouched. If one Load visits that Facility twice, both Stops must change in the same document.
 
+## Matched agent pilot
+
+[Results and frozen submissions](pilot/README.md) cover 24 independent GPT and Claude attempts. Each model passed five of six stages per stack. Both missed the initial Cohesive setup and the conventional Facility fan-out check. Both passed fan-out and recovery on the supplied Cohesive reference without changes. These trials measure separate checkpoints. In the [eight-run discovery follow-up](pilot/discovery/README.md), both models passed stages 1 and 2 on both stacks with an SDK quickstart available to the Cohesive authors.
+
 ## Reference qualification
 
 Both references passed all 15 obligations on PostgreSQL 17 and MongoDB 8. The scorer detected ten application defects and two injected storage faults at the intended checks. The [recorded results](qualified.json) include every stage, input fingerprints and image IDs.
@@ -128,3 +132,7 @@ Add optional CarrierId on Load and a PostgreSQL Carrier(Id, Name) table. Include
 * Inspect database commands, requested keys and committed writes outside the application. Allow keyset scans, batched joins and indexed reverse lookups. Reject whole-source reloads on incremental events, per-row lookups and unrelated document rewrites. Use a maximum of 100 Stops and 100 Facility keys per batch in the correctness fixtures. A source read that exceeds its configured bound must fail without publishing truncated data. Use a multi-key page to distinguish batching from one query per key.
 * Qualify both references and the negative controls above at every stage. Seed a split page, a dropped missing Facility, a move that refreshes only the new owner, a first-page-only fan-out, premature checkpoint advancement and an ignored Carrier rename respectively. Verify the intended check fails and record collateral failures. Classify setup, build and unsupported instrumentation separately.
 * Once qualified, record application and SQL lines changed, files touched and responsibilities delegated to libraries. Measure provider calls, rows returned, root writes, peak memory and elapsed time separately for full builds and incremental deliveries. Report agent success, tokens, tool calls and time separately from runtime measurements. Keep hardware and fixtures matched. No speed threshold is proposed.
+
+## Twelve-input extension
+
+The [larger case](twelve/README.md) adds shared lookups through intermediate entities and four independent child collections. It includes conventional and Cohesive references, an independent expected projection and a separate qualification report.

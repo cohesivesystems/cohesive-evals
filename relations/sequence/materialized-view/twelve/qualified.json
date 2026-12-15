@@ -1,0 +1,101 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "cases": {
+      "conventional_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "conventional_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "conventional_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      },
+      "cohesive_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "cohesive_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "cohesive_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "inputs": {
+      "twelve/Contract.cs": "b257a9dd8cc72a9ee4d05740c848a05996dd51e16c37a02534b4539deebf6791",
+      "twelve/qualify.py": "dec5835c735274bb0ed898a32f8222b6639309e8c8396cdbbed6241deaebe894",
+      "scorer/Probe.cs": "ff3c2013e0651293e87d2fbab19218d3811561f8bdd8be0b700a51ce601f3416",
+      "LoadSearch.csproj": "9da5430dbd63663aed617e63976cf3823e9cb1f8ffaccd479359dab70a01a38c",
+      "sdk/SHA256SUMS": "c6d5e002d2964a37ab9f90461c878a375c73012839690f3b2c6392ba9db405d7",
+      "qualify.py": "543a604688bcb1e95dacb7722308efd41df18f517bbdcfdd2d251c56c3b73468",
+      "twelve/references/Cohesive.cs": "3643b9d35fed432e4bfd7315aa5493cd96db31fc9cf7f7707427fcfa44560899",
+      "twelve/references/Conventional.cs": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "twelve/scorer/Program.cs": "165e1e088f8d553687abe2c209f6fde726717194dc7047187c080e9dbf594acf",
+      "twelve/scorer/Schema.cs": "7000eff35372a2f1a67a1a7cb9f65fe23f7103bb96a239c74877e9c2506b5cef",
+      "locks/Cohesive.json": "2b252721b1f6fd96e8aeb9b34f79e7bf06583a85f704faa2ee39cdd4e9e499cc",
+      "locks/Conventional.json": "803c4db7e2fc79dac44aa9a9c4c39ceeb61451dc9708c6cc743189c3dede4dd1"
+    }
+  }
+}

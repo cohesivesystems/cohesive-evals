@@ -1,0 +1,57 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "mongoImageId": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "dotnet": "10.0.402",
+    "revision": "90250be98e70a41890aa8053db746890a80e493c",
+    "source": "8cce693c8c5769221aabbe11170525ceee1b2adb28da36b59cdffc31ffba28d2",
+    "cases": {
+      "cohesive_reference": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "cohesive_drop_type": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late"
+        ],
+        "failed": "chain",
+        "reason": "affected roots"
+      },
+      "cohesive_drop_move": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign"
+        ],
+        "failed": "move",
+        "reason": "affected roots"
+      }
+    },
+    "inputs": {
+      "bindings.py": "14bc59a02ce8b1a3e7b605960591193289ef16c5a5e390532acc5837d97e35e2",
+      "bindings.cs": "f408674533e90fb0a69c5520fe1f8d51a27e356a14b41292d102992c0cbc0602",
+      "compare.py": "81c55844e37bbfb76b5cb21abf40b98caeca276e0d3f67c5cac3f26f1ae6553c",
+      "qualified.json": "336b2f4fc5187d958ade6fe63adbba5eff020411921e9dc04107c83c91eed999"
+    }
+  }
+}

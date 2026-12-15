@@ -1,0 +1,78 @@
+diff --git a/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs b/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs
+index ae9b4f05..cb3f862b 100644
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs
+@@ -46,7 +46,7 @@ public sealed class RootedViewOperatorMismatchException : InvalidOperationExcept
+ /// Use a dedicated open connection per worker and a stable source partition per view name.</summary>
+ public sealed class PostgresRootedView<TRoot, TDocument> where TRoot : class where TDocument : class
+ {
+-    enum WriteMode { Scan, Replay, Atomic }
++    enum WriteMode { Scan, FreshScan, Replay, Atomic }
+ 
+     /// <summary>Use the schema-wide grouped layout. Defaults to individual dependency rows.</summary>
+     public bool GroupDependenciesByRoot { get; init; }
+@@ -314,8 +314,9 @@ public sealed class PostgresRootedView<TRoot, TDocument> where TRoot : class whe
+ 
+     async Task<long> Build(CancellationToken ct)
+     {
+-        var (generation, cursor) = await BeginBuild(ct);
+-        var count = await Scan(generation, cursor, WriteMode.Scan, ct);
++        var (generation, cursor, fresh) = await BeginBuild(ct);
++        var mode = GroupDependenciesByRoot && fresh ? WriteMode.FreshScan : WriteMode.Scan;
++        var count = await Scan(generation, cursor, mode, ct);
+         for (var round = 0; round < maxReplayRounds; round++)
+         {
+             await ReplayRound(generation, WriteMode.Replay, ct);
+@@ -325,19 +326,22 @@ public sealed class PostgresRootedView<TRoot, TDocument> where TRoot : class whe
+         throw new InvalidOperationException("Final cutover did not publish.");
+     }
+ 
+-    async Task<(Guid Id, string Cursor)> BeginBuild(CancellationToken ct)
++    async Task<(Guid Id, string Cursor, bool Fresh)> BeginBuild(CancellationToken ct)
+     {
+         await using var transaction = await sql.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+         await Gate(ct);
+         // Register the candidate's lookup paths before scanning. A writer can then use both
+         // source images to invalidate the new owner keys even when its own plan uses other keys.
++        // Only the generation created by this call is guaranteed empty. A resumed
++        // generation can already contain replayed rows even with an empty cursor.
++        var proposed = Guid.NewGuid();
+         var lookupRoutes = routes.Values.ToDictionary(ShapeKey, LookupRoute.From);
+         await using var begin = Command($"""
+             insert into {store}.cohesive_root_generations as g (id,name,revision,last_root,lookup_routes)
+             values ($1,$2,$3,'',$4::jsonb)
+             on conflict (name, (last_root is null)) do update set lookup_routes=excluded.lookup_routes
+             where g.revision=excluded.revision returning id,last_root
+-            """, Guid.NewGuid(), view, revision, JsonSerializer.Serialize(lookupRoutes));
++            """, proposed, view, revision, JsonSerializer.Serialize(lookupRoutes));
+         (Guid, string) build;
+         await using (var reader = await begin.ExecuteReaderAsync(ct))
+         {
+@@ -346,7 +350,7 @@ public sealed class PostgresRootedView<TRoot, TDocument> where TRoot : class whe
+             build = (reader.GetGuid(0), reader.GetString(1));
+         }
+         await transaction.CommitAsync(ct);
+-        return build;
++        return (build.Item1, build.Item2, build.Item1 == proposed);
+     }
+ 
+     async Task<bool> TryPublish(Guid generation, bool drain, CancellationToken ct)
+@@ -713,8 +717,7 @@ public sealed class PostgresRootedView<TRoot, TDocument> where TRoot : class whe
+             insert into {store}.cohesive_root_dependencies as stored(scope,root,keys)
+             select $1, r.id, coalesce(p.keys, array[]::text[])
+             from unnest($5::text[]) r(id) left join packed p on p.root=r.id
+-            on conflict(scope,root) do update set keys=excluded.keys
+-            where stored.keys is distinct from excluded.keys
++            {(mode == WriteMode.FreshScan ? "" : "on conflict(scope,root) do update set keys=excluded.keys where stored.keys is distinct from excluded.keys")}
+             """ : $"""
+             with wanted as (
+                 select input_id, lookup, root collate "C" as root
+@@ -730,7 +733,7 @@ public sealed class PostgresRootedView<TRoot, TDocument> where TRoot : class whe
+             insert into {store}.cohesive_root_dependencies (scope, input_id, lookup, root)
+             select $1, added.* from (select * from wanted except select * from existing) added
+             """, generation, inputs, lookups, owners, present.ToArray());
+-        var advance = mode == WriteMode.Scan ? Add($"""
++        var advance = mode is WriteMode.Scan or WriteMode.FreshScan ? Add($"""
+             update {store}.cohesive_root_generations set last_root=$2 where id=$1 and last_root is not null
+             """, generation, ids[^1]) : null;
+         await batch.ExecuteNonQueryAsync(ct);

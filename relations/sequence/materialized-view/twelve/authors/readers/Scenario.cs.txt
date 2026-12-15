@@ -1,0 +1,42 @@
+    Next("prediction");
+    // Rebuild from the prompt's complete root set and insert tied visits in reverse key order.
+    await Sql("""
+        truncate loads, stops, shipments, tracking_events, dispatch_notes, equipment, equipment_types;
+        insert into loads values ('A','A',null,null,'u'),('B','B',null,null,'u'),('C','C',null,null,'v');
+        insert into equipment values ('u','t'),('v','t'),('w','z');
+        insert into equipment_types values ('t','Box'),('z','Van');
+        insert into stops values ('c','A',2,'p'),('b','A',1,'q'),('a','A',1,'p'),('d','B',1,'p');
+        insert into shipments values ('s','C','parcel');
+        """);
+    await facilities.DeleteManyAsync(FilterDefinition<Facility>.Empty);
+    await facilities.InsertOneAsync(new("p", "Dock"));
+    expected.Clear();
+    foreach (var id in new[] { "A", "B", "C" })
+        expected[id] = new(id, id, null, null, "Box", null, null, [], [], [], []);
+    expected["A"] = expected["A"] with { Stops = [new("a",1,"Dock"), new("b",1,null), new("c",2,"Dock")] };
+    expected["B"] = expected["B"] with { Stops = [new("d",1,"Dock")] };
+    expected["C"] = expected["C"] with { Shipments = [new("s","parcel")] };
+    await Build();
+    await Verify();
+
+    await facilities.InsertOneAsync(new("q", "Gate"));
+    expected["A"] = expected["A"] with { Stops = [new("a",1,"Dock"), new("b",1,"Gate"), new("c",2,"Dock")] };
+    await Change<Facility>(null, new("q", "Gate"), "A");
+    await facilities.ReplaceOneAsync(f => f.Id == "p", new Facility("p", "Port"));
+    expected["A"] = expected["A"] with { Stops = [new("a",1,"Port"), new("b",1,"Gate"), new("c",2,"Port")] };
+    expected["B"] = expected["B"] with { Stops = [new("d",1,"Port")] };
+    await Change(new Facility("p","Dock"), new Facility("p","Port"), "A", "B");
+
+    await Sql("update loads set equipment_id='w' where id='B'");
+    expected["B"] = expected["B"] with { EquipmentType = "Van" };
+    var priorB = new Load("B", "B", null, null, "u");
+    await Change(priorB, priorB with { EquipmentId = "w" }, "B");
+    await Sql("update equipment_types set name='Cold' where id='t'");
+    foreach (var id in new[] { "A", "C" })
+        expected[id] = expected[id] with { EquipmentType = "Cold" };
+    await Change(new EquipmentType("t","Box"), new EquipmentType("t","Cold"), "A", "C");
+
+    await Sql("update shipments set load_id='B' where id='s'");
+    expected["B"] = expected["B"] with { Shipments = [new("s","parcel")] };
+    expected["C"] = expected["C"] with { Shipments = [] };
+    await Change(new Shipment("s","C","parcel"), new Shipment("s","B","parcel"), "B", "C");
