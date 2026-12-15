@@ -514,6 +514,11 @@ def collect_untiered(source, original, work, baseline):
         raise ValueError(
             "Use the untiered subdirectory of the retained profile as --work"
         )
+    return repeat_profiles(source, original, work, settings=UNTIERED)
+
+
+def repeat_profiles(source, original, work, *, settings=()):
+    """Repeat a verified allocation probe only with its original client and adapter."""
     client = build_output(original / "profile" / source.name)
     analyzer = build_output(original / "profile/Stacks")
     for label in READERS:
@@ -522,14 +527,14 @@ def collect_untiered(source, original, work, baseline):
             sha(client) != prior["client"]
             or sha(client.parent / "Cohesive.Adapters.Postgres.dll") != prior["adapter"]
         ):
-            raise ValueError("Changed retained binaries")
-        capture = capture_allocations(work, client, analyzer, label, settings=UNTIERED)
+            raise ValueError("Changed allocation probe binaries")
+        capture = capture_allocations(work, client, analyzer, label, settings=settings)
         dump(
             work / f"{label}.json",
             {
                 **capture,
-                **{key: prior[key] for key in CAPTURE_PINS},
-                "settings": list(UNTIERED),
+                **{key: prior[key] for key in CAPTURE_PINS if key in prior},
+                **({"settings": list(settings)} if settings else {}),
             },
         )
     return work

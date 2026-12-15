@@ -53,8 +53,16 @@ def main():
         },
         "basket-p50": (basket.collect, basket.summarize),
         "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
+        "basket-allocation-repeat": (
+            basket.repeat_allocations,
+            basket.repeated_allocation_summary,
+        ),
         "basket-cost": (basket.collect_cost, basket.cost_summary),
         "basket-latency": (basket_latency.collect, basket_latency.summarize),
+        "basket-reader": (
+            partial(basket_latency.collect, probes=basket_latency.READER_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.READER_PROBES),
+        ),
         "matrix-repeat": (matrix.repeat_matrix, matrix.repeat_summary),
         **{
             study: (

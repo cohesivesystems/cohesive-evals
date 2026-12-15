@@ -17,7 +17,12 @@ from cohesive_evals.paired import TRIALS, compare
 REVISIONS = ("rows", "integer")
 BOXING = ("integer", "boxing")
 TYPED = ("integer", "typed")
-COMPARISONS = {"basket": REVISIONS, "boxing": BOXING, "typed": TYPED}
+COMPARISONS = {
+    "basket": REVISIONS,
+    "boxing": BOXING,
+    "typed": TYPED,
+    "async": ("typed", "async"),
+}
 CLIENTS = ("concise", "shared")
 
 
@@ -265,7 +270,7 @@ def collect_adapters(source, original, work, baseline, *, revisions=REVISIONS):
 
 
 def block_effects(blocks):
-    """Compare block p99s with both independent preparations of the original adapter."""
+    """Compare block statistics with both independent preparations of the original adapter."""
     old, clone, new, csharp = (
         [block[name] for block in blocks] for name in (*ADAPTERS, "csharp")
     )
@@ -281,8 +286,10 @@ def block_effects(blocks):
     }
 
 
-def adapter_summary(folder, source, baseline, *, revisions=REVISIONS):
-    """Verify actual loaded adapter hashes and compare p99 within the same database and process."""
+def adapter_summary(
+    folder, source, baseline, *, revisions=REVISIONS, statistic=percentile
+):
+    """Verify loaded adapters and compare the requested quantile within each process and block."""
     original = {
         arm: read_json(baseline / revision / "shared/inputs.json")
         for arm, revision in zip(ADAPTER_ARMS, revisions, strict=True)
@@ -317,7 +324,7 @@ def adapter_summary(folder, source, baseline, *, revisions=REVISIONS):
             raise ValueError(f"Changed loaded adapters or runtime in {name}")
         groups = {mode: [] for mode in basket.SCHEDULES}
         for mode, block in basket.checked_blocks(
-            data, index, definition, statistic=percentile, sdk=ADAPTERS
+            data, index, definition, statistic=statistic, sdk=ADAPTERS
         ):
             groups[mode].append(block)
             combined[mode].append(block)

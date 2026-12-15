@@ -240,6 +240,28 @@ def collect_allocations(source, sdk, work, baseline):
     return work
 
 
+def repeat_allocations(source, original, work, baseline):
+    """Re-run both marked readers on the saved build alongside the matching matrix."""
+    allocation_summary(original, source, baseline / "explicit")
+    return matrix.repeat_profiles(source, original, work)
+
+
+def repeated_allocation_summary(folder, source, baseline):
+    """Check provenance against the original trace and require fresh allocation samples."""
+    original = baseline / "after"
+    allocation_summary(original, source, baseline / "explicit")
+    for label in matrix.READERS:
+        prior = read_json(original / f"{label}.json")
+        current = read_json(folder / f"{label}.json")
+        if (
+            any(prior.get(key) != current.get(key) for key in matrix.CAPTURE_PINS)
+            or "settings" in current
+            or current["sites"] == prior["sites"]
+        ):
+            raise ValueError("Changed basket build or reused allocation samples")
+    return allocation_summary(folder, source, baseline / "explicit")
+
+
 def allocation_summary(folder, source, baseline):
     """Validate matched processes and separate sampled type estimates from process totals."""
     reference = matrix.replay(baseline, source)

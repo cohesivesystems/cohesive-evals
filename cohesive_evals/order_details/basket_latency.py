@@ -38,13 +38,13 @@ class Probe:
         return client, root / self.clock if self.clock else None
 
 
-def collect(source, sdk, work, baseline):
+def collect(source, sdk, work, baseline, *, probes=None):
     """Run isolated crossovers on the SDK of the verified explicit matrix."""
     matrix.replay(baseline, source)
     revision = read_json(baseline / "inputs.json")["sdk"]
     results = work / "results"
     results.mkdir()
-    for name, probe in PROBES.items():
+    for name, probe in (PROBES if probes is None else probes).items():
         target = work / name
         target.mkdir()
         patches, clock = probe.patches(source)
@@ -119,6 +119,10 @@ PROBES = {
 }
 
 
+# An unchanged statement only needs the raw lookup control and stage clocks.
+READER_PROBES = {name: PROBES[name] for name in ("cost", "phases")}
+
+
 def phase_metrics(records, name, ticks):
     """Check per-call accounting, then select the same calls across stages near total p99."""
     rows = []
@@ -168,10 +172,10 @@ def paired_metrics(blocks, probe):
     return result
 
 
-def summarize(folder, source, baseline):
+def summarize(folder, source, baseline, *, probes=None):
     """Verify every raw archive and compare only calls from the same probe and schedule."""
     result = {}
-    for name, probe in PROBES.items():
+    for name, probe in (PROBES if probes is None else probes).items():
         patches, clock = probe.patches(source)
         sdk, plans, trials = basket.lookup_trials(
             folder / name, source, baseline, (*patches, clock) if clock else patches

@@ -16,6 +16,8 @@ The [typed nested reader](typed/README.md) keeps integer quantities typed and re
 
 The [latency study](latency/README.md) separates the generated command from reader work on the same typed SDK. With SQL held constant, reading rows took about 1.7 µs longer in both schedules. Shorter SQL improved p50 but showed no p99 gain.
 
+The [asynchronous decoder follow-up](async/README.md) measured 1,890 bytes per basket, 33.7% less than C#. It reduced the extra time spent reading rows by about 0.4 µs. Same-process p50 changed by less than 0.3%, with mixed p99 results.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

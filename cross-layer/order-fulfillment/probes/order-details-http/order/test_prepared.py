@@ -6,6 +6,7 @@ import unittest
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
@@ -584,6 +585,7 @@ class ArchivedComparison(unittest.TestCase):
             (root / "integer/after", root / "integer/explicit"),
             (root / "boxing/after", root / "boxing/explicit"),
             (root / "typed/after", root / "typed/explicit"),
+            (root / "async/after", root / "async/explicit"),
         ):
             result = basket.allocation_summary(folder, parent / "matrix", baseline)
             self.assertEqual(read_json(folder / "summary.json"), result)
@@ -594,6 +596,21 @@ class ArchivedComparison(unittest.TestCase):
                     sum(site["weight"] for site in capture["sites"]),
                     sum(result[reader]["sampledBytesPerRead"].values()) * 16384,
                 )
+
+    def test_basket_allocation_repeats_require_fresh_samples_on_the_original_build(
+        self,
+    ):
+        """Replay the reversed trace order and reject reusing the original measurements."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket"
+        for name in ("typed", "async"):
+            baseline = root / name
+            for pair in ("first", "second"):
+                folder = root / "async/traces" / pair / name
+                result = basket.repeated_allocation_summary(folder, source, baseline)
+                self.assertEqual(read_json(folder / "summary.json"), result)
+            with self.assertRaisesRegex(ValueError, "reused allocation samples"):
+                basket.repeated_allocation_summary(baseline / "after", source, baseline)
 
     def test_basket_allocations_reject_unmatched_traces(self):
         """Reject crossed reader labels, different clients and missing samples."""
@@ -619,6 +636,7 @@ class ArchivedComparison(unittest.TestCase):
             ("rows", "integer"),
             ("integer", "boxing"),
             ("integer", "typed"),
+            ("typed", "async"),
         ):
             with self.subTest(current=current):
                 self.check_basket_revision(
@@ -655,6 +673,7 @@ class ArchivedComparison(unittest.TestCase):
             ("rows", "integer"),
             ("integer", "boxing"),
             ("integer", "typed"),
+            ("typed", "async"),
         ):
             with self.subTest(current=current):
                 self.check_basket_closing_control(root / baseline, root / current)
@@ -811,20 +830,24 @@ class ArchivedComparison(unittest.TestCase):
         for mode in basket.SCHEDULES:
             self.assertEqual(36, result[mode]["candidateVsControls"]["pairs"])
 
-    def test_basket_boxing_controls_match_the_original_and_typed_builds(self):
+    def test_basket_controls_match_each_pair_of_sdk_builds(self):
         """Replay both schedules and ensure the new run uses the intended two revisions."""
         root = HERE.parent / "authoring/basket"
-        for name in ("boxing", "typed"):
+        for control, name in (
+            ("integer", "boxing"),
+            ("integer", "typed"),
+            ("typed", "async"),
+        ):
             with self.subTest(name=name):
-                self.check_boxing_controls(root, name)
+                self.check_basket_controls(root, control, name)
 
-    def check_boxing_controls(self, root, name):
+    def check_basket_controls(self, root, control, name):
         """Reject swapped baselines, including the other build with typed integers."""
         folder = root / name / "tail"
         source = HERE.parent / "matrix"
         expected = {
             revision: read_json(root / revision / "concise/inputs.json")["sdk"]
-            for revision in ("integer", name)
+            for revision in (control, name)
         }
         for path, replay in (
             (folder, basket_tail.summarize),
@@ -836,9 +859,30 @@ class ArchivedComparison(unittest.TestCase):
                 )
                 self.assertEqual(read_json(path / "summary.json"), result)
                 self.assertEqual(expected, result["revisions"])
-                other = "typed" if name == "boxing" else "boxing"
+                other = "boxing" if name == "typed" else "typed"
                 with self.assertRaises(ValueError):
                     replay(path, source, root, revisions=basket_tail.COMPARISONS[other])
+
+    def test_basket_async_reader_stages_and_adapter_medians(self):
+        """Tie the two timing probes and the same-process medians to the exact reader builds."""
+        root = HERE.parent / "authoring/basket"
+        source = HERE.parent / "matrix"
+        folder = root / "async/reader"
+        report = basket_latency.summarize(
+            folder, source, root / "async/explicit", probes=basket_latency.READER_PROBES
+        )
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        self.assertEqual({"cost", "phases"}, set(report))
+        adapters = root / "async/tail/adapters"
+        comparison = basket_tail.adapter_summary(
+            adapters, source, root, revisions=("typed", "async"), statistic=median
+        )
+        self.assertEqual(read_json(adapters / "p50.json"), comparison)
+        for mode in basket.SCHEDULES:
+            self.assertEqual(36, comparison[mode]["candidateVsControls"]["pairs"])
+            self.assertEqual(
+                18, report["phases"][mode]["medianRead"]["sdkVsRaw"]["pairs"]
+            )
 
     def test_basket_adapter_control_weight(self):
         """Compare each candidate to the mean of two equally sized control quantiles."""
