@@ -17,6 +17,7 @@ from cohesive_evals.order_details import (
     matrix,
     pagination,
     profiles,
+    rotation,
     scheduler,
     tails,
 )
@@ -996,6 +997,87 @@ class ArchivedComparison(unittest.TestCase):
         self.assertEqual(
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
+
+    def test_tail_rotation_evidence(self):
+        """Recompute the balanced and instrumented summaries on the same two revisions."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        merged = read_json(root / "control/inputs.json")["sdk"]
+        for name, count in (("rotation", 216), ("reverse", 216), ("phases", 72)):
+            folder = root / "rotation" / ("balanced" if name == "rotation" else name)
+            inputs = read_json(folder / "first/inputs.json")
+            self.assertEqual(inputs["builds"]["pooled"]["sdk"], merged)
+            self.assertEqual("sdkPatch" in inputs, name == "phases")
+            result = rotation.summarize(
+                folder, source, root / "native", study=f"tail-{name}"
+            )
+            self.assertEqual(result, read_json(folder / "summary.json"))
+            self.assertEqual(result["combined"]["p99Us"]["vsControls"]["pairs"], count)
+            self.assertEqual(len(result["byOrder"]), 6)
+            self.assertEqual(
+                result["originalBatches"]["p99Us"]["vsPooled"]["pairs"], count * 6
+            )
+
+    def test_tail_rotation_load_confirmation(self):
+        """Pair the same loading sequences at opposite ends of the process schedule."""
+        root = HERE.parent / "page-tail"
+        result = rotation.paired_passes(
+            root / "rotation", HERE.parent / "matrix", root / "native"
+        )
+        self.assertEqual(result, read_json(root / "rotation/joint.json"))
+        for slot in ("first", "second", "third"):
+            self.assertEqual(
+                result["byLoadPosition"][slot]["p99Us"]["vsControls"]["pairs"], 144
+            )
+        self.assertEqual(pagination.rotation_index("tail-reverse", "first"), 5)
+        self.assertEqual(pagination.rotation_index("tail-reverse", "sixth"), 0)
+
+    def test_tail_rotation_rejects_changed_controls_and_schedule(self):
+        """A different clone, wrong load order or repeated cycle invalidates pairing."""
+        root = HERE.parent / "page-tail"
+        record = pagination.read_probe(
+            root / "rotation/balanced/first",
+            HERE.parent / "matrix",
+            root / "native",
+            "tail-rotation",
+        )
+        rows = record["observations"]
+        for edit in (
+            {"cloneHash": record["adapters"]["direct"]},
+            {"loadOrder": [2, 1, 0]},
+            {"orders": record["orders"][:-1]},
+            {"observations": [rows[1], *rows[1:]]},
+            {"observations": [rows[0] | {"phases": []}, *rows[1:]]},
+            {"observations": rows[:-1]},
+        ):
+            with self.assertRaises(ValueError):
+                rotation.checked_rotation(record | edit, 0)
+
+    def test_tail_rotation_reference_uses_both_quantiles(self):
+        """The mean of two percentiles differs from a percentile of pooled samples."""
+        result = rotation.metrics(
+            {
+                "pooled": [[1000, 3000]],
+                "clone": [[2000, 5000]],
+                "direct": [[1000, 4000]],
+            }
+        )
+        self.assertEqual(result["p99Us"]["vsControls"]["pairedRatio"], 1.0)
+        self.assertEqual(result["p99Us"]["vsClone"]["pairedRatio"], 0.8)
+
+    def test_tail_rotation_rejects_inconsistent_stage_times(self):
+        """Reconcile every SDK duration with its own wall clock before ranking tails."""
+        clock = {"setup": [1], "execute": [2], "rows": [3], "finish": [4]}
+        sample = {"ticks": [[10], [10], [10], [8]], "phases": [clock] * 3}
+        rotation.checked_phases({"observations": [sample]})
+        for edit in (
+            {"execute": [0], "rows": [5]},
+            {"rows": [4]},
+            {"setup": [-1], "finish": [6]},
+        ):
+            changed = sample | {"phases": [clock, clock | edit, clock]}
+            with self.assertRaises(ValueError):
+                rotation.checked_phases({"observations": [changed]})
 
     def test_tail_groups_preserve_rounds_and_both_full_pages(self):
         """Two eight-row cursors must contribute to the same within-round statistic."""

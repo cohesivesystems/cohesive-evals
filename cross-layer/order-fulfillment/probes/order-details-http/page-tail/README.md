@@ -1,5 +1,7 @@
 # Short fields in bounded PostgreSQL pages
 
+**Follow-up.** [Balancing assembly loading and call order](rotation/README.md) did not reproduce the earlier repeated-tenant p99 increase across 12 processes. The original measurements and concerns below are preserved.
+
 [SDK #824](https://github.com/cohesivesystems/cohesive/pull/824) reduced **eight-row loop p50 by 4.80% and p99 by 4.44%** against the merged SDK. Whole-page p99 rose 2.08% on the repeated-tenant workload and 0.84% with the SDK positions swapped. It fell 1.68% for distinct tenants. The local gain has not established a whole-page latency improvement.
 
 The [candidate f3c13a03](https://github.com/cohesivesystems/cohesive/commit/f3c13a03b2fefdddcb63b5e96725f5cb472cfe5b) handles a completed short transfer in the same method that selects the scalar decoder. It reads only the exact range of the scratch array. Pending or partial reads still finish asynchronously, oversized fields still use the bounded decoder and integer fallback still works with an undersized scratch buffer. SQL, statement preparation, connection resets and cumulative byte limits are unchanged.

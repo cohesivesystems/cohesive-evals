@@ -25,6 +25,7 @@ from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
 CURSORS = [512, 1021, 1024, 0]
+ROTATION_STUDIES = ("tail-rotation", "tail-reverse", "tail-phases")
 # Archive filenames and command modes must agree with the instrumented client.
 RETURN_CROSSOVERS = ("return-cross", "return-direct-cross")
 RETURN_DIRECT = ("return-direct", "return-direct-cross")
@@ -102,6 +103,7 @@ PROBE_MODES = {
     "page-fields": "page-fields",
     "page-wire": "page-wire",
     "page-tail": "page-tail",
+    **{study: study for study in ROTATION_STUDIES},
     **{study: study for study in COLLECTION_STUDIES},
     **{study: study for study in SIZE_CONTROLS},
     "page-reader": "page-reader",
@@ -186,6 +188,7 @@ PROJECT_CONTROLS = {
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
 CROSSOVER_CONTROLS = {
     "page-reader": {},
+    **{study: {"pooled": TAIL_CONTROLS["pooled"]} for study in ROTATION_STUDIES},
     **{study: TAIL_CONTROLS for study in COLLECTION_STUDIES},
     **SIZE_CONTROLS,
     **{name: spec.controls for name, spec in PAGE_STUDIES.items()},
@@ -434,6 +437,11 @@ def probe_patches(source, study, revision):
         patches["labelsPatch"] = (
             source.parent / PROJECTION_PROBES[study] / "profile.patch"
         )
+    if study in ROTATION_STUDIES:
+        folder = source.parent / "page-tail/rotation"
+        if study == "tail-phases":
+            patches["sdkPatch"] = source.parent / "page-cost/sdk.patch"
+            patches["textPatch"] = source.parent / "page-finish/sdk.patch"
     if study in COLLECTION_STUDIES:
         folder = source.parent / "page-tail"
         patches["labelsPatch"] = source.parent / "finish-cross/profile.patch"
@@ -446,6 +454,8 @@ def probe_patches(source, study, revision):
     if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
+    if study == "tail-phases":
+        patches["phasePatch"] = folder / "phases.patch"
     if study in PAGE_STUDIES:
         spec = PAGE_STUDIES[study]
         if spec.distinct:
@@ -461,6 +471,7 @@ def probe_trials(study):
         TRIALS + CONFIRMATION
         if study
         in (
+            *ROTATION_STUDIES,
             "fold-cross",
             "finish-cross",
             "project-cross",
@@ -518,6 +529,12 @@ def collect_probe(source, sdk, work, baseline, study):
     return result
 
 
+def rotation_index(study, trial):
+    """Counterbalance SDK loading against process chronology on the second pass."""
+    names = probe_trials(study)
+    return (names[::-1] if study == "tail-reverse" else names).index(trial)
+
+
 def measure_probe(source, work, result, client, revision, instrumentation, study):
     """Start fresh client and database processes with the already staged binaries."""
     work.mkdir(exist_ok=True)
@@ -526,7 +543,10 @@ def measure_probe(source, work, result, client, revision, instrumentation, study
         runner("direct", []) as linux,
         verification_run(work / "db", "page-profile", WrongResult) as database,
     ):
-        record = execute(linux, database, client, "0", str(COUNT), str(ROUNDS), mode)
+        trial = rotation_index(study, result.name) if study in ROTATION_STUDIES else 0
+        record = execute(
+            linux, database, client, str(trial), str(COUNT), str(ROUNDS), mode
+        )
         record["postgresImage"] = database.image_id
         record["runtimes"] = capture(
             "docker", "exec", linux.name, "dotnet", "--list-runtimes"
@@ -744,6 +764,11 @@ def summarize_crossover(folder, source, baseline):
 
 
 def crossover_observations(folder, source, baseline, study, controls):
+    """Return timed rows from a verified SDK comparison."""
+    return crossover_record(folder, source, baseline, study, controls)["observations"]
+
+
+def crossover_record(folder, source, baseline, study, controls):
     """Verify the loaded adapters against their staged binaries before comparing timings."""
     data = read_probe(folder, source, baseline, study)
     inputs = read_json(folder / "inputs.json")
@@ -763,7 +788,7 @@ def crossover_observations(folder, source, baseline, study, controls):
         )
     ):
         raise ValueError("Unexpected crossover builds")
-    return data["observations"]
+    return data
 
 
 TEXT_WIDTHS = (128, 129, 1024, 4096, 8192, 8193, 16384, 65527)

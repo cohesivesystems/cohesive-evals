@@ -2,6 +2,8 @@
 
 ## Short PostgreSQL page reads
 
+[Two passes through all six loading orders](page-tail/rotation/README.md) checked 5,308,416 repeated-tenant calls and did not reproduce the earlier p99 increase. In separate instrumented trials the candidate spent 97.5% of its mean tail time in `ExecuteReaderAsync`.
+
 [The positioned decoder](page-tail/README.md) at SDK `f3c13a03` reduced eight-row loop p50 by 4.8% and p99 by 4.4%. Whole-page p99 varied by workload and rotation. Allocation remained 35.9% below hand-written C#.
 
 ## Bounded PostgreSQL UTF-8 decoding
