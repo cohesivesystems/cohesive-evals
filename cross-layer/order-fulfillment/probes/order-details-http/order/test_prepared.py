@@ -572,14 +572,14 @@ class ArchivedComparison(unittest.TestCase):
                 )
 
     def test_basket_allocation_profiles(self):
-        """Replay both marked windows against their own native matrix and process counters."""
+        """Replay each marked pair against its own native matrix and process counters."""
         parent = HERE.parent
         root = parent / "authoring/basket"
-        for label, baseline in (
-            ("before", root / "lookup/explicit"),
-            ("after", root / "allocation/explicit"),
+        for folder, baseline in (
+            (root / "allocation/before", root / "lookup/explicit"),
+            (root / "allocation/after", root / "allocation/explicit"),
+            (root / "rows/after", root / "rows/explicit"),
         ):
-            folder = root / "allocation" / label
             result = basket.allocation_summary(folder, parent / "matrix", baseline)
             self.assertEqual(read_json(folder / "summary.json"), result)
             for reader in matrix.READERS:
@@ -607,10 +607,16 @@ class ArchivedComparison(unittest.TestCase):
 
     def test_basket_allocation_native_runs(self):
         """Confirm SQL identity, unchanged limits, matched comparisons and fresh trials."""
-        parent = HERE.parent
-        source = parent / "matrix"
-        root = parent / "authoring/basket/allocation"
-        old = root.parent / "lookup"
+        basket_root = HERE.parent / "authoring/basket"
+        for baseline, current in (("lookup", "allocation"), ("allocation", "rows")):
+            with self.subTest(current=current):
+                self.check_basket_revision(
+                    basket_root / baseline, basket_root / current
+                )
+
+    def check_basket_revision(self, old, root):
+        """Check one SDK change against its own prior binary and corresponding explicit control."""
+        source = HERE.parent / "matrix"
         repeat = matrix.repeat_summary(root / "repeat", source, old / "concise")
         self.assertEqual(read_json(root / "repeat/summary.json"), repeat)
         explicit = matrix.replay(root / "explicit", source)
@@ -628,6 +634,27 @@ class ArchivedComparison(unittest.TestCase):
         self.assertEqual(
             read_json(root / "shared/summary.json"),
             basket.summarize(root / "shared", source, root / "explicit"),
+        )
+
+    def test_basket_rows_closing_control(self):
+        """Bracket the row change with fresh traffic on the identical original concise client."""
+        root = HERE.parent / "authoring/basket"
+        closing = root / "rows/closing"
+        result = matrix.repeat_summary(
+            closing, HERE.parent / "matrix", root / "allocation/concise"
+        )
+        self.assertEqual(read_json(closing / "summary.json"), result)
+        source = HERE.parent / "matrix"
+        candidate = matrix.replay(
+            root / "rows/concise",
+            source,
+            patches=matrix.authoring_patches(source, "authoring"),
+        )
+        matrix.regression_checks(result, candidate)
+        opening = read_json(root / "rows/repeat/inputs.json")
+        repeated = read_json(closing / "inputs.json")
+        self.assertTrue(
+            set(opening["trials"].values()).isdisjoint(repeated["trials"].values())
         )
 
     def test_basket_cost_replays_the_lookup_change(self):

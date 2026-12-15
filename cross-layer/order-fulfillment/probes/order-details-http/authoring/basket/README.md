@@ -6,6 +6,8 @@ The [standalone lookup follow-up](lookup/README.md) isolates the shared gap to C
 
 The [allocation follow-up](allocation/README.md) measures command reuse on SDK `97a8021f` against the indexed lookup and repeats the same latency comparison.
 
+The [buffered row follow-up](rows/README.md) compares SDK `c053f6c3` with the command-reuse build, including two repeats of the prior binary.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |
