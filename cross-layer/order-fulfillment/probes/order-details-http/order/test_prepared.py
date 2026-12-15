@@ -866,8 +866,16 @@ class ArchivedComparison(unittest.TestCase):
 
     def test_basket_statement_profiles_and_authoring(self):
         """Replay every matrix and profile from raw observations on its own pinned SDK."""
+        self.check_basket_profiles("statement", basket_latency.READER_PROBES)
+
+    def test_basket_two_slot_profiles_and_authoring(self):
+        """Verify both parameter layouts, compiled readers and two-column index plans."""
+        self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
+
+    def check_basket_profiles(self, folder, candidate_probes):
+        """Check each build against its own inputs and compare logical queries and budgets."""
         source = HERE.parent / "matrix"
-        root = HERE.parent / "authoring/basket/statement"
+        root = HERE.parent / "authoring/basket" / folder
         explicit_results = []
         concise_results = []
         queries = []
@@ -888,9 +896,7 @@ class ArchivedComparison(unittest.TestCase):
             shared = basket.summarize(build / "shared", source, explicit)
             self.assertEqual(read_json(build / "shared/summary.json"), shared)
             probes = (
-                basket_latency.PROBES
-                if revision == "baseline"
-                else basket_latency.READER_PROBES
+                basket_latency.PROBES if revision == "baseline" else candidate_probes
             )
             profile = basket_latency.summarize(
                 build / "profile", source, explicit, probes=probes
@@ -921,6 +927,29 @@ class ArchivedComparison(unittest.TestCase):
         data["strategies"] = {first: original[second], second: original[first]}
         with self.assertRaisesRegex(ValueError, "Changed basket reader"):
             next(basket.verified_schedule(data, index, basket_tail.ADAPTERS, original))
+
+    def test_basket_parameter_crossover(self):
+        """Reject mixing the two SQL renderers even if the PostgreSQL adapter is unchanged."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/parameters"
+        folder = root / "crossover"
+        provider = basket_variability.WITH_SQL
+        report = basket_variability.summarize_statement(
+            folder, source, root, provider=provider
+        )
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        versions = basket_variability.STATEMENT
+        adapters = basket_variability.adapter_hashes(root, versions, provider)
+        name, _, duplicate = next(basket_variability.launches(versions))
+        data = load.read_trials(folder, (name,))[name]
+        mixed = read_json(root / "baseline/shared/inputs.json")["binaries"]
+        renderer = "Cohesive.Adapters.Sql.dll"
+        mixed[renderer] = read_json(root / "candidate/shared/inputs.json")["binaries"][
+            renderer
+        ]
+        data["adapters"]["clone"] = provider.identity(mixed)
+        with self.assertRaisesRegex(ValueError, "Changed basket adapter placement"):
+            basket_variability.check_placement(data, duplicate, adapters)
 
     def test_basket_variability_replays_fresh_pinned_builds(self):
         """Require new independent trials on the two SDK revisions from the original comparison."""

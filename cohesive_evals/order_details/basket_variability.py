@@ -1,7 +1,8 @@
 """Measure basket p50 and p99 with the same binaries in both positions and identical-reader controls."""
 
+from dataclasses import dataclass
 from math import sqrt
-from shutil import copy2, copytree
+from shutil import copytree
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
@@ -13,6 +14,24 @@ ASYNC = basket_tail.COMPARISONS["async"]
 PREVIOUS, CANDIDATE = ASYNC
 STATEMENT = ("baseline", "candidate")
 DUPLICATED, SINGLE = basket_tail.ADAPTER_ARMS
+
+
+@dataclass(frozen=True)
+class Provider:
+    """Identify the assemblies isolated and hashed by the crossover client."""
+
+    assemblies: tuple[str, ...] = (ADAPTER,)
+    patch: str | None = None
+
+    def identity(self, hashes):
+        """Match the ordered file digests recorded by the client, failing on missing DLLs."""
+        return "/".join(hashes[name] for name in self.assemblies)
+
+
+POSTGRES = Provider()
+WITH_SQL = Provider(
+    (ADAPTER, "Cohesive.Adapters.Sql.dll"), "parameters/assemblies.patch"
+)
 
 
 def launches(revisions=ASYNC):
@@ -30,12 +49,12 @@ def reference(baseline):
     return inputs, adapter_hashes(baseline, ASYNC)
 
 
-def adapter_hashes(baseline, revisions):
+def adapter_hashes(baseline, revisions, provider=POSTGRES):
     """Reject a comparison that loads the same provider on both sides."""
     adapters = {
-        revision: read_json(baseline / revision / "shared/inputs.json")["binaries"][
-            ADAPTER
-        ]
+        revision: provider.identity(
+            read_json(baseline / revision / "shared/inputs.json")["binaries"]
+        )
         for revision in revisions
     }
     if len(set(adapters.values())) != 2:
@@ -53,21 +72,22 @@ def collect(source, original, work, baseline):
     return run_layouts(client, work, inputs, adapters)
 
 
-def run_layouts(client, work, inputs, adapters):
+def run_layouts(client, work, inputs, adapters, provider=POSTGRES):
     """Exchange the isolated assemblies and alternate which revision is measured twice."""
     previous, candidate = adapters
     paths = {}
     for arm, revision in ((DUPLICATED, previous), (SINGLE, candidate)):
-        path = client.parent / arm / ADAPTER
-        if sha(path) != adapters[revision]:
+        path = client.parent / arm
+        hashes = {name: sha(path / name) for name in provider.assemblies}
+        if provider.identity(hashes) != adapters[revision]:
             raise ValueError("Changed crossover adapter")
         paths[revision] = path
 
     # The conventional arm stays in the default load context in both layouts.
     swapped = work / "swapped"
     copytree(client.parent, swapped)
-    copy2(paths[previous], swapped / SINGLE / ADAPTER)
-    copy2(paths[candidate], swapped / DUPLICATED / ADAPTER)
+    copytree(paths[previous], swapped / SINGLE, dirs_exist_ok=True)
+    copytree(paths[candidate], swapped / DUPLICATED, dirs_exist_ok=True)
     clients = {previous: client, candidate: swapped / client.name}
     result = work / "results"
     result.mkdir()
@@ -254,15 +274,18 @@ def replay(folder, source, baseline, adapters, strategies, patches):
     }, control
 
 
-def statement_patches(source):
+def statement_patches(source, provider):
     """Associate compiled SQL with its loaded assembly across both preparation orders."""
     identity = source.parent / "authoring/basket/statement/identity.patch"
-    return (*basket_tail.adapter_patches(source), identity)
+    patches = (*basket_tail.adapter_patches(source), identity)
+    if provider.patch:
+        patches += (identity.parent.parent / provider.patch,)
+    return patches
 
 
-def statement_inputs(source, baseline, client_hash):
+def statement_inputs(source, baseline, client_hash, provider):
     """Pin shared dependencies to the candidate and require matching logical basket queries."""
-    adapters = adapter_hashes(baseline, STATEMENT)
+    adapters = adapter_hashes(baseline, STATEMENT, provider)
     strategies = {}
     for revision, digest in adapters.items():
         root = baseline / revision
@@ -281,30 +304,43 @@ def statement_inputs(source, baseline, client_hash):
     candidate = read_json(baseline / STATEMENT[1] / "shared/inputs.json")
     manifest = {
         **candidate,
-        "sources": matrix.sources(source, statement_patches(source)),
+        "sources": matrix.sources(source, statement_patches(source, provider)),
         "binaries": {**candidate["binaries"], "matrix.dll": client_hash},
     }
     return manifest, adapters, strategies
 
 
-def collect_statement(source, original, work, baseline):
+def collect_statement(source, original, work, baseline, *, provider=POSTGRES):
     """Build one crossover client and measure both adapter placements on fresh databases."""
     client = basket_tail.build_adapters(
-        source, original, work, baseline, STATEMENT, statement_patches(source)
+        source,
+        original,
+        work,
+        baseline,
+        STATEMENT,
+        statement_patches(source, provider),
+        provider.assemblies,
     )
-    inputs, adapters, _ = statement_inputs(source, baseline, sha(client))
+    inputs, adapters, _ = statement_inputs(source, baseline, sha(client), provider)
     if matrix.binaries(client) != inputs["binaries"]:
         raise ValueError("Changed statement dependencies")
-    return run_layouts(client, work, inputs, adapters)
+    return run_layouts(client, work, inputs, adapters, provider)
 
 
-def summarize_statement(folder, source, baseline):
+def summarize_statement(folder, source, baseline, *, provider=POSTGRES):
     """Require the recorded query, SQL, artifact and adapter digest in both directions."""
     client_hash = read_json(folder / "inputs.json")["binaries"]["matrix.dll"]
-    inputs, adapters, strategies = statement_inputs(source, baseline, client_hash)
+    inputs, adapters, strategies = statement_inputs(
+        source, baseline, client_hash, provider
+    )
     verify_manifest(folder, inputs, STATEMENT)
     result, control = replay(
-        folder, source, baseline, adapters, strategies, statement_patches(source)
+        folder,
+        source,
+        baseline,
+        adapters,
+        strategies,
+        statement_patches(source, provider),
     )
     # Each of the two layouts occurs equally often. Give every process equal weight.
     result["againstCsharp"] = {

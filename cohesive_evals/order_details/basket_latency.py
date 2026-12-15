@@ -1,7 +1,7 @@
 """Separate client work from the bounded statement cost for the eight-line basket."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil
 from shutil import move
 from statistics import mean, median
@@ -27,6 +27,7 @@ class Probe:
     )
     client: str | None = None
     clock: str | None = None
+    arguments: str | None = None
     check: Callable[[dict], None] | None = None
 
     def patches(self, source):
@@ -35,6 +36,8 @@ class Probe:
         client = basket.cost_patches(source)
         if self.client:
             client = (*client, root / self.client)
+        if self.arguments:
+            client = (*client, root.parent / self.arguments)
         return client, root / self.clock if self.clock else None
 
 
@@ -119,8 +122,12 @@ PROBES = {
 }
 
 
-# An unchanged statement only needs the raw lookup control and stage clocks.
+# Retain the same clocks and readers when only the prepared argument list changes.
 READER_PROBES = {name: PROBES[name] for name in ("cost", "phases")}
+TWO_SLOTS = {
+    name: replace(probe, arguments="parameters/two.patch")
+    for name, probe in READER_PROBES.items()
+}
 
 
 def phase_metrics(records, name, ticks):

@@ -22,6 +22,8 @@ The [p99 repeat and position swap](variability/README.md) found no reproducible 
 
 The [statement study](statement/README.md) separates SQL execution from decoding, then measures shorter intermediate aliases with both SDK builds in the same process.
 
+The [parameter study](parameters/README.md) verifies the compiler and SQL renderer together. Sharing the tenant operand and emitting a fixed join witness reduced interleaved p50 by 0.45% across six reversed pairs. Batched p50 was inconclusive.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

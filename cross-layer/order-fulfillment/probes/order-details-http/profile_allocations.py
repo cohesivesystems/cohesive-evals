@@ -52,6 +52,20 @@ def main():
                 ("tail", basket_tail.collect, basket_tail.summarize),
             )
         },
+        "basket-parameters": (
+            partial(
+                basket_variability.collect_statement,
+                provider=basket_variability.WITH_SQL,
+            ),
+            partial(
+                basket_variability.summarize_statement,
+                provider=basket_variability.WITH_SQL,
+            ),
+        ),
+        "basket-two-slots": (
+            partial(basket_latency.collect, probes=basket_latency.TWO_SLOTS),
+            partial(basket_latency.summarize, probes=basket_latency.TWO_SLOTS),
+        ),
         "basket-statement": (
             basket_variability.collect_statement,
             basket_variability.summarize_statement,

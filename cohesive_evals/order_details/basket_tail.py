@@ -253,7 +253,9 @@ def collect_adapters(source, original, work, baseline, *, revisions=REVISIONS):
     )
 
 
-def build_adapters(source, original, work, baseline, revisions, patches):
+def build_adapters(
+    source, original, work, baseline, revisions, patches, assemblies=(ADAPTER,)
+):
     """Verify both original builds and stage separate adapter loads in one client."""
     reference = work / "reference"
     reference.mkdir()
@@ -271,7 +273,8 @@ def build_adapters(source, original, work, baseline, revisions, patches):
         path = build_output(original / revision / "shared" / source.name)
         target = client.parent / arm
         target.mkdir()
-        copy2(path.parent / ADAPTER, target)
+        for assembly in assemblies:
+            copy2(path.parent / assembly, target)
     return client
 
 
