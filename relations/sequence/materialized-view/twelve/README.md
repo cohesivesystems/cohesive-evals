@@ -10,7 +10,9 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
-The [untraced thread-pool comparison](#thread-pool-comparison-without-tracing) shows how the runtime setting changes the client CPU ranking. Cohesive used 18.5% less CPU at default and 16.0% more with spinning disabled.
+The [Linux comparison](#linux-thread-pool-comparison) found lower CPU with spinning disabled in 31 of 32 pairs. Elapsed time improved in 18 of 32.
+
+The [untraced macOS thread-pool comparison](#thread-pool-comparison-without-tracing) shows how the runtime setting changes the client CPU ranking. Cohesive used 18.5% less CPU at default and 16.0% more with spinning disabled.
 
 The [whole-client profile](#whole-client-cpu-sampling) found thread yielding and spinning in 52% of running samples. A process-wide spin-limit experiment cut client CPU by 48% on macOS.
 
@@ -76,6 +78,34 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Linux thread-pool comparison
+
+The [Linux runner](linux_spin.py) reused the portable assemblies from the [macOS comparison](#thread-pool-comparison-without-tracing), including the concurrent conventional binding and [SDK a842a19e](https://github.com/cohesivesystems/cohesive/commit/a842a19ec2367579bfa581303bb7251c61a6e043) with four concurrent readers and direct typed projection required. Each client pair differs only in `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit`, omitted at default and set to 0 in the other worker. Neither run used a stack sampler.
+
+The clients ran on .NET 10.0.13, Ubuntu 24.04 ARM64, inside Docker Desktop's 18-CPU Linux VM. PostgreSQL and MongoDB used the same images as before. All three shared Linux loopback. The macOS clients reached the databases through Docker port forwarding. Compare settings within each platform. Absolute differences between platforms also reflect network topology and shared VM resources.
+
+The [first batch](linux-spin.json) followed the macOS order. The [second](linux-spin-reverse.json) reversed worker startup and every four-condition round using fresh processes and stores. Both references passed all eleven checks and caught both dropped changes in each batch. The verifier checked writes and documents for 80 builds. SQL calls and row counts matched each reference's frozen schedule. Excluding 16 initial builds leaves eight replacements per row below. CPU is process user plus kernel time, excluding database servers.
+
+| 100K replacements | Mean CPU s, default → 0 | CPU change | Lower CPU at 0 | Mean elapsed s, default → 0 | Faster at 0 |
+|---|---:|---:|---:|---:|---:|
+| Flat conventional | 3.95 → 2.55 | −35.4% | 7/8 | 8.14 → 8.43 | 4/8 |
+| Flat Cohesive | 4.15 → 2.67 | −35.6% | 8/8 | 8.67 → 7.71 | 5/8 |
+| Skewed conventional | 3.84 → 2.03 | −47.1% | 8/8 | 7.32 → 6.38 | 6/8 |
+| Skewed Cohesive | 3.86 → 2.87 | −25.6% | 8/8 | 7.81 → 8.05 | 3/8 |
+
+Across both distributions, zero spin reduced conventional client CPU by 41.2% (3.89 to 2.29 seconds) and Cohesive client CPU by 30.8% (4.01 to 2.77 seconds). The first and reversed batches both showed reductions for each client. The effect also appeared on macOS, where reductions were larger at 61.0% and 44.4% respectively.
+
+At default, Cohesive used 3.0% more CPU than conventional C# in aggregate. The difference switched direction between batches (+12.0% then −3.3%). At zero spin, Cohesive used 21.2% more CPU (+12.9% then +27.7%). On skewed inputs at zero spin, Cohesive used 41.7% more CPU and took 26.2% longer, finishing later in every pair. This comparison includes drivers, scheduling and persistence. It cannot isolate SDK overhead.
+
+Keep runtime defaults for the primary comparison. Zero spin reduced summed elapsed time by 4.2% for conventional C# and 4.3% for Cohesive, with lower times in 10/16 and 8/16 pairs respectively. Individual rounds varied substantially. The first batch included a 13.18-second flat conventional replacement at zero spin and the reversed batch included a 14.87-second one at default. Both remain in the results. These runs cover rebuilds only on one Linux VM.
+
+To reproduce, use the successful [untraced comparison](#thread-pool-comparison-without-tracing) output directory with its builds intact. Use fresh Linux output paths and the same database images. The reports include runtime information and hashes for the staged DLLs and configuration files.
+
+```sh
+python3.13 twelve/linux_spin.py /tmp/linux-first /tmp/spin-comparison
+python3.13 twelve/linux_spin.py /tmp/linux-reverse /tmp/spin-comparison --reverse
+```
 
 ## Thread-pool comparison without tracing
 

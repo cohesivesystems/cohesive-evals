@@ -71,19 +71,19 @@ def qualify(session, port, output, sdk, revision, baseline):
     return cases
 
 
-def replacements(session, port, output, statements, launch=worker):
+def replacements(session, port, output, statements, launch=worker, reverse=False):
     """Use one active worker, balancing all positions and ordered neighbors within four rounds."""
     runs = []
     for shape in ("flat", "skew"):
         arms = ARMS if shape == "flat" else ARMS[::-1]
         with ExitStack() as stack:
             processes = {}
-            for arm in arms:
+            for arm in reversed(arms) if reverse else arms:
                 session.condition = shape + arm
                 processes[arm] = stack.enter_context(launch(session, port, output / arm, shape + arm, True))
             for step in range(5):
                 order = arms if not step else [arms[(step - 1 + i) % 4] for i in (0, 1, 3, 2)]
-                for arm in order:
+                for arm in reversed(order) if reverse else order:
                     session.condition = f"{shape}-{step}-{arm}"
                     process = processes[arm]
                     print("run", file=process.stdin, flush=True)

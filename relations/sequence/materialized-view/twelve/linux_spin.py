@@ -95,7 +95,7 @@ def worker(client, session, port, folder, name, tiered):
             process.stdout.close()
 
 
-def measure(output, builds):
+def measure(output, builds, reverse):
     """Requalify both references inside Linux before running the same balanced schedule."""
     original = read_json(HERE / "spin-comparison.json")
     baseline = original["conditions"]
@@ -123,10 +123,10 @@ def measure(output, builds):
                     cases[name] = result
                     print(name, result, flush=True)
             statements = read_json(HERE / "current-overlap.json")["conditions"]["statements"]
-            runs = replacements(session, "27017", output, statements, partial(worker, client))
+            runs = replacements(session, "27017", output, statements, partial(worker, client), reverse=reverse)
             paths = ("linux_spin.py", "spin_comparison.py", "spin-comparison.json", "current-overlap.json")
             session.report(dict(revision=baseline["revision"], spinKey=SPIN, mongoImageId=mongo, linuxImageId=image,
-                                kernel=kernel, cpus=cpus, dotnetInfo=info, manifests=manifests, cases=cases,
+                                kernel=kernel, cpus=cpus, reverse=reverse, dotnetInfo=info, manifests=manifests, cases=cases,
                                 inputs={p: sha(HERE / p) for p in paths}, runs=runs))
 
 
@@ -134,5 +134,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("builds", type=Path)
+    parser.add_argument("--reverse", action="store_true", help="Reverse all four positions within each round")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.builds.resolve())
+    measure(args.output.resolve(), args.builds.resolve(), args.reverse)

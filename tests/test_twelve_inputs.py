@@ -528,8 +528,9 @@ class TwelveInputTests(unittest.TestCase):
         self.check_spin_schedule(report)
         mac = read_json(CASE / "spin-comparison.json")
         data = report["conditions"]
-        paths = ("linux_spin.py", "spin_comparison.py", "spin-comparison.json", "current-overlap.json")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in ("spin-comparison.json", "current-overlap.json")}
+        inputs.update(HISTORY["beforeReverseSpin"]["inputs"])
+        self.assertEqual(data["inputs"], inputs)
         self.assertEqual(report["postgresImageId"], mac["postgresImageId"])
         self.assertEqual(data["mongoImageId"], mac["conditions"]["mongoImageId"])
         self.assertIn("linux-arm64", data["dotnetInfo"])
@@ -546,6 +547,23 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(hosts[arm] | {config: zero[config]}, zero)
         self.assertEqual([(r["shape"], r["step"], r["arm"]) for r in data["runs"]],
                          [(r["shape"], r["step"], r["arm"]) for r in mac["conditions"]["runs"]])
+
+    def test_linux_reverse_spin(self):
+        """Require a fresh run of the same binaries with every four-worker block reversed."""
+        first = read_json(CASE / "linux-spin.json")
+        report = read_json(CASE / "linux-spin-reverse.json")
+        self.check_spin_schedule(report)
+        self.assertEqual(report["postgresImageId"], first["postgresImageId"])
+        data = report["conditions"]
+        self.assertTrue(data["reverse"])
+        paths = ("linux_spin.py", "spin_comparison.py", "spin-comparison.json", "current-overlap.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for key in ("manifests", "linuxImageId", "mongoImageId", "kernel", "cpus", "dotnetInfo"):
+            self.assertEqual(data[key], first["conditions"][key])
+        runs = first["conditions"]["runs"]
+        expected = [(r["shape"], r["step"], r["arm"]) for i in range(0, len(runs), 4)
+                    for r in reversed(runs[i:i + 4])]
+        self.assertEqual([(r["shape"], r["step"], r["arm"]) for r in data["runs"]], expected)
 
     def check_spin_schedule(self, report):
         """Check all four conditions against the original qualifications and SQL workload."""
