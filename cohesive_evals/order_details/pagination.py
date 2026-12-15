@@ -48,7 +48,17 @@ STREAM_CONTROLS = {
     "pooled": "dadc2ea6948838280efb9b50ecfe5a71818d8699",
     "folded": FIELD_CONTROLS["pooled"],
 }
+BUFFER_CONTROLS = {
+    "pooled": "fda7778420346d45f5b7f49b1a2f06acfeed7d5f",
+    "folded": STREAM_CONTROLS["pooled"],
+}
+SIZE_CONTROLS = {
+    "page-sizes": {"merged": STREAM_CONTROLS["pooled"]},
+    "page-buffer": {"merged": BUFFER_CONTROLS["pooled"]},
+}
 PAGE_STUDIES = {
+    "buffer-cross": PageComparison(controls=BUFFER_CONTROLS),
+    "buffer-distinct-cross": PageComparison(controls=BUFFER_CONTROLS, distinct=True),
     "field-pair": PageComparison(controls=FIELD_CONTROLS, rows=True),
     "field-cross": PageComparison(controls=FIELD_CONTROLS),
     "distinct-pair": PageComparison(controls=FIELD_CONTROLS, rows=True, distinct=True),
@@ -73,7 +83,8 @@ PROBE_MODES = {
     "page-finish": "page-finish",
     "page-fields": "page-fields",
     "page-wire": "page-wire",
-    "page-sizes": "page-sizes",
+    **{study: study for study in SIZE_CONTROLS},
+    "page-reader": "page-reader",
     **{study: study for study in PAGE_STUDIES},
     "pool-cross": "pool-cross",
     "decode-cross": "decode-cross",
@@ -154,7 +165,8 @@ PROJECT_CONTROLS = {
 }
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
 CROSSOVER_CONTROLS = {
-    "page-sizes": {"merged": STREAM_CONTROLS["pooled"]},
+    "page-reader": {},
+    **SIZE_CONTROLS,
     **{name: spec.controls for name, spec in PAGE_STUDIES.items()},
     "project-base": FINISH_CONTROLS,
     "project-pair": PROJECT_CONTROLS,
@@ -388,6 +400,11 @@ def probe_patches(source, study, revision):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
     if study in CROSSOVER_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
+    if study in SIZE_CONTROLS:
+        folder = source.parent / "page-sizes"
+    if study == "page-reader":
+        patches["sdkPatch"] = folder / "sdk.patch"
+        patches["sizePatch"] = source.parent / "page-sizes/profile.patch"
     if study in PROJECTION_PROBES:
         folder = source.parent / "page-project"
         patches["sdkPatch"] = folder / "sdk.patch"
@@ -589,7 +606,8 @@ def read_probe(folder, source, baseline, study):
     if (
         data["count"] != COUNT
         or data["rounds"] != ROUNDS
-        or data["cursors"] != ([1023] if study == "page-sizes" else CURSORS)
+        or data["cursors"]
+        != ([1023] if study in (*SIZE_CONTROLS, "page-reader") else CURSORS)
         or data["version"] != "17.10"
         or data["postgresImage"] != runtime["postgres"]
         or data["runtimes"] != runtime["dotnet"]
@@ -692,15 +710,15 @@ TEXT_WIDTHS = (128, 129, 1024, 4096, 8192, 8193, 16384, 65527)
 TEXT_ARMS = ("merged", "direct", "csharp")
 
 
-def size_batches(observations):
+def size_batches(observations, arms=TEXT_ARMS):
     """Check every size, encoding and rotating block before pairing process deltas."""
     groups = {}
     expected = (
-        (width, alphabet, r, TEXT_ARMS[(r + position) % len(TEXT_ARMS)])
+        (width, alphabet, r, arms[(r + 3 + position) % len(arms)])
         for width in TEXT_WIDTHS
         for alphabet in ("ascii", "multibyte")
         for r in range(ROUNDS)
-        for position in range(len(TEXT_ARMS))
+        for position in range(len(arms))
     )
     for case, row in zip(expected, observations, strict=True):
         width, alphabet, _, arm = case
@@ -715,6 +733,58 @@ def size_batches(observations):
             raise ValueError("Invalid text allocation block")
         groups.setdefault(f"{alphabet}-{width}", {}).setdefault(arm, []).append(row)
     return groups
+
+
+def reader_batches(observations):
+    """Validate constructor counts and deltas against the known single-row fixture."""
+    groups = size_batches(observations, ("direct", "csharp"))
+    for row in observations:
+        expected = COUNT if row["arm"] == "direct" and row["width"] > 8192 else 0
+        amount = row["constructorBytes"]
+        if (
+            type(row["opens"]) is not int
+            or row["opens"] != expected
+            or type(amount) is not int
+            or not 0 <= amount <= row["allocated"]
+            or bool(amount) != bool(expected)
+        ):
+            raise ValueError("Invalid stream reader allocation")
+    return groups
+
+
+def reader_report(trials):
+    """Separate measured constructor bytes from the paired whole-page difference."""
+    report = {}
+    for case in trials[0]:
+        direct = [row for trial in trials for row in trial[case]["direct"]]
+        csharp = [row for trial in trials for row in trial[case]["csharp"]]
+        report[case] = {
+            "pagesPerArm": len(direct) * COUNT,
+            "opens": sum(row["opens"] for row in direct),
+            "constructorBytesPerPage": median(row["constructorBytes"] for row in direct)
+            / COUNT,
+            "extraBytesPerPage": median(
+                a["allocated"] - b["allocated"]
+                for a, b in zip(direct, csharp, strict=True)
+            )
+            / COUNT,
+        }
+    return report
+
+
+def summarize_reader(folder, source, baseline):
+    """Replay pinned direct-reader construction probes for each independent process."""
+    trials = {}
+    study = "page-reader"
+    for name, path in repeated_probe(folder).items():
+        rows = crossover_observations(
+            path, source, baseline, study, CROSSOVER_CONTROLS[study]
+        )
+        trials[name] = reader_batches(rows)
+    return {
+        "trials": {name: reader_report([groups]) for name, groups in trials.items()},
+        "combined": reader_report(list(trials.values())),
+    }
 
 
 def size_report(trials):
@@ -742,9 +812,8 @@ def size_report(trials):
     return result
 
 
-def summarize_sizes(folder, source, baseline):
+def summarize_sizes(folder, source, baseline, *, study="page-sizes"):
     """Validate the isolated SDK binaries and recompute the one-row payload sweep."""
-    study = "page-sizes"
     trials = {}
     for name, path in repeated_probe(folder).items():
         rows = crossover_observations(

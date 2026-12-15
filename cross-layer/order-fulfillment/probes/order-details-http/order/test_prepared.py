@@ -997,6 +997,102 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_buffer_evidence(self):
+        """Check uninstrumented allocation and latency trials against the profiled SDK."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "page-buffer"
+        prior = HERE.parent / "page-reader/native"
+        current = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(current, source)
+        )
+        control = read_json(prior / "inputs.json")["sdk"]
+        sizes = root / "sizes"
+        inputs = read_json(sizes / "first/inputs.json")
+        self.assertEqual(inputs["builds"]["merged"]["sdk"], control)
+        self.assertNotIn("sdkPatch", inputs)
+        result = pagination.summarize_sizes(sizes, source, current, study="page-buffer")
+        self.assertEqual(result, read_json(sizes / "summary.json"))
+        for alphabet in ("ascii", "multibyte"):
+            for size in (8193, 16384, 65527):
+                metric = result["combined"][f"{alphabet}-{size}"]["bytes"]["vsMerged"]
+                self.assertEqual(metric["pairs"], 36)
+                self.assertLess(metric["pairedRatio"], 1)
+
+        for name, study in (
+            ("repeated", "buffer-cross"),
+            ("distinct", "buffer-distinct-cross"),
+        ):
+            folder = root / name
+            inputs = read_json(folder / "first/inputs.json")
+            self.assertEqual(inputs["builds"]["pooled"]["sdk"], control)
+            self.assertEqual("distinctPatch" in inputs, name == "distinct")
+            self.assertNotIn("sdkPatch", inputs)
+            report = pagination.repeated_crossover(folder, source, current, study)
+            self.assertEqual(report, read_json(folder / "summary.json"))
+            self.assertEqual(len(report["trials"]), 6)
+
+    def test_page_buffer_rejects_old_control(self):
+        """The earlier sweep used the same fixture with a different merged SDK."""
+        root = HERE.parent / "page-buffer"
+        old = read_json(HERE.parent / "page-wire/native/inputs.json")["sdk"]
+        with self.assertRaisesRegex(ValueError, "crossover builds"):
+            pagination.crossover_observations(
+                root / "sizes/first",
+                HERE.parent / "matrix",
+                root / "native",
+                "page-buffer",
+                {"merged": old},
+            )
+
+    def test_page_reader_evidence(self):
+        """Replay the merged matrix and direct reader allocation counters."""
+        root = HERE.parent / "page-reader"
+        source = HERE.parent / "matrix"
+        baseline = root / "native"
+        matrix.regression_checks(
+            matrix.replay(HERE.parent / "page-sizes/native", source),
+            matrix.replay(baseline, source),
+        )
+        report = pagination.summarize_reader(root / "allocation", source, baseline)
+        self.assertEqual(report, read_json(root / "allocation/summary.json"))
+        for alphabet in ("ascii", "multibyte"):
+            for width in (8192, 8193):
+                metric = report["combined"][f"{alphabet}-{width}"]
+                self.assertEqual(metric["pagesPerArm"], 3 * 12 * 128)
+                self.assertEqual(
+                    metric["opens"], 0 if width == 8192 else metric["pagesPerArm"]
+                )
+
+    def test_page_reader_rejects_invalid_attribution(self):
+        """Reject spurious, missing and physically impossible reader counters."""
+        root = HERE.parent / "page-reader"
+        rows = pagination.read_probe(
+            root / "allocation/first",
+            HERE.parent / "matrix",
+            root / "native",
+            "page-reader",
+        )["observations"]
+        for arm, width, bad in (
+            ("direct", 8192, {"opens": 1, "constructorBytes": 1}),
+            ("direct", 8193, {"opens": 0}),
+            ("direct", 8193, {"constructorBytes": 0}),
+            ("direct", 8193, {"constructorBytes": 10**10}),
+            ("csharp", 8193, {"constructorBytes": 1}),
+        ):
+            altered = rows.copy()
+            i = next(
+                i
+                for i, row in enumerate(rows)
+                if row["arm"] == arm and row["width"] == width
+            )
+            altered[i] = rows[i] | bad
+            with (
+                self.subTest(arm=arm, width=width, bad=bad),
+                self.assertRaisesRegex(ValueError, "stream reader allocation"),
+            ):
+                pagination.reader_batches(altered)
+
     def test_text_size_evidence(self):
         """Replay both sides of the large-field regression against the same control."""
         source = HERE.parent / "matrix"
