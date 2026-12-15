@@ -15,6 +15,8 @@ mkdir "$work/src"
 grep -q 'held: false, remaining: 1' ../../conditions/alchemy/src/order.ts
 sed 's/held: false, remaining: 1/held: false, remaining: 3/' ../../conditions/alchemy/src/order.ts > "$work/src/order.ts"
 cd "$work"
+# A later deployment records units explicitly. Historical events omit this field.
+sed -e 's/Domain.Event("Shipped", { quantity: Schema.Int })/Domain.Event("Shipped", { quantity: Schema.Int, unit: Schema.optional(Schema.String) })/' -e 's/new Shipped({ quantity })/new Shipped({ quantity, unit: "each" })/' src/order.ts > src/order-v2.ts
 npm ci --prefer-offline --ignore-scripts --no-audit
 npm run build
 container=$(docker run --rm -d -e POSTGRES_PASSWORD=fixture-only -p 127.0.0.1::5432 postgres:16-alpine)

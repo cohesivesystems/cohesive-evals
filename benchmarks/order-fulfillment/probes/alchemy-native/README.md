@@ -19,6 +19,40 @@ Give each author only the current request. Freeze source and database after each
 
 1. **Retry a shipment.** A handheld scanner sometimes loses its response. Give each shipment an order-scoped key. Return its original successful receipt on retry, even after the order closes. Reject a changed quantity under that key. Preserve the remaining quantity under competing scans.
 2. **Explain a delivery.** Customer support wants an ordered packing slip for every order, including shipments before this release. Show the accepted quantities in commit order. Retries and rejected attempts must never appear. Include orders with identical final totals and different shipment sequences. The first task gives both implementations a reason to retain the successful facts.
-3. **Notify a carrier.** Add a carrier feed covering existing and new shipments. Interrupt the service after the carrier accepts a shipment but before the response arrives. Require eventual delivery with stable shipment identifiers, one business effect at an idempotent carrier, and per-order ordering. Check an unrelated order can advance while one carrier call stalls. This step needs a separate receiver fixture and has not run.
+3. **Notify a carrier.** Add a carrier feed covering existing and new shipments. Interrupt the service after the carrier accepts a shipment but before the response arrives. Require eventual delivery with stable shipment identifiers, one business effect at an idempotent carrier, and per-order ordering. Check an unrelated order can advance while one carrier call stalls. The [receiver fixture](receiver.mjs) now exercises this step.
 
 Include a simple current-state read as a control. Report setup and feature deltas separately. Raw SQL may serve history directly from the same ledger, while the native condition may save application code on retries. Check both hypotheses before drawing conclusions about token usage.
+
+## Outbox qualification
+
+[Issue #268](https://github.com/cohesivesystems/cohesive-evals/issues/268) extends the same command, database and restart sequence. Run `sh run.sh` here. Allow about two minutes. The [six author requests](outbox-tasks.md) describe a future incremental study. This hand-written feasibility check combines them into three deployments after the shipment and history phases.
+
+1. Add the carrier to six existing shipments across four orders. Return one 503 for order B. For A, apply its first shipment but withhold acknowledgement. Require B to finish in order while A stalls. Kill the producer with A pending.
+2. Restart with billing and a revised shipment schema. Check billing can deliver both A shipments before unblocking the carrier. Demand a new attempt for the same carrier identity. Release the stall and require A's next delivery. Ship a new order, repeat the command, then try an invalid quantity.
+3. Add analytics after the schema change. Require historical deliveries, then ship the last unit live. Check eight unique deliveries per subscriber in per-order sequence, including the actual winner of the race. Analytics gets null units for old events and "each" for new ones. Legacy recipients must never receive a unit field.
+
+The receiver survives application kills. It records business effects by subscriber, order and shipment key. Duplicate HTTP attempts are allowed. The test checks order and payload stability at that receiver. It does not guarantee exactly one HTTP request or prove that an implementation never resends already acknowledged history. Each deployment makes an initial shipping read so the native model can start its backfill.
+
+### Implementation size
+
+Net physical lines relative to f4eaecf1, including comments and blank lines. Counts exclude shared fixtures, tests and build scripts. The [HTTP sender](delivery.mjs) adds 10 common lines to each. The build creates a second copy of the original order model with an optional unit field and a value for new events, using two substitutions for the native adapter.
+
+| Adapter | Before | After | Adapter-only delta |
+|---|---:|---:|---:|
+| Raw SQL including [dispatcher](dispatch.mjs) | 50 | 116 | +66 |
+| Native including unchanged 29-line [runner](host.mjs) | 71 | 84 | +13 |
+
+The SQL implementation reuses the ledger. Two polling loops per subscriber claim different order cursors using SKIP LOCKED. Each holds a connection and transaction across an HTTP call bounded to four seconds. Losing the process releases the lock. This is inexpensive to implement at this scale but consumes connections under load. Each new subscription seeds cursors from existing orders. The native adapter registers a projection per subscriber and relies on the runtime for durable progress and backfill. It retries short failures in the handler. These are local single-process checks with one stalled key. No distributed worker, throughput, long outage or token consumption claims follow from them.
+
+### Recovery evidence
+
+The first native check missed a 25-second cutoff even though billing progressed. With a 95-second observation window, both adapters completed. In that run the combined carrier retry and billing checkpoint took 367 ms on SQL and 60,471 ms on native. The pinned Domain package sets a 60-second projection drain lease in src/DurableObjects.ts. The probe database showed a pending carrier wake at that boundary. The application was killed during the handler, so the lease outlived it.
+
+The final check records the two times separately, measured from just before spawning the replacement process until the receiver observes the request. They include process startup and are single observations. The carrier time measures the first retry attempt, before its acknowledgement.
+
+| Final run | Carrier retry | Billing second shipment for A | Unique effects | HTTP checks |
+|---|---:|---:|---:|---|
+| Raw SQL | 292 ms | 335 ms | 24 | Pass |
+| Native | 60,423 ms | 753 ms | 24 | Pass |
+
+Both passed under the extended observation window. A 25-second recovery objective would still fail on native in this scenario.

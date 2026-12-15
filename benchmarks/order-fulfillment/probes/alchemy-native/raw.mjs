@@ -1,5 +1,7 @@
+import { startWorkers } from "./dispatch.mjs";
 import pg from "pg";
 import { change } from "./dist/order.js";
+const subscribers = JSON.parse(process.env.SUBSCRIBERS);
 
 const db = new pg.Pool({ connectionString: process.env.CLUSTER_DATABASE_URL });
 if (process.argv[2] === "start") {
@@ -9,6 +11,13 @@ if (process.argv[2] === "start") {
       key text, quantity int, PRIMARY KEY (id, key));
   `);
 }
+
+if (process.env.EVENT_VERSION === "2") {
+  await db.query(`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS unit text;
+    ALTER TABLE shipments ALTER COLUMN unit SET DEFAULT 'each'`);
+}
+
+if (subscribers.length) await startWorkers(db, subscribers);
 
 export async function execute(id, action, input) {
   if (action === "pack") {
@@ -37,6 +46,9 @@ export async function execute(id, action, input) {
       [id, next.status, next.remaining]);
     await connection.query("INSERT INTO shipments(id,key,quantity) VALUES ($1,$2,$3)",
       [id, key, quantity]);
+    if (subscribers.length) await connection.query(
+      "INSERT INTO progress(subscriber,id) SELECT unnest($1::text[]),$2 ON CONFLICT DO NOTHING",
+      [subscribers, id]);
     await connection.query("COMMIT");
     committed = true;
     return { id, key, quantity };

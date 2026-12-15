@@ -1,10 +1,16 @@
+import { checkDelivery } from "./receiver.mjs";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import test from "node:test";
 
-async function phase(adapter, version, check) {
-  const child = fork("./server.mjs", [version, adapter]);
+async function phase(adapter, version, check, subscribers = [], receiver = "") {
+  const child = fork("./server.mjs", [version, adapter], {
+    env: {
+      ...process.env, SUBSCRIBERS: JSON.stringify(subscribers), RECEIVER: receiver,
+      EVENT_VERSION: subscribers.includes("billing") ? "2" : "1"
+    }
+  });
   try {
     const [base] = await Promise.race([
       once(child, "message", { signal: AbortSignal.timeout(15000) }),
@@ -34,6 +40,7 @@ for (const adapter of ["raw", "native"]) {
   test(adapter, async () => {
     const first = { key: "one", quantity: 1 };
     const second = { key: "two", quantity: 2 };
+    let winner;
     await phase(adapter, "start", async call => {
       for (const id of ["a", "b", "c", "d"]) await call(id, "pack", {});
       await assert.rejects(call("a", "ship", first, true), error =>
@@ -45,6 +52,8 @@ for (const adapter of ["raw", "native"]) {
       assert.equal((await call("d", "shipping")).remaining, 2);
       const race = await Promise.all(["x", "y"].map(key => call("c", "ship", { key, quantity: 2 })));
       assert.equal(race.filter(row => row.code === "NotShippable").length, 1);
+      winner = race.find(row => !row.code).key;
+      assert.ok(["x", "y"].includes(winner));
       assert.equal((await call("c", "shipping")).remaining, 1);
     });
     await phase(adapter, "upgrade", async call => {
@@ -61,5 +70,6 @@ for (const adapter of ["raw", "native"]) {
       assert.deepEqual(await call("c", "history"), { quantities: [2] });
       assert.deepEqual(await call("d", "history"), { quantities: [1] });
     });
+    await checkDelivery((names, receiver, check) => phase(adapter, "upgrade", check, names, receiver), winner);
   });
 }

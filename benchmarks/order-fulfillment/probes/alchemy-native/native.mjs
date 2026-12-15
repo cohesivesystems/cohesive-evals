@@ -1,7 +1,10 @@
 import * as Domain from "@alchemy.run/domain";
-import { Effect, Layer, Option, Schema } from "effect";
-import { Fulfillment, Shipment, Move, Ship } from "./dist/order.js";
+import { Effect, Layer, Option, Schema, Schedule } from "effect";
+import { deliver } from "./delivery.mjs";
 import { runtimeFor } from "./host.mjs";
+
+const { Fulfillment, Shipment, Move, Ship, Shipped } = await import(
+  process.env.EVENT_VERSION === "2" ? "./dist/order-v2.js" : "./dist/order.js");
 
 class History extends Domain.View("History", {
   from: [Shipment], key: Shipment,
@@ -10,12 +13,22 @@ class History extends Domain.View("History", {
   evolve: { Shipped: (state, event) => ({ quantities: [...state.quantities, event.quantity] }) }
 }) {}
 
+const subscribers = JSON.parse(process.env.SUBSCRIBERS);
+const projections = subscribers.map(name => Domain.Projection(name, {
+  from: [Shipment], key: Shipment, on: [Shipped]
+}));
+const handlers = projections.map((projection, index) => projection.toLayer(Effect.succeed(
+  batch => Effect.forEach(batch, ({ key, envelope, event }) =>
+    Effect.tryPromise(() => deliver(subscribers[index], key.id, envelope.commandId, event.quantity, event.unit))
+      .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis"), times: 2 }), Effect.orDie), { discard: true })
+)));
+
 class WithHistory extends Domain.Model("Fulfillment", {
-  aggregates: [Shipment], views: [History]
+  aggregates: [Shipment], views: [History], projections
 }) {}
 
 const model = process.argv[2] === "upgrade"
-  ? WithHistory.layer(Layer.empty, { lazy: ["History"] })
+  ? WithHistory.layer(handlers.length ? Layer.mergeAll(...handlers) : Layer.empty, { lazy: ["History"] })
   : Fulfillment.layer(Layer.empty);
 const runtime = runtimeFor(model);
 
