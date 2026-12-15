@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [child collection experiment](#child-collection-allocations) saved 68 MiB per 100K replacement with mixed timing results.
+
 The [current 100K comparison](#current-100k-reference-comparison) covers rebuilds and updates on flat and skewed data. With both references overlapping independent reads, Cohesive saved 9–11% of total replacement time and allocated about 1.95× as many managed bytes.
 
 The [three-way provider comparison](#batching-and-independent-provider-reads) reduced median flat update time from 157 to 130 ms by batching metadata and overlapping independent reads.
@@ -60,6 +62,32 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Child collection allocations
+
+The [allocation profile](current-profile.json) uses the [overlapping C# control and SDK revision](current-overlap.json) from the 100K comparison. Four separate processes verified eight builds and 112 changes. Tracing covered one warmed replacement and three warmed busiest-facility changes per arm and distribution. No events were lost. The sampled replacement totals were within 0.5% of allocation counters. Trace timings are excluded.
+
+The SDK allocated 1,447 MiB against 742 MiB for conventional C# on a flat replacement, and 1,433 against 735 MiB on a skewed replacement. The 4,451-load rename allocated 62.4 against 31.5 MiB. Independent collection processing accounted for about 230 MiB of sampled allocations per replacement. Grouping child positions by owner created a LINQ group and backing storage for each populated owner in each branch. These samples attribute allocation intervals to stacks. They do not measure how much can be saved.
+
+The [separate paired run](child-positions.json) compares [the integrated SDK](https://github.com/cohesivesystems/cohesive/commit/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f) with [the child position change](https://github.com/cohesivesystems/cohesive/commit/4ad5419f59a39910a77c4712d323e3ee30180e28). Both use the same four-provider reference. One root index serves all four branches on each page. Each branch links its rows in provider order using two arrays of positions. Ordered output goes directly into its final array.
+
+Both SDKs passed all 11 checks and detected the dropped type and move at the chain and move checks. The run verified 20 publications and 336 changes outside the timers. SQL statement IDs refer to the dictionary in [current-overlap.json](current-overlap.json). Each cell gives **parent / candidate** medians over four replacement builds or twelve seven-change cycles per distribution. Initial publications are excluded.
+
+| Demand | Replacement (s) | Replacement (MiB) | Cycle (ms) | Cycle (MiB) |
+|---|---:|---:|---:|---:|
+| Flat | 11.64 / 13.41 | 1,448 / 1,380 | 140.9 / 133.6 | 14.62 / 13.93 |
+| Skewed | 10.52 / 9.81 | 1,434 / 1,366 | 470.8 / 481.6 | 69.67 / 66.30 |
+
+Managed allocation fell in all eight paired replacements and all 24 paired cycles. Replacements saved about 68 MiB each (4.7–4.8%). The busiest skewed rename fell from 62.50 to 59.47 MiB. SQL statement counts and rows matched across arms.
+
+Elapsed time was mixed. Summed replacement time rose 7.1% flat (two of four faster) and fell 7.1% skewed (four of four faster). Summed cycle time fell 1.5% flat and rose 3.0% skewed. This run supports an allocation reduction. More timing pairs would help resolve the flat rebuild result. The conventional comparison above the table comes from a separate profile, so it cannot establish a new end-to-end speed ratio.
+
+Run from the materialized-view directory with a local SDK clone containing all three commits and fresh output paths.
+
+```sh
+python3.13 twelve/allocations.py /tmp/current-profile "$sdk" --scale current-overlap.json
+python3.13 twelve/current_pair.py /tmp/child-positions "$sdk" 9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f 4ad5419f59a39910a77c4712d323e3ee30180e28
+```
 
 ## Current 100K reference comparison
 

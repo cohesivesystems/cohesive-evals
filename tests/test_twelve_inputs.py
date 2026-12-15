@@ -102,7 +102,12 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_ordinal_profile(self):
         """Verify trace coverage and counters for direct reads of admitted scalar rows."""
-        self.check_scale_profile("ordinal-profile.json", "ordinal-comparison.json", {})
+        self.check_scale_profile("ordinal-profile.json", "ordinal-comparison.json",
+                                 HISTORY["beforeCurrentProfile"]["inputs"])
+
+    def test_current_profile(self):
+        """Check the matched concurrency profile on the qualified reference SDK."""
+        self.check_scale_profile("current-profile.json", "current-overlap.json", {})
 
     def check_scale_profile(self, filename, comparison, archive):
         """Verify independent counters and trace windows for the matching qualified candidate."""
@@ -110,7 +115,8 @@ class TwelveInputTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         data = report["conditions"]
         baseline = read_json(CASE / comparison)["conditions"]
-        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        revision = baseline["revision"] if comparison == "current-overlap.json" else baseline["revisions"]["candidate"]
+        self.assertEqual(data["revision"], revision)
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  comparison, "indexed_sources.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
@@ -441,6 +447,35 @@ class TwelveInputTests(unittest.TestCase):
                 self.assertEqual((result["matched"], result["calls"], result["roots"]), (True, 91, 4451))
             for cursor, plan in variant["plans"].items():
                 self.assertEqual(plan["Plan"]["Actual Rows"], 0 if cursor == "100000" else 50)
+
+    def test_child_positions(self):
+        """Require matched SDK verdicts, root schedules and indexed reads on both distributions."""
+        report = read_json(CASE / "child-positions.json")
+        self.assertTrue(report["passed"])
+        original = read_json(CASE / "current-overlap.json")
+        self.assertEqual(report["postgresImageId"], original["postgresImageId"])
+        baseline = original["conditions"]
+        data = report["conditions"]
+        self.assertEqual(data["mongoImageId"], baseline["mongoImageId"])
+        self.assertEqual(data["revisions"], dict(
+            parent="9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f",
+            candidate="4ad5419f59a39910a77c4712d323e3ee30180e28"))
+        paths = ("current_pair.py", "current-overlap.json", "references/current/Cohesive.cs")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        for arm in ("parent", "candidate"):
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], baseline["cases"]["cohesive_" + mode])
+        self.check_source_runs(dict(data, statements=baseline["statements"]), baseline,
+                               "parent", "candidate", both_direct=True)
+
+        def traffic(sample):
+            """Compare statement multiplicities and row counts independently of server timing."""
+            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
+
+        runs = data["runs"]
+        for left, right in zip(runs[::2], runs[1::2], strict=True):
+            for a, b in zip(left["samples"], right["samples"], strict=True):
+                self.assertEqual(traffic(a), traffic(b))
 
     def test_current_scale(self):
         """Check both fresh qualifications and the promoted four-provider binding on both fixtures."""
