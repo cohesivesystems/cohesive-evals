@@ -33,6 +33,8 @@ def render(*reports):
     if not reports or not all(report["passed"] for report in reports):
         raise ValueError("Incomplete benchmark")
     for report in reports[1:]:
+        if report["conditions"].get("revision") != reports[0]["conditions"].get("revision"):
+            raise ValueError("Cannot pool different SDK revisions")
         for key in ("length", "inputs"):
             if report["conditions"][key] != reports[0]["conditions"][key]:
                 raise ValueError(f"Changed comparison input: {key}")
@@ -85,7 +87,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", nargs="+", type=Path)
     args = parser.parse_args()
-    print("# Load Search batch sizes\n\nTx measures transaction time in ms. End measures scheduled arrival through commit in ms. "
+    reports = [json.loads(path.read_text()) for path in args.archives]
+    revision = reports[0]["conditions"].get("revision")
+    section = "optimized-batches-against-conventional-c" if revision else "batch-sizes-against-conventional-c"
+    title = f"Load Search batch sizes on {revision[:8]}" if revision else "Load Search batch sizes"
+    print(f"# {title}\n\nTx measures transaction time in ms. End measures scheduled arrival through commit in ms. "
           "B/change measures process-wide managed allocation in bytes per notification. "
-          "See the [method and interpretation](README.md#batch-sizes-against-conventional-c).")
-    print("\n".join(render(*(json.loads(path.read_text()) for path in args.archives))))
+          f"See the [method and interpretation](README.md#{section}).")
+    print("\n".join(render(*reports)))

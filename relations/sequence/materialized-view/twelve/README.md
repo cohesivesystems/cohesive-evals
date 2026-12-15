@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [optimized batch comparison](#optimized-batches-against-conventional-c) covers both SDK changes against conventional C#. Cohesive led in 60 of 80 backlog streams. At size 32 it allocated 17–23% less per change than the previous SDK.
+
 The [size-32 investigation](#allocation-and-lookup-costs-around-size-32) traced over half the allocation gap to change-key extraction. Skipping two reverse queries saved about 0.3 ms per transaction in paired blocks, with large outliers still present.
 
 The [matched C# and Cohesive batch-size comparison](#batch-sizes-against-conventional-c) measures 4–64 changes per commit. Size 64 drained the most queued work. Waiting to fill it increased median latency at 2,000 changes/s.
@@ -112,6 +114,70 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Optimized batches against conventional C#
+
+[Full percentile tables by shape and stream](fast-percentiles.md) · [SDK changes](https://github.com/cohesivesystems/cohesive/commit/109ba50181e350c9135420083d9e0d758213bf58)
+
+The SDK now prepares one validated reader for each input route in a batch and accumulates keys directly. A source-backed inverse edge directly under the root reads matching IDs and rows in the same query, including partial matches and multiple pages. Both changes ran together here. The [earlier profiling experiment](#allocation-and-lookup-costs-around-size-32) separates the two costs.
+
+Both complete runs passed all 11 qualification checks with both defects detected as expected. All 1,310,720 timed notifications passed verification on 16 fresh stores. Cohesive drained the backlog faster in 60 of 80 matched streams. It led on aggregate throughput in nine of ten size and owner combinations. The exception was size 16 with distinct owners, where C# processed 6,234 changes/s against 5,720.
+
+### Throughput and latency
+
+Each cell gives **conventional C# / Cohesive**. Rates are notifications per second. Times are milliseconds. Transaction p95 measures service under a ready backlog. Paced latency includes waiting for the group to fill at 2,000 arrivals per second.
+
+| Owners | Size | Backlog changes/s | Tx p95 | Paced p50 | Paced p95 | Paced p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| Distinct | 4 | 1,348 / 1,579 | 6.12 / 5.52 | 5.99 / 100.50 | 3653.16 / 1801.82 | 4554.15 / 2367.04 |
+| Distinct | 8 | 3,674 / 3,809 | 3.94 / 3.94 | 5.24 / 4.77 | 16.88 / 11.42 | 35.57 / 29.30 |
+| Distinct | 16 | 6,234 / 5,720 | 4.02 / 5.37 | 7.62 / 7.67 | 12.46 / 110.08 | 64.89 / 254.86 |
+| Distinct | 32 | 8,579 / 10,042 | 6.62 / 7.30 | 12.22 / 11.83 | 19.51 / 19.09 | 21.25 / 20.53 |
+| Distinct | 64 | 12,793 / 13,851 | 7.40 / 7.25 | 22.75 / 22.26 | 37.16 / 36.67 | 39.32 / 38.69 |
+| Repeated | 4 | 1,867 / 2,492 | 3.59 / 2.93 | 80.68 / 22.38 | 895.43 / 380.58 | 983.33 / 515.95 |
+| Repeated | 8 | 3,261 / 3,684 | 4.64 / 4.53 | 5.05 / 4.61 | 14.42 / 7.32 | 55.54 / 10.94 |
+| Repeated | 16 | 7,503 / 7,955 | 3.50 / 3.66 | 7.37 / 7.03 | 11.79 / 11.09 | 22.07 / 12.46 |
+| Repeated | 32 | 15,023 / 15,965 | 3.44 / 3.83 | 11.62 / 11.66 | 18.93 / 18.96 | 20.34 / 20.43 |
+| Repeated | 64 | 20,495 / 23,337 | 4.74 / 4.16 | 21.16 / 21.15 | 35.64 / 35.73 | 38.41 / 38.88 |
+
+**Catch-up.** Both implementations reached their highest pooled throughput at 64. Cohesive won all eight distinct-owner streams and seven of eight repeated-owner streams at that size. Size 32, which previously favored conventional C#, now favored Cohesive on six of eight matched streams for each pattern. Its backlog transaction p95 was still higher than C# in both cases. Absolute rates varied between runs, so the original and current throughput tables should not be treated as a controlled before/after speedup.
+
+**Live traffic.** Size 8 gave the lowest paced median and p95 for Cohesive under both patterns. For distinct owners, size 32 gave the lowest pooled p99 and its individual stream p99 values ranged from 19.2 to 21.1 ms. At size 16 one flat stream reached 264.8 ms while the seven others stayed below 20 ms. Size 4 sometimes fell behind arrivals for both arms. At size 64, waiting for a full batch pushed the paced median over 20 ms. Use a ready backlog for large batches. This experiment does not identify a flush deadline for sparse traffic.
+
+### Managed allocation
+
+Ready backlog, process-wide bytes per notification. Savings compare the two SDK versions, using the earlier [size matrix](#batch-sizes-against-conventional-c) as the baseline. All ten SDK cells allocated less than before. Cohesive still allocated more than C# in each cell.
+
+| Owners | Size | C# now | SDK c5726db3 | SDK 109ba501 | SDK reduction |
+|---|---:|---:|---:|---:|---:|
+| Distinct | 4 | 33,932 | 40,339 | 37,581 | 6.8% |
+| Distinct | 8 | 19,722 | 24,584 | 22,151 | 9.9% |
+| Distinct | 16 | 12,523 | 16,600 | 14,377 | 13.4% |
+| Distinct | 32 | 8,959 | 12,701 | 10,563 | 16.8% |
+| Distinct | 64 | 8,989 | 12,610 | 10,482 | 16.9% |
+| Repeated | 4 | 31,249 | 36,707 | 33,994 | 7.4% |
+| Repeated | 8 | 16,974 | 21,182 | 18,818 | 11.2% |
+| Repeated | 16 | 9,870 | 13,311 | 11,100 | 16.6% |
+| Repeated | 32 | 6,270 | 9,316 | 7,215 | 22.6% |
+| Repeated | 64 | 4,487 | 7,367 | 5,307 | 28.0% |
+
+### Method and reproduction
+
+[The new runner](fast_batches.py) repeats the [original 4–64 comparison](#batch-sizes-against-conventional-c) twice, with the same client binaries and a clean archive of [SDK 109ba501](https://github.com/cohesivesystems/cohesive/commit/109ba50181e350c9135420083d9e0d758213bf58). Only Cohesive.Relations.dll and Cohesive.Adapters.Postgres.dll change. The qualification host also uses those two binaries. The conventional reference still groups owners and uses its existing paged replacement loop. Neither arm has competing writers or an active rebuild here.
+
+Each run uses flat and skewed data, two mirrored orders per shape and a fresh 100,000-load store per arm and order. Each writer processes 20 streams on its store, alternating with the other arm. Each stream delivers 4,096 committed Stop changes. A repeated-owner stream places two changes for the same load side by side. The ready backlog and the fixed 2,000/s arrival schedule use the same group sizes. Paced batches wait until full. The first notification in a group of 64 waits at least 31.5 ms for the other arrivals. This workload measures bounded sustained streams with no ingestion cost.
+
+Combined rows pool eight streams per arm. Throughput divides 32,768 notifications by summed drain seconds. Transaction time includes group assembly through commit. Paced latency starts at scheduled arrival and includes fill and queueing. Both distributions use nearest ranks. Smaller numbers of transactions at larger sizes make tail estimates sensitive to stalls. Timing comparisons use the current paired C# runs. The earlier SDK allocation figures are from separate executions.
+
+Before timing each client rejects the last owner of a 64-root transaction, verifies full rollback across the 50-root page boundary and retries successfully. The verifier checks all written IDs, transaction boundaries and documents outside the timer. PostgreSQL fsync and synchronous_commit are enabled and the Linux .NET clients use default thread-pool settings.
+
+Use the first [batch-size build](#batch-sizes-against-conventional-c), the [optimized clients](#fresh-generation-inserts-and-scalar-snapshot-reads) and a checkout containing 109ba501. Run from materialized-view. The [first archive](fast-batches.json) and [repeat](fast-batches-repeat.json) preserve each report.json with whitespace removed in numeric arrays.
+
+```sh
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/fast_batches.py /tmp/fast-first /tmp/batch-sizes /tmp/optimized-first "$sdk"
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/fast_batches.py /tmp/fast-repeat /tmp/batch-sizes /tmp/optimized-first "$sdk"
+python3.13 twelve/batch_percentiles.py twelve/fast-batches.json twelve/fast-batches-repeat.json
+```
 
 ## Allocation and lookup costs around size 32
 

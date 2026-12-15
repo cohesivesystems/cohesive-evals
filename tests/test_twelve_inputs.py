@@ -751,6 +751,33 @@ class TwelveInputTests(unittest.TestCase):
         tables = (CASE / "batch-percentiles.md").read_text()
         self.assertTrue(tables.endswith("\n".join(stats.render(*reports)) + "\n"))
 
+    def test_fast_batches(self):
+        """Keep both application hosts unchanged and require the scorer to use the timed SDK."""
+        reports = [read_json(CASE / name) for name in ("fast-batches.json", "fast-batches-repeat.json")]
+        previous = read_json(CASE / "batch-sizes.json")
+        baseline = read_json(CASE / "optimized-pages.json")["conditions"]
+        paths = ("fast_batches.py", "batch_lookup.py", "batch_sizes.py", "BatchSizes.cs", "batch-sizes.json",
+                 "indexed_sources.py", "linux_spin.py", "optimized-pages.json")
+        for report in reports:
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], previous["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["revision"], "109ba50181e350c9135420083d9e0d758213bf58")
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["cases"], {k: v for k, v in baseline["cases"].items() if k.startswith("compiled_")})
+            hosts = previous["conditions"]["hosts"]
+            changed = ("Cohesive.Relations.dll", "Cohesive.Adapters.Postgres.dll")
+            updates = {name: data["hosts"]["compiled"][name] for name in changed}
+            for name in changed:
+                self.assertNotEqual(updates[name], hosts["compiled"][name])
+            self.assertEqual(data["hosts"]["conventional"], hosts["conventional"])
+            self.assertEqual(data["hosts"]["compiled"], hosts["compiled"] | updates)
+            self.assertEqual(data["hosts"]["checks"], baseline["hosts"]["compiledchecks"] | updates)
+            self.check_size_schedule(data)
+        stats = import_module("relations.sequence.materialized-view.twelve.batch_percentiles")
+        tables = (CASE / "fast-percentiles.md").read_text()
+        self.assertTrue(tables.endswith("\n".join(stats.render(*reports)) + "\n"))
+
     def check_batch_sizes(self, report):
         """Require a full mirrored matrix and preserve the pinned non-host dependencies."""
         self.assertTrue(report["passed"])
@@ -768,6 +795,12 @@ class TwelveInputTests(unittest.TestCase):
             measured = data["hosts"][arm]
             self.assertEqual(measured, original | {"LoadSearch.dll": measured["LoadSearch.dll"]})
             self.assertNotEqual(measured["LoadSearch.dll"], original["LoadSearch.dll"])
+        self.check_size_schedule(data)
+
+    def check_size_schedule(self, data):
+        """Verify every stream has the fixed arrivals, serial transaction boundaries and sample count."""
+        self.assertEqual(data["length"], 4096)
+        arms = ("conventional", "compiled")
         self.assertEqual([(r["shape"], r["reverse"]) for r in data["runs"]],
                          [(shape, reverse) for shape in ("flat", "skew") for reverse in (False, True)])
         order = [(size, owners, rate) for size in (4, 8, 16, 32, 64) for owners in (1, 2) for rate in (0, 2000)]
