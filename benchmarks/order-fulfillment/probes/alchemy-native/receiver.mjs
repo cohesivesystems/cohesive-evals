@@ -76,7 +76,7 @@ export async function checkDelivery(phase, winner) {
         assert.deepEqual(await call("e", "ship", input), { id: "e", ...input });
       assert.deepEqual(await call("e", "ship", { key: "denied", quantity: 2 }), { code: "NotShippable" });
       await until(() => effects.size >= 14);
-    });
+    }, restart);
     await phase(["carrier", "billing", "analytics"], base, async call => {
       await call("e", "shipping");
       await until(() => effects.size >= 21);

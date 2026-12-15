@@ -5,15 +5,19 @@ import { fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import test from "node:test";
 
-async function phase(adapter, version, check, subscribers = [], receiver = "") {
+async function phase(adapter, version, check, subscribers = [], receiver = "", restart = 0) {
   const options = {
     env: {
       ...process.env, SUBSCRIBERS: JSON.stringify(subscribers), RECEIVER: receiver,
+      RESTART_EPOCH_MS: String(restart),
       EVENT_VERSION: subscribers.includes("billing") ? "2" : "1"
     }
   };
   const dotnet = ["cohesive", "cohesive-compact", "conventional"].includes(adapter);
-  const child = dotnet
+  const binary = adapter === "cohesive-compact" && process.env.COMPACT_BINARY;
+  const child = binary
+    ? spawn(binary, [version], { ...options, stdio: ["ignore", "pipe", "inherit"] })
+    : dotnet
     ? spawn("dotnet", [`${adapter}/bin/Debug/net10.0/Shipping.dll`, version],
       { ...options, stdio: ["ignore", "pipe", "inherit"] })
     : fork("./server.mjs", [version, adapter], options);
@@ -77,6 +81,6 @@ for (const adapter of ["raw", "native", "cohesive", "cohesive-compact", "convent
       assert.deepEqual(await call("c", "history"), { quantities: [2] });
       assert.deepEqual(await call("d", "history"), { quantities: [1] });
     });
-    await checkDelivery((names, receiver, check) => phase(adapter, "upgrade", check, names, receiver), winner);
+    await checkDelivery((names, receiver, check, restart) => phase(adapter, "upgrade", check, names, receiver, restart), winner);
   });
 }

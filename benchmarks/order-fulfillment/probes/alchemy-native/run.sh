@@ -3,6 +3,9 @@
 set -eu
 cd "$(dirname "$0")"
 probe=$PWD
+unset COMPACT_BINARY
+case "${SUBSCRIBER_START:-early}" in early|late) ;; *) echo "Expected early or late" >&2; exit 1 ;; esac
+case "${COMPACT_PUBLISH:-debug}" in debug|release|r2r|aot) ;; *) echo "Unknown compact publish mode" >&2; exit 1 ;; esac
 for adapter in ${ADAPTERS:-raw native}; do
   case "$adapter" in raw|native|cohesive|cohesive-compact|conventional|conventional-typescript|effect) ;; *) echo "Unknown adapter $adapter" >&2; exit 1 ;; esac
 done
@@ -37,8 +40,18 @@ for adapter in ${ADAPTERS:-raw native}; do
   cp "$probe/$adapter"/*.cs* "$adapter/"
   set -- --source https://api.nuget.org/v3/index.json
   if [ -n "$feed" ]; then set -- "$@" --source "$feed"; fi
-  dotnet restore "$adapter" "$@"
-  dotnet build "$adapter" --no-restore
+  if [ "$adapter" = cohesive-compact ] && [ "${COMPACT_PUBLISH:-debug}" != debug ]; then
+    rid=$(dotnet --info | awk '$1 == "RID:" {print $2; exit}')
+    r2r=false
+    aot=false
+    case "$COMPACT_PUBLISH" in r2r) r2r=true ;; aot) aot=true ;; esac
+    dotnet publish "$adapter" -c Release -r "${COMPACT_RID:-$rid}" --self-contained true \
+      -o "$work/published" -p:PublishReadyToRun="$r2r" -p:PublishAot="$aot" "$@"
+    export COMPACT_BINARY="$work/published/Shipping"
+  else
+    dotnet restore "$adapter" "$@"
+    dotnet build "$adapter" --no-restore
+  fi
 done
 container=$(docker run --rm -d -e POSTGRES_PASSWORD=fixture-only -p 127.0.0.1::5432 postgres:16-alpine)
 port=$(docker port "$container" 5432 | cut -d: -f2)

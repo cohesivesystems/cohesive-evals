@@ -8,6 +8,13 @@ using Cohesive.Transitions.Authoring;
 using Cohesive.Transitions.IR;
 using Npgsql;
 
+var entered = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+long.TryParse(Environment.GetEnvironmentVariable("RESTART_EPOCH_MS"), out var restart);
+void Mark(string phase)
+{
+    if (restart > 0) Console.Error.WriteLine($"startup {phase} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - restart}");
+}
+if (restart > 0) Console.Error.WriteLine($"startup main {entered - restart}");
 var builder = WebApplication.CreateBuilder();
 builder.Logging.ClearProviders().AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -18,9 +25,38 @@ await using var db = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder {
     Host = url.Host, Port = url.Port, Database = url.AbsolutePath[1..],
     Username = url.UserInfo.Split(':')[0], Password = url.UserInfo.Split(':')[1]
 }.ConnectionString);
+Mark("host-and-datasource");
 var orders = new DomainModelBuilder().Version("1").Entity<Order>("orders");
+Mark("opening-store");
 var store = await PostgresCommandStore.OpenAsync(orders, app.Services, db, "orders", "shipping", "local",
     args[0] == "start" ? PostgresSchemaInitialization.CreateIfMissing : PostgresSchemaInitialization.ValidateOnly);
+Mark("store-ready");
+using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+var receiver = Environment.GetEnvironmentVariable("RECEIVER");
+async Task<bool> Deliver(string name, PostgresEntityOutboxEntry row, CancellationToken ct)
+{
+    var id = row.Commit.Entity.Entity.EntityId.Value;
+    var e = Decode(row);
+    if (name == "carrier" && id == "a" && e.Key == "one") Mark("carrier-send");
+    object body = name == "analytics" ? new { id, e.Key, e.Quantity, e.Unit } : new { id, e.Key, e.Quantity };
+    try
+    {
+        using var response = await client.PostAsJsonAsync($"{receiver}/{name}", body, ct);
+        return response.IsSuccessStatusCode;
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
+}
+var subscribers = JsonSerializer.Deserialize<string[]>(Environment.GetEnvironmentVariable("SUBSCRIBERS")!)!;
+var parallelism = int.Parse(Environment.GetEnvironmentVariable("SUBSCRIBER_PARALLELISM") ?? "4");
+Task[] Subscribe()
+{
+    Mark("subscribing");
+    return subscribers.Select(name => store.SubscribeAsync(name, (row, ct) => Deliver(name, row, ct),
+        app.Lifetime.ApplicationStopping, parallelism)).ToArray();
+}
+// Dispatch needs only validated storage, delivery configuration and a decoder.
+var workers = Environment.GetEnvironmentVariable("SUBSCRIBER_START") == "late" ? null : Subscribe();
+
 var version = Environment.GetEnvironmentVariable("EVENT_VERSION")!;
 EntityCommand<Order, Ship, string> Build(string revision) => orders.Command<Ship, string>(t =>
 {
@@ -33,9 +69,13 @@ EntityCommand<Order, Ship, string> Build(string revision) => orders.Command<Ship
     t.Return("ok");
 }, revision: revision);
 var authority = new InteractionAuthorityScope("shipping", "local");
-var command = new PreparedEntityCommand<Order, Ship, string>(Build(version), store.Repository, authority,
+var current = Build(version);
+var prior = version == "2" ? Build("1").Transition.Reference : null;
+Mark("authored");
+var command = new PreparedEntityCommand<Order, Ship, string>(current, store.Repository, authority,
     (_, request) => ValueTask.FromResult(request.AuthorityScope == authority),
-    replayFrom: version == "2" ? Build("1").Transition.Reference : null);
+    replayFrom: prior);
+Mark("prepared");
 var states = new TypedEntityRepository<Order>(store.Repository);
 app.Use(async (http, next) =>
 {
@@ -80,26 +120,10 @@ api.MapGet("/{id}/history", async (string id) =>
     }
 });
 
-using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
-var receiver = Environment.GetEnvironmentVariable("RECEIVER");
-async Task<bool> Deliver(string name, PostgresEntityOutboxEntry row, CancellationToken ct)
-{
-    var id = row.Commit.Entity.Entity.EntityId.Value;
-    var e = Decode(row);
-    object body = name == "analytics" ? new { id, e.Key, e.Quantity, e.Unit } : new { id, e.Key, e.Quantity };
-    try
-    {
-        using var response = await client.PostAsJsonAsync($"{receiver}/{name}", body, ct);
-        return response.IsSuccessStatusCode;
-    }
-    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
-}
 await app.StartAsync();
 Console.WriteLine(app.Urls.Single());
-var subscribers = JsonSerializer.Deserialize<string[]>(Environment.GetEnvironmentVariable("SUBSCRIBERS")!)!;
-var parallelism = int.Parse(Environment.GetEnvironmentVariable("SUBSCRIBER_PARALLELISM") ?? "4");
-var workers = subscribers.Select(name => store.SubscribeAsync(name, (row, ct) => Deliver(name, row, ct),
-    app.Lifetime.ApplicationStopping, parallelism));
+Mark("listening");
+workers ??= Subscribe();
 var completed = await Task.WhenAny(workers.Append(app.WaitForShutdownAsync()));
 await completed;
 

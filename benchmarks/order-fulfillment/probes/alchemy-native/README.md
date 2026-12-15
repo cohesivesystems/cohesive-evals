@@ -196,3 +196,91 @@ per arm. Report setup failures separately, compare behavioral regressions at eac
 step and record uncached input, cached input, output, production and test line
 changes. Keep an explicit Cohesive control on the same SDK to isolate the effect
 of defaults from unrelated SDK changes.
+
+## Subscriber startup and publish modes
+
+The preceding size and recovery figures describe commit 42af0995. The compact
+probe now starts subscriber tasks immediately after validating the store. Its
+decoder, HTTP client and subscriber settings are independent of command authoring.
+Already committed effects can reach receivers before the application accepts new
+requests, even if a later command binding fails. Use late startup if publication
+must wait for the whole application to be ready. Worker failures still stop the host.
+The compact program now includes startup instrumentation and the order switch.
+
+Run one cell from this directory using the compact feed above.
+
+```sh
+COMPACT_FEED=/absolute/compact/feed ADAPTERS=cohesive-compact \
+  COMPACT_PUBLISH=r2r SUBSCRIBER_START=early sh run.sh
+```
+
+Choose `release`, `r2r` or `aot` for a self-contained Release publish on the
+host RID. The standard fixture still uses framework-dependent Debug by default.
+Set `SUBSCRIBER_START=late` to defer subscriptions until after HTTP startup.
+The receiver starts the clock just before spawning the replacement process.
+The first carrier request for A after restart ends the recovery interval, even
+though the receiver withholds acknowledgement. Billing readiness measures the
+second shipment for A. Neither measure includes publishing the executable.
+The listening timestamp records Kestrel startup and can follow delivery.
+
+### SDK phase profile
+
+[Three diagnostic traces](profile-270.csv) use an isolated source export of
+5e0d8be7, late startup and self-contained Release. Each entry is elapsed wall
+time in milliseconds from the receiver's restart timestamp on the same machine.
+First occurrences are retained for repeated calls, including the first schema
+batch and the current command. The diagnostic build added timestamp writes to
+the SDK. Its times are excluded from the packaged comparison. All three trials
+passed. Reported intervals are medians of within-trial differences.
+
+| Phase | Median ms | Measurement boundaries |
+|---|---:|---|
+| Open store | 186 | Before OpenAsync through return |
+| Define mappings and attachments | 82 | Opening store through PostgresPersistenceBindings.Define |
+| Prepare entity schema | 83 | After Define through PrepareAdmittedSchemaAsync |
+| First batch to reader | 56 | First ExecuteReaderAsync, inside entity schema preparation |
+| Finish storage | 22 | Receipt and outbox bindings, repository and cursor validation |
+| Author current and previous commands | 84 | Store ready to both definitions available, including client setup |
+| Lower author callback | 36 | configure(builder), inside authoring |
+| Create canonical document | 22 | TransitionDefinitionDocuments.Create, inside authoring |
+| Prepare command | 77 | Definitions available through PreparedEntityCommand construction |
+| Static compile | 75 | TransitionStaticCompiler.Compile, inside preparation |
+| Admission | 46 | CompileAdmission, inside static compilation |
+
+The nested measurements overlap. First-use JIT, driver initialization, network
+round trips and managed validation are included in the relevant wall times.
+The first schema batch is not a measure of PostgreSQL server CPU. The compiler
+first visits a predicate and rejection expression in admission, so a cold cost
+here does not predict the cost of adding another predicate.
+
+### Published builds
+
+[All twelve successful trials](publish-270.csv) used .NET SDK 10.0.402 on
+osx-arm64 with the packaged SDK 5e0d8be7, four workers per subscriber and
+fresh PostgreSQL 16 databases. We published once per mode, interleaved startup
+orders and restarted the executable for each deployment. Every completed trial
+passed the same HTTP checks with 24 unique effects. The compact app has 133
+physical lines including telemetry and both startup orders. These are medians in
+milliseconds. The store-to-retry interval is calculated separately for each trial.
+
+| Publish | Subscribers | Store ready | HTTP listening | Carrier retry | Billing ready | Store to retry |
+|---|---|---:|---:|---:|---:|---:|
+| Release | Late | 391 | 597 | 690 | 694 | 299 |
+| Release | Early | 343 | 505 | 436 | 440 | 96 |
+| ReadyToRun | Late | 404 | 541 | 624 | 629 | 220 |
+| ReadyToRun | Early | 280 | 407 | 354 | 358 | 74 |
+
+Use early ReadyToRun as the next candidate. The three early ReadyToRun retries
+ranged from 349 to 445 ms. Startup varied even before subscriber code ran, so
+the total difference cannot be attributed entirely to the order change. After
+storage was ready, early dispatch consistently avoided waiting for command
+authoring, compilation and the HTTP listener. The previous Debug trials used
+a different build and session and are not a matched performance control.
+
+Native AOT published but failed before readiness on the first deployment.
+AnnotationValue.Value used reflection-based JSON during entity shape discovery.
+A diagnostic publish enabled reflection-based JSON and rooted Shipping, Cohesive,
+Cohesive.Transitions and Cohesive.Storage. ShapeTypeInspector.CompareProperties
+then failed on PropertyInfo.MetadataToken. Neither attempt produced a latency
+sample. [SDK #859](https://github.com/cohesivesystems/cohesive/issues/859)
+tracks startup compatibility and canonical ordering under AOT.
