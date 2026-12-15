@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [size-32 investigation](#allocation-and-lookup-costs-around-size-32) traced over half the allocation gap to change-key extraction. Skipping two reverse queries saved about 0.3 ms per transaction in paired blocks, with large outliers still present.
+
 The [matched C# and Cohesive batch-size comparison](#batch-sizes-against-conventional-c) measures 4–64 changes per commit. Size 64 drained the most queued work. Waiting to fill it increased median latency at 2,000 changes/s.
 
 The [SDK batch API](#sdk-batch-application) drained four-change groups faster than sequential calls in all 48 paired streams, with a median 2.44× speedup and identical commit counts.
@@ -110,6 +112,85 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Allocation and lookup costs around size 32
+
+### Does size 32 consistently favor conventional C#?
+
+In the [original backlog matrix](#batch-sizes-against-conventional-c), C# drained faster in seven of eight matched size-32 streams for each owner pattern. A new [untraced comparison](batch-lookup.json) split the distinct-owner pairs evenly. C# won six of eight with repeated owners. The advantage varied at nearby sizes. There is no evidence here of a threshold specific to 32. The existing 50-root page limit splits 64 distinct owners into two pages.
+
+Each triple below gives conventional C# / SDK c5726db3 / disposable direct-read trial. The [runner](batch_lookup.py) uses byte-identical original clients for the first two arms. It rotates their positions with a third arm that changes only the PostgreSQL adapter. A trial with multiple direct inverse keys fitting one page fetches the roots first. A complete hit skips the reverse ID query and its final empty page. Partial hits fall back to normal paging. This is a fixture experiment for existing, unique source roots. It does not establish equivalence for concurrent source deletes, missing owners or alternative collations.
+
+| Stops per owner | Size | Notifications/s | Median transaction ms | SDK wins vs C# / 8 | Trial wins vs SDK / 8 |
+|---:|---:|---|---|---:|---:|
+| 1 | 16 | 7,173 / 6,043 / 7,161 | 2.06 / 2.33 / 2.00 | 1 | 6 |
+| 1 | 24 | 5,726 / 7,576 / 8,147 | 2.99 / 2.80 / 2.46 | 5 | 5 |
+| 1 | 32 | 10,553 / 10,619 / 10,901 | 2.65 / 2.75 / 2.51 | 4 | 6 |
+| 1 | 40 | 11,480 / 12,782 / 13,602 | 3.21 / 2.92 / 2.73 | 5 | 6 |
+| 1 | 48 | 10,329 / 15,368 / 16,473 | 2.76 / 2.80 / 2.72 | 2 | 6 |
+| 1 | 64 | 11,142 / 9,760 / 11,449 | 5.24 / 5.98 / 4.91 | 2 | 6 |
+| 2 | 16 | 7,756 / 7,691 / 8,005 | 1.88 / 1.87 / 1.67 | 3 | 6 |
+| 2 | 24 | 10,576 / 10,974 / 12,168 | 2.07 / 1.89 / 1.72 | 5 | 7 |
+| 2 | 32 | 13,460 / 12,553 / 13,913 | 2.37 / 2.52 / 2.09 | 2 | 7 |
+| 2 | 40 | 17,796 / 16,793 / 17,780 | 2.09 / 2.19 / 2.09 | 2 | 6 |
+| 2 | 48 | 14,168 / 20,052 / 19,701 | 2.38 / 2.28 / 2.20 | 3 | 6 |
+| 2 | 64 | 20,146 / 20,505 / 21,368 | 2.90 / 2.92 / 2.76 | 2 | 5 |
+
+Each stream starts with 3,840 ready changes on a 100,000-load store. Each cell pools two directions, two orders and flat and skewed data. Throughput divides 30,720 notifications by summed stream seconds. Wins compare paired stream durations. Long pauses can dominate throughput even when paired wins point the other way. For 64 distinct owners both SDK arms run the same two-page path, yet the trial won six of eight streams. That variation makes the separate-process trial alone inconclusive.
+
+### Where the extra managed bytes go
+
+At batch size 32, extracting and validating change keys accounts for **53% of the gap with distinct owners and 65% with repeated owners**. The excess stays near 2 KB per change across sizes 16, 32, 48 and 64, even when two changes share an owner. Input images are processed before owners are deduplicated. The trial removes only 168 and 143 bytes per change respectively in the untraced size-32 streams.
+
+Managed bytes per notification at size 32, pooled over flat and skewed stores and two measured streams per shape. Each pair gives conventional C# / Cohesive. Delta columns subtract the unrounded phase means. The process-wide counter surrounds each phase, including all parallel provider tasks until they join.
+
+| Phase | Distinct | Extra bytes | Repeated | Extra bytes |
+|---|---:|---:|---:|---:|
+| Change keys | 74 / 2,067 | 1,994 | 40 / 2,038 | 1,998 |
+| Reverse lookup | 0 / 180 | 180 | 0 / 152 | 152 |
+| Root and provider reads, input binding | 7,016 / 7,761 | 745 | 5,185 / 5,583 | 398 |
+| Projection and packing | 1,672 / 2,489 | 817 | 846 / 1,339 | 493 |
+| Control, state, writes and commit | 198 / 208 | 10 | 197 / 208 | 11 |
+| **Total** | **8,960 / 12,705** | **3,745** | **6,269 / 9,321** | **3,052** |
+
+The [profile](batch-profile.json) groups conventional deferred DTO construction with JSON packing. The SDK has a separate binding phase. Read and binding costs are combined above because the C# reference constructs lookups during reads. Its specialized loop adds Load IDs to a set directly. Cohesive also enforces the authored input contract.
+
+[BatchKeys](https://github.com/cohesivesystems/cohesive/blob/c5726db3/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs#L629) unions arrays returned per pair. [LookupKeys](https://github.com/cohesivesystems/cohesive/blob/c5726db3/src/Cohesive.Relations/Authoring/RootedPage.cs#L104) creates a two-image sequence and deduplicates each result. [ChangeKey](https://github.com/cohesivesystems/cohesive/blob/c5726db3/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L63) resolves the input and prepares a reader for each live image. Separate flat-store EventPipe traces sampled observation arrays, closures, input enumeration, lookup dictionaries and typed projection. Neither trace lost events. Across all windows, sampled totals were within 0.5% of process counts. Sampling and inlining make individual stack estimates approximate. Use the phase counters above for attribution.
+
+### Where elapsed time goes
+
+For 32 distinct owners the SDK issued 16 top-level SQL calls per transaction versus 10 in C#. Two were reverse queries, including a final empty page. Those two used 0.018 ms of server execution but occupied 0.34 ms of client wall time together. For repeated owners the equivalent measurements were 0.014 and 0.29 ms. These intervals include command setup, transport and scheduling. The conventional query also joins several forward inputs. Removing reverse queries alone cannot eliminate the SQL count difference.
+
+Whole-transaction process CPU in the metered run averaged 68.5 / 65.3 µs per notification with distinct owners and 61.6 / 58.5 µs with repeated owners (C# / Cohesive). The key phase itself added about 1.9 / 1.7 µs per notification for distinct / repeated owners. CPU totals include process background work and meter overhead. This pass does not support attributing the earlier timing difference solely to extra allocation or a slower server plan.
+
+### Same-store check
+
+The [crossover](batch-crossover.json) switches between normal paging and direct reads inside the same SDK process and database. Each block of four transactions uses paged, direct, direct, paged or its mirror. The assignments flip across streams so every owner position sees both paths. The switch is set before each timer. Both shapes use one writer and identical durable commits. All trigger, rollback, transaction and document checks remain active.
+
+| Size and owners | Paged median ms | Direct median ms | Median saving per transaction within blocks | Faster direct blocks |
+|---|---:|---:|---:|---:|
+| 32 distinct | 3.07 | 2.71 | 0.314 ms | 387/480 |
+| 32 repeated | 2.18 | 1.88 | 0.286 ms | 414/480 |
+| 64 distinct, unchanged control | 5.35 | 5.34 | −0.010 ms | 118/240 |
+
+The paired saving is the median of each block's mean paged time minus mean direct time. For each size-32 workload the direct transactions took less total time in 15 of 16 streams. On the repeated workload, two direct transactions on the skewed fixture took 216 and 272 ms. Including all observations, the repeated-owner mean rose from 2.77 to 2.89 ms. The distinct-owner mean fell from 3.43 to 3.13 ms. The crossover supports a typical latency saving but does not establish better tail latency.
+
+### Next SDK experiments
+
+1. Bind a validated key reader once per input and owner path, and accumulate both images directly into the batch key set. Preserve validation of every image, missing-key errors, distinct candidate routes and moves. This targets the largest allocation excess.
+2. Evaluate a bounded direct multi-owner read that returns only existing roots, preserving the behavior of a missing inverse owner. Cover partial hits, page boundaries, replay and root deletion races before adopting it. Repeat the tail measurement. This targets round trips.
+
+### Reproduction
+
+Use the first [size run](#batch-sizes-against-conventional-c), its inputs and a checkout containing c5726db3. The three runners use separate stores, default Linux worker settings and disposable SDK copies. Run them sequentially. Each archive is the run's report.json, with timing arrays compacted in batch-lookup.json.
+
+```sh
+python3.13 twelve/batch_lookup.py /tmp/batch-lookup /tmp/batch-sizes "$sdk"
+python3.13 twelve/batch_profile.py /tmp/batch-profile /tmp/retirement-first /tmp/optimized-first /tmp/sdk-batches "$sdk"
+python3.13 twelve/batch_crossover.py /tmp/batch-crossover /tmp/retirement-first /tmp/optimized-first /tmp/sdk-batches "$sdk"
+```
+
+The [phase and stack runner](batch_profile.py) excludes the first two warmup streams and measures sizes 16, 32, 48 and 64, twice per owner pattern. Divide summed phase bytes by 15,360 delivered changes per arm and condition. The separate allocation traces cover only flat data. The [crossover runner](batch_crossover.py) excludes two warmup streams, then measures eight per condition on each shape.
 
 ## Batch sizes against conventional C#
 

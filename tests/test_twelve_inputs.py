@@ -637,6 +637,111 @@ class TwelveInputTests(unittest.TestCase):
         order = [(w, mode, None) for w in (1, 2, 4) for mode in ("unique", "repeat", "fold")]
         self.check_writer_streams(data, order)
 
+    def test_batch_lookup(self):
+        """Require the expected binary change, balanced streams and non-overlapping group timings."""
+        report = read_json(CASE / "batch-lookup.json")
+        prior = read_json(CASE / "batch-sizes.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        paths = ("batch_lookup.py", "batch-sizes.json", "sdk-batches.json", "optimized-pages.json",
+                 "indexed_sources.py", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertNotEqual(data["adapter"], prior["conditions"]["hosts"]["compiled"]["Cohesive.Adapters.Postgres.dll"])
+        self.assertEqual(data["length"], 3840)
+        self.assertEqual([(r["shape"], r["reverse"]) for r in data["runs"]],
+                         [(shape, reverse) for shape in ("flat", "skew") for reverse in (False, True)])
+        sizes = [16, 24, 32, 40, 48, 64]
+        for run in data["runs"]:
+            order = sizes[::-1] if run["reverse"] else sizes
+            self.assertEqual([(s["size"], s["perRoot"], s["direction"]) for s in run["streams"]],
+                             [(size, per, d) for size in order for per in (1, 2) for d in ("out", "back")])
+            for stream in run["streams"]:
+                self.assertEqual(set(stream["samples"]), {"conventional", "compiled", "direct"})
+                for sample in stream["samples"].values():
+                    self.assertEqual(len(sample["starts"]), 3840 // stream["size"])
+                    self.assertGreater(sample["allocated"], 0)
+                    previous = 0
+                    for start, finish in zip(sample["starts"], sample["finishes"], strict=True):
+                        self.assertGreaterEqual(start, previous)
+                        self.assertGreater(finish, start)
+                        previous = finish
+
+    def test_batch_crossover(self):
+        """Check same-store assignment balance, negative control and binary isolation."""
+        report = read_json(CASE / "batch-crossover.json")
+        prior = read_json(CASE / "batch-sizes.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        paths = ("batch_crossover.py", "batch_lookup.py", "batch_sizes.py", "BatchSizes.cs", "sdk-batches.json",
+                 "optimized-pages.json", "retirement-allocations.json", "retirement.json",
+                 "indexed_sources.py", "client_costs.py", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        original = prior["conditions"]["hosts"]["compiled"]
+        changed = ("LoadSearch.dll", "Cohesive.Adapters.Postgres.dll")
+        self.assertEqual(data["host"], original | {name: data["host"][name] for name in changed})
+        self.assertEqual(data["length"], 3840)
+        self.assertEqual([r["shape"] for r in data["runs"]], ["flat", "skew"])
+        for run in data["runs"]:
+            blocks = [(32, 1), (32, 2), (64, 1)]
+            if run["shape"] == "skew":
+                blocks.reverse()
+            expected = [(size, per, flip) for size, per in blocks for flip in (False, True, True, False) for _ in range(2)]
+            self.assertEqual([(s["size"], s["perRoot"], s["flip"]) for s in run["streams"]], expected)
+            for sample in run["streams"]:
+                self.assertEqual(len(sample["ms"]), 3840 // sample["size"])
+                self.assertTrue(all(v > 0 for v in sample["ms"]))
+
+    def test_batch_profile(self):
+        """Verify phase totals, SQL counts, trace windows and allocation attribution."""
+        report = read_json(CASE / "batch-profile.json")
+        prior = read_json(CASE / "batch-sizes.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        paths = ("batch_profile.py", "batch_lookup.py", "batch_sizes.py", "BatchSizes.cs", "sdk-batches.json",
+                 "optimized-pages.json", "linux_phases.py", "LinuxPhases.cs", "allocations.py",
+                 "allocations/Program.cs", "allocations/Allocations.csproj", "client_costs.py", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(data["length"], 3840)
+        for arm, host in data["hosts"].items():
+            original = prior["conditions"]["hosts"][arm]
+            changed = {"LoadSearch.dll"}
+            if arm == "compiled":
+                changed.update(("Cohesive.Adapters.Postgres.dll", "Cohesive.Relations.dll"))
+            self.assertEqual(host, original | {name: host[name] for name in changed})
+        labels = ["warmup", "warmup"] + [f"{size}x{per}" for size in (16, 32, 48, 64)
+                                         for per in (1, 2) for _ in range(2)]
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "conventional"), ("flat", "compiled"), ("skew", "compiled"), ("skew", "conventional")])
+        for run in data["runs"]:
+            self.assertEqual([s["label"] for s in run["samples"]], labels)
+            for sample in run["samples"][2:]:
+                size, per = map(int, sample["label"].split("x"))
+                phases = sample["phases"]
+                expected = {"control", "keys", "state", "root", "source", "projection", "pack", "write", "commit"}
+                if run["arm"] == "compiled":
+                    expected.update(("reverse", "binding"))
+                self.assertEqual(set(phases), expected)
+                self.assertEqual(phases["commit"]["calls"], 3840 // size)
+                self.assertEqual(phases["root"]["calls"], (3840 // size) * (2 if size // per > 50 else 1))
+                reverse = 3840 // size + phases["root"]["calls"] if run["arm"] == "compiled" else 0
+                self.assertEqual(sample["reverseCalls"], reverse)
+                self.assertTrue(0 <= sample["reverseMs"] <= sample["sqlMs"])
+                self.assertGreaterEqual(sum(v["bytes"] for v in phases.values()), sample["allocated"])
+                self.assertTrue(all(v["ms"] >= 0 and v["cpuMs"] >= 0 and v["bytes"] >= 0 for v in phases.values()))
+        self.assertEqual([r["arm"] for r in data["traces"]], ["conventional", "compiled"])
+        for trace in data["traces"]:
+            self.assertEqual(trace["lost"], 0)
+            self.assertEqual([s["label"] for s in trace["samples"]], labels)
+            self.assertEqual(len(trace["windows"]), len(labels))
+            self.assertEqual(set(trace["operations"]), set(labels[2:]))
+            for label, groups in trace["operations"].items():
+                total = sum(v for k, v in zip(labels, trace["windows"], strict=True) if k == label)
+                self.assertEqual(sum(group["bytes"] for group in groups), total)
+                self.assertGreater(total, 0)
+
     def test_batch_sizes(self):
         """Check size coverage, matched arrivals, runtime provenance and the published percentile tables."""
         reports = [read_json(CASE / name) for name in ("batch-sizes.json", "batch-sizes-repeat.json")]
