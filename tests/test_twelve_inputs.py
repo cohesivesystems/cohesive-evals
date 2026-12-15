@@ -619,6 +619,57 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_client_costs(self):
+        """Require independent fixtures, matched orders and complete CPU observations in both runs."""
+        prior = read_json(CASE / "page-collections.json")
+        frozen = {(r["shape"], r["arm"], r["step"]): r["samples"] for r in prior["conditions"]["runs"]}
+        for metered in (False, True):
+            name = "client-phases.json" if metered else "client-costs.json"
+            report = read_json(CASE / name)
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            for key in ("revision", "linuxImageId", "mongoImageId"):
+                self.assertEqual(data[key], prior["conditions"][key])
+            paths = ["client_costs.py", "page-collections.json", "current-overlap.json",
+                     "retirement-allocations.json", "linux_spin.py"]
+            if metered:
+                paths.extend(["client_phases.py", "LinuxPhases.cs", "linux_phases.py", "retirement.json"])
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(set(data["hosts"]), {"conventional", "compiled"})
+            order = []
+            for shape, batches, steps in (("skew", 2 if metered else 6, 1), ("flat", 2, 57)):
+                for batch in range(batches):
+                    for step in range(steps):
+                        arms = ["conventional", "compiled"]
+                        if (step % 4 in (1, 2)) != bool(batch % 2):
+                            arms.reverse()
+                        order.extend((shape, batch, step, arm) for arm in arms)
+            self.assertEqual([(r["shape"], r["batch"], r["step"], r["arm"]) for r in data["runs"]], order)
+            for r in data["runs"]:
+                expected = frozen[r["shape"], r["arm"], min(r["step"], 16)]
+                for s, old in zip(r["samples"], expected, strict=True):
+                    self.assertEqual((s["mode"], s["roots"]), (old["mode"], old["roots"]))
+                    self.assertEqual(s["calls"], sum(c["calls"] for c in old["costs"]))
+                    if r["step"] < 17:
+                        self.assertEqual(s["rows"], sum(c["rows"] for c in old["costs"]))
+                    self.assertGreaterEqual(s["sqlMs"], s["writeMs"])
+                    for key in ("ms", "allocated", "wal", "writeMs"):
+                        self.assertGreater(s[key], 0)
+                    for key in ("userMs", "kernelMs", "jitMs", "pauseMs", "items"):
+                        self.assertGreaterEqual(s[key], 0)
+                    self.assertEqual("phases" in s, metered)
+                    if metered:
+                        phases = s["phases"]
+                        pages = (s["roots"] + 49) // 50
+                        self.assertEqual(phases["projection"]["calls"], pages)
+                        self.assertEqual(phases["pack"]["calls"], pages)
+                        self.assertEqual("binding" in phases, r["arm"] == "compiled")
+                        self.assertTrue({"source", "control", "write"} <= phases.keys())
+                        for phase in phases.values():
+                            self.assertGreaterEqual(phase["cpuMs"], 0)
+                            self.assertGreaterEqual(phase["ms"], 0)
+
     def test_flat_updates(self):
         """Require mirrored schedules, independent expected root counts and identical traffic in each pair."""
         report = read_json(CASE / "flat-updates.json")

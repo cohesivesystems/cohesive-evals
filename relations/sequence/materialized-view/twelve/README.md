@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [first-build and CPU investigation](#skewed-first-builds-and-flat-update-cpu) found similar skewed first-build times in six fresh pairs. The flat update CPU penalty fell from 21.2% in cycles 1–12 to 3.2% in cycles 13–52.
+
 The [flat update replay](#flat-incremental-latency-and-forward-lookups) found similar mean latency over 96 pairs. Reusing forward request dictionaries saved 1.4–1.8% of total allocation in a separate probe.
 
 The [uninstrumented SDK comparison](#compact-child-grouping-and-page-identity-reuse) confirmed lower allocations in all 356 matched operations. Timing varied, with a slowdown for flat busy-facility updates.
@@ -94,6 +96,78 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Skewed first builds and flat update CPU
+
+**The skewed first build was a tie on average. The flat CPU gap was largest in the first twelve cycles.** The [original comparison](#compact-child-grouping-and-page-identity-reuse) reported 28.7% higher first-build latency and 21.7% higher flat cycle CPU for Cohesive. The [longer comparison](client-costs.json) uses conventional C# and [SDK b4aba26c](https://github.com/cohesivesystems/cohesive/commit/b4aba26c7f911924c310561df607cc8e5bfe1f23) with the same application bindings, default Linux thread pool, four SDK readers, 100K loads and 50-root pages.
+
+### First publication on skewed data
+
+A first build times `BackfillAsync` in a fresh client after seeding and initialization. It includes first use of the page pipeline. It excludes process startup, seeding, initialization and verification. Each pair uses separate fresh stores on shared PostgreSQL and MongoDB servers. First position alternates by pair.
+
+| Pair | First | Conventional s | Cohesive s | Difference s |
+|---|---|---:|---:|---:|
+| 1 | C# | 8.337 | 7.989 | −0.348 |
+| 2 | SDK | 7.888 | 8.410 | +0.522 |
+| 3 | C# | 7.751 | 7.911 | +0.161 |
+| 4 | SDK | 10.512 | 10.321 | −0.191 |
+| 5 | C# | 8.040 | 7.735 | −0.305 |
+| 6 | SDK | 7.099 | 7.208 | +0.109 |
+| **Mean** | | **8.271** | **8.263** | **−0.009** |
+
+Each won three pairs. The earlier estimates came from two observations per arm. The [reverse run](page-collections-reverse.json) contributed most of that gap (8.73 vs 12.75 s). In that pair, Cohesive used 0.86 s more client CPU and 0.63 s more PostgreSQL execution time. These clocks overlap and omit waits. The archive cannot identify the cause of the remaining elapsed difference. In the new run the slowest pair was slow for both clients.
+
+There is a repeatable cost inside that result. Across all six pairs, the Cohesive document upsert took longer on the server than the conventional insert. It averaged 1.641 vs 1.070 s, with 91.1 vs 86.5 MiB of total statement WAL per build. All other top-level PostgreSQL execution combined took 0.656 vs 1.150 s. The conventional implementation joins lookup tables in its root query. Cohesive reads them separately and uses a resumable upsert with an explicit root key. These data do not isolate conflict handling from JSON decoding or schema differences. Client CPU averaged 6.318 vs 6.436 s despite higher reported JIT compilation time (1.346 vs 1.222 s). Six local pairs support dropping the 29% penalty as a prediction. They do not establish equivalent performance across environments.
+
+### Flat incremental CPU
+
+Two mirrored batches each ran five publications followed by 52 seven-change cycles per arm. The first position follows an ABBA sequence, reversed in batch two. Each cycle moves one stop out and back and renames five facilities, touching 1,002 roots across all operations, counting repeats. The prior comparison ended after cycle 12. The table separates that same window from the next 40 cycles and also shows the warmup rule used in the [flat replay](#flat-incremental-latency-and-forward-lookups). Windows overlap where indicated.
+
+| Cycles per batch | Pairs | Mean client CPU ms, C# / SDK | CPU overhead | Mean JIT ms, C# / SDK | Mean elapsed ms, C# / SDK |
+|---|---:|---:|---:|---:|---:|
+| 1–12 | 24 | 42.15 / 51.09 | +21.2% | 6.32 / 11.49 | 82.36 / 79.73 |
+| 13–52 | 80 | 37.56 / 38.78 | +3.2% | 0.98 / 0.43 | 81.05 / 73.96 |
+| 5–52 | 96 | 38.28 / 40.55 | +5.9% | 1.93 / 2.11 | 80.96 / 74.54 |
+
+The early gap coincided with 5.17 ms more measured compilation per cycle. `JitInfo.GetCompilationTime` covers runtime activity across threads. It cannot be subtracted directly from CPU. The same applies to GC pauses. In cycles 5–52 those pauses averaged 0.43 vs 0.59 ms. Even among the 75 pairs with less than 1 ms of compilation per arm, Cohesive used 1.62 ms more CPU on average.
+
+For cycles 5–52 the SDK used **2.27 ms more client CPU** while finishing **6.43 ms sooner** on average. The corresponding paired block intervals were +0.83 to +3.63 ms and −8.67 to −4.79 ms using the [same resampling method](#does-the-flat-slowdown-repeat). Cohesive was faster in 88/96 pairs and used less CPU in only 12/96. The CPU penalty appeared in both batches (+2.60 and +1.95 ms).
+
+| Per cycle, 5–52 | C# CPU ms | SDK CPU ms | C# elapsed ms | SDK elapsed ms | SQL statements, C# / SDK |
+|---|---:|---:|---:|---:|---:|
+| Two single-root moves | 3.44 | 3.36 | 3.90 | 3.93 | 20 / 32 |
+| Five facility changes | 34.84 | 37.19 | 77.06 | 70.61 | 188 / 256 |
+
+The difference came from fan-out. Across the full cycle, user CPU rose 3.11 ms and kernel CPU fell 0.83 ms. PostgreSQL execution fell from 35.50 to 28.72 ms even though Cohesive executed more statements. Several statements can share a driver round trip. The write counter covers the document insert or upsert only, so the conventional delete is in the rest of the total.
+
+### Where the CPU goes
+
+The [separate phase run](client-phases.json) repeated both orders with process-wide [Linux CPU clocks](LinuxPhases.cs) between sequential phases. Overall CPU rose by 2.29 ms per warm cycle (+2.28 and +2.30 by batch), close to the main run's 2.27 ms. Each phase includes concurrent work and runtime activity on other threads. The conventional probe materializes deferred documents before serialization to time projection separately.
+
+| Mean CPU ms per cycle, 5–52 | C# | SDK | SDK minus C# |
+|---|---:|---:|---:|
+| Source reads and input binding | 26.04 | 28.07 | +2.04 |
+| Projection | 0.83 | 2.71 | +1.88 |
+| Transaction control and reverse routing | 5.49 | 6.31 | +0.81 |
+| Packing and serialization | 1.81 | 1.18 | −0.63 |
+| Document writes | 4.49 | 2.67 | −1.82 |
+
+Cohesive used 21.93 ms for source reads and 6.14 ms for page preparation and binding. Conventional C# constructs several lookup tables as it reads, so compare the combined cost. The SDK checks identities, admits immutable rows and propagates owners. Its projection interval starts at evaluation preparation. The conventional projection interval starts with grouping visits. These are approximate boundaries. The additional work through projection was 3.92 ms per cycle overall and 4.24 ms for facility changes alone. Lower packing and write CPU offset 2.45 ms of the overall difference. Phase sums omit a small amount of work at the measurement boundaries.
+
+The two instrumented skewed pairs also averaged close to a tie (6.646 vs 6.629 s). Reading, binding and projecting took 3.67 vs 3.33 s elapsed. Packing, writes and control together took 2.97 vs 3.30 s. The latter combines checkpoint and commit work because the two implementations charge it to different phases.
+
+**Next experiment.** For changes, profile the synchronous work inside binding and projection on the 200-root facility path after warmup. Preserve snapshot and validation checks. For initial builds, isolate conflict handling and the JSON payload format on identical empty generations before changing the resumable write path. The observed server cost alone cannot predict the end-to-end gain.
+
+### Reproduction
+
+From `materialized-view`, reuse the first [retirement build](#postgresql-generation-retirement) and [collection comparison](#compact-child-grouping-and-page-identity-reuse) directories. The [main runner](client_costs.py) verifies the original timing source, application bindings and runtime manifests before swapping the measurement executable. The [phase runner](client_phases.py) additionally needs an SDK checkout containing b4aba26c. It instruments a temporary archive. One setup attempt stopped before measurement because the allocation tracer and timing host had different source hashes. The runner pins the original timing source and takes only the reference hashes from the tracer.
+
+```sh
+python3.13 twelve/client_costs.py /tmp/client-costs /tmp/retirement-first /tmp/collections-first
+python3.13 twelve/client_phases.py /tmp/client-phases /tmp/retirement-first /tmp/collections-first "$sdk"
+```
+
+The verifier checked every document and write set for 32 builds and 1,456 changes in the main run and 24 builds and 1,456 changes in the phase run. Archive labels `conventional` and `compiled` mean C# and Cohesive respectively. Match by shape, batch and step. Skew step zero is the initial build. Flat steps 0–4 are the five publications. Sum `userMs + kernelMs` for the seven samples per step starting at step 5. For phase CPU, sum each phase's `cpuMs` instead. The extended schedule keeps appending a character on each rename, so payloads grow slightly over time in both arms.
 
 ## Flat incremental latency and forward lookups
 
