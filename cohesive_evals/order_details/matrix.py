@@ -18,7 +18,7 @@ from cohesive_evals.order_details.placement import IMAGE, address, runner
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.postgres import IMAGE as POSTGRES
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture
+from cohesive_evals.runtime import capture, run
 
 CASES = (
     "basket",
@@ -86,7 +86,9 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
     return result
 
 
-def collect_trials(source, sdk, work, revision, patches, names, *arguments):
+def collect_trials(
+    source, sdk, work, revision, patches, names, *arguments, sdk_patch=None
+):
     """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
         "git",
@@ -97,8 +99,11 @@ def collect_trials(source, sdk, work, revision, patches, names, *arguments):
         cwd=sdk,
     )
     export_sdk(sdk, revision, work / "sdk")
+    if sdk_patch:
+        run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=patches)
-    return capture_trials(source, client, work, revision, patches, names, *arguments)
+    inputs = (*patches, sdk_patch) if sdk_patch else patches
+    return capture_trials(source, client, work, revision, inputs, names, *arguments)
 
 
 def binaries(client):

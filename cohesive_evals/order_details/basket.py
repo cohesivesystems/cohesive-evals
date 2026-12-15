@@ -44,6 +44,15 @@ def checked_blocks(data, trial, definition, *, statistic=median, sdk=SDK):
 
 def measured_blocks(data, trial, readers, *, statistic=median):
     """Validate complete permutation coverage and compute a per-reader time statistic in microseconds."""
+    for schedule, durations, _ in timed_blocks(data, trial, readers):
+        yield (
+            schedule,
+            {name: statistic(values) / 1000 for name, values in durations.items()},
+        )
+
+
+def timed_blocks(data, trial, readers):
+    """Yield validated timings and their matching permutation records in acquisition order."""
     orders = tuple(permutations(readers))
     if (
         data["trial"] != trial
@@ -59,9 +68,11 @@ def measured_blocks(data, trial, readers, *, statistic=median):
     samples = iter(data["samples"])
     for block in range(matrix.ROUNDS):
         schedule = SCHEDULES[(block + trial) % 2]
+        records = []
         durations = {name: [] for name in readers}
         for step in range(len(orders)):
             sample = next(samples)
+            records.append(sample)
             order = orders[(step + trial + block + data["warmups"]) % len(orders)]
             if (
                 sample["block"] != block
@@ -76,10 +87,7 @@ def measured_blocks(data, trial, readers, *, statistic=median):
                 ):
                     raise ValueError("Invalid basket timing")
                 durations[name].extend(ticks)
-        yield (
-            schedule,
-            {name: statistic(values) / 1000 for name, values in durations.items()},
-        )
+        yield schedule, durations, records
 
 
 def block_summary(blocks):
@@ -176,17 +184,16 @@ def lookup_plan(data, name, definition):
     }
 
 
-def cost_summary(folder, source, baseline):
-    """Replay the four arms on the matrix runtime and compare medians within balanced blocks."""
+def lookup_trials(folder, source, baseline, patches):
+    """Verify the pinned SDK, prepared statements and plans before analyzing basket timings."""
     reference = matrix.replay(baseline, source)
     sdk = read_json(baseline / "inputs.json")["sdk"]
     if read_json(folder / "inputs.json")["sdk"] != sdk:
         raise ValueError("Changed lookup SDK")
     definition = read_json(baseline / "definitions.json")["basket"]
-    trials = matrix.verified_trials(folder, source, cost_patches(source), TRIALS)
+    trials = matrix.verified_trials(folder, source, patches, TRIALS)
     plans = {}
-    groups = {s: [] for s in SCHEDULES}
-    for trial, (name, data) in enumerate(trials.items()):
+    for name, data in trials.items():
         if reference["runtime"] != {
             "postgres": data["postgresImage"],
             "dotnet": data["runtimes"],
@@ -195,6 +202,14 @@ def cost_summary(folder, source, baseline):
         plans[name] = {
             arm: lookup_plan(data, arm, definition) for arm in ("sdk", "schema")
         }
+    return sdk, plans, trials
+
+
+def cost_summary(folder, source, baseline):
+    """Replay the four arms on the matrix runtime and compare medians within balanced blocks."""
+    sdk, plans, trials = lookup_trials(folder, source, baseline, cost_patches(source))
+    groups = {s: [] for s in SCHEDULES}
+    for trial, data in enumerate(trials.values()):
         for schedule, block in measured_blocks(data, trial, COST_READERS):
             groups[schedule].append(block)
     result = {

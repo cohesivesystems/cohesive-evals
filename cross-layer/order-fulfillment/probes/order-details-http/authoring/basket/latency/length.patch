@@ -1,0 +1,65 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -38,12 +38,23 @@
+             for (int i = 0; i < 32; i++) Check(await reader.BasketById(true, "o1"), expected, "basket");
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        string[] names = ["sdk", "schema", "raw", "csharp"];
++        // Retain the bounded lookup, both collations and nullable witness.
++        const string compact = """
++            SELECT o.id,l.id,l.units,l.present
++            FROM public.orders o LEFT JOIN
++                (SELECT id,order_id,units,$4 AS present FROM public.lines) l
++            ON o.id COLLATE "C" = l.order_id COLLATE "C"
++            WHERE o.id COLLATE "C" = $1 COLLATE "C" AND o.id = $1
++              AND o.tenant COLLATE "C" = $2 COLLATE "C" AND o.tenant = $3
++            LIMIT 65
++            """;
++        var padded = Reads.Conventional.PadRight(command.Sql.Length);
++        string[] names = ["raw", "compact", "padded", "csharp"];
+         Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(true, "o1"),
+-            () => schema.BasketById(true, "o1"),
+-            () => sdk.BasketById(false, "o1", command.Sql),
+-            () => sdk.BasketById(false, "o1")
++            () => sdk.BasketById(false, "o1", command.Sql, bindConstants: true),
++            () => sdk.BasketById(false, "o1", compact, bindConstants: true),
++            () => sdk.BasketById(false, "o1", padded),
++            () => sdk.BasketById(false, "o1", Reads.Conventional)
+         ];
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+@@ -85,6 +96,7 @@
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
++            variants = new { compact, padded, csharp = Reads.Conventional },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),
+                           schema = JsonSerializer.Deserialize<JsonElement>(admitted.Plan) }, samples
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -138,15 +138,17 @@
+         return (sql, (string)(await plan.ExecuteScalarAsync())!);
+     }
+
+-    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null)
++    public const string Conventional = """
++        SELECT o.id,l.id,l.units FROM orders o LEFT JOIN lines l ON l.order_id=o.id
++        WHERE o.tenant='local' AND o.id=$1
++        """;
++
++    public async Task<Basket?> BasketById(bool sdk, string id, string sql = Conventional, bool bindConstants = false)
+     {
+         if (sdk) return await basket.ReadAsync(id);
+-        await using var cmd = db.CreateCommand(raw ?? """
+-            SELECT o.id,l.id,l.units FROM orders o LEFT JOIN lines l ON l.order_id=o.id
+-            WHERE o.tenant='local' AND o.id=$1
+-            """);
++        await using var cmd = db.CreateCommand(sql);
+         cmd.Parameters.AddWithValue(id);
+-        if (raw != null)
++        if (bindConstants)
+         {
+             for (int i = 1; i < basket.Artifact.Statement.Parameters.Length - 1; i++)
+                 cmd.Parameters.AddWithValue("local");

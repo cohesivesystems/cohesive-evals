@@ -7,6 +7,7 @@ from pathlib import Path
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import (
     basket,
+    basket_latency,
     basket_tail,
     delivery,
     matrix,
@@ -53,6 +54,7 @@ def main():
         "basket-p50": (basket.collect, basket.summarize),
         "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
         "basket-cost": (basket.collect_cost, basket.cost_summary),
+        "basket-latency": (basket_latency.collect, basket_latency.summarize),
         "matrix-repeat": (matrix.repeat_matrix, matrix.repeat_summary),
         **{
             study: (

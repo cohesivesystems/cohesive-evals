@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import (
     basket,
+    basket_latency,
     basket_tail,
     bursts,
     delivery,
@@ -675,6 +676,52 @@ class ArchivedComparison(unittest.TestCase):
         self.assertTrue(
             set(opening["trials"].values()).isdisjoint(repeated["trials"].values())
         )
+
+    def test_basket_latency_replay(self):
+        """Verify every timing against the typed reader, plan, workload and published summary."""
+        folder = HERE.parent / "authoring/basket/latency"
+        source = HERE.parent / "matrix"
+        baseline = folder.parent / "typed/explicit"
+        result = basket_latency.summarize(folder, source, baseline)
+        self.assertEqual(read_json(folder / "summary.json"), result)
+        self.assertEqual(4 * 442368, sum(study["calls"] for study in result.values()))
+        for study in result.values():
+            for plans in study["setupPlans"].values():
+                self.assertEqual("orders_pkey", plans["sdk"]["index"])
+                self.assertIn("tenant =", plans["sdk"]["condition"])
+                self.assertIn("id =", plans["sdk"]["condition"])
+        for mode in basket.SCHEDULES:
+            self.assertEqual(18, result["cost"][mode]["p99"]["sdkVsRaw"]["pairs"])
+
+    def test_basket_clock_keeps_whole_calls_together(self):
+        """Place the slowest read outside the p99 band and reject mismatched phase totals."""
+        ticks = list(range(100, 200))
+        rows = [{"Setup": 1, "Execute": t - 4, "Read": 2, "Finish": 1} for t in ticks]
+        rows[0].update(Execute=1, Read=97)
+        # Reverse acquisition order to require ranking by total latency.
+        record = {"ticks": {"sdk": ticks[::-1]}, "phases": {"sdk": rows[::-1]}}
+        values = basket_latency.phase_metrics([record], "sdk", ticks[::-1])
+        self.assertEqual(198.5, values["nearP99Total"])
+        self.assertEqual(2, values["nearP99Read"])
+        rows[0]["Read"] = 98
+        with self.assertRaisesRegex(ValueError, "Invalid basket clock"):
+            basket_latency.phase_metrics([record], "sdk", ticks[::-1])
+        record["phases"]["sdk"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing basket clock"):
+            basket_latency.phase_metrics([record], "sdk", ticks[::-1])
+
+    def test_basket_latency_rejects_changed_sql_controls(self):
+        """Reject a different presence witness or predicate disguised as padding."""
+        folder = HERE.parent / "authoring/basket/latency"
+        for name, key, check in (
+            ("binds", "two", basket_latency.check_variants),
+            ("length", "padded", basket_latency.check_length),
+        ):
+            trial = load.read_trials(folder / name, ("first",))["first"]
+            check(trial)
+            trial["variants"][key] = "SELECT false"
+            with self.assertRaises(ValueError):
+                check(trial)
 
     def test_basket_cost_replays_the_lookup_change(self):
         """Tie both plan captures to the same query and require real two-key index conditions."""

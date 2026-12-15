@@ -14,6 +14,8 @@ The [matched p99 follow-up](tail/README.md) alternates both builds and compares 
 
 The [typed nested reader](typed/README.md) keeps integer quantities typed and reuses Boolean values. It allocates about 26% less than hand-written C# for the eight-line basket. The [first implementation](boxing/README.md) and its p99 cost remain available for comparison.
 
+The [latency study](latency/README.md) separates the generated command from reader work on the same typed SDK. With SQL held constant, reading rows took about 1.7 µs longer in both schedules. Shorter SQL improved p50 but showed no p99 gain.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |
