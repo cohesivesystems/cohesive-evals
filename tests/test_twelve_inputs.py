@@ -621,6 +621,53 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_single_moves(self):
+        """Check both mirror orders, adapter isolation, per-move traffic and phase coverage."""
+        prior = read_json(CASE / "optimized-pages.json")
+        baseline = prior["conditions"]
+        paths = ("single_moves.py", "client_costs.py", "linux_phases.py", "LinuxPhases.cs", "linux_spin.py",
+                 "optimized-pages.json", "current-overlap.json", "retirement-allocations.json", "retirement.json")
+        adapter = "Cohesive.Adapters.Postgres.dll"
+        program = "LoadSearch.dll"
+        for phases in (False, True):
+            report = read_json(CASE / ("single-move-phases.json" if phases else "single-moves.json"))
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["revision"], baseline["revision"])
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            hosts = data["hosts"]
+            for arm in ("conventional", "compiled"):
+                original = baseline["hosts"][arm]
+                changed = {program}
+                if phases and arm == "compiled":
+                    changed.update((adapter, "Cohesive.Relations.dll"))
+                self.assertEqual(hosts[arm], original | {k: hosts[arm][k] for k in changed})
+                self.assertNotEqual(hosts[arm][program], original[program])
+            if not phases:
+                self.assertEqual(hosts["trial"], hosts["compiled"] | {adapter: hosts["trial"][adapter]})
+                self.assertNotEqual(hosts["trial"][adapter], hosts["compiled"][adapter])
+                self.assertEqual(data["cases"], {k: v for k, v in baseline["cases"].items() if k.startswith("compiled_")})
+            arms = ("conventional", "compiled") if phases else ("conventional", "compiled", "trial")
+            expected = [(shape, rev, a) for shape in ("flat", "skew") for rev in (False, True) for a in arms]
+            self.assertEqual([(r["shape"], r["reverse"], r["arm"]) for r in data["runs"]], expected)
+            for r in data["runs"]:
+                self.assertEqual(len(r["samples"]), 256)
+                traffic = {"conventional": (10, 12, 0), "compiled": (16, 17, 2), "trial": (14, 16, 0)}
+                for s in r["samples"]:
+                    self.assertEqual((s["mode"], s["roots"]), ("move", 1))
+                    self.assertEqual((s["calls"], s["rows"], s["reverseCalls"]), traffic[r["arm"]])
+                    self.assertTrue(all(s[k] > 0 for k in ("ms", "allocated", "writeMs")))
+                    self.assertGreaterEqual(s["sqlMs"], s["writeMs"])
+                    self.assertTrue(all(s[k] >= 0 for k in ("jitMs", "pauseMs", "userMs", "kernelMs")))
+                    self.assertEqual("phases" in s, phases)
+                    if phases:
+                        names = {"control", "state", "root", "source", "projection", "pack", "write", "commit"}
+                        if r["arm"] == "compiled":
+                            names.update(("binding", "reverse"))
+                        self.assertEqual(set(s["phases"]), names)
+                        self.assertTrue(all(v >= 0 for v in s["phases"].values()))
+
     def test_document_persistence(self):
         """Check the full write matrix, its matched first-build trial and provenance."""
         prior = read_json(CASE / "client-costs.json")

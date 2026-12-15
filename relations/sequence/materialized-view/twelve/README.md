@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [single-root investigation](#single-root-latency-and-first-use) separates first-use compilation from later spikes. Combining the owner check and root read saved 0.21 ms on the median paired move, with worse p99 in the trial.
+
 The [combined SDK comparison](#fresh-generation-inserts-and-scalar-snapshot-reads) found 11–12% faster replacements than conventional C#. In the extended flat run, cycles 13–52 used 3.9% more client CPU and finished 4.5% sooner.
 
 The [document and update profile](#document-persistence-and-synchronous-update-cpu) measured 33% lower PostgreSQL write time and 6% lower mean first-build latency in a disposable SDK trial. Projection, input admission and request preparation dominated synchronous CPU on 200-root updates.
@@ -101,6 +103,86 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Single-root latency and first use
+
+### Rechecking the original spikes
+
+The [first](optimized-pages.json) and [reverse](optimized-pages-reverse.json) schedules each ran 12 seven-change cycles per distribution after five publications. Each cycle changes one stop's facility and later changes it back. The load ID stays the same. The source mutation happens before timing. The timer covers `ApplyAsync` through commit, excluding verification and statistics collection.
+
+| Shape | Implementation | First move in each process, ms | All 48 mean, ms | Next 46 mean / median / p95, ms |
+|---|---|---:|---:|---:|
+| Flat | Conventional C# | 13.19, 25.20 | 4.23 | 3.58 / 3.20 / 5.47 |
+| Flat | SDK b4aba26c | 19.75, 46.15 | 4.94 | 3.72 / 3.26 / 5.98 |
+| Flat | SDK da740d57 | 22.34, 63.80 | 5.34 | 3.70 / 3.33 / 5.12 |
+| Skew | Conventional C# | 5.73, 9.70 | 2.91 | 2.71 / 2.31 / 4.56 |
+| Skew | SDK b4aba26c | 11.62, 28.99 | 3.45 | 2.72 / 2.38 / 4.32 |
+| Skew | SDK da740d57 | 24.96, 34.10 | 4.15 | 3.05 / 2.39 / 6.02 |
+
+The first moves explain **90% of the flat elapsed gap and 73% of the skewed gap** between da740d57 and C#. These fractions divide the difference in first-move totals by the difference in all-move totals. Two later SDK moves also exceeded 10 ms (14.66 flat and 13.75 skewed). Each row contains only two first uses, so their magnitude is poorly estimated.
+
+In the [longer mixed flat replay](optimized-costs.json), first moves took 14.53 and 15.32 ms for Cohesive, with 8.21 and 8.77 ms of process-wide JIT activity. Conventional first moves took 7.61 and 11.00 ms with 2.58 and 2.23 ms of compilation. None recorded a GC pause. The other 206 moves per arm averaged 2.253 vs 2.236 ms (SDK vs C#), with no observations above 5 ms. JIT is a plausible contributor. It can overlap other work, and the original 63.80 ms sample had no JIT or GC counters.
+
+### Isolated stop changes
+
+The [runner](single_moves.py) uses the same application and SDK da740d57 on Linux, default thread-pool settings, 100K loads, four SDK readers and 50-root pages. Each worker publishes once into fresh stores and runs 128 out-and-back pairs. It cycles through loads at the smallest origin. It skips the intervening facility renames to keep each operation at one affected root. This also changes cache reuse and inter-arrival times. Each sample still has a separate commit and full verification of the written root and document. The harness resets PostgreSQL statistics and truncates the write monitor between samples, outside the timer. These are serial service times without writer contention.
+
+The [comparison](single-moves.json) rotates conventional C#, the SDK and a disposable trial through execution positions, then mirrors the order on fresh stores for each shape. The [phase run](single-move-phases.json) repeats both orders with separate instrumented C# and SDK clients. Each arm has four first uses. For warm results, omit the first 16 pairs per process and keep all subsequent samples, including spikes. That leaves 448 moves per shape per arm. Percentiles use inclusive interpolation.
+
+| Warm sample | Mean ms | Median ms | p95 ms | p99 ms | Mean client CPU ms | Over 10 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat C# | 2.223 | 1.894 | 3.755 | 5.372 | 1.806 | 1/448 |
+| Flat SDK | 2.373 | 1.992 | 3.762 | 5.184 | 1.813 | 3/448 |
+| Flat trial | 2.212 | 1.757 | 3.290 | 6.266 | 1.598 | 2/448 |
+| Skew C# | 2.532 | 2.000 | 5.157 | 10.534 | 1.862 | 7/448 |
+| Skew SDK | 2.470 | 2.023 | 4.371 | 9.352 | 1.865 | 2/448 |
+| Skew trial | 2.286 | 1.819 | 3.488 | 14.747 | 1.636 | 7/448 |
+
+Across four first moves per implementation, C# averaged 6.04 ms elapsed and 2.93 ms of JIT activity. The SDK averaged 12.95 and 8.11 ms. The trial averaged 11.95 and 7.94 ms. The second moves averaged 2.38, 2.80 and 2.19 ms elapsed respectively. First use is expensive even after a 100K backfill has exercised the page readers. This experiment cannot separate the effects of executing new generic methods, database plan preparation and other first-use work.
+
+### Two reverse queries for an already known load
+
+On this direct inverse edge, the stop change supplies the load ID. The [current refresh loop](https://github.com/cohesivesystems/cohesive/blob/da740d575fa16681632933c41e4a13a15d5c9fe5/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs) queries the load table for that ID, fetches the row by ID and eventually issues another lookup for the same ID strictly greater than itself. The last lookup always returns an empty page. The SDK executes 16 top-level PostgreSQL statements per move versus 10 in C#. Statements can share a driver call.
+
+The disposable adapter marks only source-backed inverse edges directly below the root. For one distinct key it loads the root once, returns zero if absent and otherwise runs the normal validated page replacement. It keeps the transaction, write gate, revision check and upsert. A change with two different owners, a stored traversal or a longer path still uses the original logic. The verifier saw 14 statements per trial move and zero reverse queries. The trial passed eleven qualification checks and both negative controls.
+
+The trial beat the SDK on **753/896 warm moves**. Its median paired saving was 0.211 ms. Median latency fell in all four stores. Mean client CPU fell from 1.839 to 1.617 ms and allocation from 132,397 to 128,807 bytes. PostgreSQL execution fell by only 0.008 ms, so the saving is consistent with avoiding client and round-trip work. The trial also changes asynchronous control flow, so the time saved cannot be attributed entirely to transport.
+
+The mean saving was 0.172 ms. A paired block interval for trial minus SDK spans −0.341 to +0.044 ms. For each of 10,000 draws use Python's `Random(166)` seeded once, select 28 blocks with replacement per store via `choices` in archive order, and average the four stores. Blocks are consecutive groups of four out-and-back pairs, matched by sample index. Use sorted indices 250 and 9749. This describes within-run variability on one machine.
+
+**The trial did not solve the spikes.** The warm SDK had five moves above 10 ms. The trial had nine including a 65.16 ms move with 6.1 ms of client CPU, 0.53 ms of PostgreSQL execution and no recorded JIT or GC pause. Its p99 was worse in both distributions. Seven of the nine spikes were in the last skewed store, where C# also had seven. Five warm SDK spikes showed 0.32–0.59 ms of server execution, no GC pauses and at most 0.53 ms of JIT. The unexplained time can include scheduling, network and database waits. The counters do not directly measure each of those.
+
+### Where time accumulates
+
+The instrumented run averaged 3.58 ms warm for C# and 3.75 ms for Cohesive, higher than the uninstrumented 2.38 and 2.42 ms. Use these [phase clocks](LinuxPhases.cs) to locate delays within this run. Each interval includes waits and scheduling delays. Concurrent related reads share one interval. Conventional C# joins lookup rows into the root read and materializes some collections during acquisition. The probe materializes the remaining deferred documents before serialization. SDK state includes the batched write gate and generation check. No other writer contends for this view.
+
+| Mean elapsed ms per move | C# warm | SDK warm | SDK first use | SDK warm over 10 ms |
+|---|---:|---:|---:|---:|
+| Transaction setup and change routing | 0.014 | 0.040 | 10.367 | 0.051 |
+| Published state and gate where applicable | 0.288 | 0.411 | 2.261 | 1.307 |
+| Reverse lookup including end check | — | 0.567 | 3.734 | 3.714 |
+| Root read | 0.726 | 0.263 | 0.646 | 1.961 |
+| Related providers | 1.283 | 1.222 | 2.849 | 4.708 |
+| Separate binding | — | 0.129 | 0.143 | 0.191 |
+| Projection and packing | 0.027 | 0.063 | 0.074 | 0.077 |
+| Document writes | 0.690 | 0.485 | 1.273 | 2.026 |
+| Commit and disposal | 0.555 | 0.579 | 0.794 | 4.580 |
+
+The first-use control interval starts before entering the generic apply method. It includes runtime work, transaction startup, change key extraction and route selection through construction of the state batch. The four first SDK moves (one per store) averaged 22.13 ms with 12.49 ms of process-wide compilation. Do not infer that the key extraction algorithm itself costs 10 ms. Warm control averages 40 µs.
+
+Among 896 warm moves each, 29 SDK and 32 C# moves exceeded 10 ms. In those 29 SDK moves, the largest interval was commit in 11, related providers in eight, reverse lookup in five, root read in three and write in two. None exceeded 1 ms of JIT activity or GC pause. The 50.22 ms maximum included 11.81 ms in related reads and 11.05 ms in commit. Spikes clustered by run, with 28/29 SDK and 27/32 C# cases in the first order across the two shapes. The uninstrumented run had more spikes in the opposite order. This does not establish a consistent ordering effect or a specific storage, driver or scheduler fault.
+
+**Recommendation.** Treat first change after startup as a separate latency metric. The single-owner shortcut is worth a focused SDK change for typical latency and CPU, with regression tests for absent roots, two different owners, replay and stable revision identity. Keep it separate from tail work. For the remaining spikes, correlate client intervals with PostgreSQL commit and WAL waits, provider spans and host scheduling on the same clock. Keep durability and the write gate intact.
+
+### Reproduction
+
+Run from `materialized-view` with the [retirement build](#postgresql-generation-retirement), [optimized first schedule](#fresh-generation-inserts-and-scalar-snapshot-reads) and a checkout containing da740d57. The adapter experiment and phase probes operate on disposable SDK copies. No SDK revision or reference application changed in this investigation.
+
+```sh
+python3.13 twelve/single_moves.py /tmp/moves /tmp/retirement-first /tmp/optimized-first "$sdk"
+python3.13 twelve/single_moves.py /tmp/move-phases /tmp/retirement-first /tmp/optimized-first "$sdk" --phases
+```
+
+The two runs verified 20 initial publications and 5,120 moves. Archive labels `conventional`, `compiled` and `trial` identify C#, da740d57 and the direct-owner experiment. Within each run, index 0 is first use, odd indices are returns, and indices 32–255 are the warm window. The SQL counters retain total calls and rows, reverse lookup calls, execution time and document write time. The first-use reanalysis above takes indices 0 and 3 within each original seven-change cycle, separating the first move of cycle one in each process.
 ## Fresh generation inserts and scalar snapshot reads
 
 [SDK da740d57](https://github.com/cohesivesystems/cohesive/commit/da740d575fa16681632933c41e4a13a15d5c9fe5) implements the three changes from the [persistence and CPU investigation](#document-persistence-and-synchronous-update-cpu).
