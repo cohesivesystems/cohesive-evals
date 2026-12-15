@@ -1,5 +1,7 @@
 # Capture and refund · #192
 
+[Settlement after modernizing payment authorization](../driver/evidence/settlement-11/README.md)
+
 [Contextual service discovery](../driver/evidence/settlement-10/README.md)
 
 [Incremental adoption and ownership validation](../driver/evidence/settlement-09/README.md)
@@ -342,6 +344,34 @@ python3.13 "$f/settlement/discovery_pair.py" receipt --context --rebuild \
   "$trial09/inputs/cohesive-mcp/work" "$feed09" "$tools10" "$trial"
 python3.13 "$f/settlement/discovery_pair.py" audit --context "$trial/report.json"
 diff -u "$pair/report.json" "$trial/report.json"
+```
+
+## Settlement after modernizing payment authorization
+
+Use the **unedited** payment starter from the settlement-10 reconstruction, with the same tools and SDK. The driver applies the pinned [authorization changes](../driver/evidence/settlement-11/starter/authorization.patch) before applying either settlement submission. No ledger or database is regenerated.
+
+```sh
+trial10="$trial"
+pair="$d/evidence/settlement-11"
+trial=$(mktemp -d)
+python3.13 "$f/settlement/discovery_pair.py" receipt --authorization --rebuild \
+  "$trial10/inputs/cohesive-mcp/work" "$feed09" "$tools10" "$trial"
+python3.13 "$f/settlement/discovery_pair.py" audit --authorization "$trial/report.json"
+diff -u "$pair/report.json" "$trial/report.json"
+```
+
+To verify the starter independently of either author, run these checks before the settlement schedules below. The payment tests use pre-authorization orders. The upgrade test restores the two existing decisions from the later settlement checkpoint and migrates twice.
+
+```sh
+starter="$trial/inputs/cohesive-mcp/work"
+payment="$d/evidence/integrations-01/payment/cohesive-mcp/input"
+python3.13 "$f/settlement/discovery_pair.py" check-authorization "$starter" "$trial/upgrade.json"
+python3.13 "$d/warehouse_grade.py" payment "$starter" "$payment" "$trial/grade.json" --migration-arg=--migrate-only
+python3.13 "$d/warehouse_grade.py" payment "$starter" "$payment" "$trial/decline-fault.json" --migration-arg=--migrate-only --decline-fault
+python3.13 "$d/warehouse_grade.py" payment "$starter" "$payment" "$trial/wire.json" --migration-arg=--migrate-only --fuzz
+for file in upgrade grade decline-fault wire; do
+  diff -u "$pair/starter/$file.json" "$trial/$file.json"
+done
 ```
 
 ## Live checks for the discovery repeats

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from audit import DELIVERY, REPEAT, ROOT, RUN, checkpoint, check_upgrade, grades, rebuild, validate_dispatch
+from audit import DELIVERY, PAYMENT, REPEAT, ROOT, RUN, checkpoint, check_upgrade, grades, rebuild, validate_dispatch
 from author_session import record, tool_digest
 from cohesive_evals.evidence import dump, read_json, sha, trace_events
 from discovery import GUIDE, check, render_guide, with_capabilities
@@ -30,6 +30,7 @@ INTEGRATED = PAIR.parent / "settlement-07"
 ATOMIC = PAIR.parent / "settlement-08"
 OWNERSHIP = PAIR.parent / "settlement-09"
 CONTEXT = PAIR.parent / "settlement-10"
+AUTHORIZATION = PAIR.parent / "settlement-11"
 INTEGRATED_RELEASES = (INTEGRATED, OWNERSHIP)
 DISCOVERY_ONLY = {ATOMIC: INTEGRATED, CONTEXT: OWNERSHIP}
 WORKER = INDEXED / "sdk-delivery"
@@ -41,12 +42,18 @@ RELEASE = PAIR / "tools.json"
 # Each repeat starts from the preceding payment input before either author made edits.
 RECEIPT_PARENTS = {
     RECEIPT: INDEXED, IDEMPOTENT: RECEIPT, INTEGRATED: IDEMPOTENT,
-    OWNERSHIP: ATOMIC, **DISCOVERY_ONLY,
+    OWNERSHIP: ATOMIC, AUTHORIZATION: CONTEXT, **DISCOVERY_ONLY,
 }
+
+
+def distribution(pair):
+    """The authorization upgrade reuses both discovery tools and the application SDK from #260."""
+    return CONTEXT if pair == AUTHORIZATION else pair
 
 
 def repeat_release(pair):
     """Earlier repeats use the previous replay. A fresh release belongs to its own pair."""
+    pair = distribution(pair)
     if pair in INTEGRATED_RELEASES:
         return pair / "release.json"
     if pair in DISCOVERY_ONLY:
@@ -56,6 +63,7 @@ def repeat_release(pair):
 
 def tool_pins(pair):
     """Validate the release policy before extracting tools or auditing an archived pair."""
+    pair = distribution(pair)
     if pair in DISCOVERY_ONLY:
         tools = read_json(pair / "tools.json")
         original = tool_pins(DISCOVERY_ONLY[pair])
@@ -77,6 +85,7 @@ def tool_pins(pair):
 
 def prepare_tools(destination, feed, *, pair=PAIR):
     """Check both published tool packages and expose only the CLI to participant shells."""
+    pair = distribution(pair)
     release = tool_pins(pair)
     manifest = checked(feed / "dependency-manifest.json", release["manifest"])
     checked(feed / "development-tools.sha256", release["checksums"])
@@ -224,10 +233,14 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     pin = read_json(repeat_release(pair))
     manifest = checked(feed / "dependency-manifest.json", pin["manifestSha256"])
     cli = prepare_tools(destination, tools, pair=pair)
-    if pair not in DISCOVERY_ONLY and pair not in INTEGRATED_RELEASES:
+    changes_sdk = distribution(pair) not in DISCOVERY_ONLY
+    if changes_sdk and pair not in INTEGRATED_RELEASES:
         shutil.copyfile(manifest, cli / manifest.name)
     work = shutil.copytree(source, destination / "starter")
-    if pair not in DISCOVERY_ONLY:
+    if pair == AUTHORIZATION:
+        apply(work, authorization_patch())
+        receipt_source(prior["source"], files(work), pair=pair)
+    elif changes_sdk:
         upgrade(work, feed, pin["previous"], pin["manifestSha256"], include_tests=True)
 
     # The author sees the exact old guide. Check its example against the installed references
@@ -237,13 +250,77 @@ def receipt_starter(source, feed, tools, destination, *, pair=RECEIPT):
     example.write_text((work / GUIDE.name).read_text().replace(guide_version, pin["sourceRevision"][:8]))
     print(check(work, prior["authorImage"], example))
 
-    if pair not in DISCOVERY_ONLY and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
+    if changes_sdk and tool_digest(cli) != read_json(pair / "environment.json")["cliTree"]:
         raise ValueError("Unexpected CLI or lookup manifest")
     stage_pair(work, (INDEXED / GUIDE.name).read_text(), cli, destination, pair)
 
 
+def check_authorization_upgrade(work):
+    """Migrate the actual settlement input twice and retry both retained payment decisions across restart."""
+    from contextlib import ExitStack
+    from author_database import POSTGRES_ENV, carried_database
+    from grade_release import DLL
+    from reservation_partner import vendor, ledger
+    from verify_settlement import equal, post, retained, serve
+    from warehouse_search import warehouse_search
+
+    seed = checkpoint(PARENT)
+    archive = RUN / PARENT / "input"
+    payments = read_json(archive / "payment-ledger.json")
+    reservations = read_json(archive / "provider-ledger.json")
+    with compiled_host(work, environment=POSTGRES_ENV, image=seed["authorImage"]) as (host, build), ExitStack() as stack:
+        build.check_returncode()
+        stack.enter_context(carried_database(host, archive / "database.dump", seed["databaseSha256"]))
+        stack.enter_context(warehouse_search(host, archive=archive / "search.tar.gz", digest=seed["searchSha256"]))
+        inventory = stack.enter_context(vendor(host, initial=archive / "provider-ledger.json"))
+        processor = stack.enter_context(vendor(host, initial=archive / "payment-ledger.json", payment=True))
+        for _ in range(2):
+            command(host, "dotnet", DLL, "--migrate-only")
+            with serve(host):
+                retained(host, payments, reservations)
+                for _, order, amount, *_ in payments:
+                    route = f"/orders/{order}/payment-authorization"
+                    equal("retained-replay", 202, post(host, route, {"amountMinor": amount})[0])
+                    equal("retained-conflict", 409, post(host, route, {"amountMinor": amount + 1})[0])
+                retained(host, payments, reservations)
+                equal("unchanged-payments", payments, ledger(processor, payment=True))
+                equal("unchanged-reservations", reservations, ledger(inventory))
+    return dict(kind="passed", migrations=2, approvals=1, declines=1, replays=4, conflicts=4)
+
+
+def audit_authorization(starter):
+    """Require the original payment outcomes plus both replay and conflict checks on each migration."""
+    for name in ("grade", "decline-fault", "wire"):
+        expected = read_json(PAYMENT / PARENT / "session" / f"{name}.json")
+        if read_json(starter / f"{name}.json") != expected:
+            raise ValueError(f"Changed payment checkpoint outcome for {name}")
+    if read_json(starter / "upgrade.json") != dict(
+        kind="passed", migrations=2, approvals=1, declines=1, replays=4, conflicts=4
+    ):
+        raise ValueError("Incomplete payment checkpoint upgrade")
+
+
+def authorization_patch():
+    """Verify the pre-session patch that upgrades the payment application on the prior SDK."""
+    starter = AUTHORIZATION / "starter"
+    return checked(starter / "authorization.patch", read_json(starter / "delta.json")["patch"])
+
+
 def receipt_source(source, updated, *, pair=RECEIPT):
     """Check every dependency hash and reject changes to the historical guide or application."""
+    if pair == AUTHORIZATION:
+        starter = authorization_patch().parent
+        expected = dict(source)
+        for path, digest in read_json(starter / "delta.json")["files"].items():
+            if Path(path).parent != Path("src/Fulfillment.Application") or not path.endswith(".cs"):
+                raise ValueError("Unexpected SDK, dependency or guide change")
+            if digest is None:
+                del expected[path]
+            else:
+                expected[path] = digest
+        if updated != expected:
+            raise ValueError("Unexpected SDK or application change outside the pinned payment upgrade")
+        return
     if pair in DISCOVERY_ONLY:
         if source != updated:
             raise ValueError("Unexpected SDK or inherited source change in the discovery-only repeat")
@@ -546,6 +623,8 @@ def audit_pair(*, pair=PAIR):
     parent = read_json(REPEAT / PARENT / "dispatch.json")
     seed = checkpoint(PARENT)
     validate_dispatch(PARENT, seed, read_json(REPEAT / PARENT / "session.json"), REPEAT / PARENT)
+    if pair == AUTHORIZATION:
+        audit_authorization(pair / "starter")
     hashes = tool_pins(pair)
     source = dict(parent["source"])
     previous = RECEIPT_PARENTS.get(pair)
@@ -553,7 +632,7 @@ def audit_pair(*, pair=PAIR):
     source[GUIDE.name] = sha(guide_pair / GUIDE.name)
     if previous:
         source = read_json(pair / PARENT / "dispatch.json")["source"]
-        if pair not in DISCOVERY_ONLY:
+        if distribution(pair) not in DISCOVERY_ONLY:
             hashes["cliTree"] = read_json(pair / "environment.json")["cliTree"]
     excerpt = None
     if guide_pair == INDEXED:
@@ -606,6 +685,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--indexed", action="store_true", help="Use the complete printed capability index")
     commands = parser.add_subparsers(dest="action", required=True)
+    prior = commands.add_parser("check-authorization", help="Replay the retained approvals and declines")
+    prior.add_argument("work", type=Path)
+    prior.add_argument("report", type=Path)
     stage = commands.add_parser("prepare")
     stage.add_argument("starter", type=Path)
     stage.add_argument("destination", type=Path)
@@ -634,6 +716,8 @@ if __name__ == "__main__":
     for choice in (trial, receipt.add_mutually_exclusive_group()):
         choice.add_argument("--idempotent", dest="pair", action="store_const", const=IDEMPOTENT,
                             help="Idempotent receipt SDK")
+        choice.add_argument("--authorization", dest="pair", action="store_const", const=AUTHORIZATION,
+                            help="Modernized payment authorization starter on the settlement-10 SDK and tools")
         choice.add_argument("--context", dest="pair", action="store_const", const=CONTEXT,
                             help="Service composition guidance with the settlement-09 SDK")
         choice.add_argument("--ownership", dest="pair", action="store_const", const=OWNERSHIP,
@@ -655,7 +739,10 @@ if __name__ == "__main__":
     replay_sdk.add_argument("--qualify", action="store_true", help="Run fresh worker checks")
     args = parser.parse_args()
     selected = INDEXED if args.indexed else PAIR
-    if args.action == "prepare":
+    if args.action == "check-authorization":
+        receipt_source(read_json(CONTEXT / PARENT / "dispatch.json")["source"], files(args.work), pair=AUTHORIZATION)
+        dump(args.report, check_authorization_upgrade(args.work))
+    elif args.action == "prepare":
         prepare(args.starter.resolve(), args.destination.resolve(), args.tools.resolve(), pair=selected)
     elif args.action == "receipt":
         pair = args.pair or RECEIPT
