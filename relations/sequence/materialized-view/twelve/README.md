@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [page collection diagnostic](#page-collections-and-owner-tracking) measured about 10% lower allocation on replacements and incremental cycles in a disposable prototype. Child grouping accounts for about half the savings.
+
 The [combined SDK comparison](#bounded-lookup-capacity-and-deferred-placement) reduced allocations in every paired operation, saving 11–12% per replacement and about 11% per incremental cycle. Latency varied by run order.
 
 The [allocation investigation](#remaining-managed-allocations) separates page setup costs from per-root costs and measures a dictionary capacity experiment.
@@ -88,6 +90,54 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Page collections and owner tracking
+
+The [diagnostic](page_structures.py) compares [025d90ee](https://github.com/cohesivesystems/cohesive/commit/025d90ee38bc36dec33cdf015d2188b6efc52867) with a disposable copy containing all five changes below. It uses the same application binding, immutable snapshots, validation, four SDK readers, default Linux thread pool and 50-root pages. The [archive](page-structures.json) records total process allocations and disjoint current-thread counters around synchronous operations. These counters exclude database waits. The comparison measures allocation only.
+
+| Mean managed allocation | Current SDK | Trial | Reduction |
+|---|---:|---:|---:|
+| Flat 100K replacement | 965.0 MiB | 862.2 MiB | 10.7% |
+| Skew 100K replacement | 959.5 MiB | 857.8 MiB | 10.6% |
+| Flat incremental cycle | 9.92 MiB | 8.91 MiB | 10.1% |
+| Skew incremental cycle | 46.98 MiB | 42.11 MiB | 10.4% |
+| Flat one-root move | 132.6 KiB | 129.1 KiB | 2.7% |
+| Skew one-root move | 132.8 KiB | 129.3 KiB | 2.6% |
+
+### Requests and owners
+
+Each page builds seven forward dictionaries and four inverse dictionaries. On flat replacements forward dictionary creation costs 341 bytes per root, filling them costs 122 and sorting the keys costs 179. On skew the same intervals cost 336, 155 and 173. Filling includes allocating additional owner sets for shared keys. The trial leaves all three forward intervals intact. It also keeps validation of every returned key.
+
+All four inverse requests go directly from the root to child rows. When the adapter needs no stored dependencies for an edge, the admitted root IDs already define the lookup keys and each root owns itself. The trial uses the root set for membership, still charges each edge against the dependency budget and produces a fresh sorted key array per reader. It also skips parallel owner arrays for terminal forward inputs. Inverse inputs keep their owners for child grouping.
+
+### Child grouping and identity checks
+
+[ChildPositions](ChildPositions.cs) builds a dictionary from owner ID to the first row position and one integer array linking each position to the next. Building backwards preserves provider order. The DTO projector still applies the requested child sort. On both distributions, grouping drops from 583 to 186 bytes per root. Materialization drops another 128 bytes per root when the projector walks positions directly.
+
+The trial pre-sizes the root ID set and clears a single scratch set between sequential traversal admissions. Each input still checks for duplicates independently. Provider reads can overlap, but admission happens after the batch completes. The scratch set belongs to one page. If admission becomes parallel, each concurrent admission needs independent storage. Forward indexes remain separate, avoiding the coupling in the [earlier index experiment](#shared-forward-identity-indexes).
+
+| Bytes saved per root on replacements | Flat | Skew |
+|---|---:|---:|
+| Inverse maps, fill and sorted keys | 182 | 182 |
+| Forward owner arrays | 65 | 62 |
+| Child grouping and materialization | 525 | 525 |
+| Traversal identity sets | 263 | 254 |
+| Root identity set | 42 | 42 |
+
+These are measured interval differences in a combined prototype. They reconcile to within one byte per root of the process-wide savings before rounding. Child grouping accounts for about half. For a single-root move, the largest measured saving is 1,760 bytes from reusing traversal identity sets. Prioritize grouping and identity sets for the next SDK change, then measure the lookup changes separately. Run uninstrumented comparisons in both orders before drawing latency conclusions.
+
+### Verification and reproduction
+
+Each arm passed eleven checks and detected both dropped changes. The verifier checked all 12 builds and 336 incremental operations in the scale runs. Flat ran baseline first and skew ran trial first. Per arm and distribution, exclude the initial build and first seven-operation cycle, leaving two committed replacements and eleven cycles. Divide summed interval bytes by summed affected roots. Move figures cover both moves per measured cycle.
+
+The first qualification attempt left a measurement open when projection exited early. The final runner enables linear counters only for direct projection workloads. Qualification permits canonical fallback with counters disabled. The disposable trial also passed all 1,333 Relations tests. The published SDK is unchanged.
+
+Run from the materialized-view directory using the original [retirement](#postgresql-generation-retirement) build directory and an SDK checkout containing 025d90ee.
+
+```sh
+python3.13 twelve/page_structures.py /tmp/structures /tmp/retirement-first "$sdk"
+dotnet test /tmp/structures/trial/025d90ee38bc36dec33cdf015d2188b6efc52867/src/Cohesive.Relations.Tests/Cohesive.Relations.Tests.csproj -c Release
+```
 
 ## Bounded lookup capacity and deferred placement
 

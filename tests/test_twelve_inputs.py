@@ -619,6 +619,45 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_page_structures(self):
+        """Check fixture identity, fallback qualification and direct meter counts against the verified schedule."""
+        report = read_json(CASE / "page-structures.json")
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "page-setup.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        original = prior["conditions"]
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], original[key])
+        paths = ("page_structures.py", "ChildPositions.cs", "RebuildMeter.cs", "page-setup.json",
+                 "retirement-allocations.json", "retirement.json", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(data["cases"], {arm + suffix: original["cases"]["compiled" + suffix]
+                                        for arm in ("baseline", "trial")
+                                        for suffix in ("_reference", "_drop_type", "_drop_move")})
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "baseline"), ("flat", "trial"), ("skew", "trial"), ("skew", "baseline")])
+        for run in data["runs"]:
+            reference = [s for r in original["runs"] if r["shape"] == run["shape"] and r["arm"] == "compiled"
+                         and r["step"] not in (3, 4) for s in r["samples"]]
+            for s, expected in zip(run["samples"], reference, strict=True):
+                self.assertEqual((s["mode"], s["roots"]), (expected["mode"], expected["roots"]))
+                pages = (s["roots"] + 49) // 50
+                intervals = s["intervals"]
+                counts = {"rootSet": pages, "rootAdds": s["roots"], "grouping": pages,
+                          "materialize": pages, "forwardIndex": pages, "idSet": 11 * pages,
+                          "inverseOwners": 4 * pages, "inverseKeys": 4 * pages}
+                for key in ("forwardMap", "forwardFill", "forwardKeys", "forwardOwners"):
+                    counts[key] = 7 * pages
+                if run["arm"] == "baseline":
+                    counts.update(inverseMap=4 * pages, inverseFill=4 * pages)
+                self.assertEqual(set(intervals), set(counts) | {"idAdds"})
+                for key, count in counts.items():
+                    self.assertEqual(intervals[key]["count"], count)
+                self.assertGreater(intervals["idAdds"]["count"], 0)
+                self.assertTrue(all(v["bytes"] >= 0 for v in intervals.values()))
+                self.assertLessEqual(sum(v["bytes"] for v in intervals.values()), s["allocated"])
+
     def test_page_setup(self):
         """Require matched hosts, workload, controls and driver traffic for both lookup experiments."""
         paths = ("page_setup.py", "retirement.py", "retirement.json", "linux_spin.py", "compiled_pages.py",
