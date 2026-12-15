@@ -1,6 +1,6 @@
 # Application map × runnable verification fixture
 
-[Study plan](../../../../experiments/fulfillment-transfer-v4.json) · [Motivation](../transfer-03/command-review.md) · [Issue #270](https://github.com/cohesivesystems/cohesive-evals/issues/270)
+[Results and diagnosis](findings.md) · [Study plan](../../../../experiments/fulfillment-transfer-v4.json) · [Motivation](../transfer-03/command-review.md) · [Issue #270](https://github.com/cohesivesystems/cohesive-evals/issues/270)
 
 The unit is one fresh Codex session. Three repeats of each task cross two
 binary changes, for 24 attempts. All use the transfer-03 compact SDK
@@ -43,6 +43,8 @@ show individual cells and the joint change from baseline. Three trials per
 cell support exploratory comparisons only.
 
 ## Replay
+
+The complete report reads the original private session traces for package searches and startup errors. Only counts and flags are exported.
 
 Use the original private [transfer-03 qualification inputs](../transfer-03/README.md)
 and the pinned controller. The input builder checks the source and database
