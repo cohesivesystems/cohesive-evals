@@ -70,6 +70,7 @@ def main():
             for study, counters in (
                 ("page-fields", pagination.FIELD_COUNTERS),
                 ("page-wire", pagination.WIRE_COUNTERS),
+                ("page-tail", pagination.WIRE_COUNTERS),
             )
         },
         **{
@@ -77,7 +78,7 @@ def main():
                 partial(pagination.collect_probe, study=study),
                 partial(pagination.repeated_crossover, study=study),
             )
-            for study in pagination.PAGE_STUDIES
+            for study in (*pagination.PAGE_STUDIES, *pagination.COLLECTION_STUDIES)
         },
         "project-cross": (
             partial(pagination.collect_probe, study="project-cross"),

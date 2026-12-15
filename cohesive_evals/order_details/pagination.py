@@ -33,11 +33,13 @@ RETURN_STUDIES = ("return-path", "return-alloc", "return-direct", *RETURN_CROSSO
 
 @dataclass(frozen=True, kw_only=True)
 class PageComparison:
-    """Pin the two SDK controls, timing boundaries and data distribution."""
+    """Pin SDK controls, timing boundaries, workload, rotation and report grouping."""
 
     controls: dict[str, str]
     rows: bool = False
     distinct: bool = False
+    by_size: bool = False
+    order_patch: str | None = None
 
 
 FIELD_CONTROLS = {
@@ -52,11 +54,27 @@ BUFFER_CONTROLS = {
     "pooled": "fda7778420346d45f5b7f49b1a2f06acfeed7d5f",
     "folded": STREAM_CONTROLS["pooled"],
 }
+TAIL_CONTROLS = {
+    "pooled": "8749e2cbbea7e1e46ce9f70318dc048f316ed691",
+    "folded": BUFFER_CONTROLS["pooled"],
+}
+# The collection control shares binary staging and the rotation with pages.
+# Its workload names replace the cursor sequence when grouping timed calls.
+COLLECTION_STUDIES = {"tail-relations": ["basket", "siblings"]}
 SIZE_CONTROLS = {
+    "tail-sizes": {"merged": TAIL_CONTROLS["pooled"]},
     "page-sizes": {"merged": STREAM_CONTROLS["pooled"]},
     "page-buffer": {"merged": BUFFER_CONTROLS["pooled"]},
 }
 PAGE_STUDIES = {
+    "tail-swapped": PageComparison(
+        controls=TAIL_CONTROLS, by_size=True, order_patch="page-tail/swap.patch"
+    ),
+    "tail-pair": PageComparison(by_size=True, controls=TAIL_CONTROLS, rows=True),
+    "tail-cross": PageComparison(by_size=True, controls=TAIL_CONTROLS),
+    "tail-distinct-cross": PageComparison(
+        by_size=True, controls=TAIL_CONTROLS, distinct=True
+    ),
     "buffer-cross": PageComparison(controls=BUFFER_CONTROLS),
     "buffer-distinct-cross": PageComparison(controls=BUFFER_CONTROLS, distinct=True),
     "field-pair": PageComparison(controls=FIELD_CONTROLS, rows=True),
@@ -83,6 +101,8 @@ PROBE_MODES = {
     "page-finish": "page-finish",
     "page-fields": "page-fields",
     "page-wire": "page-wire",
+    "page-tail": "page-tail",
+    **{study: study for study in COLLECTION_STUDIES},
     **{study: study for study in SIZE_CONTROLS},
     "page-reader": "page-reader",
     **{study: study for study in PAGE_STUDIES},
@@ -166,6 +186,7 @@ PROJECT_CONTROLS = {
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
 CROSSOVER_CONTROLS = {
     "page-reader": {},
+    **{study: TAIL_CONTROLS for study in COLLECTION_STUDIES},
     **SIZE_CONTROLS,
     **{name: spec.controls for name, spec in PAGE_STUDIES.items()},
     "project-base": FINISH_CONTROLS,
@@ -365,12 +386,14 @@ def probe_patches(source, study, revision):
             patches["sdkPatch"] = folder / "sdk.patch"
             if revision == "fe4ddf3423c0597e2cbb2f57b4215e942f9047bd":
                 patches["textPatch"] = folder / "preview.patch"
-    if study in ("page-cost", "page-finish", "page-fields", "page-wire"):
+    if study in ("page-cost", "page-finish", "page-fields", "page-wire", "page-tail"):
         patches["sdkPatch"] = source.parent / "page-cost/sdk.patch"
         patches["capturePatch"] = source.parent / "pagination/profile.patch"
-        if study in ("page-finish", "page-fields", "page-wire"):
+        if study in ("page-finish", "page-fields", "page-wire", "page-tail"):
             patches["textPatch"] = folder / "sdk.patch"
             patches["costPatch"] = source.parent / "page-cost/profile.patch"
+    if study == "page-tail":
+        folder = source.parent / "page-wire"
     if study == "text-pair":
         patches["sdkPatch"] = source.parent / "text-read/optimized.patch"
         patches["textPatch"] = folder / "sdk.patch"
@@ -411,6 +434,9 @@ def probe_patches(source, study, revision):
         patches["labelsPatch"] = (
             source.parent / PROJECTION_PROBES[study] / "profile.patch"
         )
+    if study in COLLECTION_STUDIES:
+        folder = source.parent / "page-tail"
+        patches["labelsPatch"] = source.parent / "finish-cross/profile.patch"
     if study in WHOLE_PAGE:
         folder = source.parent / "finish-cross"
     if study in ROW_TIMINGS:
@@ -420,8 +446,12 @@ def probe_patches(source, study, revision):
     if study in ("row-cross", "text-cross"):
         patches["retainedPatch"] = source.parent / "command-cross/profile.patch"
     patches["patch"] = folder / "profile.patch"
-    if study in PAGE_STUDIES and PAGE_STUDIES[study].distinct:
-        patches["distinctPatch"] = source.parent / "page-wire/distinct.patch"
+    if study in PAGE_STUDIES:
+        spec = PAGE_STUDIES[study]
+        if spec.distinct:
+            patches["distinctPatch"] = source.parent / "page-wire/distinct.patch"
+        if spec.order_patch:
+            patches["orderPatch"] = source.parent / spec.order_patch
     return patches
 
 
@@ -469,6 +499,7 @@ def collect_probe(source, sdk, work, baseline, study):
         "page-finish",
         "page-fields",
         "page-wire",
+        "page-tail",
         *RETURN_STUDIES,
     ):
         result.mkdir()
@@ -603,11 +634,15 @@ def read_probe(folder, source, baseline, study):
         raise ValueError("Unexpected pagination inputs")
     data = json.loads(gzip.decompress(path.read_bytes()))
     runtime = replay(baseline, source)["runtime"]
+    key, schedule = "cursors", CURSORS
+    if study in (*SIZE_CONTROLS, "page-reader"):
+        schedule = [1023]
+    elif study in COLLECTION_STUDIES:
+        key, schedule = "workloads", COLLECTION_STUDIES[study]
     if (
         data["count"] != COUNT
         or data["rounds"] != ROUNDS
-        or data["cursors"]
-        != ([1023] if study in (*SIZE_CONTROLS, "page-reader") else CURSORS)
+        or data.get(key) != schedule
         or data["version"] != "17.10"
         or data["postgresImage"] != runtime["postgres"]
         or data["runtimes"] != runtime["dotnet"]
@@ -650,7 +685,32 @@ def repeated_crossover(folder, source, baseline, study):
         for name, path in repeated_probe(folder, probe_trials(study)).items()
     }
 
-    return crossover_summary(trials, controls)
+    if study in COLLECTION_STUDIES:
+        return compare_groups(trials, controls, COLLECTION_STUDIES[study])
+    report = crossover_summary(trials, controls)
+    if study in PAGE_STUDIES and PAGE_STUDIES[study].by_size:
+        sizes = [min(8, 1024 - cursor) for cursor in CURSORS]
+        report["byRows"] = compare_groups(trials, controls, sizes)
+    return report
+
+
+def compare_groups(trials, controls, schedule):
+    """Group verified calls by workload before computing each round's percentiles."""
+    result = {}
+    for group in sorted(set(schedule)):
+        # The two full-page cursors contribute to the same round. Keep each
+        # arm's samples in the original order and never pool different rounds.
+        indices = [i for i, label in enumerate(schedule * COUNT) if label == group]
+        batches = {
+            arm: [
+                [ticks[i] for i in indices]
+                for trial in trials.values()
+                for ticks in trial[arm]
+            ]
+            for arm in (*controls, "direct", "csharp")
+        }
+        result[str(group)] = compare_crossover(batches, controls)
+    return result
 
 
 def crossover_summary(trials, controls):
@@ -829,10 +889,15 @@ def summarize_sizes(folder, source, baseline, *, study="page-sizes"):
 def crossover_batches(folder, source, baseline, study, controls):
     """Check adapter identity and the full rotation before pairing elapsed times."""
     observations = crossover_observations(folder, source, baseline, study, controls)
-    return checked_crossover(observations, controls, row_loop=study in ROW_TIMINGS)
+    schedule = COLLECTION_STUDIES.get(study, CURSORS)
+    return checked_crossover(
+        observations, controls, row_loop=study in ROW_TIMINGS, schedule=schedule
+    )
 
 
-def checked_crossover(observations, controls, *, row_loop=False, candidate="direct"):
+def checked_crossover(
+    observations, controls, *, row_loop=False, candidate="direct", schedule=CURSORS
+):
     """Reject partial or reordered batches before combining independent trials."""
     labels = (*controls, candidate, "csharp")
     expected = ((r, label) for r in range(3 * ROUNDS) for label in labels)
@@ -843,11 +908,11 @@ def checked_crossover(observations, controls, *, row_loop=False, candidate="dire
             type(row["round"]) is not int
             or row["round"] != r
             or row["arm"] != label
-            or len(ticks) != COUNT * len(CURSORS)
+            or len(ticks) != COUNT * len(schedule)
             or any(type(v) is not int or v < 0 for v in ticks)
             # Only an empty page can finish its loop within a single tick.
             or any(
-                v == 0 and (not row_loop or CURSORS[i % len(CURSORS)] != 1024)
+                v == 0 and (not row_loop or schedule[i % len(schedule)] != 1024)
                 for i, v in enumerate(ticks)
             )
         ):

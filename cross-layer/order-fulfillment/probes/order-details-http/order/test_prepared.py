@@ -997,6 +997,106 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_tail_groups_preserve_rounds_and_both_full_pages(self):
+        """Two eight-row cursors must contribute to the same within-round statistic."""
+        fast = [1000, 2000, 3000, 5000] * 128
+        slow = [3000, 8000, 7000, 9000] * 128
+        reference = [2000] * 512
+        result = pagination.compare_groups(
+            {"trial": {"direct": [fast, slow], "csharp": [reference, reference]}},
+            {},
+            [8, 3, 0, 8],
+        )
+        self.assertEqual(result["0"]["p50Us"]["direct"]["median"], 5)
+        self.assertEqual(result["3"]["p99Us"]["direct"]["median"], 5)
+        full = result["8"]["p50Us"]["direct"]
+        self.assertEqual(full["median"], 4.5)
+        self.assertEqual(full["vsCsharp"]["pairs"], 2)
+        self.assertEqual(full["vsCsharp"]["pairedRatio"], 2.25)
+        self.assertEqual(result["8"]["p99Us"]["direct"]["median"], 7)
+
+    def test_tail_rejects_wrong_rotation(self):
+        """A swapped-order trial cannot be substituted for the original comparison."""
+        root = HERE.parent / "page-tail"
+        with self.assertRaisesRegex(ValueError, "pagination probe patches"):
+            pagination.read_probe(
+                root / "swapped/first",
+                HERE.parent / "matrix",
+                root / "native",
+                "tail-cross",
+            )
+
+    def test_tail_matrix_evidence(self):
+        """Keep the original alerts reproducible alongside the interleaved controls."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        previous = matrix.replay(HERE.parent / "page-buffer/native", source)
+        control = matrix.replay(root / "control", source)
+        repeat = matrix.replay(root / "repeat", source)
+        matrix.regression_checks(previous, control)
+        matrix.regression_checks(control, repeat)
+        self.assertEqual(
+            read_json(root / "control/inputs.json")["sdk"],
+            read_json(root / "repeat/inputs.json")["sdk"],
+        )
+        for folder in ("development/matrix", "native"):
+            candidate = matrix.replay(root / folder, source)
+            with self.assertRaises(SystemExit) as failure:
+                matrix.regression_checks(control, candidate)
+            alerts = str(failure.exception).splitlines()[1:]
+            self.assertEqual(
+                [line.split(":")[0] for line in alerts],
+                ["basket p50Us", "siblings p50Us"],
+            )
+            matrix.regression_checks(repeat, candidate)
+        matrix.regression_checks(previous, matrix.replay(root / "native", source))
+
+    def test_tail_field_evidence(self):
+        """Verify both serial profiles on the unmodified merged control's SQL."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        statements = []
+        for folder, study, counters in (
+            ("fields", "page-fields", pagination.FIELD_COUNTERS),
+            ("stages", "page-tail", pagination.WIRE_COUNTERS),
+        ):
+            report = pagination.summarize_cost(
+                root / folder, source, root / "control", study, counters
+            )
+            self.assertEqual(report, read_json(root / folder / "summary.json"))
+            self.assertEqual(report["combined"]["sdk"]["rows"], 262656)
+            statements.append(report["statements"])
+        self.assertEqual(*statements)
+
+    def test_tail_comparison_evidence(self):
+        """Replay the page and collection workloads against the profiled SDK."""
+        root = HERE.parent / "page-tail"
+        source = HERE.parent / "matrix"
+        merged = read_json(root / "control/inputs.json")["sdk"]
+        for folder, study, baseline in (
+            ("development/loops", "tail-pair", "development/matrix"),
+            ("loops", "tail-pair", "native"),
+            ("repeated", "tail-cross", "native"),
+            ("swapped", "tail-swapped", "native"),
+            ("distinct", "tail-distinct-cross", "native"),
+            ("relations", "tail-relations", "native"),
+        ):
+            path = root / folder
+            inputs = read_json(path / "first/inputs.json")
+            self.assertEqual(inputs["builds"]["pooled"]["sdk"], merged)
+            self.assertEqual("sdkPatch" in inputs, study == "tail-pair")
+            self.assertEqual("orderPatch" in inputs, study == "tail-swapped")
+            report = pagination.repeated_crossover(path, source, root / baseline, study)
+            self.assertEqual(report, read_json(path / "summary.json"))
+            if study == "tail-relations":
+                self.assertEqual(set(report), {"basket", "siblings"})
+            else:
+                self.assertEqual(set(report["byRows"]), {"0", "3", "8"})
+        sizes = pagination.summarize_sizes(
+            root / "sizes", source, root / "native", study="tail-sizes"
+        )
+        self.assertEqual(sizes, read_json(root / "sizes/summary.json"))
+
     def test_page_buffer_evidence(self):
         """Check uninstrumented allocation and latency trials against the profiled SDK."""
         source = HERE.parent / "matrix"
