@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [SDK batch API](#sdk-batch-application) drained four-change groups faster than sequential calls in all 48 paired streams, with a median 2.44× speedup and identical commit counts.
+
 The [competing writer experiment](#competing-writers-and-repeated-owners) found a median 2.02× speedup from combining repeated owner refreshes inside a transaction. It also demonstrates two ways that dropping notifications can leave documents stale.
 
 The [transaction batch experiment](#durable-batches-of-single-root-changes) found that committing eight ready changes together raised backlog throughput by 29%. Waiting to fill a batch increased latency at a steady 250 changes/s.
@@ -106,6 +108,37 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## SDK batch application
+
+[SDK c5726db3](https://github.com/cohesivesystems/cohesive/blob/c5726db3/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs#L506) adds ApplyBatchAsync and ApplyBatchInTransactionAsync. A batch contains changes for one input type. Each pair passes through key extraction and validation. The SDK acquires the view gate once, derives a separate union of keys for a rebuilding revision if needed, and refreshes the affected roots using the existing page limits. The caller retains every notification until commit. Separate batches never share an in-flight set.
+
+The [benchmark](sdk_batches.py) reuses the [competing-writer fixture](#competing-writers-and-repeated-owners). Both arms use the new adapter on Linux with default thread-pool settings and the same durable transaction boundaries. Each transaction invokes ApplyInTransactionAsync four times or ApplyBatchInTransactionAsync once with all four pairs. The timing includes constructing the batch. The application performs no deduplication. Each stream starts with all 256 notifications ready and ends after 64 commits. No batch-fill delay is modeled.
+
+Distinct groups have four owners. Repeated groups have two owners with two Stop changes each. Each row covers eight matched streams across both directions, flat and skewed data, and reversed scheduling orders. Throughput divides 2,048 notifications by total stream seconds. Transaction p95 uses the nearest rank across 512 group durations including gate contention. Wins compare elapsed time to drain a matched stream. See the [raw group timings](sdk-batches.json).
+
+| Owners | Writers | Sequential/s | Batch/s | Throughput ratio | Sequential transaction p95 ms | Batch transaction p95 ms | Batch wins |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Distinct | 1 | 1,001 | 2,195 | 2.19× | 6.59 | 3.17 | 8/8 |
+| Distinct | 2 | 1,090 | 2,607 | 2.39× | 10.96 | 5.08 | 8/8 |
+| Distinct | 4 | 1,096 | 2,673 | 2.44× | 21.83 | 8.58 | 8/8 |
+| Repeated | 1 | 1,013 | 2,571 | 2.54× | 6.25 | 2.83 | 8/8 |
+| Repeated | 2 | 986 | 2,886 | 2.93× | 13.69 | 4.35 | 8/8 |
+| Repeated | 4 | 969 | 2,485 | 2.56× | 27.59 | 9.71 | 8/8 |
+
+The median paired speedup was 2.44× across 48 comparisons. Batches were faster even with four distinct owners and the same 256 document writes per stream. Gate statements dropped from 256 to 64, and roots could share provider reads and persistence within a page. On repeated owners, writes also fell from 256 to 128. The experiment measures these changes together. Four writers still incurred more gate contention than one or two.
+
+All 24,576 timed notifications passed write-group and document checks. Each store also exercised rollback on a failed batch write, retry, a late source commit and an owner move. The [SDK conformance tests](https://github.com/cohesivesystems/cohesive/blob/c5726db3/src/Cohesive.Tests/Storage/Conformance/PostgresRootedViewTests.cs) separately cover multi-page rollback and distinct candidate replay keys during a rebuild. The benchmark ran without a concurrent rebuild.
+
+Use the batch API when same-input notifications are already queued and only the final state matters. Separate event effects require individual calls. The measured ratios apply to a backlog of four-change groups. For sparse arrivals see the [wait experiment](#durable-batches-of-single-root-changes).
+
+### Reproduction
+
+Use the same build and startup directories as the competing-writer test and a checkout containing c5726db3. Only the PostgreSQL adapter and measuring executable change from that test.
+
+```sh
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/sdk_batches.py /tmp/sdk-batches /tmp/retirement-first /tmp/owner-start "$sdk"
+```
 
 ## Competing writers and repeated owners
 

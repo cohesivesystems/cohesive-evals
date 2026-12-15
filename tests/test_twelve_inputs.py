@@ -634,17 +634,42 @@ class TwelveInputTests(unittest.TestCase):
         original = prior["conditions"]["host"]
         self.assertEqual(data["host"], original | {"LoadSearch.dll": data["host"]["LoadSearch.dll"]})
         self.assertNotEqual(data["host"]["LoadSearch.dll"], original["LoadSearch.dll"])
+        order = [(w, mode, None) for w in (1, 2, 4) for mode in ("unique", "repeat", "fold")]
+        self.check_writer_streams(data, order)
+
+    def test_sdk_batches(self):
+        """Check adapter isolation and one gate call per four deliveries on the SDK path."""
+        report = read_json(CASE / "sdk-batches.json")
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "writer-moves.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], "c5726db3af78911f5550ca654f93f6b8542a177d")
+        paths = set(prior["conditions"]["inputs"]) | {"sdk_batches.py", "indexed_sources.py", "retirement.json"}
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        original = prior["conditions"]["host"]
+        changed = ("LoadSearch.dll", "Cohesive.Adapters.Postgres.dll")
+        self.assertEqual(data["host"], original | {name: data["host"][name] for name in changed})
+        for name in changed:
+            self.assertNotEqual(data["host"][name], original[name])
+        order = [(w, mode, api) for w in (1, 2, 4) for mode in ("unique", "repeat")
+                 for api in ("sequential", "batch")]
+        self.check_writer_streams(data, order)
+
+    def check_writer_streams(self, data, order):
+        """Validate balanced arrivals, per-connection serialization and measured gate traffic."""
         self.assertEqual([(r["shape"], r["reverse"]) for r in data["runs"]],
                          [(shape, reverse) for shape in ("flat", "skew") for reverse in (False, True)])
         for run in data["runs"]:
             self.assertEqual(run["durability"], "on/on")
-            order = [(w, mode) for w in (1, 2, 4) for mode in ("unique", "repeat", "fold")]
-            if run["reverse"]:
-                order.reverse()
-            self.assertEqual([(s["writers"], s["mode"], s["direction"]) for s in run["streams"]],
-                             [(w, m, d) for w, m in order for d in ("out", "back")])
+            sequence = order[::-1] if run["reverse"] else order
+            self.assertEqual([(s["writers"], s["mode"], s.get("api"), s["direction"]) for s in run["streams"]],
+                             [(w, m, a, d) for w, m, a in sequence for d in ("out", "back")])
             for stream in run["streams"]:
-                self.assertEqual(stream["calls"], 128 if stream["mode"] == "fold" else 256)
+                expected_calls = 128 if stream["mode"] == "fold" else 256
+                if stream.get("api") == "batch":
+                    expected_calls = 64
+                self.assertEqual(stream["calls"], expected_calls)
                 self.assertGreaterEqual(stream["gateMs"], 0)
                 self.assertEqual(len(stream["groups"]), 64)
                 writers = stream["writers"]
