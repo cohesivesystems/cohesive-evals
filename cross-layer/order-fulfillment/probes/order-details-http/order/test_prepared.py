@@ -872,6 +872,54 @@ class ArchivedComparison(unittest.TestCase):
         """Verify both parameter layouts, compiled readers and two-column index plans."""
         self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
 
+    def test_basket_wire_profiles(self):
+        """Replay the wire controls, native plans, authoring matrices and same-artifact crossover."""
+        self.check_basket_profiles(
+            "wire", basket_latency.DIRECT_LIMIT, basket_latency.TWO_SLOTS
+        )
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/wire"
+        controls = root / "controls"
+        result = basket_latency.summarize(
+            controls,
+            source,
+            root / "baseline/explicit",
+            probes=basket_latency.WIRE_PROBES,
+        )
+        self.assertEqual(read_json(controls / "summary.json"), result)
+        self.check_lookup_plans(result)
+        for arm in ("explicit", "concise"):
+            self.assertEqual(
+                read_json(root / "baseline" / arm / "definitions.json"),
+                read_json(root / "candidate" / arm / "definitions.json"),
+            )
+        crossover = root / "crossover"
+        report = basket_variability.summarize_statement(
+            crossover,
+            source,
+            root,
+            provider=basket_variability.WITH_SQL,
+            same_statement=True,
+        )
+        self.assertEqual(read_json(crossover / "summary.json"), report)
+
+    def test_basket_wire_rejects_mixed_commands(self):
+        """Reject a substituted control and a bound that hides the overflow row."""
+        root = HERE.parent / "authoring/basket/wire"
+        control = load.read_trials(root / "controls/layout", ("first",))["first"]
+        control["variants"]["narrow"] = control["variants"]["direct"]
+        with self.assertRaisesRegex(ValueError, "wire controls"):
+            basket_latency.check_wire(control)
+        data = load.read_trials(root / "candidate/profile/phases", ("first",))["first"]
+        definition = read_json(root / "candidate/explicit/definitions.json")["basket"]
+        with self.assertRaisesRegex(ValueError, "query or bounds"):
+            basket.lookup_plan(data, "sdk", definition)
+        data["commands"]["sdk"] = (
+            data["commands"]["sdk"].removesuffix("LIMIT 65") + "LIMIT 64"
+        )
+        with self.assertRaisesRegex(ValueError, "query or bounds"):
+            basket.lookup_plan(data, "sdk", definition, direct=True)
+
     def test_basket_execute_profiles(self):
         """Replay both builds, task splits, backend samples and the matched adapter runs."""
         self.check_basket_profiles(

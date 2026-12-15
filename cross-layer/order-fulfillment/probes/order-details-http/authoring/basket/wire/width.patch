@@ -1,0 +1,72 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,20 +40,16 @@
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        const string compact = """
+-            SELECT o.id,l.id,l.units,l.present
+-            FROM public.orders o LEFT JOIN
+-                (SELECT id,order_id,units,(1=1) AS present FROM public.lines) l
+-            ON o.id COLLATE "C" = l.order_id COLLATE "C"
+-            WHERE o.id COLLATE "C" = $1 COLLATE "C" AND o.id = $1
+-              AND o.tenant COLLATE "C" = $2 COLLATE "C" AND o.tenant = $2
+-            LIMIT 65
+-            """;
+-        var padded = compact.PadRight(command.Sql.Length);
+-        string[] names = ["raw", "compact", "padded", "csharp"];
+-        string[] statements = [command.Sql, compact, padded, Reads.Conventional];
++        // Retain the same two parameters, comparison predicates, overflow sentinel and marker.
++        var direct = sdk.BasketSql + " LIMIT 65";
++        const string key = "bounded_result.\"slot_0\", ";
++        if (!command.Sql.StartsWith("SELECT " + key, StringComparison.Ordinal))
++            throw new InvalidDataException("Expected the root id first");
++        var pruned = command.Sql.Remove("SELECT ".Length, key.Length);
++        string[] names = ["raw", "direct", "pruned", "csharp"];
++        string[] statements = [command.Sql, direct, pruned, Reads.Conventional];
+         Func<Task<Basket?>>[] readers = [
+             () => sdk.BasketById(false, "o1", command.Sql),
+-            () => sdk.BasketById(false, "o1", compact),
+-            () => sdk.BasketById(false, "o1", padded),
++            () => sdk.BasketById(false, "o1", direct),
++            () => sdk.BasketById(false, "o1", pruned, restore: true),
+             () => sdk.BasketById(false, "o1")
+         ];
+@@ -138,5 +134,5 @@
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
+-            backend, variants = new { compact, padded, csharp = Reads.Conventional },
++            backend, variants = new { direct, pruned, csharp = Reads.Conventional },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -137,4 +137,5 @@
+     }
+
++    public string BasketSql => basket.Artifact.Statement.Text;
+     public static long Submitted;
+     public const string Conventional = """
+@@ -143,5 +144,5 @@
+             """;
+
+-    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null)
++    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null, bool restore = false)
+     {
+         if (sdk) return await basket.ReadAsync(id);
+@@ -161,6 +162,14 @@
+         while (await reader.ReadAsync())
+         {
+-            key = reader.GetString(0);
+-            if (!reader.IsDBNull(1)) lines.Add(new(reader.GetString(1), reader.GetInt32(2)));
++            if (restore)
++            {
++                key = id;
++                if (!reader.IsDBNull(0)) lines.Add(new(reader.GetString(0), reader.GetInt32(1)));
++            }
++            else
++            {
++                key = reader.GetString(0);
++                if (!reader.IsDBNull(1)) lines.Add(new(reader.GetString(1), reader.GetInt32(2)));
++            }
+         }
+         BasketClock.MarkConsumed();

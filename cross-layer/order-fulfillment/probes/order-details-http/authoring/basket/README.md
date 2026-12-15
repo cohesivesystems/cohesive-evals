@@ -28,6 +28,8 @@ The [bounded decoder study](decoder/README.md) locates the main row cost in scal
 
 The [execution study](execute/README.md) isolates task submission, completion and prepared SQL costs. Folding lookup joins while preserving nullable markers reduced interleaved p50 by 0.69% and batched p50 by 0.33%. The p99 changes were smaller than the variation between identical readers.
 
+The [wire projection study](wire/README.md) compares `f553d5ca` with `6340387b`. A direct overflow limit and a narrower result cut matched interleaved p50 by 0.90% and batched p50 by 0.70%. The reader still charges every restored key against the byte limit.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

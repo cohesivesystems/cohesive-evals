@@ -1,0 +1,37 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -26,2 +26,3 @@
+     readonly NpgsqlDataSource db;
++    readonly bool restoreInput;
+
+@@ -30,2 +31,4 @@
+         this.db = db;
++        // Only the standalone fixture has the explicit ordinal lookup comparison.
++        restoreInput = !schema;
+         var domain = new DomainModelBuilder();
+@@ -116,5 +119,8 @@
+             SELECT name, statement FROM pg_prepared_statements
+-            WHERE strpos(statement, $1) > 0
++            WHERE statement = $1
+             """;
+-        find.Parameters.AddWithValue(basket.Artifact.Statement.Text);
++        var expected = basket.Artifact.Statement.Text;
++        if (restoreInput)
++            expected = expected.Replace("\"orders\".\"id\" AS \"slot_0\", ", "");
++        find.Parameters.AddWithValue(expected + " LIMIT 65");
+         string name, sql;
+@@ -154,4 +160,12 @@
+         {
+-            key = reader.GetString(0);
+-            if (!reader.IsDBNull(1)) lines.Add(new(reader.GetString(1), reader.GetInt32(2)));
++            if (raw != null && restoreInput)
++            {
++                key = id;
++                if (!reader.IsDBNull(0)) lines.Add(new(reader.GetString(0), reader.GetInt32(1)));
++            }
++            else
++            {
++                key = reader.GetString(0);
++                if (!reader.IsDBNull(1)) lines.Add(new(reader.GetString(1), reader.GetInt32(2)));
++            }
+         }

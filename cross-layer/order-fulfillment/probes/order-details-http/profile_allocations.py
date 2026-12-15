@@ -74,6 +74,14 @@ def main():
                 same_statement=True,
             ),
         ),
+        "basket-wire": (
+            partial(basket_latency.collect, probes=basket_latency.WIRE_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.WIRE_PROBES),
+        ),
+        "basket-direct-limit": (
+            partial(basket_latency.collect, probes=basket_latency.DIRECT_LIMIT),
+            partial(basket_latency.summarize, probes=basket_latency.DIRECT_LIMIT),
+        ),
         "basket-execute": (
             partial(basket_latency.collect, probes=basket_latency.EXECUTION_PROBES),
             partial(basket_latency.summarize, probes=basket_latency.EXECUTION_PROBES),

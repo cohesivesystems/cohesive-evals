@@ -29,6 +29,7 @@ class Probe:
     clocks: tuple[str, ...] = ()
     check: Callable[[dict], None] | None = None
     split_execute: bool = False
+    direct_limit: bool = False
 
     def patches(self, source):
         """Resolve client and SDK inputs separately so each applies to the intended export."""
@@ -190,30 +191,109 @@ EXECUTION_PROBES = {
 }
 
 
+DIRECT_LIMIT = {
+    name: replace(
+        probe, direct_limit=True, clients=(*probe.clients, "wire/narrow.patch")
+    )
+    for name, probe in TWO_SLOTS.items()
+}
+
+
+WIRE_PROBES = {
+    "width": execution_probe(
+        ("raw", "direct", "pruned", "csharp"),
+        (("raw", "csharp"), ("direct", "raw"), ("pruned", "raw"), ("pruned", "direct")),
+        ("wire/width.patch",),
+    ),
+    "features": execution_probe(
+        ("raw", "pruned", "unmarked", "unlimited"),
+        (("pruned", "raw"), ("unmarked", "raw"), ("unlimited", "raw")),
+        ("wire/width.patch", "wire/features.patch"),
+    ),
+    "layout": execution_probe(
+        ("raw", "clone", "direct", "narrow"),
+        (
+            ("clone", "raw"),
+            ("direct", "raw"),
+            ("direct", "clone"),
+            ("narrow", "direct"),
+            ("narrow", "clone"),
+            ("narrow", "raw"),
+        ),
+        ("wire/width.patch", "wire/layout.patch"),
+    ),
+}
+
+
+def check_wire(data):
+    """Check the exact fixture-specific substitutions against the measured prepared command."""
+    raw = data["commands"]["sdk"]
+    sql = data["strategies"]["sdk"]["sql"]
+    direct = f"{sql} LIMIT 65"
+    key = 'bounded_result."slot_0", '
+    marker = ', bounded_result."__presence__shape_entity_bench_line"'
+    first = '"orders"."id" AS "slot_0", '
+    if (
+        not raw.startswith("SELECT " + key)
+        or marker not in raw
+        or not direct.startswith("SELECT " + first)
+    ):
+        raise ValueError("Unexpected bounded basket layout")
+    pruned = raw.replace(key, "", 1)
+    statements = data["variants"]
+    if "clone" in statements:
+        expected = {
+            "clone": raw.replace("bounded_result", "BOUNDED_RESULT"),
+            "direct": direct,
+            "narrow": direct.replace(first, "", 1),
+        }
+    elif "unlimited" in statements:
+        expected = {
+            "pruned": pruned.ljust(len(raw)),
+            "unmarked": raw.replace(marker, "", 1).ljust(len(raw)),
+            "unlimited": raw.removesuffix("LIMIT 65").ljust(len(raw)),
+        }
+    else:
+        expected = {
+            "direct": direct,
+            "pruned": pruned,
+            "csharp": "SELECT o.id,l.id,l.units FROM orders o LEFT JOIN lines l ON l.order_id=o.id\nWHERE o.tenant='local' AND o.id=$1",
+        }
+    if statements != expected:
+        raise ValueError("Changed basket wire controls")
+
+
+def check_compact(data):
+    """Verify the earlier controls on the compact handwritten statement."""
+    statements = data["variants"]
+    compact = statements["compact"]
+    if "padded" in statements and statements["padded"] != compact.ljust(
+        len(data["commands"]["sdk"])
+    ):
+        raise ValueError("Changed lookup padding")
+    if "unlimited" in statements and any(
+        len(sql) != len(compact) for sql in statements.values()
+    ):
+        raise ValueError("Changed equal-length controls")
+    if any("o.tenant" not in sql or "o.id" not in sql for sql in statements.values()):
+        raise ValueError("Missing lookup condition")
+    if any("$2" not in sql for arm, sql in statements.items() if arm != "csharp"):
+        raise ValueError("Missing tenant parameter")
+
+
 def execution_evidence(trials, readers):
     """Validate the controlled SQL and report per-launch PostgreSQL medians in µs."""
     evidence = {}
     for name, data in trials.items():
         statements = data["variants"]
-        compact = statements["compact"]
         if set(statements) != set(readers) - {"raw"} or set(data["backend"]) != set(
             readers
         ):
             raise ValueError("Changed execution control arms")
-        if "padded" in statements and statements["padded"] != compact.ljust(
-            len(data["commands"]["sdk"])
-        ):
-            raise ValueError("Changed lookup padding")
-        if "unlimited" in statements and any(
-            len(sql) != len(compact) for sql in statements.values()
-        ):
-            raise ValueError("Changed equal-length controls")
-        if any(
-            "o.tenant" not in sql or "o.id" not in sql for sql in statements.values()
-        ):
-            raise ValueError("Missing lookup condition")
-        if any("$2" not in sql for arm, sql in statements.items() if arm != "csharp"):
-            raise ValueError("Missing tenant parameter")
+        if "compact" in statements:
+            check_compact(data)
+        else:
+            check_wire(data)
         evidence[name] = {}
         for arm, times in data["backend"].items():
             if len(times) != 96 or any(
@@ -287,7 +367,11 @@ def summarize(folder, source, baseline, *, probes=None):
     for name, probe in (PROBES if probes is None else probes).items():
         patches, clocks = probe.patches(source)
         sdk, plans, trials = basket.lookup_trials(
-            folder / name, source, baseline, (*patches, *clocks)
+            folder / name,
+            source,
+            baseline,
+            (*patches, *clocks),
+            direct=probe.direct_limit,
         )
         groups = {schedule: [] for schedule in basket.SCHEDULES}
         for trial, data in enumerate(trials.values()):
