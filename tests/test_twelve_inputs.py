@@ -514,6 +514,53 @@ class TwelveInputTests(unittest.TestCase):
         self.check_current_pair("immutable-pages.json", main, snapshot, typed_arm="candidate", direct=True)
         self.check_current_pair("immutable-pages-reverse.json", snapshot, main, typed_arm="parent", direct=True)
 
+    def test_client_stacks(self):
+        """Match trace coverage to verified replacements without asserting a performance result."""
+        managed = read_json(CASE / "client-stacks.json")
+        native = read_json(CASE / "native-stacks.json")
+        stacks = read_json(CASE / "stack-samples.json")
+        baseline = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        for report in (managed, native):
+            self.assertTrue(report["passed"])
+            data = report["conditions"]
+            self.assertEqual(data["revision"], "a842a19ec2367579bfa581303bb7251c61a6e043")
+            self.assertEqual(data["cases"], {"candidate_" + key: baseline["cohesive_" + key]
+                                             for key in ("reference", "drop_type", "drop_move")})
+            for run in data["runs"]:
+                self.assertEqual(len(run["samples"]), 3)
+                for sample in run["samples"]:
+                    self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
+                    for key in ("userMs", "kernelMs", "ms"):
+                        self.assertGreater(sample[key], 0)
+        for data, paths in (
+            (managed["conditions"], ("client_stacks.py", "page-positions.json", "reference_scale.py",
+                                     "child_latency.py", "allocations.py", "allocations/Allocations.csproj")),
+            (native["conditions"], ("native_stacks.py", "client-stacks.json")),
+            (stacks, ("client-stacks.json", "native-stacks.json", "ClientStacks.cs", "summarize_stacks.py")),
+        ):
+            self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        runs = managed["conditions"]["runs"]
+        self.assertEqual([r["shape"] for r in runs], ["flat", "skew"])
+        for run in runs:
+            trace = stacks["managed"][run["shape"]]
+            self.assertEqual(trace["lost"], 0)
+            for window, sample in zip(trace["windows"], run["samples"], strict=True):
+                self.assertAlmostEqual(window["ms"], sample["ms"], delta=10)
+                self.assertGreater(window["external"], 0)
+                self.assertGreater(window["managed"], 0)
+                self.assertEqual(sum(g["count"] for g in window["groups"]), window["managed"])
+        runs = native["conditions"]["runs"]
+        self.assertEqual([(r["shape"], r["spinLimit"]) for r in runs],
+                         [("flat", None), ("flat", 0), ("skew", 0), ("skew", None)])
+        for run in runs:
+            name = run["shape"] + ("default" if run["spinLimit"] is None else "zero")
+            for trace, sample in zip(stacks["native"][name], run["samples"][1:], strict=True):
+                self.assertGreaterEqual(sample["ms"], 6500)
+                self.assertGreaterEqual(trace["lastMs"] - trace["firstMs"], 4000)
+                self.assertEqual(sum(trace["threads"].values()), trace["samples"])
+                self.assertLessEqual(trace["yieldCount"] + trace["spinCount"], trace["samples"])
+                self.assertLessEqual(sum(trace["topLeaves"].values()), trace["samples"])
+
     def test_page_cpu(self):
         """Require verified documents, full phase coverage and alternating detail on both fixtures."""
         report = read_json(CASE / "page-cpu.json")

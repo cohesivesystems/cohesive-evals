@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [whole-client profile](#whole-client-cpu-sampling) found thread yielding and spinning in 52% of running samples. A process-wide spin-limit experiment cut client CPU by 48% on macOS.
+
 The [CPU profile](#cpu-profile-of-validated-pages) puts typed projection at 8.3% of client CPU. Forward lookups and field reads dominate the detailed projection measurements.
 
 The [page position experiment](#page-positions-for-admitted-rows) saves another 55–56 MiB per 100K-load replacement. Timing varied across batches.
@@ -72,6 +74,37 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Whole-client CPU sampling
+
+[SDK a842a19e](https://github.com/cohesivesystems/cohesive/commit/a842a19ec2367579bfa581303bb7251c61a6e043) ran the same twelve-input reference with four concurrent readers and direct projection required. Both the [managed](client-stacks.json) and [native](native-stacks.json) runs passed all eleven checks and caught both dropped changes. Fresh workers built the initial 100K documents and replaced them twice. The verifier checked the write set and every document after each build. Only replacements enter the summaries.
+
+The [managed trace](client_stacks.py) bracketed each rebuild with EventPipe markers. [TraceEvent](ClientStacks.cs) reported no lost events. Of 34,195 managed samples across four replacements, 30,530 (89.3%) hit wait, event-loop or GC poll frames. External samples are separate. Sampling threads at runtime suspension points overrepresents some frames. These counts cannot establish component CPU shares or GC time.
+
+A separate default-only Xcode pilot identified frequent thread yielding and spinning. The [native comparison](native_stacks.py) repeated the default and changed only `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit` to 0 in a disposable client runtime configuration. Flat ran default first and skew ran zero first. EventPipe was off. Xcode Time Profiler targeted the worker PID for six seconds starting at the replacement barrier. The [aggregator](summarize_stacks.py) counts a running stack containing `ThreadNative_YieldThread` or `ThreadNative_SpinWait` once, giving yield priority. These fractions describe the sampled portion. Client user and kernel CPU counters and elapsed time cover each full replacement, excluding verification and database server CPU. [Aggregated stacks](stack-samples.json) retain leading native symbols and leave unknown addresses unresolved.
+
+| Mean per 100K replacement | Elapsed s | User CPU s | Kernel CPU s | Client CPU s | Yield or spin samples |
+|---|---:|---:|---:|---:|---:|
+| Flat default | 10.87 | 3.42 | 2.93 | 6.35 | 3,678 / 6,879 |
+| Flat zero | 9.92 | 2.25 | 0.96 | 3.21 | 78 / 4,098 |
+| Skewed default | 12.67 | 3.61 | 2.94 | 6.55 | 2,718 / 5,322 |
+| Skewed zero | 12.49 | 2.49 | 1.02 | 3.50 | 49 / 3,223 |
+
+Across distributions, yield or spin frames fell from 52.4% to 1.7% of running samples. Whole-client CPU fell 47.9% (6.45 to 3.36 CPU seconds), including 66.3% less kernel time. All four zero-limit replacements used less CPU than any default replacement. This points to thread-pool scheduling as a major cost on this macOS host. The earlier [page measurements](#cpu-profile-of-validated-pages) came from different runs and cannot be subtracted from these samples.
+
+Elapsed time fell 8.7% flat and 1.5% skewed in aggregate. With just two replacements per condition, a single worker per condition and skewed timings ranging from 10.89 to 14.36 seconds, the throughput effect is uncertain. The setting affects the entire client. Keep it out of the SDK and standard benchmark. Test conventional C# and Cohesive under both settings without tracing before attributing any of this cost to Cohesive.
+
+Reproduce from the materialized-view directory on macOS with Docker, Python 3.13, .NET 10 and Xcode Time Profiler access. Use fresh paths and an SDK checkout containing the pinned revision. The last step compares the captured reports with local copies before aggregation. Raw traces stay local.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+python3.13 twelve/client_stacks.py /tmp/client-managed "$sdk"
+# Stage new reports in a disposable eval checkout for aggregation.
+cp /tmp/client-managed/report.json twelve/client-stacks.json
+python3.13 twelve/native_stacks.py /tmp/client-native "$sdk"
+cp /tmp/client-native/report.json twelve/native-stacks.json
+python3.13 twelve/summarize_stacks.py /tmp/client-managed /tmp/client-native /tmp/stack-samples.json
+```
 
 ## CPU profile of validated pages
 
