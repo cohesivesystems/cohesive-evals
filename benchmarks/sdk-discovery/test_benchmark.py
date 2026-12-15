@@ -6,11 +6,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from benchmark import ARMS, MARKERS, ROOT, TASKS, inspect_source, stage
+from benchmark import ARMS, MARKERS, RESTART, ROOT, TASKS, inspect_source, stage, verify
 from cohesive_evals.evidence import dump, sha
 from prepare import verify_packages
 from report import summarize
-from trial import DEFAULT, activity, schedule
+from trial import DEFAULT, activity, schedule, sidecar
 from cohesive_evals.evidence import read_json
 
 
@@ -22,6 +22,29 @@ class DiscoveryTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_restart(self):
+        """Only Codex runs the repeated screen on unchanged requests and limits."""
+        v1 = read_json(DEFAULT)
+        v2 = read_json(RESTART)
+        self.assertEqual(list(v2["models"]), ["codex"])
+        for name in ("tasks", "conditions", "budget", "seed", "trials"):
+            self.assertEqual(v1[name], v2[name])
+        rows = list(schedule(["codex"], v2["seed"], v2["trials"], v2))
+        self.assertEqual(len({r["id"] for r in rows}), 54)
+
+    def test_package_snapshot(self):
+        """Keep legacy launches unchanged and expose only locked inputs in the second cohort."""
+        work = self.root / "work"
+        self.assertEqual(sidecar(self.root, work)["args"][-1], "absent.json")
+        (self.root / "packages.json").write_text("{}")
+        args = sidecar(self.root, work)["args"]
+        self.assertEqual(args[-1], "packages.json")
+        self.assertIn(f"{work / 'packages.lock.json'}:/work/packages.lock.json:ro", args)
+        self.assertNotIn(f"{work}:/work:ro", args)
+        dump(self.root / "inputs.json", dict(tools="replacement", files={}))
+        with self.assertRaisesRegex(ValueError, "fixture drift"):
+            verify(self.root)
 
     def test_blocks(self):
         """Every task and model receives three independently ordered exposure triples."""

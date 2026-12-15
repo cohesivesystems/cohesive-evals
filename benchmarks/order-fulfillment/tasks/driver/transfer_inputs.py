@@ -11,8 +11,9 @@ from author_environment import add_tests
 from author_typescript import prepare as prepare_node
 from participant import PROJECT, cold_build, stage
 from preview_release import baseline
-from sdk_release import relock
-from transfer import ARMS, DOTNET, HERE, NODE, PLAN, REPO, compiled_host, digest, http, read_json, record, serve, sha, verify
+from sdk_release import relock, upgrade
+from transfer import (ARMS, DOTNET, HERE, NODE, PLAN, REPO, RESTART, ROOT, compiled_host,
+                      digest, http, initial, read_json, record, serve, sha, verify, verify_restart)
 from prepare import VERSION, source
 
 # Only adapters and supporting libraries missing from the discovery feed need to be packed.
@@ -96,13 +97,65 @@ def qualify(root, plan):
     return sources
 
 
+def check_shipping(host):
+    """Exercise both starters against identical held stock, including a cold restart."""
+    def check(operation, quantity, code, remaining, held=False, status="Packed"):
+        """Check the independent HTTP result and persisted shipping view after each action."""
+        actual, _ = http(host, operation, quantity)
+        expected = dict(id="legacy", status=status, remaining=remaining, held=held)
+        if actual != code or http(host) != (200, expected):
+            raise ValueError(f"Unexpected starter behavior for {operation}({quantity})")
+
+    with serve(host):
+        check("shipping", None, 200, 3, True)
+        check("ship", 1, 409, 3, True)
+        check("release", None, 200, 3)
+        check("ship", 1, 200, 2)
+    with serve(host):
+        check("shipping", None, 200, 2)
+        check("ship", 3, 409, 2)
+        check("ship", 2, 200, 0, status="Shipped")
+
+
+def restart(root, original, feed, settlement):
+    """Rebuild transfer-02 from verified transfer-01 and settlement-10 artifacts without model calls."""
+    plan = read_json(RESTART)
+    old = initial(original, "cohesive", read_json(PLAN))
+    root.mkdir(parents=True, exist_ok=False)
+    for name in ("cli", "server"):
+        shutil.copytree(settlement / "host-only" / name, root / name)
+    shutil.copyfile(ROOT / "cohesive", root / "cohesive")
+    (root / "cohesive").chmod(0o755)
+    for name in ("Development", "packages"):
+        shutil.copytree(settlement / "template" / name, root / "template" / name)
+    for name in ("dependency-manifest.json", "DEVELOPMENT.md"):
+        shutil.copyfile(settlement / "template" / name, root / "template" / name)
+    machine = root / "dotnet/cohesive-machine"
+    guards = root / "dotnet/cohesive"
+    shutil.copytree(old, machine)
+    upgrade(machine, feed, "discovery246", plan["manifest"], include_tests=True)
+    shutil.copytree(machine, guards)
+    patch = HERE.parents[1] / "campaigns/transfer-02/guards.patch"
+    subprocess.run(["git", "apply", patch], cwd=guards, check=True)
+    verify_restart(root, plan)
+    for work in (machine, guards):
+        with compiled_host(work, image=plan["images"]["dotnet"], environment=POSTGRES_ENV) as (host, build):
+            build.check_returncode()
+            with carried_database(host, *seed_for("cohesive")):
+                check_shipping(host)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "sdk", "inputs"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--restart-from", type=Path, help="Use transfer-01, a published SDK feed and settlement-10 inputs")
     args = parser.parse_args()
     root = args.root.resolve()
     inputs = args.inputs.resolve()
+    if args.restart_from:
+        restart(root, args.restart_from.resolve(), args.sdk.resolve(), inputs)
+        sys.exit(0)
     verify(inputs)
     root.mkdir(parents=True, exist_ok=False)
     pack(root, args.sdk.resolve(), inputs)

@@ -14,6 +14,7 @@ from cohesive_evals.harness.sandbox import compiled_host, command
 from cohesive_evals.runtimes import Runtime
 
 TASKS = ROOT / "domains/order-fulfillment/tasks"
+RESTART = ROOT.parents[1] / "experiments/sdk-discovery-v2.json"
 # Markers locate possible evidence for human review. They never award adoption.
 MARKERS = {
     "reservation": "Requires",
@@ -34,6 +35,11 @@ def verify(inputs):
     manifest = read_json(inputs / "inputs.json")
     actual = files(inputs)
     actual.pop("inputs.json")
+    if "tools" in manifest:
+        expected = read_json(RESTART)["inputs"]
+        if sha(inputs / "inputs.json") != expected or manifest["files"] != actual:
+            raise ValueError("Restart discovery fixture drift")
+        return
     if manifest != dict(base=BASE, sdk=CATALOG, docs=DOCS, wire=WIRE, files=actual):
         raise ValueError("Discovery fixture drift")
 

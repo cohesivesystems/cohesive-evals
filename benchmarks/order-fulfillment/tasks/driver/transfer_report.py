@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from transfer import PLAN, read_json, schedule, sha
+from transfer import PLAN, RESTART, read_json, schedule, sha
 
 
 def summarize(root, plan):
@@ -50,5 +50,6 @@ def summarize(root, plan):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--restart", action="store_true", help="Report the Codex-only second cohort")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.root, read_json(PLAN)), indent=2))
+    print(json.dumps(summarize(args.root, read_json(RESTART if args.restart else PLAN)), indent=2))

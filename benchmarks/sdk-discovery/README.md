@@ -121,3 +121,34 @@ Gross tokens include cache reads. Production LOC counts nonblank lines in Soluti
 Test LOC counts nonblank C# lines under tests/ excluding bin and obj. Both include
 comments. Supplied source and hidden checks are excluded. Test LOC measures authored
 volume only. The grader runs its own checks in a fresh offline container.
+
+## Second screen
+
+[Issue #262](https://github.com/cohesivesystems/cohesive-evals/issues/262) uses
+the same tasks, exposure order, checks and limits for Codex only. The
+[second experiment](../../experiments/sdk-discovery-v2.json) pins the prepared
+manifest. The [application study](../order-fulfillment/campaigns/transfer-02/README.md)
+supplies the same published tools. The offline exporter declares just the lock and
+SDK archives. The combined arm can look up installed signatures without seeing
+any solution, domain documents or hidden checks. The first screen retains its
+original launch configuration.
+
+From the repository root, supply the original discovery directory as first_inputs,
+the prepared transfer-02 root as new_root, and the SDK package feed as sdk_feed.
+The repository argument supplies only the historical Markdown control. The
+exporter uses the published SDK, including its semantic workspace library.
+
+```sh
+export PYTHONPATH="$PWD"
+panel=benchmarks/sdk-discovery
+config=experiments/sdk-discovery-v2.json
+python3.13 "$panel/prepare.py" "$sdk_repo" "$second_inputs" --restart "$sdk_feed" "$new_root" "$first_inputs"
+python3.13 "$panel/benchmark.py" qualify "$second_inputs"
+python3.13 "$panel/trial.py" --experiment "$config"
+```
+
+Use the same --experiment argument with --run for each scheduled ID.
+The two offline preparations reproduced the same input manifest. All six
+reference solutions passed, each mutation failed its designated check, and
+the manual control passed. A live MCP probe indexed 15 packages with no
+changed inputs and found OfflineTransition.Prepare and OfflineTransitionResult.

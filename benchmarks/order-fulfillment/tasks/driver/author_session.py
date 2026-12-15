@@ -187,11 +187,15 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, node_image=None, node_task=None,
                  dotnet_test_instructions="You may use executable .NET test\nprojects.", claude=False,
-                 sdk_lookup=False, dispatch_pins=None, catalog=None):
+                 sdk_lookup=False, dispatch_pins=None, catalog=None, workspace_tools=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
         raise ValueError("Node preview requires a TypeScript condition")
     pinned_tools = None
+    if workspace_tools is not None:
+        if arm != "cohesive-mcp" or catalog or dispatch_pins or sdk_lookup or claude:
+            raise ValueError("Expected the Codex workspace discovery condition")
+        pinned_tools = workspace_tools
     if dispatch_pins is not None:
         pins = json.loads(dispatch_pins.read_bytes())
         checked(binary, pins["execServer"])
@@ -288,6 +292,10 @@ invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_i
             mcp = output / "mcp.json"
             record(mcp, dict(mcpServers=dict(cohesive=discovery["server"])))
     elif arm == "cohesive-mcp":
+        if workspace_tools is not None:
+            extra.extend(["-v", f"{template.parent / 'cli'}:/sdk-cli:ro",
+                          "-v", f"{template.parent / 'cohesive'}:/usr/local/bin/cohesive:ro"])
+            packet += "The cohesive CLI and Cohesive MCP tools are available locally.\n"
         controls = output / "control"
         controls.mkdir(mode=0o777)
         controls.chmod(0o777)

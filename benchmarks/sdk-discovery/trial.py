@@ -54,13 +54,22 @@ def schedule(models, seed, repeats=3, config=None):
 
 
 def sidecar(inputs, work):
-    """Launch the pinned read-only SDK catalog over stdio without an application export."""
+    """Expose the locked package snapshot when present, keeping old sessions reproducible."""
     name = "Cohesive.Adapters.Mcp.Development"
+    snapshot = inputs / "packages.json"
+    if snapshot.exists():
+        # Mount only declared inputs. Docker cannot add a file under a read-only parent bind.
+        mounts = ["-v", f"{snapshot}:/work/packages.json:ro",
+                  "-v", f"{work / 'packages'}:/work/packages:ro",
+                  "-v", f"{work / 'packages.lock.json'}:/work/packages.lock.json:ro"]
+    else:
+        mounts = ["-v", f"{work}:/work:ro"]
     return dict(command=shutil.which("docker"), args=[
         "run", "--rm", "-i", "--network", "none", "--read-only", "--cap-drop", "ALL",
         "--user", "1654:1654", "--tmpfs", "/tmp", "-e", "DOTNET_CLI_HOME=/tmp",
-        "-v", f"{inputs}/tools/{name}:/server:ro", "-v", f"{work}:/work:ro",
-        SDK, "dotnet", f"/server/{name}.dll", "/work", "absent.json"])
+        "-v", f"{inputs}/tools/{name}:/server:ro",
+        *mounts, SDK, "dotnet", f"/server/{name}.dll", "/work",
+        "packages.json" if snapshot.exists() else "absent.json"])
 
 
 def activity(path):
@@ -167,5 +176,7 @@ if __name__ == "__main__":
             parser.error("provide a scheduled ID, --inputs and --output")
         if rows[args.run]["model"] == "codex" and not args.exec_server:
             parser.error("Codex requires --exec-server")
+        if config.get("inputs") and sha(args.inputs / "inputs.json") != config["inputs"]:
+            parser.error("Discovery inputs do not match the selected experiment")
         run(rows[args.run], args.inputs.resolve(), args.output.resolve(),
             args.exec_server.resolve() if args.exec_server else None)

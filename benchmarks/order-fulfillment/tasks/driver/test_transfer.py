@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from transfer import CALIBRATION, PARENT, PLAN, checkpoint, digest, initial, read_json, record, request, schedule, sizes
+from transfer import (CALIBRATION, PARENT, PLAN, RESTART, checkpoint, digest, initial, read_json,
+                      record, request, schedule, sizes, verify_restart, workspace_base)
 
 
 class TransferTests(unittest.TestCase):
@@ -83,3 +84,38 @@ class TransferTests(unittest.TestCase):
             record(slot / "result.json", dict(row, model="other", grade="blocked"))
             with self.assertRaises(ValueError):
                 summarize(root, plan)
+
+    def test_restart_design(self):
+        """Keep the original requests and budgets, admitting only three Codex trajectories per starter."""
+        original = read_json(PLAN)
+        plan = read_json(RESTART)
+        for field in ("tasks", "requests", "limit", "seconds", "accounting", "execServer"):
+            self.assertEqual(plan[field], original[field])
+        self.assertEqual(plan["models"], {"codex": original["models"]["codex"]})
+        self.assertEqual(plan["arms"], ["cohesive-machine", "cohesive", "cohesive-mcp"])
+        self.assertEqual(len({r["id"] for r in schedule(plan)}), 36)
+        self.assertNotEqual(plan["sources"]["cohesive"], plan["sources"]["cohesive-machine"])
+
+    def test_workspace_pins(self):
+        """Check tool and application identities and the snapshot-backed launch arguments."""
+        from transfer import sha
+
+        plan = read_json(RESTART)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in plan["workspace"]:
+                (root / name).mkdir()
+                plan["workspace"][name] = digest(root / name)
+            for name in plan["sources"]:
+                source = root / "dotnet" / name
+                source.mkdir(parents=True)
+                (source / "starter").write_text(name)
+                plan["sources"][name] = digest(source)
+            (root / "cohesive").write_text("cli")
+            plan["launcher"] = sha(root / "cohesive")
+            verify_restart(root, plan)
+            manifest = read_json(workspace_base(root, root, plan))
+            self.assertEqual(manifest["mcpServers"]["cohesive"]["args"][-1], "artifacts/development.json")
+            (root / "server/changed").touch()
+            with self.assertRaisesRegex(ValueError, "server"):
+                verify_restart(root, plan)

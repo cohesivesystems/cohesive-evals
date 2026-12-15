@@ -46,9 +46,9 @@ def build(src, feed, tools):
                        check=True, cwd=src)
 
 
-def baseline(repo, package, destination):
+def baseline(repo, package, destination, version=VERSION):
     """Keep every non-Markdown payload unchanged and restore pre-audit package help."""
-    name = package.name.removesuffix(f".{VERSION}.nupkg")
+    name = package.name.removesuffix(f".{version}.nupkg")
     folder = "src/" + ("adapters/" if name.startswith("Cohesive.Adapters.") else "") + name
     with ZipFile(package) as original, ZipFile(destination, "w") as output:
         for entry in original.infolist():
@@ -62,14 +62,14 @@ def baseline(repo, package, destination):
             output.writestr(entry, data)
 
 
-def restore(folder, feed):
+def restore(folder, feed, version=VERSION, dependencies="https://api.nuget.org/v3/index.json"):
     """Resolve a fresh package graph, then retain its lock and only locked offline dependencies."""
     folder.mkdir()
     project = folder / "Fulfillment.csproj"
-    refs = [f'    <PackageReference Include="{name}" Version="[{VERSION}]" />' for name in DIRECT]
+    refs = [f'    <PackageReference Include="{name}" Version="[{version}]" />' for name in DIRECT]
     project.write_text((ROOT / "project.xml").read_text().replace("<!-- dependencies -->", "\n".join(refs)))
     cache = folder.parent / (folder.name + "-cache")
-    subprocess.run(["dotnet", "restore", project, "--source", feed, "--source", "https://api.nuget.org/v3/index.json",
+    subprocess.run(["dotnet", "restore", project, "--source", feed, "--source", dependencies,
                     "--packages", cache, "--use-lock-file", "-p:RestoreLockedMode=false", "-p:NuGetAudit=false"], check=True)
     shutil.rmtree(folder / "obj")
     (folder / "packages").mkdir()
@@ -93,6 +93,57 @@ def verify_packages(output):
                     raise ValueError(f"Non-document change in {path.name}/{name}")
 
 
+def prepare_restart(repo, output, feed, transfer, previous):
+    """Use the qualified service SDK and published tools with the same historical Markdown control."""
+    from cohesive_evals.evidence import read_json
+
+    plan = read_json(ROOT.parents[1] / "experiments/fulfillment-transfer-v2.json")
+    if sha(feed / "dependency-manifest.json") != plan["manifest"]:
+        raise ValueError("Unexpected SDK release")
+    if sha(previous / "inputs.json") != read_json(ROOT / "qualification.json")["manifestSha256"]:
+        raise ValueError("Unexpected prior discovery inputs")
+    manifest = read_json(feed / "dependency-manifest.json")
+    version = manifest["packageVersion"]
+    output.mkdir(parents=True)
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        for folder in ("baseline", "guides", "dependencies", "export"):
+            (root / folder).mkdir()
+        # Supply only the previous third-party dependencies. Mixing SDK feeds could hide drift.
+        old = read_json(previous / "inputs.json")["files"]
+        for path in (previous / "guides/packages").glob("*.nupkg"):
+            if not path.name.startswith("Cohesive."):
+                if sha(path) != old[path.relative_to(previous).as_posix()]:
+                    raise ValueError(f"Changed offline dependency {path.name}")
+                shutil.copyfile(path, root / "dependencies" / path.name)
+        for package in manifest["packages"]:
+            name = package["file"]
+            if sha(feed / name) != package["sha256"]:
+                raise ValueError(f"Changed release asset {name}")
+        for name in PACKAGES:
+            package = feed / f"{name}.{version}.nupkg"
+            shutil.copyfile(package, root / "guides" / package.name)
+            baseline(repo, package, root / "baseline" / package.name, version)
+        for arm in ("baseline", "guides"):
+            restore(root / f"{arm}-work", root / arm, version, root / "dependencies")
+            shutil.move(root / f"{arm}-work", output / arm)
+        verify_packages(output)
+        # Export just declared package inputs. No solution or reference model exists at dispatch.
+        project = root / "export/Export.csproj"
+        project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+                           '<OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>'
+                           f'<ItemGroup><PackageReference Include="Cohesive.Semantics" Version="[{version}]" />'
+                           '</ItemGroup></Project>')
+        shutil.copyfile(ROOT / "PackageSnapshot.cs", project.parent / "Program.cs")
+        subprocess.run(["dotnet", "restore", project, "--source", feed, "--source", root / "dependencies",
+                        "--packages", root / "cache", "-p:NuGetAudit=false"], check=True)
+        subprocess.run(["dotnet", "run", "--no-restore", "--project", project, "--", output / "guides"], check=True)
+        shutil.move(output / "guides/packages.json", output / "packages.json")
+    for source, name in (("cli", "Cohesive.Sdk.Cli"), ("server", "Cohesive.Adapters.Mcp.Development")):
+        shutil.copytree(transfer / source, output / "tools" / name)
+    dump(output / "inputs.json", dict(base=BASE, sdk=plan["sdk"], tools=plan["toolRevision"], files=files(output)))
+
+
 def prepare(repo, output):
     """Create a new immutable input set and record all source revisions and exact file digests."""
     output.mkdir(parents=True)
@@ -114,5 +165,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--restart", type=Path, nargs=3, metavar=("FEED", "TRANSFER", "PREVIOUS"))
     args = parser.parse_args()
-    prepare(args.repo.resolve(), args.output.resolve())
+    if args.restart:
+        prepare_restart(args.repo.resolve(), args.output.resolve(), *(path.resolve() for path in args.restart))
+    else:
+        prepare(args.repo.resolve(), args.output.resolve())
