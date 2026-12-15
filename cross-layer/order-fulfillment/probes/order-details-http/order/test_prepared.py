@@ -903,6 +903,64 @@ class ArchivedComparison(unittest.TestCase):
             matrices.append(matrix_result)
         matrix.regression_checks(*matrices)
 
+    def test_write_tail_replay(self):
+        """Replay both command-reuse studies and reject cross-labeled samples."""
+        source = HERE.parent / "matrix"
+        baseline = HERE.parent / "writes"
+        for operation in update_tail.MATCHED_WRITES:
+            with self.subTest(operation=operation):
+                folder = baseline / "latency" / operation
+                report = update_tail.summarize(
+                    folder, source, baseline, operation=operation
+                )
+                self.assertEqual(read_json(folder / "summary.json"), report)
+        with self.assertRaisesRegex(ValueError, "Changed write operation"):
+            update_tail.summarize(
+                baseline / "latency/insert", source, baseline, operation="optimistic"
+            )
+
+    def test_write_tail_matrix_repeats(self):
+        """Require new measurements from both byte-identical optimized writer clients."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes"
+        repeats = []
+        for name in update_tail.REVISIONS:
+            original = root / "state" / name / "matched"
+            folder = root / "latency" / name
+            result = matrix.repeat_summary(folder, source, original)
+            self.assertEqual(read_json(folder / "summary.json"), result)
+            repeats.append(result)
+        matrix.regression_checks(*repeats)
+
+    def test_write_tail_duplicate_threshold_and_alignment(self):
+        """Compare unsigned duplicate spreads to a relative change in either direction."""
+
+        def trial(spreads, same, shifted):
+            """Supply counts for one complete process in both timing schedules."""
+            counts = {"sdkCalls": 8, "sameCycle": same, "shifted": shifted}
+            return {
+                "batched": {"matrixDuplicateSpreads": spreads},
+                "interleaved": {"atCsharpP99": counts, "atOneMs": counts},
+            }
+
+        runs = {"first": trial([1.05, 1.25], 4, 1), "second": trial([1.3, 1.1], 1, 2)}
+        for before, after in ((1.0, 1.25), (1.25, 1.0)):
+            result = update_tail.matched_diagnostics(
+                runs, {"baseline": before, "candidate": after}
+            )
+            self.assertEqual(after / before, result["priorNewVsOld"])
+            self.assertEqual(2, result["atLeastPriorMagnitude"])
+            self.assertEqual(4, result["duplicateWindows"])
+            self.assertEqual(
+                {
+                    "sdkCalls": 16,
+                    "sameCycle": 5,
+                    "shifted": 3,
+                    "moreAlignedProcesses": 1,
+                },
+                result["atOneMs"],
+            )
+
     def test_update_tail_rejects_mixed_sdk(self):
         """Swapping only the state assembly must invalidate an otherwise correct clone."""
         root = HERE.parent / "writes"

@@ -1,5 +1,7 @@
 # Typed PostgreSQL write allocations
 
+**[Insert and optimistic-update p99 follow-up](../latency/README.md)** found less than 1% change in both schedules across 24 matched processes. The 168 B saving held.
+
 [SDK #886](https://github.com/cohesivesystems/cohesive/pull/886) removes **168 bytes per typed write** in an isolated repository check. With both writers reusing commands, the fresh native update gap fell from 720 to 552 B, closing 23% of the difference. This is a single-client result.
 
 ## Where the bytes went

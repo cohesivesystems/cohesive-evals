@@ -30,11 +30,6 @@ def collect(source, sdk, work, baseline):
     return work
 
 
-def reuse_patches(source):
-    """Identify the conventional command-reuse control for collection and replay."""
-    return (source.parent / "writes/commands/reuse.patch",)
-
-
 def build_control(source, original, work, baseline, patches):
     """Build an isolated client against the pinned matrix dependencies or fail on drift."""
     matrix.replay(baseline, source)
@@ -53,7 +48,7 @@ def build_control(source, original, work, baseline, patches):
 
 def collect_reuse(source, original, work, baseline):
     """Patch only the conventional writer and run it with the original matrix dependencies."""
-    patches = reuse_patches(source)
+    patches = matrix.reuse_patches(source)
     shared, revision = build_control(source, original, work, baseline, patches)
     return matrix.capture_trials(source, shared, work, revision, patches, TRIALS)
 
@@ -82,7 +77,7 @@ def reuse_summary(folder, source, baseline):
     check_dependencies(source, original, current)
     if set(original["trials"].values()) & set(current["trials"].values()):
         raise ValueError("Reused a write matrix trial")
-    patches = reuse_patches(source)
+    patches = matrix.reuse_patches(source)
     result = matrix.summarize(folder, source, patches=patches)
     if any(reference[key] != result[key] for key in ("runtime", "strategies")):
         raise ValueError("Changed write matrix runtime or query strategies")
@@ -112,7 +107,11 @@ STATE_STAGES = (
 def state_patches(source):
     """Layer mapper instrumentation over the matched writer and original mapping loops."""
     root = source.parent / "writes"
-    return (*reuse_patches(source), root / "mapping.patch", root / "state/state.patch")
+    return (
+        *matrix.reuse_patches(source),
+        root / "mapping.patch",
+        root / "state/state.patch",
+    )
 
 
 def collect_state(source, original, work, baseline):

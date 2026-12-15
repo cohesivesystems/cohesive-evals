@@ -266,11 +266,31 @@ def build_adapters(
     arms=ADAPTER_ARMS,
 ):
     """Verify both original builds and stage separate adapter loads in one client."""
+    manifests = {
+        revision: read_json(baseline / revision / variant / "inputs.json")
+        for revision in revisions
+    }
+    return build_from_manifests(
+        source,
+        original,
+        work,
+        manifests,
+        patches,
+        assemblies,
+        variant=variant,
+        arms=arms,
+    )
+
+
+def build_from_manifests(
+    source, original, work, manifests, patches, assemblies, *, variant, arms
+):
+    """Stage both pinned SDKs in manifest order, sharing the second build's dependencies."""
+    revisions = tuple(manifests)
     reference = work / "reference"
     reference.mkdir()
-    for revision in revisions:
+    for revision, inputs in manifests.items():
         path = build_output(original / revision / variant / source.name)
-        inputs = read_json(baseline / revision / variant / "inputs.json")
         if matrix.binaries(path) != inputs["binaries"]:
             raise ValueError(f"Changed adapter source {revision}")
         if revision == revisions[1]:

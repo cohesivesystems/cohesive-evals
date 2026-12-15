@@ -1,5 +1,7 @@
 # Native PostgreSQL write allocations
 
+**[Insert and optimistic-update p99 follow-up](latency/README.md)** found less than 1% change in both schedules across 24 matched processes. The 168 B saving held.
+
 **[Typed write follow-up](state/README.md)** removes 168 B per row. With command reuse on both sides the remaining single-row gap is about 552 B.
 
 **[Command reuse follow-up](commands/README.md)** reduced SDK allocations by another 38–44%. It includes a second C# control with matching command reuse.
