@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from transfer import (CALIBRATION, COMMANDS, MATCHED, PARENT, PLAN, RESTART, checkpoint, command_packet, digest, initial, read_json,
+from command_inputs import stage_compact
+from transfer import (CALIBRATION, CANCELLATION, COMMANDS, MATCHED, PARENT, PLAN, RESTART, checkpoint, command_packet, digest, initial, read_json,
                       record, request, schedule, sizes, verify_restart, workspace_base)
 
 
@@ -46,6 +47,37 @@ class TransferTests(unittest.TestCase):
             self.assertEqual(packets["baseline"], packets["fixture"])
             self.assertEqual(packets["both"], packets["map"])
             self.assertTrue(packets["map"].startswith(packets["baseline"] + "\nApplication map"))
+
+    def test_cancellation(self):
+        """Repeat exactly the prior cancellation blocks, packets and database on the new SDK."""
+        prior = read_json(COMMANDS)
+        current = read_json(CANCELLATION)
+        expected = [row for row in schedule(prior) if row["task"] == "remainder"]
+        self.assertEqual(len(expected), 12)
+        self.assertEqual(list(schedule(current)), expected)
+        self.assertNotEqual(current["sdk"], prior["sdk"])
+        for key in ("images", "models", "execServer", "limit", "seconds", "accounting"):
+            self.assertEqual(current[key], prior[key])
+        self.assertEqual(current["independent"]["remainder"]["database"],
+                         prior["independent"]["remainder"]["database"])
+        for arm in current["arms"]:
+            self.assertEqual(command_packet("remainder", arm, current),
+                             command_packet("remainder", arm, prior))
+
+    def test_default_fixture(self):
+        """An ordinary starter includes the host and executable checks, without inherited answers."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            tests = Path("tests/Fulfillment.Tests")
+            (source / tests).mkdir(parents=True)
+            for name in ("Fulfillment.Tests.csproj", "packages.lock.json", "PriorAnswer.cs"):
+                (source / tests / name).write_text(name)
+            work = root / "starter"
+            stage_compact(work, source, source, source)
+            self.assertEqual({p.name for p in (work / tests).iterdir()},
+                             {"Fulfillment.Tests.csproj", "packages.lock.json", "Program.cs", "ApplicationProcess.cs"})
+            self.assertIn("TransitionAssurance.Prepare", (work / tests / "Program.cs").read_text())
 
     def test_matched(self):
         """Each stack occupies every block position once and receives the four original requests."""

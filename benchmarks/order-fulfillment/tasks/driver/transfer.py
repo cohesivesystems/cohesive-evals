@@ -28,6 +28,7 @@ PLAN = REPO / "experiments/fulfillment-transfer-v1.json"
 RESTART = REPO / "experiments/fulfillment-transfer-v2.json"
 MATCHED = REPO / "experiments/fulfillment-transfer-v3.json"
 COMMANDS = REPO / "experiments/fulfillment-transfer-v4.json"
+CANCELLATION = REPO / "experiments/fulfillment-transfer-v5.json"
 MAP = HERE.parents[1] / "campaigns/transfer-04/map.md"
 NODE_ARMS = frozenset(ARMS) | {"alchemy-native"}
 PARENT = {"partial-release": None, "remainder": "partial-release",
@@ -37,7 +38,11 @@ PARENT = {"partial-release": None, "remainder": "partial-release",
 def schedule(plan):
     """Randomize arms per model and repeat while keeping dependencies within one trajectory."""
     if "independent" in plan:
-        yield from blocks(list(plan["models"]), plan["tasks"], plan["arms"], plan["repeats"], plan["seed"])
+        # Preserve the original randomized cancellation order when omitting partial-release sessions.
+        tasks = plan.get("blockTasks", plan["tasks"])
+        for row in blocks(list(plan["models"]), tasks, plan["arms"], plan["repeats"], plan["seed"]):
+            if row["task"] in plan["tasks"]:
+                yield row
         return
     for row in blocks(list(plan["models"]), ["sequence"], plan["arms"], plan["repeats"], plan["seed"]):
         for task in plan["tasks"]:
@@ -346,6 +351,15 @@ def run(root, inputs, binary, plan, row):
     return summary
 
 
+def cohort_options(parser):
+    """Share frozen plan selectors between the runner and its offline report."""
+    cohort = parser.add_mutually_exclusive_group()
+    for flag, path in (("restart", RESTART), ("matched", MATCHED), ("commands", COMMANDS),
+                       ("cancellation", CANCELLATION)):
+        cohort.add_argument("--" + flag, dest="cohort", action="store_const", const=path,
+                            default=PLAN, help="Use " + path.name)
+
+
 def main():
     """Verify the frozen study settings, then run the selected model lane in seeded order."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -354,19 +368,16 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("model", choices=["codex", "claude"])
     parser.add_argument("--first", action="store_true", help="Stop after controller admission and one grade")
-    cohort = parser.add_mutually_exclusive_group()
-    cohort.add_argument("--commands", action="store_true", help="Use independent transfer-04 inputs")
-    cohort.add_argument("--matched", action="store_true", help="Run the three qualified transfer-03 stacks")
-    cohort.add_argument("--restart", action="store_true", help="Use the separate Codex-only Cohesive cohort")
+    cohort_options(parser)
     args = parser.parse_args()
-    plan = read_json(COMMANDS if args.commands else MATCHED if args.matched else RESTART if args.restart else PLAN)
+    plan = read_json(args.cohort)
     if args.model not in plan["models"]:
         parser.error("Controller excluded from this cohort")
-    if args.commands:
+    if "independent" in plan:
         verify_commands(args.root, plan)
-    elif args.matched:
+    elif args.cohort == MATCHED:
         verify_matched(args.root, plan)
-    elif args.restart:
+    elif args.cohort == RESTART:
         if args.root.resolve() != args.inputs.resolve():
             parser.error("Use the same prepared transfer-02 directory for root and inputs")
         verify_restart(args.root, plan)
@@ -375,7 +386,7 @@ def main():
     version = subprocess.check_output([args.model, "--version"], text=True).strip()
     model = claude.MODEL if args.model == "claude" else codex.MODEL
     if (plan["models"][args.model] != [version, model] or sha(args.binary) != plan["execServer"]
-            or (not (args.restart or args.matched or args.commands) and sha(args.inputs / "inputs.json") != plan["sdk"])
+            or (args.cohort == PLAN and sha(args.inputs / "inputs.json") != plan["sdk"])
             or (plan["accounting"], plan["limit"], plan["seconds"]) != (CALIBRATION.name, CALIBRATION.limit, SECONDS)):
         raise ValueError("Study inputs or controller changed")
     for row in schedule(plan):

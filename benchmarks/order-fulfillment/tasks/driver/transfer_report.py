@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import mean, median
 
 from cohesive_evals.harness.budget import CALIBRATION, Meter, token_updates
-from transfer import COMMANDS, MATCHED, PLAN, RESTART, command_packet, files, read_json, schedule, sha
+from transfer import cohort_options, command_packet, files, read_json, schedule, sha
 
 
 def summarize(root, plan):
@@ -62,7 +62,9 @@ def command_signals(folder):
             if re.search("Assurance|Simulation", command, re.I) and ("unzip" in command or "packages/" in command):
                 lookups += 1
             output = item.get("aggregatedOutput") or ""
-            if "Unhandled exception" in output and "Local state transitions require mappings" in output:
+            if "Unhandled exception" in output and (
+                    "Local state transitions require mappings" in output
+                    or "This registration declares transition receipts" in output):
                 attachment_error = True
     return dict(verificationLookups=lookups, attachmentError=attachment_error)
 
@@ -115,11 +117,8 @@ def command_results(root, plan):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    cohort = parser.add_mutually_exclusive_group()
-    cohort.add_argument("--commands", action="store_true", help="Use independent transfer-04 inputs")
-    cohort.add_argument("--matched", action="store_true", help="Report the three-stack comparison")
-    cohort.add_argument("--restart", action="store_true", help="Report the Codex-only second cohort")
+    cohort_options(parser)
     args = parser.parse_args()
-    plan = COMMANDS if args.commands else MATCHED if args.matched else RESTART if args.restart else PLAN
-    report = command_results if args.commands else summarize
-    print(json.dumps(report(args.root, read_json(plan)), indent=2))
+    plan = read_json(args.cohort)
+    report = command_results if "independent" in plan else summarize
+    print(json.dumps(report(args.root, plan), indent=2))

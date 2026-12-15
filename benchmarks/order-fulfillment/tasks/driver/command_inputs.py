@@ -3,14 +3,27 @@ import argparse
 from pathlib import Path
 import shutil
 
-from transfer import DOTNET, HERE, MATCHED, digest, grade, read_json, record, sha
+from sdk_release import upgrade
+from transfer import COMMANDS, DOTNET, HERE, MATCHED, digest, grade, read_json, record, sha
 
 CAMPAIGN = HERE.parents[1] / "campaigns/transfer-04"
 FACTORS = {"baseline": (False, False), "map": (True, False),
            "fixture": (False, True), "both": (True, True)}
 
 
-def prepare(root, qualified):
+def stage_compact(work, parent, starter, released, *, fixture=True):
+    """Create an author workspace with runnable checks unless explicitly staging a control."""
+    shutil.copytree(parent, work, ignore=shutil.ignore_patterns("tests"))
+    tests = Path("tests/Fulfillment.Tests")
+    if not fixture:
+        shutil.copytree(starter / tests, work / tests)
+        return
+    shutil.copytree(CAMPAIGN / "fixture", work / tests)
+    for name in ("Fulfillment.Tests.csproj", "packages.lock.json"):
+        shutil.copyfile(released / tests / name, work / tests / name)
+
+
+def prepare(root, qualified, feed=None):
     """Pin two business checkpoints, varying only the test directory within each task."""
     base = read_json(MATCHED)
     evidence = read_json(CAMPAIGN.parent / "transfer-03/results.json")["cohesive-compact"]
@@ -36,23 +49,36 @@ def prepare(root, qualified):
         pin = plan["independent"][task] = dict(database=sha(snapshot), sources={})
         for kind in ("plain", "fixture"):
             work = folder / kind
-            shutil.copytree(parent, work, ignore=shutil.ignore_patterns("tests"))
-            tests = Path("tests/Fulfillment.Tests")
-            # The no-fixture arm always gets the original runner, even after partial release.
-            if kind == "plain":
-                shutil.copytree(starter / tests, work / tests)
-            else:
-                shutil.copytree(CAMPAIGN / "fixture", work / tests)
-                for name in ("Fulfillment.Tests.csproj", "packages.lock.json"):
-                    shutil.copyfile(released / tests / name, work / tests / name)
+            stage_compact(work, parent, starter, released, fixture=kind == "fixture")
             pin["sources"][kind] = digest(work)
+    if plan != read_json(COMMANDS):
+        raise ValueError("The original transfer-04 inputs changed")
+    if feed is not None:
+        update_cancellation(root, plan, feed)
+    # Keep an ordinary compact starter outside the randomized author cells.
+    shutil.copytree(root / "inputs/partial-release/fixture", root / "dotnet/cohesive-compact")
     record(root / "candidate.json", plan)
     return plan
 
 
+def update_cancellation(root, plan, feed):
+    """Upgrade only the SDK packages and offline locks on verified transfer-04 copies."""
+    manifest = CAMPAIGN.parent / "transfer-05/dependency-manifest.json"
+    previous = plan["sdk"][:8]
+    plan["sdk"] = read_json(manifest)["sourceRevision"]
+    plan["manifest"] = sha(manifest)
+    plan["blockTasks"] = plan["tasks"]
+    plan["tasks"] = ["remainder"]
+    for task, pin in plan["independent"].items():
+        for kind in pin["sources"]:
+            work = root / "inputs" / task / kind
+            upgrade(work, feed, previous, plan["manifest"], include_tests=True)
+            pin["sources"][kind] = digest(work)
+
+
 def qualify(root, plan):
     """Exercise the supplied fixture on both pre-change databases using the participant test path."""
-    for task in plan["tasks"]:
+    for task in plan["independent"]:
         folder = root / "inputs" / task
         result = grade(folder / "fixture", plan["images"]["dotnet"], task=task, folder=folder,
                        arm="cohesive-compact", runtime=DOTNET, tests=True)
@@ -66,5 +92,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("qualified", type=Path)
+    parser.add_argument("--feed", type=Path, help="Use the pinned transfer-05 SDK release")
     args = parser.parse_args()
-    qualify(args.root.resolve(), prepare(args.root.resolve(), args.qualified.resolve()))
+    qualify(args.root.resolve(), prepare(args.root.resolve(), args.qualified.resolve(), args.feed))
