@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## Bounded PostgreSQL UTF-8 decoding
+
+[Decoding from pooled buffers](page-buffer/README.md) at SDK `7a561c6c` saved 3,039–3,270 B per single-row page for text above 8 KiB. At 8,193 bytes, the SDK allocated 4.1% less than C# for ASCII and 8.5% less for multibyte text.
+
 ## PostgreSQL stream reader allocation
 
 [The constructor profile](page-reader/README.md) at merged SDK `fda77784` measured 3,280 B per streamed text field above 8 KiB. The SDK allocated about 2.2 KB more per single-row page than C# at 8,193 bytes.

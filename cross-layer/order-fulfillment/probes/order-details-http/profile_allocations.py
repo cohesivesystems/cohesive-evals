@@ -36,10 +36,13 @@ def main():
             partial(pagination.collect_probe, study="page-reader"),
             pagination.summarize_reader,
         ),
-        "page-sizes": (
-            partial(pagination.collect_probe, study="page-sizes"),
-            pagination.summarize_sizes,
-        ),
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.summarize_sizes, study=study),
+            )
+            for study in pagination.SIZE_CONTROLS
+        },
         "integers": (pagination.collect_integers, delivery.summarize_integers),
         "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
         "retained": (matrix.collect_retained, matrix.retained_summary),

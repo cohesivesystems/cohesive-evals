@@ -48,7 +48,17 @@ STREAM_CONTROLS = {
     "pooled": "dadc2ea6948838280efb9b50ecfe5a71818d8699",
     "folded": FIELD_CONTROLS["pooled"],
 }
+BUFFER_CONTROLS = {
+    "pooled": "fda7778420346d45f5b7f49b1a2f06acfeed7d5f",
+    "folded": STREAM_CONTROLS["pooled"],
+}
+SIZE_CONTROLS = {
+    "page-sizes": {"merged": STREAM_CONTROLS["pooled"]},
+    "page-buffer": {"merged": BUFFER_CONTROLS["pooled"]},
+}
 PAGE_STUDIES = {
+    "buffer-cross": PageComparison(controls=BUFFER_CONTROLS),
+    "buffer-distinct-cross": PageComparison(controls=BUFFER_CONTROLS, distinct=True),
     "field-pair": PageComparison(controls=FIELD_CONTROLS, rows=True),
     "field-cross": PageComparison(controls=FIELD_CONTROLS),
     "distinct-pair": PageComparison(controls=FIELD_CONTROLS, rows=True, distinct=True),
@@ -73,7 +83,7 @@ PROBE_MODES = {
     "page-finish": "page-finish",
     "page-fields": "page-fields",
     "page-wire": "page-wire",
-    "page-sizes": "page-sizes",
+    **{study: study for study in SIZE_CONTROLS},
     "page-reader": "page-reader",
     **{study: study for study in PAGE_STUDIES},
     "pool-cross": "pool-cross",
@@ -156,7 +166,7 @@ PROJECT_CONTROLS = {
 PROJECTION_PROBES = {"project-base": "finish-cross", "project-pair": "project-cross"}
 CROSSOVER_CONTROLS = {
     "page-reader": {},
-    "page-sizes": {"merged": STREAM_CONTROLS["pooled"]},
+    **SIZE_CONTROLS,
     **{name: spec.controls for name, spec in PAGE_STUDIES.items()},
     "project-base": FINISH_CONTROLS,
     "project-pair": PROJECT_CONTROLS,
@@ -390,6 +400,8 @@ def probe_patches(source, study, revision):
         patches["sessionPatch"] = source.parent / "page-session/profile.patch"
     if study in CROSSOVER_CONTROLS:
         patches["crossoverPatch"] = source.parent / "crossover/profile.patch"
+    if study in SIZE_CONTROLS:
+        folder = source.parent / "page-sizes"
     if study == "page-reader":
         patches["sdkPatch"] = folder / "sdk.patch"
         patches["sizePatch"] = source.parent / "page-sizes/profile.patch"
@@ -595,7 +607,7 @@ def read_probe(folder, source, baseline, study):
         data["count"] != COUNT
         or data["rounds"] != ROUNDS
         or data["cursors"]
-        != ([1023] if study in ("page-sizes", "page-reader") else CURSORS)
+        != ([1023] if study in (*SIZE_CONTROLS, "page-reader") else CURSORS)
         or data["version"] != "17.10"
         or data["postgresImage"] != runtime["postgres"]
         or data["runtimes"] != runtime["dotnet"]
@@ -800,9 +812,8 @@ def size_report(trials):
     return result
 
 
-def summarize_sizes(folder, source, baseline):
+def summarize_sizes(folder, source, baseline, *, study="page-sizes"):
     """Validate the isolated SDK binaries and recompute the one-row payload sweep."""
-    study = "page-sizes"
     trials = {}
     for name, path in repeated_probe(folder).items():
         rows = crossover_observations(

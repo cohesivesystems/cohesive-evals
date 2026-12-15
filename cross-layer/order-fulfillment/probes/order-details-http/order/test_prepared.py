@@ -997,6 +997,54 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_page_buffer_evidence(self):
+        """Check uninstrumented allocation and latency trials against the profiled SDK."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "page-buffer"
+        prior = HERE.parent / "page-reader/native"
+        current = root / "native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(current, source)
+        )
+        control = read_json(prior / "inputs.json")["sdk"]
+        sizes = root / "sizes"
+        inputs = read_json(sizes / "first/inputs.json")
+        self.assertEqual(inputs["builds"]["merged"]["sdk"], control)
+        self.assertNotIn("sdkPatch", inputs)
+        result = pagination.summarize_sizes(sizes, source, current, study="page-buffer")
+        self.assertEqual(result, read_json(sizes / "summary.json"))
+        for alphabet in ("ascii", "multibyte"):
+            for size in (8193, 16384, 65527):
+                metric = result["combined"][f"{alphabet}-{size}"]["bytes"]["vsMerged"]
+                self.assertEqual(metric["pairs"], 36)
+                self.assertLess(metric["pairedRatio"], 1)
+
+        for name, study in (
+            ("repeated", "buffer-cross"),
+            ("distinct", "buffer-distinct-cross"),
+        ):
+            folder = root / name
+            inputs = read_json(folder / "first/inputs.json")
+            self.assertEqual(inputs["builds"]["pooled"]["sdk"], control)
+            self.assertEqual("distinctPatch" in inputs, name == "distinct")
+            self.assertNotIn("sdkPatch", inputs)
+            report = pagination.repeated_crossover(folder, source, current, study)
+            self.assertEqual(report, read_json(folder / "summary.json"))
+            self.assertEqual(len(report["trials"]), 6)
+
+    def test_page_buffer_rejects_old_control(self):
+        """The earlier sweep used the same fixture with a different merged SDK."""
+        root = HERE.parent / "page-buffer"
+        old = read_json(HERE.parent / "page-wire/native/inputs.json")["sdk"]
+        with self.assertRaisesRegex(ValueError, "crossover builds"):
+            pagination.crossover_observations(
+                root / "sizes/first",
+                HERE.parent / "matrix",
+                root / "native",
+                "page-buffer",
+                {"merged": old},
+            )
+
     def test_page_reader_evidence(self):
         """Replay the merged matrix and direct reader allocation counters."""
         root = HERE.parent / "page-reader"
