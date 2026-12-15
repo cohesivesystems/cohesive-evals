@@ -14,6 +14,7 @@ from cohesive_evals.order_details import (
     matrix,
     pagination,
     rotation,
+    writes,
 )
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
@@ -41,6 +42,7 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "writes": (writes.collect, writes.summarize),
         **{
             f"{name}-{diagnostic}": (
                 partial(collect_pair, revisions=pair),

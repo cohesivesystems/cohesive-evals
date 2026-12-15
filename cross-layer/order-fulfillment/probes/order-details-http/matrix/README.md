@@ -4,6 +4,8 @@
 
 The [sibling follow-up](../siblings/README.md) profiles this baseline, tests the compiled multi-collection reader and repeats all nine operations after optimizing bounded text decoding.
 
+The [write allocation study](../writes/README.md) isolates typed state construction, compares it with the canonical field path and reruns all nine cases before and after scalar projection.
+
 ## Measurements
 
 Both paths issue SQL against the same tables, use ordinary connection pooling and return the same checked result values or concurrency tokens. The [baseline](../matrix-results/summary.json) uses 36 paired rounds per case. Times are medians of batch medians. The change and allocation factor are medians of within-round SDK/C# ratios. The [repeat](../matrix-repeat/summary.json) uses fresh builds, databases and processes.

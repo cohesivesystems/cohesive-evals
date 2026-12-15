@@ -25,6 +25,7 @@ from cohesive_evals.order_details import (
     rotation,
     scheduler,
     tails,
+    writes,
 )
 from cohesive_evals.order_details.build import ASP_NET, CORE, Builder
 from cohesive_evals.order_details.experiments import (
@@ -871,6 +872,49 @@ class ArchivedComparison(unittest.TestCase):
     def test_basket_two_slot_profiles_and_authoring(self):
         """Verify both parameter layouts, compiled readers and two-column index plans."""
         self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
+
+    def test_write_profiles(self):
+        """Recompute paired budgets and both independent allocation profiles."""
+        source = HERE.parent / "matrix"
+        matrices = []
+        for build in ("baseline", "candidate"):
+            root = HERE.parent / "writes" / build
+            explicit = root / "explicit"
+            concise = root / "concise"
+            profile = root / "profile"
+            reference = matrix.replay(explicit, source)
+            result = matrix.authoring_summary(
+                concise, source, explicit, study="authoring"
+            )
+            self.assertEqual(read_json(concise / "summary.json"), result)
+            repeat = matrix.repeat_summary(root / "repeat", source, concise)
+            self.assertEqual(read_json(root / "repeat/summary.json"), repeat)
+            matrices.append((reference, result, repeat))
+            summary = writes.summarize(profile, source, explicit)
+            self.assertEqual(read_json(profile / "summary.json"), summary)
+        for before, after in zip(*matrices, strict=True):
+            matrix.regression_checks(before, after)
+
+    def test_write_profiles_reject_mismatched_evidence(self):
+        """A swapped writer or unrelated mapping loop must invalidate the profile."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/candidate"
+        profile = root / "profile"
+        mapping = read_json(profile / "mapping.json")
+        with self.assertRaisesRegex(ValueError, "mapping control"):
+            writes.mapping_costs({**mapping, "repetitions": 1}, source, mapping["sdk"])
+        with TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            dump(folder / "mapping.json", mapping)
+            for name in writes.OPERATIONS:
+                for arm in matrix.READERS:
+                    filename = f"{name}-{arm}.json"
+                    record = read_json(profile / filename)
+                    if filename == "insert-sdk.json":
+                        record["writer"] = "csharp"
+                    dump(folder / filename, record)
+            with self.assertRaisesRegex(ValueError, "Wrong write operation or writer"):
+                writes.summarize(folder, source, root / "explicit")
 
     def test_basket_wire_profiles(self):
         """Replay the wire controls, native plans, authoring matrices and same-artifact crossover."""
