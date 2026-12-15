@@ -95,3 +95,53 @@ root="$PWD/.benchmark-runs/transfer-03"
 python3.13 "$driver/transfer.py" "$root" "$root" "$exec_server" codex --matched
 python3.13 "$driver/transfer_report.py" "$root" --matched
 ```
+
+### Author results
+
+[Validated summary and all 36 slots](author-results.json) · [Tracking issue](https://github.com/cohesivesystems/cohesive-evals/issues/270)
+
+All nine trajectories reached every task. No setup failures or blocked slots.
+Each row totals 12 independent author sessions across three trajectories.
+Tests count passing participant commands, which can include inherited tests.
+
+| Stack | Evaluator | Tests | Charged tokens | Gross tokens | Net production LOC | Net test LOC |
+|---|---:|---:|---:|---:|---:|---:|
+| Raw Alchemy | 12/12 | 12/12 | 292,279 | 2,792,236 | +620 | +1,425 |
+| Native Alchemy | 10/12 | 11/12 | 415,734 | 5,965,397 | +603 | +1,538 |
+| Compact Cohesive | 12/12 | 12/12 | 508,357 | 7,958,344 | +950 | +2,293 |
+
+Gross includes cached input. Net LOC sums each task's change from its own
+parent over all repetitions and branches. It measures editing volume imperfectly
+and does not measure comprehension directly. Median production LOC at the
+ranked endpoint was 480, 581 and 1,126 respectively. At the separate dispatch
+endpoint it was 474, 564 and 1,059.
+
+| Median charged tokens per task (n=3) | Raw Alchemy | Native Alchemy | Compact Cohesive |
+|---|---:|---:|---:|
+| Partial release | 21,520 | 45,520 | 52,403 |
+| Cancel remainder | 25,801 | 36,295 | 59,980 |
+| Ranked pick list | 28,203 | 28,276 | 30,589 |
+| Dispatch view | 22,183 | 25,730 | 31,695 |
+
+Partial release and cancellation account for 173,912 of the 216,078 extra
+charged tokens for compact Cohesive versus raw Alchemy (80.5%). Cohesive
+repeat 3 cancellation crossed the stop threshold at 60,026 tokens and the
+saved submission passed both checks. The other 35 sessions completed normally.
+Prioritize these two command changes for the next SDK investigation. The
+stacks differ in starter size and persistence design, and three repetitions
+cannot isolate a causal SDK effect.
+
+### Failure diagnosis
+
+Native dispatch repeats 2 and 3 returned zero instead of two after the
+warehouse changed the hold flag and supplied a released allowance together.
+Both inherited a partial-release trigger that reset the allowance on a hold
+change. Their own test commands passed. In disposable copies we removed only
+the allowance rewrite block from mark_warehouse_write, preserving the pending
+revision. Both then passed the dispatch evaluator including 24 writer changes
+and two resyncs. The third implementation preserved the supplied allowance.
+
+Native ranked repeat 2 passed the evaluator. Its pick-list test exceeded its
+20-second readiness deadline after migration and restart. Replaying the same
+patch unchanged passed once. The cause of that timeout remains uncertain.
+These three diagnostic replays used no model calls and leave all scores intact.
