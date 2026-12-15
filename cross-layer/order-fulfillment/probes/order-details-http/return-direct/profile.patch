@@ -1,0 +1,13 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -180,9 +180,5 @@
+     public Task<Header[]> Forward(int cursor) => page.ReadAsync(cursor);
+
+-    public async Task<Header[]> Once(int cursor)
+-    {
+-        var result = await page.ReadOnceAsync(cursor);
+-        return result;
+-    }
++    public ValueTask<Header[]> Once(int cursor) => page.ReadOnceAsync(cursor);
+
+     public async Task<Header[]> Wrapped(int cursor)

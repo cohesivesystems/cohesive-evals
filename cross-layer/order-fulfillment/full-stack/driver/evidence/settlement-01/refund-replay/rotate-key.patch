@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlements.cs
++++ b/src/Fulfillment.Application/PaymentSettlements.cs
+@@ -27,7 +27,7 @@
+             ON CONFLICT (order_id) DO NOTHING
+             """ : """
+             UPDATE payment_settlements SET refund_key = $2
+-            WHERE order_id = $1 AND refund_key IS NULL
++            WHERE order_id = $1 AND (refund_key IS NULL OR (capture_reference IS NOT NULL AND refund_reference IS NULL))
+             """);
+         admission.Parameters.AddWithValue(id);
+         admission.Parameters.AddWithValue(Guid.NewGuid());

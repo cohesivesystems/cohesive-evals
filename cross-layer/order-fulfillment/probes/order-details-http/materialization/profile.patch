@@ -1,0 +1,41 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -55,2 +55,29 @@
+
++    if (args.Length == 5)
++    {
++        bool sdk = args[4] switch
++        {
++            "sdk" => true,
++            "csharp" => false,
++            _ => throw new ArgumentException("Unknown page reader")
++        };
++        int[] cursors = [512, 1021, 1024, 0];
++        var probe = new Boundaries();
++        for (int i = 0; i < 2048; i++) await reads.Page(sdk, cursors[i % cursors.Length]);
++        var results = new Header[count][];
++        long before = GC.GetTotalAllocatedBytes(true);
++        probe.Mark();
++        for (int i = 0; i < count; i++) results[i] = await reads.Page(sdk, cursors[i % cursors.Length]);
++        probe.Mark();
++        long allocated = GC.GetTotalAllocatedBytes(true) - before;
++        for (int i = 0; i < count; i++)
++        {
++            int after = cursors[i % cursors.Length];
++            var expected = Enumerable.Range(after+1, Math.Min(8,1024-after))
++                .Select(j => new Header($"o{j}","local",j)).ToArray();
++            Check(results[i], expected, "page");
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new { reader = args[4], cursors, count, allocated, version, strategies = reads.Strategies }));
++        return;
++    }
+     // Exercise every path before measuring any of them. Vary the starting case
+@@ -126 +153,8 @@
+ }
++
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
++{
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
++}

@@ -1,0 +1,93 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -9,5 +9,5 @@
+ {
+     Host = args[0], Database = "postgres", Username = "postgres", Password = "fixture-only",
+-    MaxPoolSize = 1, MaxAutoPrepare = 32, AutoPrepareMinUsages = 5
++    MaxPoolSize = 4, MaxAutoPrepare = 32, AutoPrepareMinUsages = 5
+ };
+ await using var db = NpgsqlDataSource.Create(connection.ConnectionString);
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -165,8 +165,21 @@
+     }
+
++    public const string PageSql = "SELECT id,tenant,number FROM orders WHERE tenant='local' AND number>$1 ORDER BY number LIMIT 8";
++    public Task<PostgresQuerySession<int, Header[]>> OpenPages() => page.OpenReadSessionAsync();
++
++    public static async Task<Header[]> ReadPage(NpgsqlCommand cmd, int after)
++    {
++        cmd.Parameters[0].Value = after;
++        await using var reader = await cmd.ExecuteReaderAsync();
++        var values = new List<Header>();
++        while (await reader.ReadAsync())
++            values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++        return values.ToArray();
++    }
++
+     public async Task<Header[]> Page(bool sdk, int after)
+     {
+         if (sdk) return await page.ReadAsync(after);
+-        await using var cmd = db.CreateCommand("SELECT id,tenant,number FROM orders WHERE tenant='local' AND number>$1 ORDER BY number LIMIT 8");
++        await using var cmd = db.CreateCommand(PageSql);
+         cmd.Parameters.AddWithValue(after);
+         await using var reader = await cmd.ExecuteReaderAsync();
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -6,5 +6,5 @@
+ using Npgsql;
+
+-// Keep SDK state isolated while sharing one provider, connection and prepared plan cache.
++// Keep SDK state isolated while sharing one provider and leasing one connection per reader.
+ sealed class ReaderContext(string folder) : AssemblyLoadContext
+ {
+@@ -17,8 +17,10 @@
+ static class Crossover
+ {
+-    public static (Func<int, Task>, Action<Task, int>) Bind(NpgsqlDataSource db, bool sdk)
++    public static async Task<(Func<int, Task>, Action<Task, int>)> Bind(NpgsqlDataSource db, Stack<IAsyncDisposable> leases)
+     {
+         var reader = new Reads(db);
+-        return (cursor => reader.Page(sdk, cursor), Check);
++        var session = await reader.OpenPages();
++        leases.Push(session);
++        return (cursor => session.ReadAsync(cursor), Check);
+     }
+
+@@ -37,5 +39,18 @@
+     public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
+     {
+-        string[] names = ["copy", "reuse", "direct", "csharp"];
++        var leases = new Stack<IAsyncDisposable>();
++        try
++        {
++            await Measure(db, count, rounds, version, leases);
++        }
++        finally
++        {
++            while (leases.TryPop(out var lease)) await lease.DisposeAsync();
++        }
++    }
++
++    static async Task Measure(NpgsqlDataSource db, int count, int rounds, string version, Stack<IAsyncDisposable> leases)
++    {
++        string[] names = ["boxed", "unboxed", "direct", "csharp"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
+@@ -46,10 +61,13 @@
+             var context = new ReaderContext(folder);
+             var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
+-            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
+-            readers.Add(bind(db, true));
++            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, Stack<IAsyncDisposable>, Task<(Func<int, Task>, Action<Task, int>)>>>();
++            readers.Add(await bind(db, leases));
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+             adapters[name] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+         }
+-        readers.Add(Bind(db, false));
++        await using var open = await db.OpenConnectionAsync();
++        await using var command = new NpgsqlCommand(Reads.PageSql, open);
++        command.Parameters.AddWithValue(0);
++        readers.Add((cursor => Reads.ReadPage(command, cursor), Check));
+
+         var observations = new List<object>();

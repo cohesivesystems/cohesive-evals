@@ -5,15 +5,27 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+from typing import NamedTuple
 
 IMAGE = "python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e"
 
 
-def ledger(node, *, payment=False, movements=False):
+class Movement(NamedTuple):
+    """One committed effect in processor ledger order."""
+
+    operation: str
+    key: str
+    source: str
+    reference: str
+
+
+def ledger(node, *, payment=False, movements=False, attempts=False):
     """Read committed provider-side facts through its private database rather than the candidate API."""
     database, table = ("payment", "authorizations") if payment else ("partner", "reservations")
     if movements:
         database, table = "payment", "movements"
+    if attempts:
+        database, table = "payment", "attempts"
     script = (f"import json,sqlite3; c=sqlite3.connect('/tmp/{database}.sqlite'); "
               f"print(json.dumps(c.execute('SELECT * FROM {table} ORDER BY rowid').fetchall()))")
     return json.loads(subprocess.check_output(["docker", "exec", node, "python", "-c", script], text=True))

@@ -1,0 +1,84 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -55,4 +55,19 @@
+     CancellationToken cancellationToken);
+
++// One outstanding page. Even cycles time just the loop, odd cycles also attribute work.
++public static class RowProbe
++{
++    public static bool Detail;
++    public static long Loop, Advance, Position, Text, Integer, Acquire, Charge, Rows, Strings, Integers;
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++    public static long Stamp => Detail ? Now : 0;
++    public static void Begin(int cycle)
++    {
++        Detail = cycle % 2 != 0;
++        Loop = Advance = Position = Text = Integer = Acquire = Charge = Rows = Strings = Integers = 0;
++    }
++    public static object Snapshot() => new { Loop, Advance, Position, Text, Integer, Acquire, Charge, Rows, Strings, Integers };
++}
++
+ internal static class PostgresNpgsqlExecution
+ {
+@@ -229,9 +244,24 @@
+             for (var i = 0; i < row.Length; i++)
+             {
+-                if (buffered ? reader.IsDBNull(i) : await reader.IsDBNullAsync(i, cancellation).ConfigureAwait(false))
++                var start = RowProbe.Stamp;
++                var missing = buffered ? reader.IsDBNull(i) : await reader.IsDBNullAsync(i, cancellation).ConfigureAwait(false);
++                var positioned = RowProbe.Stamp;
++                RowProbe.Position += positioned - start;
++                if (missing)
+                     row[i] = default;
+                 else
+                     row[i] = await PostgresRelationQueryScalarCatalog.ReadArrayCellAsync(reader, i,
+                         command.ResultTypes[i], budget, cancellation, buffered, page.IntegerBytes).ConfigureAwait(false);
++                var elapsed = RowProbe.Stamp - positioned;
++                if (command.ResultTypes[i] == PostgresRelationQueryScalarType.Text)
++                {
++                    RowProbe.Text += elapsed;
++                    RowProbe.Strings++;
++                }
++                else
++                {
++                    RowProbe.Integer += elapsed;
++                    RowProbe.Integers++;
++                }
+             }
+         }
+@@ -323,6 +353,12 @@
+         var budget = new PostgresNpgsqlResultBudget(sourceCommand.MaximumResultBytes);
+         var count = 0;
+-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+-        {
++        var loop = RowProbe.Now;
++        while (true)
++        {
++            var start = RowProbe.Stamp;
++            var more = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
++            RowProbe.Advance += RowProbe.Stamp - start;
++            if (!more) break;
++            RowProbe.Rows++;
+             if (sourceCommand.MaximumRows is { } maximumRows && count == maximumRows)
+                 throw new PostgresNpgsqlResultRowLimitExceededException(maximumRows);
+@@ -330,4 +366,5 @@
+             count++;
+         }
++        RowProbe.Loop += RowProbe.Now - loop;
+     }
+
+@@ -1021,4 +1058,5 @@
+         // prepared reader over an already decoded string. The latter never
+         // needs I/O or a wire-length probe. Charge the actual UTF-8 size once.
++        var opened = RowProbe.Stamp;
+         var text = reader.GetTextReader(ordinal);
+         if (text is StreamReader stream)
+@@ -1027,5 +1065,8 @@
+         {
+             var value = text.ReadToEnd();
++            var decoded = RowProbe.Stamp;
++            RowProbe.Acquire += decoded - opened;
+             budget.Consume(SqlUtf8.GetTextByteCount(value, nameof(value)));
++            RowProbe.Charge += RowProbe.Stamp - decoded;
+             return new(value);
+         }

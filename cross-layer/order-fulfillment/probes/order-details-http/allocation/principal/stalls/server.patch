@@ -1,0 +1,10 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -38,2 +38,3 @@
+ }
++Heartbeat.Start();
+ app.Use(Ingress.Observe);
+@@ -53,2 +54,3 @@
+     return new {
++        serverBeats = Heartbeat.Drain(),
+         pid = Environment.ProcessId, ticks = process.TotalProcessorTime.Ticks,

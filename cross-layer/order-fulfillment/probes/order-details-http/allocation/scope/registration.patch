@@ -1,0 +1,18 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -146,3 +146,8 @@
+         services.AddAuthorization();
+-        services.AddRequestOperationContext();
++        services.AddRequestOperationContext(registerHttpContextAccessor: false);
++        var mode = Environment.GetEnvironmentVariable("ORDER_DETAILS_READER");
++        if (mode == "accessor")
++            services.AddHttpContextAccessor();
++        else if (mode != "scoped")
++            throw new InvalidOperationException("Missing request scope treatment.");
+         services.AddFixedRequestIdentity(FulfillmentDemoIdentity.Context);
+@@ -152,2 +157,5 @@
++        var expected = Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "accessor";
++        if ((app.Services.GetService<IHttpContextAccessor>() is not null) != expected)
++            throw new InvalidOperationException("Unexpected HTTP context accessor registration.");
+         app.UseRequestOperationContext();
+         app.UseAuthorization();

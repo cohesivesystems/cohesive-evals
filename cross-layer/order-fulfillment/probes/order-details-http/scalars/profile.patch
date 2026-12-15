@@ -1,0 +1,121 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,4 +40,10 @@
+     var version = "";
+     await using (var c = await db.OpenConnectionAsync()) version = c.PostgreSqlVersion.ToString();
++
++    if (args.Length == 5)
++    {
++        await ScalarProbe.Run(db, count, rounds, version);
++        return;
++    }
+
+     static void Check<T>(T value, T expected, string name)
+--- /dev/null
++++ b/ScalarProbe.cs
+@@ -0,0 +1,105 @@
++using System.Collections.Immutable;
++using System.Data;
++using System.Runtime.InteropServices;
++using System.Text.Json;
++using Npgsql;
++
++static class ScalarProbe
++{
++    // Each counter covers synchronous work on one thread. Never subtract across an await.
++    static long Bytes() => GC.GetAllocatedBytesForCurrentThread();
++
++    public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
++    {
++        int[] cursors = [512, 1021, 1024, 0];
++        var buffer = new char[4096];
++        var observations = new List<object>();
++        for (int round = -4; round < rounds; round++)
++        for (int arm = 0; arm < 2; arm++)
++        {
++            bool positioned = ((arm + round) & 1) != 0;
++            long textOpen = 0, textCopy = 0, numberRead = 0, boxes = 0, arrays = 0, collection = 0;
++            int rows = 0, pending = 0;
++            long started = GC.GetTotalAllocatedBytes(true);
++            for (int i = 0; i < count; i++)
++            {
++                int after = cursors[i % cursors.Length];
++                await using var cmd = db.CreateCommand("""
++                    SELECT id,number,tenant FROM orders WHERE tenant=$1 AND number>$2
++                    ORDER BY number ASC NULLS LAST LIMIT 8
++                    """);
++                cmd.Parameters.AddWithValue("local");
++                cmd.Parameters.AddWithValue(after);
++                await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess);
++                long start = Bytes();
++                var list = ImmutableArray.CreateBuilder<ImmutableArray<object?>>();
++                collection += Bytes() - start;
++                while (await reader.ReadAsync())
++                {
++                    start = Bytes();
++                    var row = new object?[reader.FieldCount];
++                    arrays += Bytes() - start;
++                    for (int column = 0; column < row.Length; column++)
++                    {
++                        if (await reader.IsDBNullAsync(column)) throw new InvalidDataException("Unexpected null");
++                        if (column == 1)
++                        {
++                            start = Bytes();
++                            var number = reader.GetFieldValueAsync<int>(column);
++                            numberRead += Bytes() - start;
++                            int value = await number;
++                            start = Bytes();
++                            row[column] = value;
++                            boxes += Bytes() - start;
++                            continue;
++                        }
++
++                        TextReader text;
++                        start = Bytes();
++                        if (positioned)
++                        {
++                            text = reader.GetTextReader(column);
++                            textOpen += Bytes() - start;
++                        }
++                        else
++                        {
++                            var task = reader.GetTextReaderAsync(column);
++                            textOpen += Bytes() - start;
++                            if (!task.IsCompletedSuccessfully) pending++;
++                            text = await task;
++                        }
++                        using (text)
++                        {
++                            int length = 0;
++                            int n;
++                            while ((n = await text.ReadAsync(buffer.AsMemory(length))) > 0)
++                                length += n;
++                            start = Bytes();
++                            row[column] = new string(buffer, 0, length);
++                            textCopy += Bytes() - start;
++                        }
++                    }
++                    rows++;
++                    start = Bytes();
++                    list.Add(ImmutableCollectionsMarshal.AsImmutableArray(row));
++                    collection += Bytes() - start;
++                }
++                start = Bytes();
++                var result = list.ToImmutable();
++                collection += Bytes() - start;
++                if (result.Length != Math.Min(8, 1024-after)) throw new InvalidDataException("Page size");
++                for (int j = 0; j < result.Length; j++)
++                {
++                    var row = result[j];
++                    int expected = after + j + 1;
++                    if ((string?)row[0] != $"o{expected}" || (int)row[1]! != expected || (string?)row[2] != "local")
++                        throw new InvalidDataException("Incorrect page values");
++                }
++            }
++            long allocated = GC.GetTotalAllocatedBytes(true) - started;
++            if (round >= 0)
++                observations.Add(new { round, positioned, rows, pending, textOpen, textCopy, numberRead, boxes, arrays, collection, allocated });
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations }));
++    }
++}

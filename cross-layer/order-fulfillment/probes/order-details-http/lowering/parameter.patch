@@ -1,0 +1,55 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+@@ -98,14 +98,14 @@
+             $"postgres/{Uri.EscapeDataString(contributor.PlacementBinding.Value)}/{Uri.EscapeDataString(contributor.Binding.Value)}/").ToArray();
+         // Contributor-bearing readers require metadata first. The projection, SQL
+-        // and overflow bound are invariant for this reader, unlike bound values.
++        // and overflow position are invariant for this reader, unlike bound values.
+         var presenceTypes = Enumerable.Repeat(PostgresRelationQueryScalarType.Boolean, artifact.PresenceBindings.Length);
+         resultTypes = artifact.Contributors.IsEmpty
+             ? [.. scalarTypes, .. presenceTypes]
+             : [.. presenceTypes, .. contributorTypes, .. scalarTypes];
+-        commandText = PrepareCommandText(artifact, maximumRows);
++        commandText = PrepareCommandText(artifact);
+         scalarTemplate = PrepareScalarTemplate();
+     }
+
+-    static string PrepareCommandText(PostgresRelationQueryCompiledArtifact artifact, int maximumRows)
++    static string PrepareCommandText(PostgresRelationQueryCompiledArtifact artifact)
+     {
+         // Paging already has its own final LIMIT and ORDER BY.
+@@ -117,8 +117,6 @@
+         using var quote = new NpgsqlCommandBuilder();
+         var projection = string.Join(", ", aliases.Select(alias => "bounded_result." + quote.QuoteIdentifier(alias)));
+-        // The validated reader bound is fixed for the entire lifetime of this SQL.
+-        // Expose it to generic plans and retain the extra row for overflow detection.
+-        var limit = checked(maximumRows + 1).ToString(CultureInfo.InvariantCulture);
+-        return $"SELECT {projection} FROM ({artifact.Statement.Text}) AS bounded_result LIMIT {limit}";
++        var limit = (artifact.Statement.Parameters.Length + 1).ToString(CultureInfo.InvariantCulture);
++        return $"SELECT {projection} FROM ({artifact.Statement.Text}) AS bounded_result LIMIT ${limit}";
+     }
+
+@@ -133,5 +131,5 @@
+             return null;
+
+-        var slots = new PostgresNpgsqlParameter[parameterTypes.Length];
++        var slots = new PostgresNpgsqlParameter[parameterTypes.Length + (artifact.Paging is null ? 1 : 0)];
+         foreach (var slot in artifact.Statement.Parameters)
+         {
+@@ -141,4 +139,5 @@
+             slots[slot.Position - 1] = new(value ?? DBNull.Value, parameterTypes[slot.Position - 1], IsArray: false);
+         }
++        if (artifact.Paging is null) slots[^1] = new(maximumRows + 1, PostgresRelationQueryScalarType.Int32, IsArray: false);
+         return slots;
+     }
+@@ -276,7 +275,9 @@
+         }
+         var statement = artifact.Bind(parameters);
+-        var bound = ImmutableArray.CreateBuilder<PostgresNpgsqlParameter>(statement.Parameters.Length);
++        var bounded = artifact.Paging is null;
++        var bound = ImmutableArray.CreateBuilder<PostgresNpgsqlParameter>(statement.Parameters.Length + (bounded ? 1 : 0));
+         for (var index = 0; index < statement.Parameters.Length; index++)
+             bound.Add(new(statement.Parameters[index].Value ?? DBNull.Value, parameterTypes[index], IsArray: false));
++        if (bounded) bound.Add(new(maximumRows + 1, PostgresRelationQueryScalarType.Int32, IsArray: false));
+         return new(commandText, bound.MoveToImmutable(), resultTypes, maximumBytes, maximumRows, PermitTemporalValues: permitTemporalValues);
+     }

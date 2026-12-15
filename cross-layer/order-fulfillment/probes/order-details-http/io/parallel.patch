@@ -1,0 +1,13 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -91,3 +91,4 @@
+         {
+-            session = await details.OpenKeyedWebJsonSessionAsync(omitRepeatedFields: false, inferPresence: true);
++            var slots = new NpgsqlConnectionStringBuilder(database.ConnectionString).MaxPoolSize;
++            session = await details.OpenParallelKeyedWebJsonSessionAsync(slots, omitRepeatedFields: false, inferPresence: true);
+             return calls = 0;
+@@ -104,3 +105,3 @@
+         {
+-            calls++;
++            Interlocked.Increment(ref calls);
+             return await session.ReadAsync(id, token) is { } result ? ReadResults.Reply(result) : Results.NotFound();

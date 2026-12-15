@@ -1,0 +1,17 @@
+--- a/OrderStore.cs
++++ b/OrderStore.cs
+@@ -51,3 +51,8 @@
+             """);
+-        command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();
++        command.Parameters.AddWithValue(id);
++        TailTiming.Execute();
++        var pending = command.ExecuteReaderAsync();
++        TailTiming.Pending(pending.IsCompleted);
++        await using var reader = await pending;
++        TailTiming.Resumed();
+         if (!await reader.ReadAsync()) return null;
+@@ -55,3 +60,4 @@
+         while (await reader.ReadAsync());
++        TailTiming.Rows();
+         return new(id, status, rows.OrderBy(row => row.Id, StringComparer.Ordinal).ToArray());
+     }

@@ -1,0 +1,9 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -37,5 +37,5 @@
+     public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
+     {
+-        string[] names = ["copy", "reuse", "direct", "csharp"];
++        string[] names = ["pooled", "terminal", "direct", "csharp"];
+         int[] cursors = [512, 1021, 1024, 0];
+         var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();

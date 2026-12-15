@@ -1,0 +1,56 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -43,5 +43,42 @@
+     if (args.Length == 5)
+     {
+-        await PageSessions.Run(reads, connection.ConnectionString, count, rounds, version);
++        bool sdk = args[4] switch
++        {
++            "sdk" => true,
++            "csharp" => false,
++            _ => throw new ArgumentException("Unknown page reader")
++        };
++        await using var csharpDb = NpgsqlDataSource.Create(connection.ConnectionString);
++        await using var sdkDb = NpgsqlDataSource.Create(connection.ConnectionString);
++        await using var open = await csharpDb.OpenConnectionAsync();
++        await using var command = new NpgsqlCommand(Reads.PageSql, open);
++        command.Parameters.AddWithValue(0);
++        var owned = new Reads(sdkDb);
++        await using var session = await owned.OpenPages();
++        int[] cursors = [512, 1021, 1024, 0];
++        var probe = new Boundaries();
++        for (int i = 0; i < 2048; i++)
++        {
++            int cursor = cursors[i % cursors.Length];
++            _ = sdk ? await session.ReadAsync(cursor) : await Reads.ReadPage(command, cursor);
++        }
++        var results = new Header[count][];
++        long before = GC.GetTotalAllocatedBytes(true);
++        probe.Mark();
++        for (int i = 0; i < count; i++)
++        {
++            int cursor = cursors[i % cursors.Length];
++            results[i] = sdk ? await session.ReadAsync(cursor) : await Reads.ReadPage(command, cursor);
++        }
++        probe.Mark();
++        long allocated = GC.GetTotalAllocatedBytes(true) - before;
++        for (int i = 0; i < count; i++)
++        {
++            int after = cursors[i % cursors.Length];
++            var expected = Enumerable.Range(after+1, Math.Min(8,1024-after))
++                .Select(j => new Header($"o{j}","local",j)).ToArray();
++            Check(results[i], expected, "page");
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new { reader = args[4], cursors, count, allocated, version, strategies = owned.Strategies }));
+         return;
+     }
+@@ -131,2 +168,9 @@
+     Console.WriteLine(JsonSerializer.Serialize(new { failure = failure.Message }));
+ }
++
++[System.Diagnostics.Tracing.EventSource(Name = "ReaderProbe")]
++sealed class Boundaries : System.Diagnostics.Tracing.EventSource
++{
++    [System.Diagnostics.Tracing.Event(1)]
++    public void Mark() => WriteEvent(1);
++}

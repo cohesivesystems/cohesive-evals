@@ -1,0 +1,18 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -11,5 +11,6 @@
+     options.SerializerOptions.RespectRequiredConstructorParameters = true;
+ });
+-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
++var lookup = new LookupProbe();
++builder.Services.AddSingleton(_ => lookup.Build(connection));
+ builder.Services.AddSingleton<IFulfillmentBackend, FulfillmentBackend>();
+ builder.Services.AddSingleton<OperationQueue>();
+@@ -31,4 +32,7 @@
+ }
+ HostSetup.Configure(app);
++app.MapGet("/__probe/prepared", (IFulfillmentBackend backend, NpgsqlDataSource db) =>
++    lookup.Snapshot(backend, db));
++app.MapGet("/__probe/plan", (NpgsqlDataSource db) => lookup.Plan(db));
+ // Loopback diagnostic in disposable builds only. Never called inside timed requests.
+ app.MapGet("/__probe/counters", () =>

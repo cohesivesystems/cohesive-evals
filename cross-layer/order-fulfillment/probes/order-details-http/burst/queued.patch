@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -92,3 +92,7 @@
+             var slots = new NpgsqlConnectionStringBuilder(database.ConnectionString).MaxPoolSize;
+-            session = await details.OpenParallelKeyedWebJsonSessionAsync(slots, omitRepeatedFields: false, inferPresence: true);
++            var label = Environment.GetEnvironmentVariable("ORDER_DETAILS_READER");
++            var active = Math.Min(slots, label == "queued24" ? 24 : 16);
++            session = label is "queued" or "queued24"
++                ? await details.OpenQueuedKeyedWebJsonSessionAsync(active, slots - active, omitRepeatedFields: false, inferPresence: true)
++                : await details.OpenParallelKeyedWebJsonSessionAsync(slots, omitRepeatedFields: false, inferPresence: true);
+             return calls = 0;

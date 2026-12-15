@@ -1,0 +1,55 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -183,4 +183,5 @@
+     {
+         var result = await page.ReadOnceAsync(cursor);
++        ReturnClock.Resume();
+         return result;
+     }
+@@ -189,4 +190,5 @@
+     {
+         var result = await page.ReadAsync(cursor);
++        ReturnClock.Resume();
+         return result;
+     }
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -2,4 +2,7 @@
+ using System.Text.Json;
+ using Npgsql;
++using Cohesive.Adapters.Postgres;
++
++readonly record struct ReturnSample(long Completion, long Caller, bool CompletionHop, bool CallerHop);
+
+ static class PageSessions
+@@ -17,4 +20,5 @@
+             string label = labels[(offset + cycle + round + 8) % labels.Length];
+             var ticks = new long[count];
++            var samples = label == "csharp" ? null : new ReturnSample[count];
+             long before = GC.GetTotalAllocatedBytes(true);
+             for (int i = 0; i < count; i++)
+@@ -30,5 +34,16 @@
+                     _ => throw new InvalidOperationException()
+                 };
+-                ticks[i] = Stopwatch.GetTimestamp() - start;
++                long end = Stopwatch.GetTimestamp();
++                ticks[i] = end - start;
++                if (samples is not null)
++                {
++                    bool forwarded = label == "forward";
++                    long resumed = forwarded ? end : ReturnClock.Resumed;
++                    int thread = forwarded ? Environment.CurrentManagedThreadId : ReturnClock.ResumeThread;
++                    if (ReturnClock.Cleared < start || resumed < ReturnClock.Cleared || resumed > end || thread == 0)
++                        throw new InvalidDataException("Missing return markers");
++                    samples[i] = new(resumed - ReturnClock.Cleared, end - resumed,
++                        thread != ReturnClock.FirstThread, thread != Environment.CurrentManagedThreadId);
++                }
+             }
+             long allocated = GC.GetTotalAllocatedBytes(true) - before;
+@@ -44,5 +59,5 @@
+                 }
+             }
+-            if (round >= 0) observations.Add(new { round, cycle, label, ticks, allocated });
++            if (round >= 0) observations.Add(new { round, cycle, label, ticks, allocated, samples });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations,

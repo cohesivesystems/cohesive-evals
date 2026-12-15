@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementStore.cs
++++ b/src/Fulfillment.Application/PaymentSettlementStore.cs
+@@ -38,8 +38,6 @@
+             {
+                 routes.Bind(domain.CapturePaymentEffect,
+                     domain.SettlementProcessor.Capture.BindIdempotentJson(client, "captures", "captures/by-key"));
+-                routes.Bind(domain.RefundPaymentEffect,
+-                    domain.SettlementProcessor.Refund.BindIdempotentJson(client, "refunds", "refunds/by-key"));
+             }, new()
+             {
+                 IdleDelay = TimeSpan.FromMilliseconds(100),

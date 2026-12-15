@@ -1,0 +1,45 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -175,5 +175,5 @@
+         var values = new List<Header>();
+         while (await reader.ReadAsync())
+-            values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++            values.Add(new(IdClock.Get(reader), reader.GetString(1), reader.GetInt32(2)));
+         return values.ToArray();
+     }
+--- a/PageProfile.cs
++++ b/PageProfile.cs
+@@ -69,4 +69,5 @@
+                     int index = (position + i + i / Cursors.Length + round + 8) % labels.Length;
+                     string label = labels[index];
++                    IdClock.Reset();
+                     PageClock.Before = PageClock.After = 0;
+                     long start = Stopwatch.GetTimestamp();
+@@ -80,6 +81,11 @@
+                     };
+                     long end = Stopwatch.GetTimestamp();
++                    if (IdClock.Active || IdClock.Count != result.Length)
++                        throw new InvalidDataException("Incomplete ID clocks");
++                    long other = end - PageClock.After - IdClock.Position - IdClock.Prepare
++                        - IdClock.Transfer - IdClock.Decode - IdClock.Getter;
+                     samples[index][i] = new(PageClock.Before - start, PageClock.After - PageClock.Before,
+-                        end - PageClock.After);
++                        IdClock.Position, IdClock.Prepare, IdClock.Transfer, IdClock.Decode,
++                        IdClock.Getter, other, IdClock.Pending);
+                     if (result.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
+                     for (int j = 0; j < result.Length; j++)
+@@ -122,5 +128,6 @@
+     }
+
+-    readonly record struct Sample(long Setup, long Execute, long Finish);
++    readonly record struct Sample(long Setup, long Execute, long Position, long Prepare,
++        long Transfer, long Decode, long Getter, long Other, int Pending);
+
+     static async Task<Header[]> Replay(NpgsqlCommand cmd, int cursor)
+@@ -135,5 +142,5 @@
+             values = [];
+             while (await reader.ReadAsync())
+-                values.Add(new(reader.GetString(0), reader.GetString(2), reader.GetInt32(1)));
++                values.Add(new(IdClock.Get(reader), reader.GetString(2), reader.GetInt32(1)));
+         }
+         cmd.Parameters[0].Value = cmd.Parameters[1].Value = null;

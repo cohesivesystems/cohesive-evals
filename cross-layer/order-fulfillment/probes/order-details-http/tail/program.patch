@@ -1,0 +1,19 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -32,2 +32,16 @@
+ }
++if (Environment.GetEnvironmentVariable("ORDER_DETAILS_READER") == "workers")
++{
++    ThreadPool.GetMinThreads(out var minimum, out var io);
++    if (!ThreadPool.SetMinThreads(Math.Max(64, minimum), io)) throw new InvalidOperationException();
++}
++app.Use((context, next) =>
++{
++    if (context.Request.Path == "/orders/small/details")
++    {
++        var timer = TailTiming.Begin();
++        context.Response.OnStarting(() => { context.Response.Headers["X-Stages"] = timer.Header(); return Task.CompletedTask; });
++    }
++    return next(context);
++});
+ HostSetup.Configure(app);

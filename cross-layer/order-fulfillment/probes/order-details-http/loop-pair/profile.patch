@@ -1,0 +1,49 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -171,7 +171,9 @@
+         cmd.Parameters.AddWithValue(after);
+         await using var reader = await cmd.ExecuteReaderAsync();
++        RowClock.Start();
+         var values = new List<Header>();
+         while (await reader.ReadAsync())
+             values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++        RowClock.Stop();
+         return values.ToArray();
+     }
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -17,8 +17,8 @@
+ static class Crossover
+ {
+-    public static (Func<int, Task>, Action<Task, int>) Bind(NpgsqlDataSource db, bool sdk)
++    public static (Func<int, Task>, Action<Task, int>, Func<long>) Bind(NpgsqlDataSource db, bool sdk)
+     {
+         var reader = new Reads(db);
+-        return (cursor => reader.Page(sdk, cursor), Check);
++        return (cursor => reader.Page(sdk, cursor), Check, Cohesive.Adapters.Postgres.RowClock.Take);
+     }
+
+@@ -39,5 +39,5 @@
+         string[] names = ["pooled", "folded", "direct", "csharp"];
+         int[] cursors = [512, 1021, 1024, 0];
+-        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
++        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check, Func<long> Elapsed)>();
+         var adapters = new Dictionary<string, string>();
+         foreach (var name in names[..^1])
+@@ -46,5 +46,5 @@
+             var context = new ReaderContext(folder);
+             var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
+-            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
++            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>, Func<long>)>>();
+             readers.Add(bind(db, true));
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+@@ -65,8 +65,7 @@
+                     int index = (position + i + i / cursors.Length + round + 8) % names.Length;
+                     var reader = readers[index];
+-                    long start = Stopwatch.GetTimestamp();
+                     var task = reader.Call(cursor);
+                     await task;
+-                    times[index][i] = Stopwatch.GetTimestamp() - start;
++                    times[index][i] = reader.Elapsed();
+                     reader.Check(task, cursor);
+                 }

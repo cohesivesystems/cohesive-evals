@@ -1,0 +1,29 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -31,4 +31,14 @@
+ }
+ HostSetup.Configure(app);
++// Loopback diagnostic in disposable builds only. Never called inside timed requests.
++app.MapGet("/__probe/counters", () =>
++{
++    ReaderProbeEvents.Log.Boundary();
++    using var process = System.Diagnostics.Process.GetCurrentProcess();
++    return new {
++        pid = Environment.ProcessId, ticks = process.TotalProcessorTime.Ticks,
++        allocated = GC.GetTotalAllocatedBytes(precise: true)
++    };
++});
+ // The local fixture has one host-provided identity/scope. It exposes no seed,
+ // reset or arbitrary SQL route, and never derives identity from request JSON.
+--- /dev/null
++++ b/src/Fulfillment.Application/ReaderProbeEvents.cs
+@@ -0,0 +1,9 @@
++using System.Diagnostics.Tracing;
++
++[EventSource(Name = "ReaderProbe")]
++sealed class ReaderProbeEvents : EventSource
++{
++    public static readonly ReaderProbeEvents Log = new();
++    [Event(1)]
++    public void Boundary() => WriteEvent(1);
++}

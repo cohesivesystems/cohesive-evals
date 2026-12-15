@@ -1,0 +1,10 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresPersistenceRegistration.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresPersistenceRegistration.cs
+@@ -378,4 +378,7 @@
+     public Task<TResult> ReadAsync(TInput input, CancellationToken cancellationToken = default) =>
+         rows.ReadTypedAsync(this, projection, input, null, cancellationToken).AsTask();
++
++    public ValueTask<TResult> ReadOnceAsync(TInput input, CancellationToken cancellationToken = default) =>
++        rows.ReadTypedAsync(this, projection, input, null, cancellationToken);
+ }
+

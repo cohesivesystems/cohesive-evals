@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using System.Threading;
+
+// Compiled only in the diagnostic builds. The middleware creates one record
+// before authorization. The SQL path updates it across the real async boundary.
+public sealed class TailTiming
+{
+    static readonly AsyncLocal<TailTiming?> Current = new();
+    static int sequence;
+    readonly long entry = Stopwatch.GetTimestamp();
+    readonly long pauses = GC.GetTotalPauseDuration().Ticks;
+    readonly long pending = ThreadPool.PendingWorkItemCount;
+    readonly int workers = ThreadPool.ThreadCount;
+    readonly int thread = Environment.CurrentManagedThreadId;
+    long command, dispatch, resumed, rows, queued, handoff;
+    int switched, synchronous;
+
+    public static TailTiming Begin()
+    {
+        var timing = new TailTiming();
+        Current.Value = timing;
+        // A sampled global work item provides independent evidence of worker
+        // contention. It is not the actual Npgsql I/O continuation.
+        if ((Interlocked.Increment(ref sequence) & 31) == 0)
+        {
+            timing.queued = Stopwatch.GetTimestamp();
+            ThreadPool.UnsafeQueueUserWorkItem(static t =>
+                Volatile.Write(ref t.handoff, Stopwatch.GetTimestamp() - t.queued), timing, preferLocal: false);
+        }
+        return timing;
+    }
+
+    public static void Execute()
+    {
+        if (Current.Value is { } t) t.command = Stopwatch.GetTimestamp();
+    }
+
+    public static void Pending(bool complete)
+    {
+        if (Current.Value is not { } t) return;
+        t.dispatch = Stopwatch.GetTimestamp();
+        t.synchronous = complete ? 1 : 0;
+    }
+
+    public static void Resumed()
+    {
+        if (Current.Value is not { } t) return;
+        t.resumed = Stopwatch.GetTimestamp();
+        t.switched = Environment.CurrentManagedThreadId != t.thread ? 1 : 0;
+    }
+
+    public static void Rows()
+    {
+        if (Current.Value is { } t) t.rows = Stopwatch.GetTimestamp();
+    }
+
+    public string Header()
+    {
+        var end = Stopwatch.GetTimestamp();
+        var pause = GC.GetTotalPauseDuration().Ticks - pauses;
+        long wait = queued == 0 ? 0 : Volatile.Read(ref handoff) is > 0 and var delta ? delta : queued - end;
+        return $"{entry}:{command}:{dispatch}:{resumed}:{rows}:{end}:{pending}:{workers}:{switched}:{synchronous}:{pause}:{wait}";
+    }
+}

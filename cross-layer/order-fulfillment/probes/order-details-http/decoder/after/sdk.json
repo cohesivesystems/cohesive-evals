@@ -1,0 +1,372 @@
+{
+  "reader": "sdk",
+  "cursors": [
+    512,
+    1021,
+    1024,
+    0
+  ],
+  "count": 16384,
+  "allocated": 75451240,
+  "version": "17.10",
+  "strategies": {
+    "basket": true,
+    "detail": true,
+    "bins": true,
+    "page": true
+  },
+  "sites": [
+    {
+      "type": "AsyncStateMachineBox`1[System.Boolean,Npgsql.NpgsqlDataReader+<NextResult>d__52]",
+      "site": "Npgsql.NpgsqlDataReader+<NextResult>d__52.MoveNext()",
+      "samples": 50,
+      "weight": 5330424
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution.BindParameters(class Npgsql.NpgsqlParameterCollection,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresNpgsqlParameter>,value class System.Collections.Immutable.ImmutableArray`1<value class Cohesive.Adapters.Postgres.PostgresRelationQueryScalarType>,bool,bool)",
+      "samples": 46,
+      "weight": 4905048
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.Internal.PgReader+<GetTextReader>d__74.MoveNext()",
+      "samples": 39,
+      "weight": 4157056
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Header[],Reads+<Page>d__14]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,System.__Canon].MoveNext()",
+      "samples": 37,
+      "weight": 3942408
+    },
+    {
+      "type": "System.Threading.Tasks.Task`1[System.Int32]",
+      "site": "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadScalarAsync>d__30.MoveNext()",
+      "samples": 35,
+      "weight": 3730120
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlCommand+<ExecuteReader>d__122]",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext()",
+      "samples": 35,
+      "weight": 3729720
+    },
+    {
+      "type": "Header",
+      "site": "Cohesive.Adapters.Postgres.PostgresArrayProjection`1[System.__Canon].TryProject(value class System.Collections.Immutable.ImmutableArray`1<value class System.Collections.Immutable.ImmutableArray`1<class System.Object>>,value class System.Threading.CancellationToken,!0&)",
+      "samples": 33,
+      "weight": 3516688
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Cohesive.Adapters.Postgres.PostgresNpgsqlCommandResult,Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadRawAsync>d__39]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadRawAsync>d__39.MoveNext()",
+      "samples": 31,
+      "weight": 3304040
+    },
+    {
+      "type": "System.Object[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ReadRawRowAsync>d__5.MoveNext()",
+      "samples": 29,
+      "weight": 3090120
+    },
+    {
+      "type": "System.Collections.Immutable.ImmutableArray`1[System.Object][]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandRowsAsync>d__8`1[System.Collections.Immutable.ImmutableArray`1[System.__Canon]].MoveNext()",
+      "samples": 26,
+      "weight": 2766136
+    },
+    {
+      "type": "Npgsql.NpgsqlConnection",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1.MoveNext()",
+      "samples": 25,
+      "weight": 2664232
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Npgsql.NpgsqlDataReader,Npgsql.NpgsqlDataSourceCommand+<ExecuteReader>d__2]",
+      "site": "Npgsql.NpgsqlDataSourceCommand+<ExecuteReader>d__2.MoveNext()",
+      "samples": 24,
+      "weight": 2557376
+    },
+    {
+      "type": "AsyncStateMachineBox`1[System.Collections.Immutable.ImmutableArray`1[System.Collections.Immutable.ImmutableArray`1[System.Object]],Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandRowsAsync>d__8`1[System.Collections.Immutable.ImmutableArray`1[System.Object]]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandRowsAsync>d__8`1[System.Collections.Immutable.ImmutableArray`1[System.__Canon]].MoveNext()",
+      "samples": 22,
+      "weight": 2345368
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Cohesive.Adapters.Postgres.PostgresNpgsqlCommandResult,Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1.MoveNext()",
+      "samples": 22,
+      "weight": 2344176
+    },
+    {
+      "type": "Npgsql.NpgsqlDataSourceCommand",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1.MoveNext()",
+      "samples": 22,
+      "weight": 2342896
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand",
+      "site": "Npgsql.NpgsqlCommand.TruncateStatementsToOne()",
+      "samples": 20,
+      "weight": 2135728
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Header[],Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,Header[]]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,System.__Canon].MoveNext()",
+      "samples": 20,
+      "weight": 2132376
+    },
+    {
+      "type": "AsyncStateMachineBox`1[Cohesive.Adapters.Postgres.PostgresNpgsqlCommandResult,Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandAsync>d__4]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandAsync>d__4.MoveNext()",
+      "samples": 17,
+      "weight": 1810920
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlParameter[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,System.__Canon].MoveNext()",
+      "samples": 16,
+      "weight": 1705344
+    },
+    {
+      "type": "System.Int32",
+      "site": "Cohesive.Adapters.Postgres.PostgresRelationQueryScalarCatalog+<ReadScalarAsync>d__30.MoveNext()",
+      "samples": 16,
+      "weight": 1705232
+    },
+    {
+      "type": "Npgsql.NpgsqlParameterCollection",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__11.MoveNext()",
+      "samples": 11,
+      "weight": 1172344
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__11.MoveNext()",
+      "samples": 11,
+      "weight": 1171576
+    },
+    {
+      "type": "System.Func`4[Npgsql.NpgsqlDataReader,Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask`1[System.Collections.Immutable.ImmutableArray`1[System.Object]]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandAsync>d__4.MoveNext()",
+      "samples": 10,
+      "weight": 1066000
+    },
+    {
+      "type": "Npgsql.Util.ManualResetValueTaskSource`1[Npgsql.Internal.NpgsqlConnector]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1.MoveNext()",
+      "samples": 10,
+      "weight": 1065488
+    },
+    {
+      "type": "System.Int32",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,System.__Canon].MoveNext()",
+      "samples": 10,
+      "weight": 1065232
+    },
+    {
+      "type": "<>c__DisplayClass8_0`1[System.Collections.Immutable.ImmutableArray`1[System.Object]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandRowsAsync>d__8`1[System.Collections.Immutable.ImmutableArray`1[System.__Canon]].MoveNext()",
+      "samples": 9,
+      "weight": 959144
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlCommand",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,System.__Canon].MoveNext()",
+      "samples": 8,
+      "weight": 852288
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.BackendMessages.RowDescriptionMessage.Load(class Npgsql.Internal.NpgsqlReadBuffer,class Npgsql.Internal.PgSerializerOptions)",
+      "samples": 8,
+      "weight": 852032
+    },
+    {
+      "type": "Npgsql.NpgsqlDataSourceCommand",
+      "site": "Npgsql.NpgsqlDataSource.CreateCommand(class System.String)",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "System.Func`4[Npgsql.NpgsqlDataReader,Cohesive.Adapters.Postgres.PostgresNpgsqlResultBudget,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandRowsAsync>d__8`1[System.Collections.Immutable.ImmutableArray`1[System.__Canon]].MoveNext()",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "Header[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresArrayProjection`1[System.__Canon].TryProject(value class System.Collections.Immutable.ImmutableArray`1<value class System.Collections.Immutable.ImmutableArray`1<class System.Object>>,value class System.Threading.CancellationToken,!0&)",
+      "samples": 6,
+      "weight": 639600
+    },
+    {
+      "type": "Builder[System.Collections.Immutable.ImmutableArray`1[System.Object]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandRowsAsync>d__8`1[System.Collections.Immutable.ImmutableArray`1[System.__Canon]].MoveNext()",
+      "samples": 4,
+      "weight": 426400
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__11.MoveNext()",
+      "samples": 4,
+      "weight": 426144
+    },
+    {
+      "type": "System.Data.ConnectionState",
+      "site": "Npgsql.NpgsqlConnection.set_FullState(value class System.Data.ConnectionState)",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.Data.ConnectionState",
+      "site": "Npgsql.NpgsqlConnection.CheckClosed()",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlDataReader.TryRead()",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "StateMachineBox`1[Npgsql.IBackendMessage,Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234]",
+      "site": "Npgsql.Internal.NpgsqlConnector+<ReadMessageLong>d__234.MoveNext()",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "<>c__DisplayClass4_0",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandAsync>d__4.MoveNext()",
+      "samples": 3,
+      "weight": 319800
+    },
+    {
+      "type": "Npgsql.NpgsqlConnection",
+      "site": "Npgsql.NpgsqlConnection.FromDataSource(class Npgsql.NpgsqlDataSource)",
+      "samples": 3,
+      "weight": 318552
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlDataReader+<Cleanup>d__79.MoveNext()",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.String",
+      "site": "Npgsql.Internal.NpgsqlReadBuffer.ReadNullTerminatedString(class System.Text.Encoding,bool,value class System.Threading.CancellationToken)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "Cohesive.Adapters.Postgres.PostgresNpgsqlCommandResult",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteCommandAsync>d__4.MoveNext()",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlDataReader.Init(class Npgsql.NpgsqlCommand,value class System.Data.CommandBehavior,class System.Collections.Generic.List`1<class Npgsql.NpgsqlBatchCommand>,int64,class System.Threading.Tasks.Task)",
+      "samples": 2,
+      "weight": 213200
+    },
+    {
+      "type": "System.Int32",
+      "site": "Cohesive.Adapters.Postgres.PostgresRelationQueryValueConverter.Convert(value class Cohesive.Model.ObservationValue,value class Cohesive.Adapters.Postgres.PostgresRelationQueryValueEncoding,class System.String)",
+      "samples": 2,
+      "weight": 212688
+    },
+    {
+      "type": "Npgsql.Util.ManualResetValueTaskSource`1[Npgsql.Internal.NpgsqlConnector]",
+      "site": "Npgsql.NpgsqlCommand..ctor(class System.String,class Npgsql.NpgsqlConnection)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+      "site": "Npgsql.NpgsqlParameterCollection..ctor()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Npgsql.NpgsqlParameterCollection..ctor()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlParameterCollection",
+      "site": "Npgsql.NpgsqlCommand.get_Parameters()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Int32",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader.CreateCommand(class Cohesive.Relations.Authoring.RelationQuery`2<!!0,!!1>,!!0,value class System.Threading.CancellationToken,value class System.Nullable`1<int32>)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Threading.Tasks.Task`1[Header[]]",
+      "site": "Cohesive.Adapters.Postgres.PostgresQueryRowsReader+<ReadTypedAsync>d__32`2[System.Int32,System.__Canon].MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Threading.Tasks.Task`1[System.Int32]",
+      "site": "Npgsql.NpgsqlDataReader.GetFieldValueAsync(int32,value class System.Threading.CancellationToken)",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlDataReader+<NextResult>d__52.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlParameter[]",
+      "site": "Npgsql.NpgsqlCommand.get_Parameters()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Data.CommandBehavior",
+      "site": "Npgsql.NpgsqlCommand+<ExecuteReader>d__122.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlParameter]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ConsumeRowsAsync>d__11.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "Npgsql.NpgsqlBatchCommand[]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+      "site": "Cohesive.Adapters.Postgres.PostgresNpgsqlExecution+<ExecuteAsync>d__1.MoveNext()",
+      "samples": 1,
+      "weight": 106600
+    },
+    {
+      "type": "System.Collections.Generic.List`1[Npgsql.NpgsqlBatchCommand]",
+      "site": "Npgsql.NpgsqlCommand..ctor(class System.String,class Npgsql.NpgsqlConnection)",
+      "samples": 1,
+      "weight": 106088
+    }
+  ],
+  "sdk": "08e9fe0aba9de0e8b63672555a35e4ed7834e620",
+  "patch": "d0490e9050c3711d8356d0816f4b18d505283ea44a5783521112b84a192962fb",
+  "client": "f3121fc162e5ae2e7262c1a0037aee13034e38981eccae15702771224722bc97",
+  "adapter": "597172e0bbf833e88fce9580b760ed63343185c86beabe1f49c21b82d251d486"
+}

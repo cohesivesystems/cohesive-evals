@@ -1,0 +1,68 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -175,5 +175,16 @@
+         var values = new List<Header>();
+         while (await reader.ReadAsync())
+-            values.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
++        {
++            FieldClock.Start();
++            var id = reader.GetString(0);
++            FieldClock.End(0);
++            FieldClock.Start();
++            var tenant = reader.GetString(1);
++            FieldClock.End(2);
++            FieldClock.Start();
++            var number = reader.GetInt32(2);
++            FieldClock.End(1);
++            values.Add(new(id, tenant, number));
++        }
+         return values.ToArray();
+     }
+--- a/PageProfile.cs
++++ b/PageProfile.cs
+@@ -69,4 +69,5 @@
+                     int index = (position + i + i / Cursors.Length + round + 8) % labels.Length;
+                     string label = labels[index];
++                    FieldClock.Reset();
+                     PageClock.Before = PageClock.After = 0;
+                     long start = Stopwatch.GetTimestamp();
+@@ -79,7 +80,10 @@
+                         _ => throw new InvalidOperationException()
+                     };
+-                    long end = Stopwatch.GetTimestamp();
+-                    samples[index][i] = new(PageClock.Before - start, PageClock.After - PageClock.Before,
+-                        end - PageClock.After);
++                    int shared = 0;
++                    for (int j = 1; j < result.Length; j++)
++                        if (ReferenceEquals(result[j].Tenant, result[j - 1].Tenant)) shared++;
++                    if (FieldClock.Count != result.Length * 3) throw new InvalidDataException("Missing fields");
++                    samples[index][i] = new(FieldClock.Ticks[0], FieldClock.Ticks[1], FieldClock.Ticks[2],
++                        FieldClock.Bytes[0], FieldClock.Bytes[1], FieldClock.Bytes[2], FieldClock.Pending, shared);
+                     if (result.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
+                     for (int j = 0; j < result.Length; j++)
+@@ -122,5 +126,6 @@
+     }
+
+-    readonly record struct Sample(long Setup, long Execute, long Finish);
++    readonly record struct Sample(long Id, long Number, long Tenant,
++        long IdBytes, long NumberBytes, long TenantBytes, int Pending, int Shared);
+
+     static async Task<Header[]> Replay(NpgsqlCommand cmd, int cursor)
+@@ -135,5 +140,16 @@
+             values = [];
+             while (await reader.ReadAsync())
+-                values.Add(new(reader.GetString(0), reader.GetString(2), reader.GetInt32(1)));
++            {
++                FieldClock.Start();
++                var id = reader.GetString(0);
++                FieldClock.End(0);
++                FieldClock.Start();
++                var tenant = reader.GetString(2);
++                FieldClock.End(2);
++                FieldClock.Start();
++                var number = reader.GetInt32(1);
++                FieldClock.End(1);
++                values.Add(new(id, tenant, number));
++            }
+         }
+         cmd.Parameters[0].Value = cmd.Parameters[1].Value = null;

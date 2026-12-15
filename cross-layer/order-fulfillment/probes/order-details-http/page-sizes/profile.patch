@@ -1,0 +1,99 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -17,5 +17,5 @@
+ static class Crossover
+ {
+-    public static (Func<int, Task>, Action<Task, int>) Bind(NpgsqlDataSource db, bool sdk)
++    public static (Func<int, Task>, Action<Task, string>) Bind(NpgsqlDataSource db, bool sdk)
+     {
+         var reader = new Reads(db);
+@@ -23,21 +23,16 @@
+     }
+
+-    static void Check(Task task, int cursor)
++    static void Check(Task task, string expected)
+     {
+         var page = ((Task<Header[]>)task).GetAwaiter().GetResult();
+-        if (page.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
+-        for (int j = 0; j < page.Length; j++)
+-        {
+-            int expected = cursor + j + 1;
+-            if (page[j] != new Header($"o{expected}", "local", expected))
+-                throw new InvalidDataException("Page values");
+-        }
++        if (page.Length != 1 || page[0].Number != 1024 || page[0].Tenant != "local" || page[0].Id != expected)
++            throw new InvalidDataException("Wrong single-row page");
+     }
+
+     public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
+     {
+-        string[] names = ["copy", "reuse", "direct", "csharp"];
+-        int[] cursors = [512, 1021, 1024, 0];
+-        var readers = new List<(Func<int, Task> Call, Action<Task, int> Check)>();
++        string[] names = ["merged", "direct", "csharp"];
++        int[] cursors = [1023];
++        var readers = new List<(Func<int, Task> Call, Action<Task, string> Check)>();
+         var adapters = new Dictionary<string, string>();
+         foreach (var name in names[..^1])
+@@ -46,5 +41,5 @@
+             var context = new ReaderContext(folder);
+             var type = context.LoadFromAssemblyPath(typeof(Crossover).Assembly.Location).GetType(nameof(Crossover), true)!;
+-            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, int>)>>();
++            var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, string>)>>();
+             readers.Add(bind(db, true));
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+@@ -54,25 +49,39 @@
+
+         var observations = new List<object>();
+-        for (int round = -8; round < rounds * 3; round++)
++        int[] sizes = [128, 129, 1024, 4096, 8192, 8193, 16384, 65527];
++        var pages = new Task[count];
++        foreach (var width in sizes)
++        foreach (var alphabet in new[] { "ascii", "multibyte" })
+         {
+-            var times = names.Select(_ => new long[count * cursors.Length]).ToArray();
+-            for (int i = 0; i < times[0].Length; i++)
++            var id = alphabet == "ascii"
++                ? new string('x', width)
++                : new string('π', width / 2) + (width % 2 == 0 ? "" : "x");
++            if (System.Text.Encoding.UTF8.GetByteCount(id) != width)
++                throw new InvalidDataException("Wrong UTF-8 width");
++            await using var update = db.CreateCommand("UPDATE orders SET id=$1 WHERE number=1024 RETURNING octet_length(id)");
++            update.Parameters.AddWithValue(id);
++            if ((int)(await update.ExecuteScalarAsync())! != width)
++                throw new InvalidDataException("Unexpected database width");
++
++            for (int round = -3; round < rounds; round++)
++            for (int position = 0; position < names.Length; position++)
+             {
+-                int cursor = cursors[i % cursors.Length];
+-                for (int position = 0; position < names.Length; position++)
++                int index = (round + 3 + position) % names.Length;
++                var reader = readers[index];
++                // Include the returned DTOs. Keep verification and sample storage outside both counters.
++                long before = GC.GetTotalAllocatedBytes(precise: true);
++                long start = Stopwatch.GetTimestamp();
++                for (int i = 0; i < count; i++)
+                 {
+-                    // Every reader occupies each position equally often at each cursor.
+-                    int index = (position + i + i / cursors.Length + round + 8) % names.Length;
+-                    var reader = readers[index];
+-                    long start = Stopwatch.GetTimestamp();
+-                    var task = reader.Call(cursor);
++                    var task = reader.Call(cursors[0]);
+                     await task;
+-                    times[index][i] = Stopwatch.GetTimestamp() - start;
+-                    reader.Check(task, cursor);
++                    pages[i] = task;
+                 }
++                long elapsed = Stopwatch.GetTimestamp() - start;
++                long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
++                foreach (var page in pages) reader.Check(page, id);
++                Array.Clear(pages);
++                if (round >= 0) observations.Add(new { width, alphabet, round, arm = names[index], allocated, elapsed });
+             }
+-            if (round >= 0)
+-                for (int i = 0; i < names.Length; i++)
+-                    observations.Add(new { round, arm = names[i], ticks = times[i] });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, frequency = Stopwatch.Frequency, count, rounds, cursors, adapters, observations }));

@@ -1,0 +1,38 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PageClock.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PageClock.cs
+@@ -4,6 +4,11 @@
+ public static class PageClock
+ {
+-    public static long Before, After;
+-    public static void Start() => Before = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static long Before, After, Rows, Closed, Project;
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++    public static void Start()
++    {
++        Rows = Closed = Project = 0;
++        Before = Now;
++    }
+     public static void End() => After = System.Diagnostics.Stopwatch.GetTimestamp();
+ }
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -204,4 +204,5 @@
+         await ConsumeRowsAsync(native, invocation, decode, token,
+             wholeRow ? CommandBehavior.Default : CommandBehavior.SequentialAccess, physicalWidth).ConfigureAwait(false);
++        PageClock.Closed = PageClock.Now;
+
+         NpgsqlCommand TransactionCommand(NpgsqlTransaction current)
+@@ -337,4 +338,5 @@
+             count++;
+         }
++        PageClock.Rows = PageClock.Now;
+     }
+
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+@@ -275,4 +275,5 @@
+                 foreach (var row in supplied.Rows) page.Add(row.AsSpan());
+             }
++            PageClock.Project = PageClock.Now;
+             if (array.TryProject(page, token, out var values)) return values;
+             return reader.AssembleFallback(page.Snapshot(), PostgresProjectionRejection.InvalidRowField);

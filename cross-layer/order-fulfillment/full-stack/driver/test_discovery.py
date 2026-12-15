@@ -6,12 +6,68 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from discovery import GUIDE, snippet
+from discovery import GUIDE, render_guide, snippet, with_capabilities
+from author_session import cli_mounts, tool_digest
+from cohesive_evals.evidence import sha
 from discovery_report import PILOT, guide_reads, observations, report
 
 
 class DiscoveryTests(unittest.TestCase):
     """Keep the example, trial intervention and test labels independently auditable."""
+
+    def test_guide_uses_the_verified_release(self):
+        """Update both guide pins together and reject altered packages before an author starts."""
+        with TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / GUIDE.name).write_bytes(GUIDE.read_bytes())
+            (work / "packages").mkdir()
+            inventory = []
+            for name in ("Cohesive.Transitions.Assurance", "Cohesive.Simulation"):
+                package = work / "packages" / f"{name}.1.2.3.nupkg"
+                package.write_text(name)
+                inventory.append(dict(file=package.name, sha256=sha(package)))
+            release = dict(packageVersion="1.2.3", packages=inventory)
+            guide = render_guide(work, release)
+            self.assertEqual(snippet(guide, "xml").count("[1.2.3]"), 2)
+            self.assertEqual(snippet(guide, "csharp"), snippet(GUIDE.read_text(), "csharp"))
+            self.assertIn("cohesive capabilities", guide)
+            (work / GUIDE.name).write_text(guide)
+            self.assertEqual(guide, render_guide(work, release))
+            package.write_text("different")
+            with self.assertRaisesRegex(ValueError, "Wrong verification package"):
+                render_guide(work, release)
+
+    def test_all_topics_are_shown_once_in_name_order(self):
+        """No query, top-k selection or topic-specific ranking may shape the starter."""
+        source = GUIDE.read_text()
+        catalog = "zulu (Z) — final\nalpha (A) — first\n"
+        guide = with_capabilities(source, catalog)
+        self.assertIn("- alpha (A) — first\n- zulu (Z) — final", guide)
+        with self.assertRaises(ValueError):
+            with_capabilities(guide, catalog)
+        for invalid in ("", "alpha a\nalpha b", "alpha a\n\nzulu b"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                with_capabilities(source, invalid)
+
+    def test_cli_mount_is_shared_and_pinned(self):
+        """Keep the executable read-only in both arms and refuse drift or a conventional mount."""
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            launcher = folder / "cohesive"
+            launcher.write_text("validated")
+            digest = tool_digest(folder)
+            shared = cli_mounts("cohesive", folder, digest)
+            self.assertEqual(shared, cli_mounts("cohesive-mcp", folder, digest))
+            self.assertTrue(all(arg.endswith(":ro") for arg in shared[1::2]))
+            with self.assertRaises(ValueError):
+                cli_mounts("conventional", folder, digest)
+            launcher.write_text("replaced")
+            with self.assertRaises(ValueError):
+                cli_mounts("cohesive", folder, digest)
+            launcher.unlink()
+            launcher.symlink_to(GUIDE)
+            with self.assertRaises(ValueError):
+                cli_mounts("cohesive", folder, tool_digest(folder))
 
     def test_exact_example(self):
         """Ambiguous or unfinished snippets must fail before dispatch."""
@@ -31,6 +87,10 @@ class DiscoveryTests(unittest.TestCase):
                     item = dict(type="commandExecution", aggregatedOutput=output, exitCode=1)
                     print(json.dumps(dict(method="item/completed", params=dict(item=item))), file=stream)
             self.assertEqual([2], list(guide_reads(path)))
+            self.assertEqual([2], list(guide_reads(path, required=GUIDE.read_text())))
+            self.assertEqual([], list(guide_reads(path, required=GUIDE.read_text() + "more")))
+            with self.assertRaises(ValueError):
+                list(guide_reads(path, required=""))
 
     def test_workspace_index_receipt(self):
         """Allow changed export counts, but exclude absent, partial or altered guidance."""

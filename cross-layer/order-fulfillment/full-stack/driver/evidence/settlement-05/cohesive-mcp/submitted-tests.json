@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "psql -X -v ON_ERROR_STOP=1 -v source_db=\"$PGDATABASE\" -d postgres <<'SQL'\nCREATE DATABASE orders_settlement_verify TEMPLATE :\"source_db\";\nSQL\n(\n  set -e\n  export ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_settlement_verify\"\n  dotnet restore src/Fulfillment.Application --locked-mode\n  dotnet build src/Fulfillment.Application --no-restore\n  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\n  python3 tests/verify-payment-settlement.py\n)"
+    ],
+    "exitCode": 0
+  }
+]

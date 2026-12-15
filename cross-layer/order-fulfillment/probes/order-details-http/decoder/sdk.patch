@@ -1,0 +1,76 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -31,4 +31,22 @@
+     PostgresNpgsqlCommand command,
+     CancellationToken cancellationToken);
++
++// Only the single outstanding operation in this disposable process writes here.
++public enum DecodeArm { Copy, Reuse, NoLength, OneCount, Both, Direct, Csharp }
++
++public static class DecodeProbe
++{
++    public static DecodeArm Arm;
++    public static long Execute;
++    public static long Decode;
++    public static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
++
++    internal static string Charge(string value, PostgresNpgsqlResultBudget budget)
++    {
++        budget.Consume(SqlUtf8.GetByteCount(value, nameof(value)));
++        if (value.Contains((char)0)) throw new InvalidOperationException("Zero in text");
++        return value;
++    }
++}
+
+ internal static class PostgresNpgsqlExecution
+@@ -216,7 +234,18 @@
+         PostgresNpgsqlResultBudget budget, object?[] values, CancellationToken token)
+     {
++        long start = DecodeProbe.Now;
+         for (var i = 0; i < values.Length; i++)
+-            values[i] = await reader.IsDBNullAsync(i, token).ConfigureAwait(false) ? null
+-                : await PostgresRelationQueryScalarCatalog.ReadPositionedAsync(reader, i, types[i], budget, token).ConfigureAwait(false);
++        {
++            if (await reader.IsDBNullAsync(i, token).ConfigureAwait(false)) values[i] = null;
++            else if (DecodeProbe.Arm == DecodeArm.Direct && types[i] == PostgresRelationQueryScalarType.Text)
++            {
++                token.ThrowIfCancellationRequested();
++                using var text = reader.GetTextReader(i);
++                if (text is StreamReader) throw new InvalidOperationException("Expected a resident field");
++                values[i] = DecodeProbe.Charge(text.ReadToEnd(), budget);
++            }
++            else values[i] = await PostgresRelationQueryScalarCatalog.ReadPositionedAsync(reader, i, types[i], budget, token).ConfigureAwait(false);
++        }
++        DecodeProbe.Decode += DecodeProbe.Now - start;
+     }
+
+@@ -243,7 +272,9 @@
+             sourceCommand.PermitTemporalValues, rebind: command.Parameters.Count != 0);
+
++        long start = DecodeProbe.Now;
+         await using var reader = await command
+             .ExecuteReaderAsync(behavior, cancellationToken)
+             .ConfigureAwait(false);
++        DecodeProbe.Execute = DecodeProbe.Now - start;
+         var expected = physicalWidth ?? sourceCommand.ResultTypes.Length;
+         if (reader.FieldCount != expected)
+@@ -933,5 +964,7 @@
+                 // At the positioned column GetBytes(null) reads only the length.
+                 // Wire size is an admission hint, never the charge for decoded text.
+-                var wireBytes = reader.GetBytes(ordinal, 0, null, 0, 0);
++                var arm = DecodeProbe.Arm;
++                var wireBytes = arm is DecodeArm.Reuse or DecodeArm.OneCount
++                    ? reader.GetBytes(ordinal, 0, null, 0, 0) : 0;
+                 using (var text = reader.GetTextReader(ordinal))
+                 {
+@@ -939,7 +972,9 @@
+                     // prepared reader already owns a string and ReadToEnd at offset
+                     // zero returns that instance. Keep all stream I/O asynchronous.
+-                    if (text is not StreamReader && wireBytes <= budget.MaximumBytes - budget.ConsumedBytes)
++                    if (arm != DecodeArm.Copy && text is not StreamReader && wireBytes <= budget.MaximumBytes - budget.ConsumedBytes)
+                     {
+                         var value = text.ReadToEnd();
++                        if (arm is DecodeArm.OneCount or DecodeArm.Both)
++                            return DecodeProbe.Charge(value, budget);
+                         budget.Consume(SqlUtf8.GetByteCount(value, nameof(value)));
+                         return SqlUtf8.RequireText(value, nameof(value));

@@ -1,0 +1,26 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore src/Fulfillment.Application --locked-mode\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-only"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode\ndotnet run --project tests/Fulfillment.Tests --no-restore"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "createdb --template=\"$PGDATABASE\" orders_settlement_verify\n(\n  set -e\n  export ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_settlement_verify\"\n  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\n  python3 tests/verify-payment-settlement.py\n)"
+    ],
+    "exitCode": 0
+  }
+]

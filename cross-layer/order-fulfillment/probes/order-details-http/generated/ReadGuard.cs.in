@@ -1,0 +1,67 @@
+$json
+$chunks
+using Cohesive.Adapters.Postgres;
+using Npgsql;
+
+namespace Fulfillment.Application;
+
+// Only compiled into the untimed verification service.
+static class ReadGuard
+{
+    const int Rows = $rows;
+    const long Bytes = $bytes;
+
+    public static async Task Verify(PostgresPersistenceRegistration persistence,
+        PostgresQueryReader<string, OrderDetails?> details, NpgsqlDataSource database)
+    {
+        var query = details.Definition;
+        if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") == "1") return;
+
+        var exact = persistence.$query(query, Rows, Bytes).RequireCompiledProjection();
+        await using (var connection = await database.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            if (await exact.ReadAsync(transaction, "small") is not { Reservations.Count: Rows })
+                throw new InvalidOperationException("Wrong transactional read");
+            await transaction.RollbackAsync();
+        }
+
+#if CHECK_CHUNKS
+        // Isolate row rejection from the grouped reader's byte budget.
+        const long rowBudget = long.MaxValue;
+#else
+        const long rowBudget = Bytes;
+#endif
+        try
+        {
+            await Read(persistence.$query(query, Rows - 1, rowBudget).RequireCompiledProjection());
+            throw new InvalidOperationException("Row limit was ignored");
+        }
+        catch (PostgresNpgsqlResultRowLimitExceededException e) when (e.MaximumRows == Rows - 1) { }
+        try
+        {
+            await Read(persistence.$query(query, Rows, Bytes - 1).RequireCompiledProjection());
+            throw new InvalidOperationException("Byte limit was ignored");
+        }
+        catch (PostgresNpgsqlResultByteLimitExceededException e) when (e.MaximumBytes == Bytes - 1) { }
+
+#if JSON_READER
+        if (await exact.$reader("small", default) is not { ChildCount: Rows })
+            throw new InvalidOperationException("JSON admission failed");
+#endif
+#if CHECK_CHUNKS
+        if (await details.$reader("chunks", default) is not { ChildCount: $chunk_count })
+            throw new InvalidOperationException("Lost child at chunk boundary");
+#endif
+        Console.WriteLine("Checked compiled transaction, rows and bytes");
+    }
+
+    static Task Read(PostgresQueryReader<string, OrderDetails?> reader)
+    {
+#if JSON_READER
+        return reader.$reader("small", default);
+#else
+        return reader.ReadAsync("small");
+#endif
+    }
+}

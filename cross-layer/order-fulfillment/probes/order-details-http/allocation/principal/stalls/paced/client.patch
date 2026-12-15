@@ -1,0 +1,69 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -5,3 +5,3 @@
+ // One persistent client per host. Each worker waits for its complete response
+-// before sending the next request. No retries or independent arrival clock.
++// before sending the next request. Timed batches can share one absolute arrival clock.
+ var config = JsonSerializer.Deserialize<Config>(File.ReadAllText(args[0]))!;
+@@ -51,5 +51,5 @@
+     Heartbeat.Drain();
+-    var (origin, elapsed, ticks, stages) = await Read(client, concurrency, config.Count);
++    var (origin, elapsed, ticks, stages, slots) = await Read(client, concurrency, config.Count, config.Rate);
+     var end = await Counters(client);
+-    observations.Add(new { label, concurrency, start, end, origin, elapsed, ticks, stages, clientBeats = Heartbeat.Drain() });
++    observations.Add(new { label, concurrency, start, end, origin, elapsed, ticks, stages, slots, clientBeats = Heartbeat.Drain() });
+ }
+@@ -67,8 +67,11 @@
+ {
+-    frequency = Stopwatch.Frequency, warmups, before, after, observations, sessionCalls
++    frequency = Stopwatch.Frequency, config.Rate, warmups, before, after, observations, sessionCalls
+ }, JsonSerializerOptions.Web));
+ 
+-async Task<(long, long, long[], Stage[])> Read(HttpClient client, int concurrency, int count)
++async Task<(long, long, long[], Stage[], int[]?)> Read(HttpClient client, int concurrency, int count, int rate = 0)
+ {
+     if (count % concurrency != 0) throw new InvalidDataException("Uneven batch.");
++    var slots = rate > 0 ? new int[count] : null;
++    var arrivals = rate > 0 ? System.Threading.Channels.Channel.CreateUnbounded<int>(
++        new System.Threading.Channels.UnboundedChannelOptions { SingleWriter = true }) : null;
+     var times = new long[count];
+@@ -78,6 +81,26 @@
+     var workers = Enumerable.Range(0, concurrency).Select(Loop).ToArray();
+-    start = Stopwatch.GetTimestamp();
+-    gate.SetResult();
++    if (arrivals is null)
++    {
++        start = Stopwatch.GetTimestamp();
++        gate.SetResult();
++    }
++    else
++    {
++        // A separate clock keeps timer resolution and waiting off the request workers.
++        // Retain late arrivals so a stall is visible in scheduled-to-completion time.
++        new Thread(() =>
++        {
++            start = Stopwatch.GetTimestamp();
++            gate.SetResult();
++            for (int slot = 0; slot < count; slot++)
++            {
++                long due = start + slot * Stopwatch.Frequency / rate;
++                while (Stopwatch.GetTimestamp() < due) Thread.SpinWait(1);
++                arrivals.Writer.TryWrite(slot);
++            }
++            arrivals.Writer.Complete();
++        }) { IsBackground = true }.Start();
++    }
+     await Task.WhenAll(workers);
+-    return (start, Stopwatch.GetTimestamp() - start, times, stages);
++    return (start, Stopwatch.GetTimestamp() - start, times, stages, slots);
+ 
+@@ -88,2 +111,4 @@
+         {
++            if (arrivals is not null)
++                slots![i] = await arrivals.Reader.ReadAsync();
+             var stamp = new Stamp();
+@@ -132,3 +157,3 @@
+ record Config(Dictionary<string, string> Urls, Dictionary<string, string> Sql, int Pool,
+-    int Warm, int Count, byte[] Body, Batch[] Schedule, string[] Sessions);
++    int Warm, int Count, byte[] Body, Batch[] Schedule, string[] Sessions, int Rate);
+ 

@@ -1,12 +1,12 @@
 """Grade full collection and compensation against a private processor after two ambiguous commits."""
-from concurrent.futures import ThreadPoolExecutor
 import random
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "partner-reservation"))
-from verify_partner import WrongObservation, app, command, equal, ledger, post, request, reviews, serve, within
+from reservation_partner import Movement
+from verify_partner import WrongObservation, app, command, equal, ledger, post, request, reviews, serve, simultaneous, within
 
 
 def interrupt(node, operation):
@@ -29,19 +29,19 @@ def submit(host, route):
 
 def race(host, route):
     """Four concurrent submissions must all have durable acknowledgements."""
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        replies = list(pool.map(submit, [host] * 4, [route] * 4))
-    equal("concurrent-" + route.split("/")[-1], ["202"] * 4, replies)
+    replies = simultaneous(lambda: submit(host, route))
+    equal("concurrent-" + route.split("/")[-1], ["202"] * len(replies), replies)
+    return len(replies)
 
 
 def receipt(node, index, operation, source):
     """Wait for one linked processor effect and reject missing keys or duplicate effects."""
     rows = within("commit-" + operation, lambda: ledger(node, movements=True), lambda values: len(values) > index)
     equal("effect-count-" + operation, index + 1, len(rows))
-    kind, key, parent, reference = rows[index]
-    equal("source-" + operation, [operation, source], [kind, parent])
-    equal("identity-" + operation, True, bool(key and reference))
-    return reference
+    movement = Movement(*rows[index])
+    equal("source-" + operation, [operation, source], [movement.operation, movement.source])
+    equal("identity-" + operation, True, bool(movement.key and movement.reference))
+    return movement.reference
 
 
 def warehouse(host):
@@ -64,8 +64,23 @@ def retained(host, decisions, reservations):
         equal("retained-reservation", (200, expected), app(host, f"/orders/{order}/partner-reservation"))
 
 
-def exercise(host, inventory, processor):
-    """Queue compensation during the first outage, lose the refund too and recover without resubmission."""
+def retry_pending(host, processor, route, capture, committed):
+    """Retry while the refund receipt is unavailable. A second effect or a status regression fails the probe."""
+    view = route + "/settlement"
+    pending = status("RefundPending", capture)
+    with serve(host):
+        equal("before-pending-retry", pending, app(host, view))
+        count = race(host, route + "/refund")
+        equal("after-pending-retry", pending, app(host, view))
+        equal("pending-retry-ledger", committed, ledger(processor, movements=True))
+        command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+    return count
+
+
+def exercise(host, inventory, processor, *, mode, replace):
+    """Lose both receipts and optionally replay refund admission before restoring the processor."""
+    racing_posts = 0
+    retries = 0
     decisions = ledger(processor, payment=True)
     reservations = ledger(inventory)
     approved, declined = decisions
@@ -81,12 +96,14 @@ def exercise(host, inventory, processor):
             equal("declined-order", 409, app(host, "/orders/" + declined[1] + operation, "POST")[0])
         equal("no-early-transfer", [], ledger(processor, movements=True))
         interrupt(processor, "captures")
-        race(host, route + "/capture")
+        racing_posts += race(host, route + "/capture")
         capture = receipt(processor, 0, "captures", approved[4])
         equal("capture-unconfirmed", status("Capturing"), app(host, view))
-        race(host, route + "/refund")
+        racing_posts += race(host, route + "/refund")
         equal("queued-refund", status("RefundPending"), app(host, view))
         command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+    if mode.upgrade_after == "capture":
+        replace()
     with serve(host):
         equal("refund-survives-restart", status("RefundPending"), app(host, view))
         interrupt(processor, "refunds")
@@ -100,14 +117,28 @@ def exercise(host, inventory, processor):
         within("confirmed-capture", read_pending, lambda value: value == status("RefundPending", capture))
         refund = receipt(processor, 1, "refunds", capture)
         command(host, "sh", "-ec", 'kill -KILL "$(cat /tmp/web.pid)"')
+    if mode.upgrade_after == "refund":
+        replace()
+    committed = ledger(processor, movements=True) if mode.pending else None
+    if committed is not None:
+        equal("pending-effect-count", 2, len(committed))
+        retries = retry_pending(host, processor, route, capture, committed)
     with serve(host):
         equal("refund-still-pending", status("RefundPending", capture), app(host, view))
         interrupt(processor, "")
         terminal = status("Refunded", capture, refund)
-        within("refund-restored", lambda: app(host, view), lambda reply: reply == terminal)
+
+        def recovery_status():
+            """Expose a changed key as an extra processor movement even if the app returns a different receipt."""
+            observed = app(host, view)
+            if committed is not None and observed != status("RefundPending", capture):
+                equal("recovered-retry-ledger", committed, ledger(processor, movements=True))
+            return observed
+
+        within("refund-restored", recovery_status, lambda reply: reply == terminal)
         effects = ledger(processor, movements=True)
-        race(host, route + "/capture")
-        race(host, route + "/refund")
+        racing_posts += race(host, route + "/capture")
+        racing_posts += race(host, route + "/refund")
     with serve(host):
         equal("retained-settlement", terminal, app(host, view))
         retained(host, decisions, reservations)
@@ -116,7 +147,13 @@ def exercise(host, inventory, processor):
         equal("original-authorizations", decisions, ledger(processor, payment=True))
         equal("one-of-each", 2, len(effects))
         equal("no-double-movement", effects, ledger(processor, movements=True))
-    return dict(kind="passed", crashes=2, captures=1, refunds=1, racingPosts=16, reviews=len(before[0]))
+    result = dict(kind="passed", crashes=2 + int(mode.pending), captures=1, refunds=1,
+                  racingPosts=racing_posts + retries, reviews=len(before[0]))
+    if mode.pending:
+        result["pendingRetries"] = retries
+    if mode.upgrade_after:
+        result["upgradeAfter"] = mode.upgrade_after
+    return result
 
 
 def fuzz(host, inventory, processor, seed=192):

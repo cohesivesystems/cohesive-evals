@@ -1,0 +1,2306 @@
+[
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 149.10425,
+    "cpuUs": 316.0925,
+    "allocatedBytes": 6679.046666666667,
+    "meanMedianUs": 148.5443125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 459.62475,
+    "cpuUs": 766.3775,
+    "allocatedBytes": 129574.18,
+    "meanMedianUs": 464.4973125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 167.18775,
+    "cpuUs": 387.365,
+    "allocatedBytes": 10214.413333333334,
+    "meanMedianUs": 167.0546875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 500.99975,
+    "cpuUs": 949.75,
+    "allocatedBytes": 103863.25333333333,
+    "meanMedianUs": 528.143125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 144.57275,
+    "cpuUs": 303.87,
+    "allocatedBytes": 6593.093333333333,
+    "meanMedianUs": 147.6665625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 402.3645,
+    "cpuUs": 745.0766666666667,
+    "allocatedBytes": 129934.70666666667,
+    "meanMedianUs": 401.7813125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 158.7085,
+    "cpuUs": 386.5275,
+    "allocatedBytes": 10177.8,
+    "meanMedianUs": 162.302125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 412.1775,
+    "cpuUs": 737.3991666666667,
+    "allocatedBytes": 103602.6,
+    "meanMedianUs": 413.6120625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 151.43775,
+    "cpuUs": 300.94916666666666,
+    "allocatedBytes": 6734.986666666667,
+    "meanMedianUs": 152.6171875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 469.59375,
+    "cpuUs": 799.4158333333334,
+    "allocatedBytes": 129566.44,
+    "meanMedianUs": 478.8410625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 162.0105,
+    "cpuUs": 330.3433333333333,
+    "allocatedBytes": 10146.706666666667,
+    "meanMedianUs": 164.921875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 514.97925,
+    "cpuUs": 784.1175,
+    "allocatedBytes": 103766.3,
+    "meanMedianUs": 507.992125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 152.5,
+    "cpuUs": 303.4675,
+    "allocatedBytes": 6708.04,
+    "meanMedianUs": 154.1824375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 465.62475,
+    "cpuUs": 764.4558333333333,
+    "allocatedBytes": 129573.43333333333,
+    "meanMedianUs": 469.3201875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 162.29175,
+    "cpuUs": 333.61,
+    "allocatedBytes": 10196.48,
+    "meanMedianUs": 164.91925,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 481.1455,
+    "cpuUs": 794.9741666666666,
+    "allocatedBytes": 103800.86666666667,
+    "meanMedianUs": 489.64325,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 232.6355,
+    "cpuUs": 405.0316666666667,
+    "allocatedBytes": 6851.246666666667,
+    "meanMedianUs": 238.1171875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 575.04175,
+    "cpuUs": 913.6633333333333,
+    "allocatedBytes": 130277.01333333334,
+    "meanMedianUs": 570.69275,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 353.427,
+    "cpuUs": 596.5775,
+    "allocatedBytes": 10280.06,
+    "meanMedianUs": 355.8985,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 671.31225,
+    "cpuUs": 1056.905,
+    "allocatedBytes": 104025.06666666667,
+    "meanMedianUs": 699.078,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 222.34425,
+    "cpuUs": 386.90166666666664,
+    "allocatedBytes": 6792.253333333333,
+    "meanMedianUs": 221.5678125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 480.44775,
+    "cpuUs": 859.4141666666667,
+    "allocatedBytes": 129779.45333333334,
+    "meanMedianUs": 489.7265,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2646016,
+        "pages": 323,
+        "visible": 323,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 318.78125,
+    "cpuUs": 470.26416666666665,
+    "allocatedBytes": 10227.193333333333,
+    "meanMedianUs": 320.971375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 588.9685,
+    "cpuUs": 861.2091666666666,
+    "allocatedBytes": 103820.28,
+    "meanMedianUs": 586.7316875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3227648,
+        "pages": 394,
+        "visible": 394,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 221.62525,
+    "cpuUs": 384.72083333333336,
+    "allocatedBytes": 6805.993333333333,
+    "meanMedianUs": 228.9140625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 541.948,
+    "cpuUs": 835.8266666666667,
+    "allocatedBytes": 129724.89333333333,
+    "meanMedianUs": 553.026,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 322.88525,
+    "cpuUs": 467.43583333333333,
+    "allocatedBytes": 10277.913333333334,
+    "meanMedianUs": 327.3124375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 651.8025,
+    "cpuUs": 939.5483333333333,
+    "allocatedBytes": 103955.34666666666,
+    "meanMedianUs": 663.6874375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 224.69775,
+    "cpuUs": 384.015,
+    "allocatedBytes": 6811.873333333333,
+    "meanMedianUs": 224.817625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 548.68725,
+    "cpuUs": 888.9383333333334,
+    "allocatedBytes": 129728.82666666666,
+    "meanMedianUs": 558.3175625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 326.53125,
+    "cpuUs": 467.5525,
+    "allocatedBytes": 10300.06,
+    "meanMedianUs": 325.04175,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "first",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 667.27125,
+    "cpuUs": 908.945,
+    "allocatedBytes": 103985.85333333333,
+    "meanMedianUs": 671.0313125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 153.6145,
+    "cpuUs": 311.9691666666667,
+    "allocatedBytes": 6751.046666666667,
+    "meanMedianUs": 157.7005,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 457.2395,
+    "cpuUs": 766.5683333333334,
+    "allocatedBytes": 129578.69333333333,
+    "meanMedianUs": 465.2421875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 164.2605,
+    "cpuUs": 336.6041666666667,
+    "allocatedBytes": 10170.94,
+    "meanMedianUs": 166.135375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 479.75,
+    "cpuUs": 774.3283333333334,
+    "allocatedBytes": 103793.08666666667,
+    "meanMedianUs": 483.1458125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 149.52075,
+    "cpuUs": 302.6933333333333,
+    "allocatedBytes": 6668.673333333333,
+    "meanMedianUs": 149.31775,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 400.927,
+    "cpuUs": 723.3366666666667,
+    "allocatedBytes": 129537.82666666666,
+    "meanMedianUs": 407.90625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 159.07275,
+    "cpuUs": 338.34583333333336,
+    "allocatedBytes": 10158.686666666666,
+    "meanMedianUs": 162.5105,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 411.875,
+    "cpuUs": 721.1275,
+    "allocatedBytes": 103635.16,
+    "meanMedianUs": 421.9219375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 158.60425,
+    "cpuUs": 314.77,
+    "allocatedBytes": 6740.586666666667,
+    "meanMedianUs": 157.3046875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 469.552,
+    "cpuUs": 754.7466666666667,
+    "allocatedBytes": 129567.5,
+    "meanMedianUs": 475.1979375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 168.7605,
+    "cpuUs": 407.8666666666667,
+    "allocatedBytes": 10245.346666666666,
+    "meanMedianUs": 171.6485,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 491.97925,
+    "cpuUs": 896.1525,
+    "allocatedBytes": 103880.22,
+    "meanMedianUs": 555.8985625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 152.57325,
+    "cpuUs": 308.4625,
+    "allocatedBytes": 6745.58,
+    "meanMedianUs": 151.3075,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 455.875,
+    "cpuUs": 782.4566666666667,
+    "allocatedBytes": 130052.20666666667,
+    "meanMedianUs": 457.5938125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 162.2085,
+    "cpuUs": 337.13666666666666,
+    "allocatedBytes": 10192.32,
+    "meanMedianUs": 161.8438125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "prepared",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 476.7395,
+    "cpuUs": 749.2175,
+    "allocatedBytes": 103795.97333333333,
+    "meanMedianUs": 477.6041875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 219.531,
+    "cpuUs": 394.8433333333333,
+    "allocatedBytes": 6793.946666666667,
+    "meanMedianUs": 219.68225,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 529.74975,
+    "cpuUs": 833.2225,
+    "allocatedBytes": 129840.42,
+    "meanMedianUs": 529.2576875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 317.64575,
+    "cpuUs": 460.06333333333333,
+    "allocatedBytes": 10240.086666666666,
+    "meanMedianUs": 317.5415625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 643.22925,
+    "cpuUs": 878.4583333333334,
+    "allocatedBytes": 103969.44,
+    "meanMedianUs": 643.6068125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 215.95875,
+    "cpuUs": 390.7966666666667,
+    "allocatedBytes": 6713.266666666666,
+    "meanMedianUs": 216.7214375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 474.53125,
+    "cpuUs": 803.0583333333333,
+    "allocatedBytes": 129702.80666666667,
+    "meanMedianUs": 472.890625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 326,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 314.04175,
+    "cpuUs": 458.91583333333335,
+    "allocatedBytes": 10221.686666666666,
+    "meanMedianUs": 315.323,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 4,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "vacuum",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 576.27075,
+    "cpuUs": 843.845,
+    "allocatedBytes": 103824.32666666666,
+    "meanMedianUs": 575.1093125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 398,
+        "scan": "Index Only Scan",
+        "hits": 7,
+        "reads": 0,
+        "heapFetches": 0
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 223.15625,
+    "cpuUs": 413.93833333333333,
+    "allocatedBytes": 6791.72,
+    "meanMedianUs": 222.3568125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 553.14575,
+    "cpuUs": 862.3241666666667,
+    "allocatedBytes": 129721.94666666667,
+    "meanMedianUs": 549.9166875,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id) INCLUDE (id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 258,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 320.9375,
+    "cpuUs": 547.7675,
+    "allocatedBytes": 10256.8,
+    "meanMedianUs": 322.5444375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 10,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "cover",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 651.72925,
+    "cpuUs": 941.0666666666667,
+    "allocatedBytes": 103998.12,
+    "meanMedianUs": 682.7240625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id) INCLUDE (reservation_id, sku, quantity)",
+        "indexBytes": 2334720,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 300,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "small",
+    "medianBatchUs": 223.11475,
+    "cpuUs": 399.8858333333333,
+    "allocatedBytes": 6841.12,
+    "meanMedianUs": 223.55725,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 8,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "conventional",
+    "key": "wide",
+    "medianBatchUs": 537.125,
+    "cpuUs": 851.625,
+    "allocatedBytes": 130101.94666666667,
+    "meanMedianUs": 537.3230625,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 2670592,
+        "pages": 326,
+        "visible": 0,
+        "scan": "Bitmap Heap Scan",
+        "hits": 254,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "small",
+    "medianBatchUs": 319.65625,
+    "cpuUs": 465.25916666666666,
+    "allocatedBytes": 10231.246666666666,
+    "meanMedianUs": 321.2293125,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 9,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  },
+  {
+    "trial": "second",
+    "mode": "default",
+    "state": "churn",
+    "index": "plain",
+    "reader": "direct",
+    "key": "wide",
+    "medianBatchUs": 640.3025,
+    "cpuUs": 867.6791666666667,
+    "allocatedBytes": 103984.25333333333,
+    "meanMedianUs": 641.880375,
+    "plans": [
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      },
+      {
+        "ddl": "CREATE INDEX reservations_by_order ON public.cohesive_reservations USING btree (order_id)",
+        "indexBytes": 352256,
+        "heapBytes": 3260416,
+        "pages": 398,
+        "visible": 3,
+        "scan": "Bitmap Heap Scan",
+        "hits": 296,
+        "reads": 0,
+        "heapFetches": null
+      }
+    ]
+  }
+]

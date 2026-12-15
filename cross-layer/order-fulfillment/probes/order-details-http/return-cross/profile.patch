@@ -1,0 +1,68 @@
+--- a/PageSessions.cs
++++ b/PageSessions.cs
+@@ -10,39 +10,36 @@
+         int[] cursors = [512, 1021, 1024, 0];
+         var observations = new List<object>();
+-        var results = new Header[count][];
+-        for (int round = -6; round < rounds; round++)
+-        for (int cycle = 0; cycle < labels.Length; cycle++)
+-        for (int offset = 0; offset < labels.Length; offset++)
++        for (int round = -8; round < rounds * 3; round++)
+         {
+-            string label = labels[(offset + cycle + round + 8) % labels.Length];
+-            var ticks = new long[count];
+-            long before = GC.GetTotalAllocatedBytes(true);
+-            for (int i = 0; i < count; i++)
++            var times = labels.Select(_ => new long[count * cursors.Length]).ToArray();
++            for (int i = 0; i < times[0].Length; i++)
+             {
+                 int cursor = cursors[i % cursors.Length];
+-                long start = Stopwatch.GetTimestamp();
+-                results[i] = label switch
++                for (int position = 0; position < labels.Length; position++)
+                 {
+-                    "csharp" => await pooled.Page(false, cursor),
+-                    "task" => await pooled.Wrapped(cursor),
+-                    "forward" => await pooled.Forward(cursor),
+-                    "once" => await pooled.Once(cursor),
+-                    _ => throw new InvalidOperationException()
+-                };
+-                ticks[i] = Stopwatch.GetTimestamp() - start;
+-            }
+-            long allocated = GC.GetTotalAllocatedBytes(true) - before;
+-            for (int i = 0; i < count; i++)
+-            {
+-                int cursor = cursors[i % cursors.Length];
+-                if (results[i].Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
+-                for (int j = 0; j < results[i].Length; j++)
+-                {
+-                    int number = cursor + j + 1;
+-                    if (results[i][j] != new Header($"o{number}", "local", number))
+-                        throw new InvalidDataException("Page values");
++                    int index = (position + i + i / cursors.Length + round + 8) % labels.Length;
++                    string label = labels[index];
++                    long start = Stopwatch.GetTimestamp();
++                    var result = label switch
++                    {
++                        "csharp" => await pooled.Page(false, cursor),
++                        "task" => await pooled.Wrapped(cursor),
++                        "forward" => await pooled.Forward(cursor),
++                        "once" => await pooled.Once(cursor),
++                        _ => throw new InvalidOperationException()
++                    };
++                    times[index][i] = Stopwatch.GetTimestamp() - start;
++                    if (result.Length != Math.Min(8, 1024 - cursor)) throw new InvalidDataException("Page size");
++                    for (int j = 0; j < result.Length; j++)
++                    {
++                        int number = cursor + j + 1;
++                        if (result[j] != new Header($"o{number}", "local", number))
++                            throw new InvalidDataException("Page values");
++                    }
+                 }
+             }
+-            if (round >= 0) observations.Add(new { round, cycle, label, ticks, allocated });
++            if (round >= 0)
++                for (int index = 0; index < labels.Length; index++)
++                    observations.Add(new { round, arm = labels[index], ticks = times[index] });
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new { version, count, rounds, cursors, observations,

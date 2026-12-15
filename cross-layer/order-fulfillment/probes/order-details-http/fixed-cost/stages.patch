@@ -1,0 +1,46 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -55,4 +55,43 @@
+         details = persistence.QueryWithStreamingProjection(new FulfillmentQueries(domain).OrderDetails, maximumRows: int.MaxValue - 1, maximumBytes: long.MaxValue);
+         if (!details.UsesStreamingProjection) throw new InvalidOperationException("Streaming unavailable");
++        if (Environment.GetEnvironmentVariable("FULFILLMENT_SETUP") != "1")
++        {
++            // Resolve the private command factory once, outside all measurement loops.
++            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
++            var rows = details.GetType().GetField("rows", hidden)!.GetValue(details)!;
++            var method = rows.GetType().GetMethod("CreateCommand", hidden)!;
++            Func<IReadOnlyDictionary<Cohesive.Relations.IR.QueryParameterId, ObservationValue>, CancellationToken, object> create;
++            if (method.GetParameters().Length == 3)
++            {
++                var original = method.CreateDelegate<Func<IReadOnlyDictionary<Cohesive.Relations.IR.QueryParameterId, ObservationValue>, CancellationToken, bool, object>>(rows);
++                create = (args, token) => original(args, token, false);
++            }
++            else create = method.CreateDelegate<Func<IReadOnlyDictionary<Cohesive.Relations.IR.QueryParameterId, ObservationValue>, CancellationToken, object>>(rows);
++            var input = details.Definition.BindParameters("empty");
++            var other = details.Definition.BindParameters("small");
++            var command = create(input, default);
++            var text = command.GetType().GetProperty("Text")!;
++            var sql = (string)text.GetValue(command)!;
++            var secondSql = (string)text.GetValue(create(other, default))!;
++            if (sql != secondSql || details.Artifact.Bind(input).Parameters[0].Value?.ToString() != "empty"
++                || details.Artifact.Bind(other).Parameters[0].Value?.ToString() != "small")
++                throw new InvalidOperationException("Unexpected command structure");
++            Console.WriteLine($"Template {sql.Length} {ReferenceEquals(sql, secondSql)}");
++            Measure("input", () => details.Definition.BindParameters("empty"));
++            Measure("bind", () => details.Artifact.Bind(input));
++            Measure("command", () => create(input, default));
++
++            static void Measure(string name, Func<object> action)
++            {
++                const int calls = 1000;
++                for (int batch = -3; batch < 5; batch++)
++                {
++                    var before = GC.GetAllocatedBytesForCurrentThread();
++                    for (var i = 0; i < calls; i++) GC.KeepAlive(action());
++                    var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
++                    if (batch >= 0) Console.WriteLine($"Stage {name} {batch} {calls} {bytes}");
++                }
++            }
++        }
+         var process = new FulfillmentProcess(domain);
+         hosted = Service.Define(new("fulfillment"), new("1"), process.Provenance)

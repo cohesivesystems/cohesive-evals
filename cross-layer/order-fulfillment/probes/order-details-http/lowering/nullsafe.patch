@@ -1,0 +1,28 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresRelationQueryCompiler.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresRelationQueryCompiler.cs
+@@ -2496,7 +2496,4 @@
+         }
+
+-        static bool IsDirectOperand(Expr expression) =>
+-            expression is FieldExpr or FieldRefExpr or ParameterExpr or ConstantExpr or LiteralExpr;
+-
+         CompiledExpression CompileBinary(
+             BinaryExpr binary,
+@@ -2512,9 +2509,5 @@
+                 var equalityRight = CompileExpression(binary.Right, site, environment, requireNonNull: false);
+                 RequireCompatibleNullEquality(equalityLeft, equalityRight, node);
+-                // Outer joins can introduce SQL NULL even for required fields. Check both
+-                // the semantic site and the physical expression before using strict equality.
+-                var nonNull = IsRequiredNonNull(leftContract) && IsRequiredNonNull(rightContract)
+-                    && (compilingRankedEligibility || (IsRequiredNonNull(equalityLeft.Contract) && IsRequiredNonNull(equalityRight.Contract)
+-                        && IsDirectOperand(binary.Left) && IsDirectOperand(binary.Right)))
++                var nonNull = compilingRankedEligibility && IsRequiredNonNull(leftContract) && IsRequiredNonNull(rightContract)
+                     && equalityLeft.PresenceDependencies.IsDefaultOrEmpty && equalityRight.PresenceDependencies.IsDefaultOrEmpty;
+                 var (leftKey, rightKey) = PrepareComparison(equalityLeft, equalityRight, node, ordering: false);
+@@ -2526,5 +2519,5 @@
+                 // compares bytes. Ordinary indexes can serve these predicates. For joins
+                 // expose both collations so either side can use its bound index.
+-                if (compilingRankedEligibility && op == SqlBinaryOperator.Equal && leftKey.Text?.Equality == PostgresRelationQueryTextEqualitySemantics.Ordinal
++                if (op == SqlBinaryOperator.Equal && leftKey.Text?.Equality == PostgresRelationQueryTextEqualitySemantics.Ordinal
+                     && binary.Left is FieldExpr && binary.Right is FieldExpr or ParameterExpr or LiteralExpr)
+                 {

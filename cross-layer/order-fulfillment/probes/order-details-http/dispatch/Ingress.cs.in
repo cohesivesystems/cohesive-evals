@@ -1,0 +1,80 @@
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Connections.Features;
+using System.Buffers;
+using System.Diagnostics;
+using System.IO.Pipelines;
+using System.Net.Sockets;
+
+// Diagnostic HTTP/1.1 only. The client waits for each reply before sending
+// another request on that connection. No payload or socket address is logged.
+internal sealed class Ingress(PipeReader input, Socket socket) : PipeReader
+{
+    long ready, sampled, age, pending, collected;
+
+    public static void Configure(ListenOptions endpoint) => endpoint.Use(next => async connection =>
+    {
+        var original = connection.Transport;
+        var tap = new Ingress(original.Input, connection.Features.Get<IConnectionSocketFeature>()!.Socket);
+        connection.Items[typeof(Ingress)] = tap;
+        connection.Transport = new Transport(tap, original.Output);
+        try { await next(connection); }
+        finally { connection.Transport = original; }
+    });
+
+    sealed record Transport(PipeReader Input, PipeWriter Output) : IDuplexPipe;
+
+    public static Task Observe(HttpContext context, RequestDelegate next)
+    {
+        var entry = Stopwatch.GetTimestamp();
+        var items = context.Features.Get<IConnectionItemsFeature>()!.Items;
+        var tap = (Ingress)items[typeof(Ingress)]!;
+        var gc = tap.collected;
+        context.Response.OnStarting(() =>
+        {
+            var now = Stopwatch.GetTimestamp();
+            context.Response.Headers["X-Ingress"] = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                tap.ready, tap.sampled, entry, tap.age, tap.pending, now,
+                serverGc = GC.GetTotalPauseDuration().Ticks - gc
+            });
+            return Task.CompletedTask;
+        });
+        return next(context);
+    }
+
+    ReadResult Record(ReadResult result)
+    {
+        if (!result.Buffer.IsEmpty)
+        {
+            ready = Stopwatch.GetTimestamp();
+            // Linux tcp_info starts with 8 flag bytes, then eleven u32s
+            // before tcpi_last_data_recv. The age is quantized by kernel ticks.
+            const int tcpInfo = 11, offset = 52;
+            Span<byte> info = stackalloc byte[offset + sizeof(uint)];
+            if (socket.GetRawSocketOption((int)SocketOptionLevel.Tcp, tcpInfo, info) != info.Length)
+                throw new InvalidOperationException("Incomplete Linux TCP_INFO.");
+            sampled = Stopwatch.GetTimestamp();
+            age = BitConverter.ToUInt32(info[offset..]);
+            pending = ThreadPool.PendingWorkItemCount;
+            collected = GC.GetTotalPauseDuration().Ticks;
+        }
+        return result;
+    }
+
+    public override async ValueTask<ReadResult> ReadAsync(CancellationToken token = default) =>
+        Record(await input.ReadAsync(token).ConfigureAwait(false));
+
+    public override bool TryRead(out ReadResult result)
+    {
+        if (!input.TryRead(out result)) return false;
+        result = Record(result);
+        return true;
+    }
+
+    public override void AdvanceTo(SequencePosition consumed) => input.AdvanceTo(consumed);
+    public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) =>
+        input.AdvanceTo(consumed, examined);
+    public override void CancelPendingRead() => input.CancelPendingRead();
+    public override void Complete(Exception? exception = null) => input.Complete(exception);
+}

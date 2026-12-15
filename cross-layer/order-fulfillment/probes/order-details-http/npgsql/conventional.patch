@@ -1,0 +1,45 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -33,2 +33,5 @@
+ HostSetup.Configure(app);
++// Only the serial loopback benchmark can start and stop a measured lease.
++app.MapPost("/__probe/session/{action}", (IFulfillmentBackend backend, string action) =>
++    ((FulfillmentBackend)backend).Session(action));
+ app.MapGet("/__probe/prepared", (IFulfillmentBackend backend, NpgsqlDataSource db) =>
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -6,2 +6,3 @@
+     readonly OrderStore store = new(database);
++    public Task<int> Session(string action) => store.Session(action);
+     public Task Seed(SeedData data) => Seeding.Write(database, data);
+--- a/src/Fulfillment.Application/OrderStore.cs
++++ b/src/Fulfillment.Application/OrderStore.cs
+@@ -44,5 +44,20 @@
+     }
++    NpgsqlConnection? session;
++    int calls;
++    public async Task<int> Session(string action)
++    {
++        if (action == "start" && session is null)
++        {
++            session = await database.OpenConnectionAsync();
++            return calls = 0;
++        }
++        if (action != "end" || session is null) throw new InvalidOperationException();
++        await session.DisposeAsync();
++        session = null;
++        return calls;
++    }
++
+     public async Task<OrderDetailsView?> Details(string id)
+     {
+-        await using var command = database.CreateCommand("""
++        const string sql = """
+             SELECT o.id,o.status,r.id,r.sku,r.quantity,i.available FROM orders o
+@@ -50,3 +65,5 @@
+             WHERE o.id=$1
+-            """);
++            """;
++        if (session is not null) calls++;
++        await using var command = session is null ? database.CreateCommand(sql) : new NpgsqlCommand(sql, session);
+         command.Parameters.AddWithValue(id); await using var reader = await command.ExecuteReaderAsync();

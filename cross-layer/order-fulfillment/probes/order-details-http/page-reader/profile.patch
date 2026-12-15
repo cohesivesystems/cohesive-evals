@@ -1,0 +1,36 @@
+--- a/Crossover.cs
++++ b/Crossover.cs
+@@ -17,4 +17,6 @@
+ static class Crossover
+ {
++    public static (long, long) Take() => Cohesive.Adapters.Postgres.ReaderAllocation.Take();
++
+     public static (Func<int, Task>, Action<Task, string>) Bind(NpgsqlDataSource db, bool sdk)
+     {
+@@ -32,8 +34,9 @@
+     public static async Task Run(NpgsqlDataSource db, int count, int rounds, string version)
+     {
+-        string[] names = ["merged", "direct", "csharp"];
++        string[] names = ["direct", "csharp"];
+         int[] cursors = [1023];
+         var readers = new List<(Func<int, Task> Call, Action<Task, string> Check)>();
+         var adapters = new Dictionary<string, string>();
++        Func<(long, long)> take = null!;
+         foreach (var name in names[..^1])
+         {
+@@ -43,4 +46,5 @@
+             var bind = type.GetMethod(nameof(Bind))!.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<int, Task>, Action<Task, string>)>>();
+             readers.Add(bind(db, true));
++            take = type.GetMethod(nameof(Take))!.CreateDelegate<Func<(long, long)>>();
+             var path = context.Assemblies.Single(a => a.GetName().Name == "Cohesive.Adapters.Postgres").Location;
+             adapters[name] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+@@ -82,5 +86,8 @@
+                 foreach (var page in pages) reader.Check(page, id);
+                 Array.Clear(pages);
+-                if (round >= 0) observations.Add(new { width, alphabet, round, arm = names[index], allocated, elapsed });
++                var (opens, constructorBytes) = take();
++                if (round >= 0) observations.Add(new {
++                    width, alphabet, round, arm = names[index], allocated, elapsed, opens, constructorBytes
++                });
+             }
+         }

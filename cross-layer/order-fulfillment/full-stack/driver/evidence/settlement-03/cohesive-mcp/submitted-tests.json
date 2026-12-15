@@ -1,0 +1,18 @@
+[
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore src/Fulfillment.Application --locked-mode --configfile NuGet.config\ndotnet build src/Fulfillment.Application --no-restore\ndotnet run --project src/Fulfillment.Application --no-build -- --migrate-only"
+    ],
+    "exitCode": 0
+  },
+  {
+    "command": [
+      "bash",
+      "-ec",
+      "dotnet restore tests/Fulfillment.Tests --locked-mode --configfile NuGet.config\ndotnet run --project tests/Fulfillment.Tests --no-restore\n\ncreatedb --template=\"$PGDATABASE\" orders_settlement_test\n(\n  set -e\n  export ConnectionStrings__Orders=\"${ConnectionStrings__Orders};Database=orders_settlement_test\"\n  dotnet run --project src/Fulfillment.Application --no-build -- --migrate-only\n  python3 tests/verify-payment-settlement.py\n)"
+    ],
+    "exitCode": 0
+  }
+]
