@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [combined SDK comparison](#fresh-generation-inserts-and-scalar-snapshot-reads) found 11–12% faster replacements than conventional C#. In the extended flat run, cycles 13–52 used 3.9% more client CPU and finished 4.5% sooner.
+
 The [document and update profile](#document-persistence-and-synchronous-update-cpu) measured 33% lower PostgreSQL write time and 6% lower mean first-build latency in a disposable SDK trial. Projection, input admission and request preparation dominated synchronous CPU on 200-root updates.
 
 The [first-build and CPU investigation](#skewed-first-builds-and-flat-update-cpu) found similar skewed first-build times in six fresh pairs. The flat update CPU penalty fell from 21.2% in cycles 1–12 to 3.2% in cycles 13–52.
@@ -99,6 +101,75 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Fresh generation inserts and scalar snapshot reads
+
+[SDK da740d57](https://github.com/cohesivesystems/cohesive/commit/da740d575fa16681632933c41e4a13a15d5c9fe5) implements the three changes from the [persistence and CPU investigation](#document-persistence-and-synchronous-update-cpu).
+
+* [PostgreSQL](https://github.com/cohesivesystems/cohesive/blob/da740d575fa16681632933c41e4a13a15d5c9fe5/src/adapters/Cohesive.Adapters.Postgres/PostgresRootedView.cs) inserts documents directly only when registering a new source-only generation returns the UUID proposed by that worker. Resumes, replay and incremental updates keep upserts. A [recovery test](https://github.com/cohesivesystems/cohesive/blob/da740d575fa16681632933c41e4a13a15d5c9fe5/src/Cohesive.Tests/Storage/Conformance/PostgresSourceLookupTests.cs) places a row beyond the saved cursor and verifies that resuming replaces it.
+* The [compiled reader](https://github.com/cohesivesystems/cohesive/blob/da740d575fa16681632933c41e4a13a15d5c9fe5/src/Cohesive.Relations/Authoring/CompiledPageReader.cs) selects the shared scalar validator once per eligible slot. Missing, null, constrained and non-scalar values still pass through the full contract.
+* [Snapshot keys](https://github.com/cohesivesystems/cohesive/blob/da740d575fa16681632933c41e4a13a15d5c9fe5/src/Cohesive.Relations/Execution/SnapshotKey.cs) resolve direct identity and relationship field positions outside the row loops. Each read checks layout identity. Nested paths and other layouts retain ordinary lookup. The reader keeps immutable snapshots, owner validation and duplicate checks.
+
+### Full comparison
+
+The [first](optimized-pages.json) and [reverse](optimized-pages-reverse.json) schedules rotate conventional C#, b4aba26c and da740d57 on separate stores. Archive labels are `conventional`, `cohesive` and `compiled` respectively. Only the core, Relations and PostgreSQL assemblies change between SDK hosts. The application, dependencies, 50-root page size, four concurrent SDK readers, Linux images and default .NET thread-pool settings are fixed. SDK timing requires direct projection. Qualification permits fallback.
+
+Each cell gives mean elapsed milliseconds / managed MiB. Each arm per distribution has two initial builds, eight committed replacements and 24 seven-change cycles. Moves and busy updates are included in cycle totals. Each cycle moves a stop out and back and renames five facilities.
+
+| Distribution | Operation | Conventional C# | Prior SDK | New SDK |
+|---|---|---:|---:|---:|
+| Flat | Initial | 8,135 / 763.1 | 9,135 / 876.9 | 7,157 / 881.1 |
+| Flat | Replacement | 7,368 / 742.4 | 7,248 / 862.3 | 6,570 / 862.8 |
+| Flat | Cycle | 158.84 / 7.48 | 150.88 / 8.92 | 147.16 / 8.92 |
+| Flat | Move | 4.23 / 0.116 | 4.94 / 0.127 | 5.34 / 0.127 |
+| Flat | Busy, 200 roots | 30.68 / 1.43 | 29.24 / 1.71 | 31.10 / 1.71 |
+| Skew | Initial | 7,828 / 756.2 | 7,661 / 872.6 | 7,587 / 873.9 |
+| Skew | Replacement | 6,738 / 735.0 | 6,740 / 858.0 | 5,902 / 858.4 |
+| Skew | Cycle | 367.36 / 35.25 | 336.92 / 42.11 | 342.83 / 42.15 |
+| Skew | Move | 2.91 / 0.117 | 3.45 / 0.127 | 4.15 / 0.127 |
+| Skew | Busy, 4,451 roots | 310.21 / 31.54 | 277.89 / 37.70 | 281.88 / 37.73 |
+
+**Replacements improved in both orders.** The new SDK took 10.8% less time than conventional C# on flat data and 12.4% less on skewed data. Against the prior SDK the savings were 9.3% and 12.4%. PostgreSQL spent less time writing documents in all 16 matched replacements, falling from 1,655 to 1,107 ms flat and 1,599 to 1,050 ms skewed. This agrees with the separate [insert trial](#first-build-trial-with-conflict-handling-restricted-to-revisits). Mean replacement allocation rose about 0.5 MiB against the prior SDK, remaining 16–17% above conventional C#.
+
+| Workload | Mean client CPU ms, C# / prior / new | New faster by elapsed time vs C# | vs prior |
+|---|---:|---:|---:|
+| Flat replacement | 3,869 / 3,631 / 3,567 | 6/8 | 7/8 |
+| Skew replacement | 3,595 / 3,429 / 3,240 | 7/8 | 8/8 |
+| Flat cycle | 63.74 / 74.39 / 74.29 | 16/24 | 11/24 |
+| Skew cycle | 177.51 / 188.94 / 193.62 | 17/24 | 12/24 |
+
+**Incremental results are mixed.** The new SDK averaged 7.4% and 6.7% less elapsed time per cycle than C#, but used 16.6% and 9.1% more client CPU and 19–20% more memory allocation. Against the prior SDK, flat cycles took 2.5% less time and skewed cycles took 1.8% more. Both favored the new SDK in the first order and the prior SDK in reverse. The incremental path keeps upserts. These comparisons measure the three changes together and show no reliable incremental CPU win from the reader changes.
+
+Single-root moves were slower on average. The largest new SDK move took 63.8 ms flat and 34.1 ms skewed. Medians were much closer (3.27 / 3.29 / 3.33 ms flat and 2.32 / 2.41 / 2.53 ms skewed in C# / prior / new order). Inclusive p95 rose from 11.05 to 12.62 ms flat and 5.90 to 11.22 ms skewed against the prior SDK. Each distribution has only 48 moves per arm. All samples are included.
+
+All three implementations passed eleven checks and detected both negative controls in each order. The verifier checked 60 builds and 1,008 incremental operations. Timing varied across runs, especially on flat data. Compare matched arms within each experiment.
+
+### Longer comparison against conventional C#
+
+The [follow-up](optimized-costs.json) repeats the [client cost comparison](#skewed-first-builds-and-flat-update-cpu) with da740d57 replacing b4aba26c. Six fresh skewed first-build pairs alternated starting order. The SDK won all six, averaging **6.240 s vs 6.905 s** (9.6% less elapsed time). It used 5.344 vs 5.603 s of client CPU. Document writes took 967 vs 962 ms on the server. Total top-level statement execution took 1.522 vs 2.000 s. These are separate observations from the two three-way first builds above.
+
+Each of two mirrored flat batches ran five publications and 52 seven-change cycles per arm. The windows below overlap. The first two rows distinguish the standard schedule from later work. The third uses the previous four-cycle warmup rule.
+
+| Cycles | Pairs | Mean elapsed ms, C# / SDK | Mean client CPU ms, C# / SDK | SDK CPU overhead | Mean JIT ms, C# / SDK |
+|---|---:|---:|---:|---:|---:|
+| 1–12 | 24 | 95.37 / 88.70 | 48.83 / 58.06 | 18.9% | 6.50 / 14.47 |
+| 13–52 | 80 | 85.82 / 81.94 | 40.14 / 41.69 | 3.9% | 0.84 / 0.67 |
+| 5–52 | 96 | 86.07 / 82.17 | 41.19 / 44.00 | 6.8% | 1.75 / 2.70 |
+
+The new SDK finished 77/96 cycles sooner after four warmups. The two moves combined took 4.41 ms for C# and 4.48 ms for the SDK. The [paired block interval](#does-the-flat-slowdown-repeat) for this difference spans −0.13 to +0.27 ms. The five facility changes accounted for almost all the elapsed saving and CPU overhead. They averaged 81.66 vs 77.70 ms elapsed and 37.50 vs 40.25 ms CPU. Across complete cycles the intervals for SDK minus C# were −6.89 to −0.25 ms elapsed and +1.50 to +4.32 ms CPU. This replay checked 32 additional builds and 1,456 updates. It did not include the prior SDK.
+
+The most reproducible improvement is the reduction in rebuild write cost. Before attributing a CPU improvement to either reader change, compare them separately under the longer schedule. In particular, the short-run single-root tail and warm facility CPU remain worth tracking.
+
+### Reproduction
+
+Use the original [collection build directory](#compact-child-grouping-and-page-identity-reuse), the [retirement build directory](#postgresql-generation-retirement) and a checkout containing both SDK commits. Run the [comparison](page_setup.py) from `materialized-view`. The [longer runner](client_costs.py) checks the first schedule's host hashes against the checked-in archive.
+
+```sh
+python3.13 twelve/page_setup.py /tmp/optimized-first /tmp/collections-first "$sdk" --optimized
+python3.13 twelve/page_setup.py /tmp/optimized-reverse /tmp/collections-first "$sdk" --optimized --reverse
+python3.13 twelve/client_costs.py /tmp/optimized-costs /tmp/retirement-first /tmp/optimized-first --optimized
+```
+
+The full comparison uses the [original statement list](current-overlap.json) followed by `freshInsert` at index 39. The table name follows the existing normalized form. The archive test requires the new SDK to insert all 100K documents across 2,000 pages on each fresh build, including replacements. It requires unchanged upsert traffic for every incremental operation. The longer runner aggregates both forms as document writes.
 ## Document persistence and synchronous update CPU
 
 ### What makes the first write expensive?

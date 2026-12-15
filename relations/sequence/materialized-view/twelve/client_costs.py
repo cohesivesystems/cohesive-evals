@@ -62,7 +62,9 @@ def summarize(sample, statements):
     times = {}
     for cost in costs:
         query = cost["query"].replace("cohesive_root_source_documents", "cohesive_root_documents")
-        key = statements.index(query)
+        # The optimized generation scan omits the conflict clause. This
+        # aggregate combines both forms, while the full comparison keeps IDs.
+        key = 16 if query == statements[16].split("\non conflict")[0] else statements.index(query)
         times[key] = times.get(key, 0) + cost["execMs"]
     sample.update(sqlMs=sum(times.values()), writeMs=sum(times.get(i, 0) for i in (5, 16)),
                   calls=sum(c["calls"] for c in costs), rows=sum(c["rows"] for c in costs),
@@ -99,9 +101,10 @@ def pair(session, client, shape, batch, statements):
     return runs
 
 
-def measure(output, builds, clients):
+def measure(output, builds, clients, optimized=False):
     """Run balanced fresh processes on the pinned images and record evidence with host hashes."""
-    prior = read_json(HERE / "page-collections.json")
+    source = "optimized-pages.json" if optimized else "page-collections.json"
+    prior = read_json(HERE / source)
     baseline = prior["conditions"]
     statements = read_json(HERE / "current-overlap.json")["conditions"]["statements"]
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
@@ -117,7 +120,7 @@ def measure(output, builds, clients):
             for shape, batches in (("skew", 6), ("flat", 2)):
                 for batch in range(batches):
                     runs.extend(pair(session, client, shape, batch, statements))
-        paths = ("client_costs.py", "page-collections.json", "current-overlap.json",
+        paths = ("client_costs.py", source, "current-overlap.json",
                  "retirement-allocations.json", "linux_spin.py")
         session.report(dict(revision=baseline["revision"], hosts=hosts,
                             linuxImageId=baseline["linuxImageId"], mongoImageId=image,
@@ -129,5 +132,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("builds", type=Path)
     parser.add_argument("clients", type=Path)
+    parser.add_argument("--optimized", action="store_true", help="Use the optimized page comparison hosts")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.builds.resolve(), args.clients.resolve())
+    measure(args.output.resolve(), args.builds.resolve(), args.clients.resolve(), args.optimized)

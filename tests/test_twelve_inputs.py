@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1] / "relations/sequence/materialized-vi
 CASE = ROOT / "twelve"
 CHECKS = list(import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS)
 HISTORY = read_json(CASE / "history.json")
+# Runner in f8bea68 before support for the optimized SDK generation insert.
+ORIGINAL_CLIENT_COSTS = "19509fced12e254dd4730b6bc08edd71bc89835200b3b085b4f54792da21b00c"
 
 
 def fixed_baseline_inputs(paths):
@@ -675,7 +677,9 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["revision"], prior["conditions"]["revision"])
         paths = ("update_cpu.py", "PageCpu.cs", "client_costs.py", "page-collections.json",
                  "retirement-allocations.json", "retirement.json", "linux_spin.py")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["client_costs.py"] = ORIGINAL_CLIENT_COSTS
+        self.assertEqual(data["inputs"], inputs)
         self.assertEqual([r["arm"] for r in data["runs"]], ["coarse", "fine", "fine", "coarse"])
         self.assertNotEqual(data["hosts"]["fine"]["Cohesive.Relations.dll"],
                             data["hosts"]["coarse"]["Cohesive.Relations.dll"])
@@ -700,22 +704,33 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertEqual({k: v["calls"] for k, v in detail.items()}, expected)
 
     def test_client_costs(self):
-        """Require independent fixtures, matched orders and complete CPU observations in both runs."""
-        prior = read_json(CASE / "page-collections.json")
+        """Check the original comparison and separate instrumented phase run."""
+        self.check_client_costs("page-collections.json", ("client-costs.json", "client-phases.json"))
+
+    def test_optimized_client_costs(self):
+        """Verify the extended warm schedule against the measured SDK release and controls."""
+        self.check_client_costs("optimized-pages.json", ("optimized-costs.json",))
+
+    def check_client_costs(self, source, reports):
+        """Require independent fixtures, matched orders and complete CPU observations."""
+        prior = read_json(CASE / source)
         frozen = {(r["shape"], r["arm"], r["step"]): r["samples"] for r in prior["conditions"]["runs"]}
-        for metered in (False, True):
-            name = "client-phases.json" if metered else "client-costs.json"
+        for name in reports:
+            metered = name == "client-phases.json"
             report = read_json(CASE / name)
             self.assertTrue(report["passed"])
             self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
             data = report["conditions"]
             for key in ("revision", "linuxImageId", "mongoImageId"):
                 self.assertEqual(data[key], prior["conditions"][key])
-            paths = ["client_costs.py", "page-collections.json", "current-overlap.json",
+            paths = ["client_costs.py", source, "current-overlap.json",
                      "retirement-allocations.json", "linux_spin.py"]
             if metered:
                 paths.extend(["client_phases.py", "LinuxPhases.cs", "linux_phases.py", "retirement.json"])
-            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            inputs = {p: sha(CASE / p) for p in paths}
+            if source == "page-collections.json":
+                inputs["client_costs.py"] = ORIGINAL_CLIENT_COSTS
+            self.assertEqual(data["inputs"], inputs)
             self.assertEqual(set(data["hosts"]), {"conventional", "compiled"})
             order = []
             for shape, batches, steps in (("skew", 2 if metered else 6, 1), ("flat", 2, 57)):
@@ -852,14 +867,23 @@ class TwelveInputTests(unittest.TestCase):
     def test_page_collections(self):
         """Check both uninstrumented orders with the previous SDK as the new baseline."""
         self.check_page_comparison("page-setup", "page-collections", "b4aba26c7f911924c310561df607cc8e5bfe1f23",
-                                   sha(CASE / "page_setup.py"))
+                                   "afe61779b281b7e1b5144bae978237120e59e924b7ceb20b265f1c9f850dcbb1")
 
-    def check_page_comparison(self, source, result, revision, runner_hash):
-        """Require matched hosts, workload, controls and driver traffic across Relations-only changes."""
+    def test_optimized_pages(self):
+        """Verify both orders of the combined SDK change and the exact fresh-only insert boundary."""
+        self.check_page_comparison("page-collections", "optimized-pages", "da740d575fa16681632933c41e4a13a15d5c9fe5",
+                                   sha(CASE / "page_setup.py"), fresh=True)
+
+    def check_page_comparison(self, source, result, revision, runner_hash, fresh=False):
+        """Require identical application hosts, workload, controls and matched SQL row counts."""
         paths = ("retirement.py", source + ".json", "linux_spin.py", "compiled_pages.py", "current-overlap.json")
         inputs = {p: sha(CASE / p) for p in paths}
         inputs["page_setup.py"] = runner_hash
-        library = "Cohesive.Relations.dll"
+        libraries = {"Cohesive.Relations.dll"}
+        if fresh:
+            libraries.update(("Cohesive.dll", "Cohesive.Adapters.Postgres.dll"))
+            statements = read_json(CASE / "current-overlap.json")["conditions"]["statements"]
+            insert = len(statements)
         for suffix in ("", "-reverse"):
             previous = read_json(CASE / f"{source}{suffix}.json")
             report = read_json(CASE / f"{result}{suffix}.json")
@@ -879,14 +903,25 @@ class TwelveInputTests(unittest.TestCase):
                 base = hosts["cohesive" + kind]
                 self.assertEqual(base, original["compiled" + kind])
                 candidate = hosts["compiled" + kind]
-                self.assertNotEqual(candidate[library], base[library])
-                self.assertEqual(candidate, base | {library: hosts["compiled"][library]})
+                for library in libraries:
+                    self.assertNotEqual(candidate[library], base[library])
+                self.assertEqual(candidate, base | {key: hosts["compiled"][key] for key in libraries})
+            if fresh:
+                trial = read_json(CASE / "fresh-scan.json")["conditions"]["runs"][1]["write"]["query"]
+                self.assertEqual(data["freshInsert"], trial.strip().replace("cohesive_root_source_documents",
+                                                                          "cohesive_root_documents"))
             for step, old in zip(data["runs"], prior["runs"], strict=True):
                 for key in ("shape", "step", "arm"):
                     self.assertEqual(step[key], old[key])
                 for sample, expected in zip(step["samples"], old["samples"], strict=True):
                     self.assertEqual((sample["mode"], sample["roots"]), (expected["mode"], expected["roots"]))
-                    self.assertEqual(self.traffic(sample), self.traffic(expected))
+                    traffic = self.traffic(expected)
+                    if fresh and step["arm"] == "compiled" and step["step"] < 5:
+                        # A new generation starts empty. Incremental changes must still use upserts.
+                        self.assertIn((16, 2000, 100000), traffic)
+                        traffic.remove((16, 2000, 100000))
+                        traffic.append((insert, 2000, 100000))
+                    self.assertEqual(self.traffic(sample), traffic)
                     self.assertGreater(sample["ms"], 0)
                     self.assertGreater(sample["allocated"], 0)
                     self.assertGreaterEqual(sample["userMs"] + sample["kernelMs"], 0)
