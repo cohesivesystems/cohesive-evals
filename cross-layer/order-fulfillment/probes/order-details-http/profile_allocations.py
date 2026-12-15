@@ -74,6 +74,10 @@ def main():
                 same_statement=True,
             ),
         ),
+        "basket-execute": (
+            partial(basket_latency.collect, probes=basket_latency.EXECUTION_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.EXECUTION_PROBES),
+        ),
         "basket-decoder": (
             partial(basket_latency.collect, probes=basket_latency.DECODER_PROBES),
             partial(basket_latency.summarize, probes=basket_latency.DECODER_PROBES),

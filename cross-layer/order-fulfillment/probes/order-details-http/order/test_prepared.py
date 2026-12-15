@@ -872,6 +872,65 @@ class ArchivedComparison(unittest.TestCase):
         """Verify both parameter layouts, compiled readers and two-column index plans."""
         self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
 
+    def test_basket_execute_profiles(self):
+        """Replay both builds, task splits, backend samples and the matched adapter runs."""
+        self.check_basket_profiles(
+            "execute", basket_latency.TWO_SLOTS, basket_latency.TWO_SLOTS
+        )
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/execute"
+        controls = root / "controls"
+        result = basket_latency.summarize(
+            controls,
+            source,
+            root / "baseline/explicit",
+            probes=basket_latency.EXECUTION_PROBES,
+        )
+        self.assertEqual(read_json(controls / "summary.json"), result)
+        self.check_lookup_plans(result)
+        crossover = root / "crossover"
+        report = basket_variability.summarize_statement(
+            crossover, source, root, provider=basket_variability.WITH_SQL
+        )
+        self.assertEqual(read_json(crossover / "summary.json"), report)
+        for build in ("baseline", "candidate"):
+            sql = read_json(root / build / "explicit/definitions.json")["basket"]["sql"]
+            self.assertIn('COLLATE "C"', sql)
+            self.assertIn("LEFT JOIN", sql)
+            self.assertIn("$2", sql)
+            self.assertNotIn("$3", sql)
+            self.assertEqual("IS NOT NULL THEN TRUE END" in sql, build == "candidate")
+
+    def test_basket_execute_requires_the_tenant_and_backend_samples(self):
+        """Reject the duplicate-child control and partial PostgreSQL observations."""
+        folder = HERE.parent / "authoring/basket/execute/controls/shape"
+        readers = basket_latency.EXECUTION_PROBES["shape"].readers
+        trials = load.read_trials(folder, ("first",))
+        data = trials["first"]
+        statements = data["variants"]
+        before = statements["ordinary"]
+        statements["ordinary"] = before.replace("o.tenant", "o.number")
+        with self.assertRaisesRegex(ValueError, "lookup condition"):
+            basket_latency.execution_evidence(trials, readers)
+        statements["ordinary"] = before
+        data["backend"]["ordinary"].pop()
+        with self.assertRaisesRegex(ValueError, "PostgreSQL execution"):
+            basket_latency.execution_evidence(trials, readers)
+
+    def test_basket_execute_clock_includes_synchronously_completed_reads(self):
+        """Allow a zero wait but reconstruct execution per call before taking medians."""
+        rows = [
+            {"Setup": 1, "Submit": a, "Await": b, "Read": 1, "Finish": 1}
+            for a, b in ((8, 0), (2, 8), (3, 3))
+        ]
+        ticks = [sum(row.values()) for row in rows]
+        records = [{"ticks": {"sql": ticks}, "phases": {"sql": rows}}]
+        values = basket_latency.phase_metrics(records, "sql", ticks, split_execute=True)
+        self.assertEqual(8, values["medianExecute"])
+        rows[0].update(Submit=9, Await=-1)
+        with self.assertRaisesRegex(ValueError, "clock sample"):
+            basket_latency.phase_metrics(records, "sql", ticks, split_execute=True)
+
     def test_basket_decoder_profiles(self):
         """Replay typed-getter diagnostics and both unmodified builds at the same SQL shape."""
         self.check_basket_profiles(

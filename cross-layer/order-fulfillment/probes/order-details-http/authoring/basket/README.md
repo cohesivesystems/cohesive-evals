@@ -26,6 +26,8 @@ The [parameter study](parameters/README.md) verifies the compiler and SQL render
 
 The [bounded decoder study](decoder/README.md) locates the main row cost in scalar transfers. The read gap narrowed by 0.19–0.25 µs in separate profiles. Matched p50 and p99 changes stayed within the variation between identical readers.
 
+The [execution study](execute/README.md) isolates task submission, completion and prepared SQL costs. Folding lookup joins while preserving nullable markers reduced interleaved p50 by 0.69% and batched p50 by 0.33%. The p99 changes were smaller than the variation between identical readers.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

@@ -28,6 +28,7 @@ class Probe:
     clients: tuple[str, ...] = ()
     clocks: tuple[str, ...] = ()
     check: Callable[[dict], None] | None = None
+    split_execute: bool = False
 
     def patches(self, source):
         """Resolve client and SDK inputs separately so each applies to the intended export."""
@@ -151,7 +152,79 @@ DECODER_PROBES = {
 }
 
 
-def phase_metrics(records, name, ticks):
+EXECUTION_PHASES = ("Setup", "Submit", "Await", "Read", "Finish")
+
+
+def execution_probe(readers, pairs, extra=()):
+    """Layer task timing and server controls on the two-parameter prepared lookup."""
+    base = TWO_SLOTS["phases"]
+    return replace(
+        base,
+        readers=readers,
+        pairs=pairs,
+        clients=(*base.clients, "execute/submit.patch", *extra),
+        split_execute=True,
+    )
+
+
+EXECUTION_PROBES = {
+    "submit": execution_probe(
+        ("raw", "compact", "padded", "csharp"),
+        (
+            ("raw", "csharp"),
+            ("compact", "raw"),
+            ("compact", "padded"),
+            ("padded", "raw"),
+        ),
+    ),
+    "shape": execution_probe(
+        ("compact", "unlimited", "unmarked", "ordinary"),
+        (("unlimited", "compact"), ("unmarked", "compact"), ("ordinary", "compact")),
+        ("execute/shape.patch",),
+    ),
+    "witness": execution_probe(
+        ("compact", "equality", "conditional", "unmarked"),
+        (("equality", "compact"), ("conditional", "compact"), ("unmarked", "compact")),
+        ("execute/witness.patch",),
+    ),
+}
+
+
+def execution_evidence(trials, readers):
+    """Validate the controlled SQL and report per-launch PostgreSQL medians in µs."""
+    evidence = {}
+    for name, data in trials.items():
+        statements = data["variants"]
+        compact = statements["compact"]
+        if set(statements) != set(readers) - {"raw"} or set(data["backend"]) != set(
+            readers
+        ):
+            raise ValueError("Changed execution control arms")
+        if "padded" in statements and statements["padded"] != compact.ljust(
+            len(data["commands"]["sdk"])
+        ):
+            raise ValueError("Changed lookup padding")
+        if "unlimited" in statements and any(
+            len(sql) != len(compact) for sql in statements.values()
+        ):
+            raise ValueError("Changed equal-length controls")
+        if any(
+            "o.tenant" not in sql or "o.id" not in sql for sql in statements.values()
+        ):
+            raise ValueError("Missing lookup condition")
+        if any("$2" not in sql for arm, sql in statements.items() if arm != "csharp"):
+            raise ValueError("Missing tenant parameter")
+        evidence[name] = {}
+        for arm, times in data["backend"].items():
+            if len(times) != 96 or any(
+                type(t) not in (int, float) or not 0 < t < float("inf") for t in times
+            ):
+                raise ValueError("Invalid PostgreSQL execution sample")
+            evidence[name][arm] = median(times) * 1000
+    return evidence
+
+
+def phase_metrics(records, name, ticks, *, split_execute=False):
     """Check per-call accounting, then select the same calls across stages near total p99."""
     rows = []
     for record in records:
@@ -160,20 +233,28 @@ def phase_metrics(records, name, ticks):
         rows.extend(record["phases"][name])
         if len(record["phases"][name]) != len(record["ticks"][name]):
             raise ValueError("Missing basket clock sample")
+    phases = EXECUTION_PHASES if split_execute else PHASES
     for row, total in zip(rows, ticks, strict=True):
+        # Await can be shorter than a clock tick when the returned task is complete.
         if (
-            set(row) != set(PHASES)
-            or any(type(value) is not int or value <= 0 for value in row.values())
+            set(row) != set(phases)
+            or any(
+                type(value) is not int or value < (0 if key == "Await" else 1)
+                for key, value in row.items()
+            )
             or sum(row.values()) != total
         ):
             raise ValueError("Invalid basket clock sample")
+    if split_execute:
+        rows = [dict(row, Execute=row["Submit"] + row["Await"]) for row in rows]
+        phases = (*phases, "Execute")
 
     # Independent stage percentiles can refer to different calls. Use a band of
     # whole-call ranks around p99 for conditional means, including both endpoints.
     ordered = sorted(range(len(ticks)), key=ticks.__getitem__)
     tail = ordered[ceil(len(ticks) * 0.985) - 1 : ceil(len(ticks) * 0.995)]
     values = {"nearP99Total": mean(ticks[i] for i in tail)}
-    for key in PHASES:
+    for key in phases:
         values[f"median{key}"] = median(row[key] for row in rows)
         values[f"nearP99{key}"] = mean(rows[i][key] for i in tail)
     return values
@@ -219,7 +300,14 @@ def summarize(folder, source, baseline, *, probes=None):
                 for reader, ticks in durations.items():
                     values = {"p50": median(ticks), "p99": percentile(ticks)}
                     if probe.clocks:
-                        values.update(phase_metrics(records, reader, ticks))
+                        values.update(
+                            phase_metrics(
+                                records,
+                                reader,
+                                ticks,
+                                split_execute=probe.split_execute,
+                            )
+                        )
                     metrics[reader] = values
                 groups[schedule].append(metrics)
         result[name] = {
@@ -233,4 +321,6 @@ def summarize(folder, source, baseline, *, probes=None):
                 for schedule, blocks in groups.items()
             },
         }
+        if probe.split_execute:
+            result[name]["backendMedianUs"] = execution_evidence(trials, probe.readers)
     return result
