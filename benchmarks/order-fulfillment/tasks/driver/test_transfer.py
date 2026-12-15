@@ -44,6 +44,31 @@ class TransferTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 initial(root, "cohesive-mcp", plan)
 
+    def test_qualified_starters(self):
+        """Only the pinned initial source and warehouse may reach the first author."""
+        from transfer import DOTNET, NODE, NODE_ARMS, sha
+
+        for arm, runtime in (("alchemy-native", NODE), ("cohesive-compact", DOTNET)):
+            with self.subTest(arm=arm), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.assertEqual(arm in NODE_ARMS, runtime == NODE)
+                inputs = root / ("initial-alchemy-native/inputs" if runtime == NODE else "dotnet") / arm
+                inputs.mkdir(parents=True)
+                (inputs / "source").write_text(arm)
+                archive = root / "qualification" / arm / "starter.dump"
+                archive.parent.mkdir(parents=True)
+                archive.write_bytes(b"seed")
+                plan = dict(sources={arm: digest(inputs)}, starterDatabases={arm: sha(archive)})
+                row = dict(arm=arm, task="partial-release")
+                folder = root / "slot"
+                folder.mkdir()
+                checkpoint(root, row, plan, folder, root / "first", None, runtime)
+                self.assertEqual((folder / "database.dump").read_bytes(), b"seed")
+                self.assertEqual(digest(root / "first"), digest(inputs))
+                archive.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "Seed drift"):
+                    checkpoint(root, row, plan, folder, root / "second", None, runtime)
+
     def test_blocked_parent(self):
         """A failed release must never dispatch a descendant on repaired or unrelated data."""
         with TemporaryDirectory() as tmp:

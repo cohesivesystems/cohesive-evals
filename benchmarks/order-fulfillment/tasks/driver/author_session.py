@@ -189,7 +189,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  dotnet_test_instructions="You may use executable .NET test\nprojects.", claude=False,
                  sdk_lookup=False, dispatch_pins=None, catalog=None, workspace_tools=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
-    if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy")):
+    if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy", "alchemy-native")):
         raise ValueError("Node preview requires a TypeScript condition")
     pinned_tools = None
     if workspace_tools is not None:

@@ -34,6 +34,11 @@ def prepare(arm, output, *, packages=None, image=None):
         for name in ("package.json", "package-lock.json"):
             shutil.copyfile(packages / name, work / name)
     record(roots / "inputs.json", {arm: files(work)})
+    return roots, qualify_image(work, image)
+
+
+def qualify_image(work, image=None):
+    """Build a pinned Node environment if needed and run the starter tests offline."""
     # Node and npm resolve parent dependencies without putting a link in the submitted tree.
     if image is None:
         dockerfile = (work / "Dockerfile").read_text() + "\nRUN ln -s /opt/preview/node_modules /node_modules\n"
@@ -43,7 +48,7 @@ def prepare(arm, output, *, packages=None, image=None):
                     "--read-only", "--tmpfs", "/tmp:rw,exec,mode=1777", "-e", "HOME=/tmp",
                     "-v", f"{work}:/input:ro", image, "sh", "-ec",
                     "cp -R /input /tmp/work && cd /tmp/work && npm --offline test"], check=True, timeout=120)
-    return roots, image
+    return image
 
 
 def grade(work, image, *, tests=False, temporal_image=None, test_timeout=120):

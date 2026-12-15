@@ -1,0 +1,146 @@
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -1,11 +1,12 @@
+ import { Effect, Layer, Schema } from "effect";
+ import { runtimeFor } from "./host.mjs";
+-import { Action, Fulfillment, ImportOrder, Move, Quantity, Ship, Shipment } from "./order.js";
++import { Action, Fulfillment, ImportOrder, Move, ReleaseQuantity, Quantity, Ship, Shipment } from "./order.js";
+ 
+ // Alchemy owns lifecycle decisions and event history. The inherited SQL table
+ // remains the catalog's read model and a transactional warehouse input.
+ export async function install(db) {
+   await db.query(`
++    ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS native_pending uuid DEFAULT gen_random_uuid();
+     CREATE TABLE IF NOT EXISTS native_members (id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE);
+     CREATE OR REPLACE FUNCTION mark_warehouse_write() RETURNS trigger LANGUAGE plpgsql AS $$
+@@ -15,7 +16,7 @@
+       END IF;
+       RETURN NEW;
+     END $$;
+-    CREATE OR REPLACE TRIGGER warehouse_write BEFORE UPDATE OF status,shipping_hold,remaining
++    CREATE OR REPLACE TRIGGER warehouse_write BEFORE UPDATE OF status,shipping_hold,remaining,released
+       ON orders FOR EACH ROW EXECUTE FUNCTION mark_warehouse_write();
+   `);
+ }
+@@ -62,22 +63,23 @@
+   try {
+     await tx.query("BEGIN");
+     const { rows: [source] } = await tx.query(
+-      "SELECT status,shipping_hold AS held,remaining,native_pending FROM orders WHERE id=$1 FOR UPDATE", [id]);
++      "SELECT status,shipping_hold AS held,remaining,released,native_pending FROM orders WHERE id=$1 FOR UPDATE", [id]);
+     if (!source) return { code: 404 };
+     let command;
+-    if (action === "ship") {
++    if (action === "ship" || action === "release-quantity") {
+       if (!Schema.is(Quantity)(body)) return { code: 400 };
+-      command = new Ship({ id, quantity: body.quantity });
++      command = action === "ship" ? new Ship({ id, quantity: body.quantity }) : new ReleaseQuantity({ id, quantity: body.quantity });
+     } else if (action !== "shipping") {
+       if (!Schema.is(Action)(action)) return { code: 404 };
+       command = new Move({ id, action });
+     }
+     const { native_pending, ...snapshot } = source;
+-    const { state, denied } = await execute(id, native_pending, snapshot, command);
++    const { state: stored, denied } = await execute(id, native_pending, snapshot, command);
++    const state = { released: 0, ...stored };
+     if (native_pending || Object.keys(snapshot).some(k => state[k] !== snapshot[k])) {
+       await tx.query("SET LOCAL fulfillment.mirror = 'on'");
+-      await tx.query("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4,native_pending=NULL WHERE id=$1",
+-        [id, state.status, state.held, state.remaining]);
++      await tx.query("UPDATE orders SET status=$2,shipping_hold=$3,remaining=$4,released=$5,native_pending=NULL WHERE id=$1",
++        [id, state.status, state.held, state.remaining, state.released]);
+     }
+     await tx.query("COMMIT");
+     committed = true;
+--- a/src/order.ts
++++ b/src/order.ts
+@@ -2,7 +2,7 @@
+ import { Schema } from "effect";
+ 
+ const Shipping = Schema.Struct({
+-  status: Schema.String, held: Schema.Boolean, remaining: Schema.Int
++  status: Schema.String, held: Schema.Boolean, remaining: Schema.Int, released: Schema.optional(Schema.Int)
+ });
+ type State = typeof Shipping.Type;
+ export type Order = State & { id: string };
+@@ -13,6 +13,11 @@
+ export class StatusChanged extends Domain.Event("StatusChanged", { status: Schema.String }) {}
+ export class HoldChanged extends Domain.Event("HoldChanged", { held: Schema.Boolean }) {}
+ export class Shipped extends Domain.Event("Shipped", { quantity: Schema.Int }) {}
++
++export class Granted extends Domain.Event("Granted", { quantity: Schema.Int }) {}
++export class ReleaseQuantity extends Domain.Command("ReleaseQuantity", {
++  input: { id: Schema.String, quantity: Schema.Int }, events: [Granted], rejects: [Denied]
++}) {}
+ 
+ // Warehouse inserts and direct SQL writes start a new revision of the same aggregate.
+ export class Imported extends Domain.Event("Imported", { snapshot: Shipping }) {}
+@@ -47,25 +52,31 @@
+ }
+ 
+ function ship(order: State, { quantity }: Ship) {
+-  return order.status === "Packed" && !order.held && quantity > 0 && quantity <= order.remaining
++  return order.status === "Packed" && (!order.held || quantity <= (order.released ?? 0)) && quantity > 0 && quantity <= order.remaining
+     ? [new Shipped({ quantity })] : new Denied();
+ }
+ 
++function grant(order: State, { quantity }: ReleaseQuantity) {
++  return order.held && order.status === "Packed" && quantity > 0 && quantity <= order.remaining - (order.released ?? 0)
++    ? [new Granted({ quantity })] : new Denied();
++}
++
+ const evolve = {
++  Granted: (order: State, event: Granted) => ({ ...order, released: (order.released ?? 0) + event.quantity }),
+   Imported: (_: State, event: Imported) => event.snapshot,
+   StatusChanged: (order: State, event: StatusChanged) => ({ ...order, status: event.status }),
+-  HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held }),
++  HoldChanged: (order: State, event: HoldChanged) => ({ ...order, held: event.held, released: 0 }),
+   Shipped: (order: State, event: Shipped) => {
+     const remaining = order.remaining - event.quantity;
+-    return { ...order, remaining, status: remaining ? "Packed" : "Shipped" };
++    return { ...order, remaining, released: order.held ? (order.released ?? 0) - event.quantity : 0, status: remaining ? "Packed" : "Shipped" };
+   }
+ };
+ 
+ export class Shipment extends Domain.Aggregate("Shipment", {
+-  id: Schema.String, state: Shipping, commands: [ImportOrder, Move, Ship],
++  id: Schema.String, state: Shipping, commands: [ImportOrder, Move, Ship, ReleaseQuantity],
+   initial: { status: "Draft", held: false, remaining: 1 },
+   keyOf: command => command.id,
+-  decide: { ImportOrder: (_, c) => [new Imported({ snapshot: c.snapshot })], Move: move, Ship: ship },
++  decide: { ReleaseQuantity: grant, ImportOrder: (_, c) => [new Imported({ snapshot: c.snapshot })], Move: move, Ship: ship },
+   evolve
+ }) {}
+ 
+--- a/tests/shipping.test.js
++++ b/tests/shipping.test.js
+@@ -1,7 +1,7 @@
+ import { parseBody } from "../dist/input.js";
+ import assert from "node:assert/strict";
+ import test from "node:test";
+-import { ImportOrder, Imported } from "../dist/order.js";
++import { ImportOrder, Imported, ReleaseQuantity, Granted } from "../dist/order.js";
+ import { Story } from "@alchemy.run/domain/Story";
+ import { Effect } from "effect";
+ import { Fulfillment, Shipment, Ship, Denied, Move, HoldChanged, StatusChanged, Shipped } from "../dist/order.js";
+@@ -55,3 +55,19 @@
+     Story.state(order, { remaining: 0, status: "Shipped" })
+   ));
+ });
++
++test("partial grant is consumed only by a successful shipment", async () => {
++  const order = Shipment.ref("partial");
++  const id = order.id;
++  await Effect.runPromise(Story.make(Fulfillment)(
++    Story.when(new ImportOrder({ id, snapshot: { status: "Packed", held: true, remaining: 3 } })),
++    Story.then(order, new Imported({ snapshot: { status: "Packed", held: true, remaining: 3 } })),
++    Story.when(new ReleaseQuantity({ id, quantity: 2 })),
++    Story.then(order, new Granted({ quantity: 2 })),
++    Story.when(new Ship({ id, quantity: 3 })),
++    Story.rejected(new Denied()),
++    Story.when(new Ship({ id, quantity: 1 })),
++    Story.then(order, new Shipped({ quantity: 1 })),
++    Story.state(order, { remaining: 2, released: 1 })
++  ));
++});

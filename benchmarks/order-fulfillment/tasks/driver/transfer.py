@@ -26,6 +26,7 @@ from trial import TOOLS, ROOT, sidecar, verify
 
 PLAN = REPO / "experiments/fulfillment-transfer-v1.json"
 RESTART = REPO / "experiments/fulfillment-transfer-v2.json"
+NODE_ARMS = frozenset(ARMS) | {"alchemy-native"}
 PARENT = {"partial-release": None, "remainder": "partial-release",
           "ranked": "remainder", "dispatch-view": "partial-release"}
 
@@ -92,7 +93,7 @@ def initial(root, arm, plan):
     """Resolve both Cohesive exposures to a single verified application tree."""
     name = "cohesive" if arm == "cohesive-mcp" else arm
     source = root / "dotnet" / name
-    if arm in ARMS:
+    if arm in NODE_ARMS:
         source = root / ("initial-" + name) / "inputs" / name
     if digest(source) != plan["sources"][name]:
         raise ValueError(f"Initial source drift for {arm}")
@@ -144,8 +145,13 @@ def checkpoint(root, row, plan, folder, work, image, runtime):
     dump = folder / "database.dump"
     if parent is None:
         shutil.copytree(initial(root, arm, plan), work)
-        fixture = "cohesive" if arm == "cohesive-machine" else arm
-        archive, expected = seed_for("conventional" if runtime == NODE else fixture)
+        if arm in {"alchemy-native", "cohesive-compact"}:
+            # A qualified warehouse includes the starter's real storage and historical events.
+            archive = root / "qualification" / arm / "starter.dump"
+            expected = plan["starterDatabases"][arm]
+        else:
+            fixture = "cohesive" if arm == "cohesive-machine" else arm
+            archive, expected = seed_for("conventional" if runtime == NODE else fixture)
         shutil.copyfile(archive, dump)
         if sha(dump) != expected:
             raise ValueError("Seed drift")
@@ -171,13 +177,19 @@ def checkpoint(root, row, plan, folder, work, image, runtime):
         raise ValueError("Parent patch drift")
     if patch.stat().st_size:
         subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
+    metadata = advance_database(work, image, runtime, task, archive, expected, dump)
+    return dict(metadata, parentPatch=result["patch"])
+
+
+def advance_database(work, image, runtime, task, archive, expected, dump):
+    """Rebuild a parent and advance its verified database with the public transfer operations."""
     logical = task == "dispatch-view"
     with compiled_host(work, image=image, runtime=runtime, environment=POSTGRES_ENV) as (host, build):
         build.check_returncode()
         with carried_database(host, archive, expected, dump, logical=logical) as db:
             command(host, *runtime.program, "--migrate")
             advance(host, db, task, runtime)
-    metadata = dict(parentPatch=result["patch"], inputDatabaseSha256=expected)
+    metadata = dict(inputDatabaseSha256=expected)
     if logical:
         metadata.update(logicalReplication=True, fixturePositionKey=continuation.POSITION_KEY)
     return metadata
@@ -186,8 +198,9 @@ def checkpoint(root, row, plan, folder, work, image, runtime):
 def grade(work, image, *, task, folder, arm, runtime, tests):
     """Exercise the same HTTP checks on both runtimes and run participant tests separately."""
     if task != "partial-release" or tests:
+        fixture = "cohesive" if arm == "cohesive-compact" else arm
         return continuation.grade_task(work, image, task=task, folder=folder, tests=tests,
-                                       runtime=runtime, arm="conventional" if runtime == NODE else arm)
+                                       runtime=runtime, arm="conventional" if runtime == NODE else fixture)
     checkpoint = read_json(folder / "checkpoint.json")
     with compiled_host(work, image=image, runtime=runtime, environment=POSTGRES_ENV) as (host, build):
         if build.returncode:
@@ -222,7 +235,7 @@ def sizes(work):
 def run(root, inputs, binary, plan, row):
     """Dispatch once per isolated slot, allowing an interrupted grade to reuse the saved session."""
     arm, model, task = row["arm"], row["model"], row["task"]
-    node = arm in ARMS
+    node = arm in NODE_ARMS
     runtime = NODE if node else DOTNET
     image = plan["images"][arm if node else "dotnet"]
     output = root / "transfer" / row["id"]
