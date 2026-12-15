@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [default thread-pool comparison](#postgresql-generation-retirement) measures 100K replacements and incremental updates. Separate source-backed documents cut PostgreSQL retirement time by 88–89%.
+
 The [compiled snapshot reader](#compiled-snapshot-projection) reduced projection CPU by 58% and total client CPU by 17% in the skewed Linux comparison.
 
 The [skewed Linux profile](#skewed-linux-rebuild-phases) isolates projection CPU and a 100,000-call dependency cascade during retirement, even with no stored memberships.
@@ -82,6 +84,55 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## PostgreSQL generation retirement
+
+[SDK c666e955](https://github.com/cohesivesystems/cohesive/commit/c666e9551dac4692c626f94e2c7cf4e21910b723) adds one opt-in binding change to the [compiled baseline](#compiled-snapshot-projection).
+
+```csharp
+.GroupDependenciesByRoot().UseSourceLookups(separateDocuments: true)
+```
+
+When every traversal resolves owners from indexed sources, the view has no stored dependencies. PostgreSQL previously checked the dependency foreign key once per deleted document anyway. These views can now store documents in `cohesive_root_source_documents`, with a cascading foreign key to the generation. The existing dependency foreign key still references the standard document table. Mixed plans stay there. Initialization adds the new table. Switching requires a rebuild and rebinding on publication. The first switch still pays to retire the old layout.
+
+The [runner](retirement.py) compares conventional C# with overlapping reads, [5a63c720](https://github.com/cohesivesystems/cohesive/commit/5a63c720f5207b26485b68ec32b0f98237f7819a) and the new option. Both SDKs use four concurrent readers, immutable snapshots, validation and compiled projection. Timing requires direct projection. Linux uses the default .NET thread pool throughout. The [first batch](retirement.json) rotates workers and reverses the order on skewed data. The [second batch](retirement-reverse.json) reverses every measured position. In these files `cohesive` denotes the previous SDK and `compiled` the new option. The verifier follows the selected table. Statement IDs refer to [current-overlap.json](current-overlap.json) after normalizing the new table name.
+
+Every arm passed all 11 checks and caught both negative controls in both batches. Each batch ran one initial build and four committed replacements per arm and distribution, followed by 12 seven-operation cycles. Each operation checked the exact write set and document contents. The archive test independently matches affected roots and SQL calls and rows to the frozen workload.
+
+Mean elapsed times in milliseconds, per distribution and arm. Each initial build has two observations, each replacement eight and each cycle 24. Retirement is the server time of the generation delete, including cascades, already included in replacement time.
+
+| Distribution | Operation | Conventional | Prior SDK | Separate documents |
+|---|---|---:|---:|---:|
+| Flat | Initial build | 10,031 | 10,854 | 9,910 |
+| Flat | Replacement | 7,400 | 8,506 | 7,766 |
+| Flat | Retirement within replacement | 78 | 695 | 81 |
+| Flat | Incremental cycle | 91.8 | 92.6 | 88.6 |
+| Skew | Initial build | 7,382 | 7,638 | 7,376 |
+| Skew | Replacement | 6,450 | 6,758 | 6,373 |
+| Skew | Retirement within replacement | 66 | 622 | 68 |
+| Skew | Incremental cycle | 328.0 | 294.2 | 301.7 |
+
+The generation delete was faster in all 16 SDK pairs. Mean replacement time fell 8.7% on flat data and 5.7% on skew. End-to-end wins were less consistent (4/8 and 6/8). Flat median replacement moved only from 7.89 to 7.83 s. Against conventional C#, the new option averaged 4.9% slower on flat replacements and 1.2% faster on skew. There is no retirement on an initial build.
+
+Each cycle moves a stop, updates the vacated and joined facilities, moves it back, then updates the restored, middle and busiest facilities. This rewrites 1,002 or 4,937 roots counting repeats. The busiest skewed facility alone affects 4,451 roots and averaged 281, 249 and 254 ms respectively. A one-root move averaged 5.0, 5.0 and 5.6 ms on skew. The new option beat conventional C# in 16/24 flat and 22/24 skew cycles. Against the prior SDK it won 14/24 and 11/24. The skew cycle mean rose 2.6% overall, with a 5.2% increase in the first batch and a 0.5% decrease in reverse order. These updates never retire generations.
+
+Mean client CPU and managed allocation per replacement or seven-operation cycle, in milliseconds and MiB.
+
+| Distribution | Operation | Conventional | Prior SDK | Separate documents |
+|---|---|---:|---:|---:|
+| Flat | Replacement | 3,972 / 742 | 3,999 / 1,091 | 4,028 / 1,091 |
+| Skew | Replacement | 3,587 / 735 | 3,231 / 1,079 | 3,307 / 1,079 |
+| Flat | Cycle | 48 / 7.48 | 59 / 11.11 | 56 / 11.11 |
+| Skew | Cycle | 164 / 35.23 | 174 / 52.53 | 179 / 52.53 |
+
+The change removes a database cost at cutover. Managed allocations remained about 47% higher than conventional C# on replacements and 49% higher on cycles.
+
+Reproduce from the materialized-view directory with both SDK commits in the checkout.
+
+```sh
+python3.13 twelve/retirement.py /tmp/retirement-first "$sdk"
+python3.13 twelve/retirement.py /tmp/retirement-reverse "$sdk" --reverse
+```
 
 ## Compiled snapshot projection
 

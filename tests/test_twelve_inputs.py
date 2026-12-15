@@ -549,6 +549,61 @@ class TwelveInputTests(unittest.TestCase):
                               for arm in (reversed(order) if reverse else order)])
             self.check_phase_samples(runs, baseline)
 
+    def test_generation_retirement(self):
+        """Match both orders to the original roots, SQL calls, write counts and fault verdicts."""
+        linux = read_json(CASE / "linux-spin.json")
+        baseline = linux["conditions"]
+        control = read_json(CASE / "current-overlap.json")["conditions"]
+        expected = {(r["shape"], r["step"], r["arm"]): r["samples"] for r in control["runs"]}
+        cases = dict(baseline["cases"])
+        cases.update({k.replace("cohesive_", "compiled_"): v for k, v in baseline["cases"].items()
+                      if k.startswith("cohesive_")})
+        names = ("conventional", "cohesive", "compiled")
+        paths = ("retirement.py", "compiled_pages.py", "linux_spin.py", "current_scale.py", "reference_scale.py",
+                 "Scale.cs", "ScaleCycles.cs", "linux-spin.json", "current-overlap.json")
+
+        def traffic(sample):
+            """Ignore timing and WAL variance while retaining every statement's calls and rows."""
+            return sorted((c["statement"], c["calls"], c["rows"]) for c in sample["costs"])
+
+        for reverse, file in enumerate(("retirement.json", "retirement-reverse.json")):
+            report = read_json(CASE / file)
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], linux["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["parent"], read_json(CASE / "compiled-pages.json")["conditions"]["revision"])
+            self.assertEqual(data["revision"], "c666e9551dac4692c626f94e2c7cf4e21910b723")
+            self.assertEqual(data["cases"], cases)
+            for key in ("linuxImageId", "mongoImageId"):
+                self.assertEqual(data[key], baseline[key])
+            for name in names:
+                for suffix in ("", "checks"):
+                    source = "cohesive" if name == "compiled" else name
+                    config = "LoadSearch.runtimeconfig.json"
+                    self.assertEqual(data["hosts"][name + suffix][config],
+                                     baseline["manifests"][source + suffix][config])
+            self.assertIs(data["reverse"], bool(reverse))
+            schedule = []
+            for shape in ("flat", "skew"):
+                for step in range(17):
+                    order = list(names)
+                    for _ in range(step % 3):
+                        order.append(order.pop(0))
+                    if (shape == "skew") != bool(reverse):
+                        order.reverse()
+                    schedule.extend((shape, step, arm) for arm in order)
+            self.assertEqual([(r["shape"], r["step"], r["arm"]) for r in data["runs"]], schedule)
+            for r in data["runs"]:
+                source = "cohesive" if r["arm"] == "compiled" else r["arm"]
+                prior = expected[r["shape"], r["step"], source]
+                for sample, old in zip(r["samples"], prior, strict=True):
+                    self.assertEqual((sample["mode"], sample["roots"]), (old["mode"], old["roots"]))
+                    self.assertEqual(traffic(sample), traffic(old))
+                    self.assertGreater(sample["ms"], 0)
+                    self.assertGreater(sample["allocated"], 0)
+                    self.assertGreaterEqual(sample["userMs"] + sample["kernelMs"], 0)
+
     def test_compiled_pages(self):
         """Check both schedules, controls and host identity without pinning timing results."""
         original = read_json(CASE / "linux-spin.json")
