@@ -549,6 +549,76 @@ class TwelveInputTests(unittest.TestCase):
                               for arm in (reversed(order) if reverse else order)])
             self.check_phase_samples(runs, baseline)
 
+    def test_page_bytes(self):
+        """Verify the independent operation schedule and per-page meter coverage without timing thresholds."""
+        report = read_json(CASE / "page-bytes.json")
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "retirement-allocations.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], prior["conditions"][key])
+        paths = ("page_bytes.py", "LinuxPhases.cs", "linux_phases.py", "retirement-allocations.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        schedule = [(r["arm"], r) for r in prior["conditions"]["runs"]]
+        schedule.extend(("sized", r) for r in prior["conditions"]["runs"] if r["arm"] == "compiled")
+        for run, (arm, previous) in zip(data["runs"], schedule, strict=True):
+            self.assertEqual((run["arm"], run["shape"]), (arm, previous["shape"]))
+            for s, old in zip(run["samples"], previous["samples"], strict=True):
+                self.assertEqual((s["mode"], s["roots"]), (old["mode"], old["roots"]))
+                phases = s["phases"]
+                pages = (s["roots"] + 49) // 50
+                for phase in ("source", "projection", "pack", "write", "control"):
+                    self.assertGreater(phases[phase]["calls"], 0)
+                if arm != "conventional":
+                    for phase in ("attach", "identitySet", "placement"):
+                        self.assertEqual(phases[phase]["calls"], pages * 11)
+                    self.assertEqual(phases["snapshots"]["calls"], pages * 22)
+                    self.assertEqual(phases["grouping"]["calls"], pages)
+                for counter in phases.values():
+                    self.assertGreaterEqual(counter["bytes"], 0)
+
+    def test_retirement_allocations(self):
+        """Match every trace window to the untraced roots and reconcile site groups with sampled bytes."""
+        report = read_json(CASE / "retirement-allocations.json")
+        self.assertTrue(report["passed"])
+        prior = read_json(CASE / "retirement.json")
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        baseline = prior["conditions"]
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], baseline[key])
+        paths = ("retirement_allocations.py", "retirement.json", "allocations.py", "allocations/Program.cs",
+                 "allocations/Allocations.csproj", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(data["hosts"]["conventional"]["references/Conventional.cs"],
+                         read_json(CASE / "current-overlap.json")["conditions"]["conventional"])
+        binding = (CASE / "references/current/Cohesive.cs").read_bytes().replace(
+            b".UseSourceLookups()", b".UseSourceLookups(separateDocuments: true)")
+        self.assertEqual(data["hosts"]["compiled"]["references/Cohesive.cs"], sha256(binding).hexdigest())
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "conventional"), ("flat", "compiled"),
+                          ("skew", "compiled"), ("skew", "conventional")])
+        for run in data["runs"]:
+            self.assertEqual(run["lost"], 0)
+            expected = [s for r in baseline["runs"] if r["shape"] == run["shape"] and r["arm"] == run["arm"]
+                        and r["step"] not in (3, 4) for s in r["samples"]]
+            phases = ["warmup", "rebuild", "rebuild"] + ["warmup"] * 7
+            phases += ["move", "facility", "facility", "move", "facility", "facility", "busy"] * 11
+            for sample, old, phase in zip(run["samples"], expected, phases, strict=True):
+                self.assertEqual((sample["mode"], sample["roots"], sample["phase"]),
+                                 (old["mode"], old["roots"], phase))
+                self.assertGreater(sample["allocated"], 0)
+                self.assertGreater(sample["sampled"], 0)
+            self.assertEqual(set(run["operations"]), {"rebuild", "move", "facility", "busy"})
+            for phase, groups in run["operations"].items():
+                samples = [s for s in run["samples"] if s["phase"] == phase]
+                self.assertEqual(sum(s["sampled"] for s in samples), sum(g["bytes"] for g in groups))
+                for group in groups:
+                    self.assertGreater(group["ticks"], 0)
+                    for key in ("sites", "types"):
+                        self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
+
     def test_generation_retirement(self):
         """Match both orders to the original roots, SQL calls, write counts and fault verdicts."""
         linux = read_json(CASE / "linux-spin.json")

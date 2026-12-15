@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [allocation investigation](#remaining-managed-allocations) separates page setup costs from per-root costs and measures a dictionary capacity experiment.
+
 The [default thread-pool comparison](#postgresql-generation-retirement) measures 100K replacements and incremental updates. Separate source-backed documents cut PostgreSQL retirement time by 88–89%.
 
 The [compiled snapshot reader](#compiled-snapshot-projection) reduced projection CPU by 58% and total client CPU by 17% in the skewed Linux comparison.
@@ -84,6 +86,70 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Remaining managed allocations
+
+The two [retirement](retirement.json) [orders](retirement-reverse.json) give these untraced process allocation totals, in bytes per affected root. The metric divides total managed bytes by total writes within each operation group. It includes the client drivers and excludes the verification step, PostgreSQL and MongoDB server memory.
+
+| Workload | Conventional | SDK c666e955 | Extra bytes |
+|---|---:|---:|---:|
+| Flat replacement | 7,785 | 11,436 | 3,651 |
+| Skew replacement | 7,703 | 11,317 | 3,614 |
+| Flat facility changes excluding busiest | 7,631 | 11,364 | 3,733 |
+| Skew facility changes excluding busiest | 7,528 | 11,223 | 3,695 |
+| Flat busy facility, 200 roots | 7,486 | 11,180 | 3,694 |
+| Skew busy facility, 4,451 roots | 7,427 | 11,082 | 3,655 |
+| Flat stop move, one root | 121,456 | 161,170 | 39,714 |
+| Skew stop move, one root | 122,971 | 161,521 | 38,550 |
+
+### Where the bytes go
+
+[EventPipe stacks](retirement-allocations.json) identify allocation sites. The [phase counters](page-bytes.json) measure disjoint intervals with `GC.GetTotalAllocatedBytes(true)` across awaits. They surround the whole concurrent read batch. Both diagnostics use Linux, default thread-pool settings, the same immutable snapshots and validation, 50 roots per page and four SDK readers. Each worker performs three builds and twelve seven-operation cycles. The initial build and first cycle warm the paths. The following results pool the remaining two replacements and eleven cycles per shape and arm, weighting by affected roots.
+
+Selected SDK intervals in bytes per affected root. The busy facility has 4,451 roots on skew. Each move has one root.
+
+| Interval | Flat replacement | Skew replacement | Skew busy | Skew move |
+|---|---:|---:|---:|---:|
+| Request preparation | 1,802 | 1,763 | 1,711 | 7,416 |
+| Attaching owners | 269 | 264 | 250 | 1,856 |
+| Placement declarations | 461 | 461 | 466 | 23,032 |
+| Traversal snapshots and row checks | 476 | 471 | 458 | 5,136 |
+| Identity set creation | 352 | 344 | 324 | 1,936 |
+| Grouping children | 588 | 588 | 589 | 2,112 |
+| Projection and evaluator preparation | 1,029 | 1,018 | 991 | 5,720 |
+| Packing and document checks | 1,380 | 1,376 | 1,369 | 4,007 |
+
+These are gross costs. On skewed replacements, the SDK source interval used 4,625 bytes per root against 5,942 for conventional C#. Packing used 1,376 against 1,151. The snapshot interval covers traversal inputs. Root admission is part of initial binding.
+
+The [page reader](https://github.com/cohesivesystems/cohesive/blob/c666e9551dac4692c626f94e2c7cf4e21910b723/src/Cohesive.Relations/Authoring/RootedPage.cs#L205-L246) creates one request dictionary per traversal. Each maps a lookup key to its owning roots. Preparation includes scheduling the batch, tracking owners and sorting the requested keys. The [input binder](https://github.com/cohesivesystems/cohesive/blob/c666e9551dac4692c626f94e2c7cf4e21910b723/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs#L265-L279) also builds placement declarations for all eleven acquired inputs before checking the prepared-plan cache. The root declaration is counted separately within projection.
+
+### Dictionary capacity experiment
+
+The temporary `sized` build changes one constructor in `Prepare`. It uses the number of parent rows as the initial dictionary capacity. It still tracks every owner, counts dependency pairs, validates inputs and performs the same projection. Both distributions passed the independent checks on every operation.
+
+| Total metered bytes per root | Conventional | SDK | Sized SDK |
+|---|---:|---:|---:|
+| Flat replacement | 7,793 | 11,435 | 10,619 |
+| Skew replacement | 7,711 | 11,316 | 10,561 |
+| Flat busy facility | 7,504 | 11,178 | 10,506 |
+| Skew busy facility | 7,436 | 11,083 | 10,418 |
+| Flat move | 121,307 | 160,722 | 160,739 |
+| Skew move | 123,065 | 161,001 | 160,872 |
+
+Pre-sizing saved about 78 MiB per flat replacement and 72 MiB per skewed replacement, closing 21–22% of the measured gap. Request preparation alone fell from 1,802 to 987 bytes per flat root and from 1,763 to 1,009 on skew. The busy-facility savings were about 6%. Move preparation stayed at 7,416 bytes. This diagnostic ran last and makes no latency claim.
+
+For a production change, bound the initial capacity and test highly shared and mostly absent keys. A parent count can substantially overestimate distinct requests. For small updates, investigate delaying placement declarations until a cache miss while preserving source coverage, identity checks, limits, explicit placement and fallback behavior. The 23,032 bytes per page is the measured cost of that interval, not a guaranteed saving. Neither experiment changes the published SDK.
+
+Treat the phase totals as diagnostics. The conventional meter materializes the deferred document sequence before serialization. Its source interval includes three child lookups and Mongo dictionaries. Cohesive groups children later. The process counters include incidental background work. EventPipe sampled about 100 KB at a time, with just 24–37 ticks per arm and shape across 22 measured moves. A sample can attribute the entire interval to the allocation that crossed the threshold. For example, sampled JSON bytes exceeded the entire directly measured packing interval. No events were lost. Use the untraced runs for latency and the phase counters for attribution.
+
+### Reproduction
+
+Keep the build directory from the first [retirement run](#postgresql-generation-retirement). The [trace runner](retirement_allocations.py) checks dependency and runtime configuration hashes before tracing. The [phase runner](page_bytes.py) instruments an archived SDK checkout. Both use the existing write-set and document verifier on fresh stores. The archives omit raw traces and intermediate build outputs.
+
+```sh
+python3.13 twelve/retirement_allocations.py /tmp/retirement-traces /tmp/retirement-first
+python3.13 twelve/page_bytes.py /tmp/retirement-phases /tmp/retirement-first "$sdk"
+```
 
 ## PostgreSQL generation retirement
 
