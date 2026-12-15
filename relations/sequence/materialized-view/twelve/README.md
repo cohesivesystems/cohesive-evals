@@ -10,7 +10,7 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
-The [child collection experiment](#child-collection-allocations) saved 68 MiB per 100K replacement with mixed timing results.
+The [child collection experiment](#child-collection-allocations) saved about 68 MiB per 100K replacement. Total flat replacement time rose 7.6% across three batches, so the integrated SDK remains the baseline.
 
 The [current 100K comparison](#current-100k-reference-comparison) covers rebuilds and updates on flat and skewed data. With both references overlapping independent reads, Cohesive saved 9–11% of total replacement time and allocated about 1.95× as many managed bytes.
 
@@ -80,13 +80,50 @@ Both SDKs passed all 11 checks and detected the dropped type and move at the cha
 
 Managed allocation fell in all eight paired replacements and all 24 paired cycles. Replacements saved about 68 MiB each (4.7–4.8%). The busiest skewed rename fell from 62.50 to 59.47 MiB. SQL statement counts and rows matched across arms.
 
-Elapsed time was mixed. Summed replacement time rose 7.1% flat (two of four faster) and fell 7.1% skewed (four of four faster). Summed cycle time fell 1.5% flat and rose 3.0% skewed. This run supports an allocation reduction. More timing pairs would help resolve the flat rebuild result. The conventional comparison above the table comes from a separate profile, so it cannot establish a new end-to-end speed ratio.
+### Repeat timing
 
-Run from the materialized-view directory with a local SDK clone containing all three commits and fresh output paths.
+The [reversed batch](child-positions-reverse.json) swapped the two commit arguments, then the [third batch](child-positions-repeat.json) restored their original order. The runner labels positions by argument order. In the reversed file, `parent` is 4ad5419f and `candidate` is 9ddf7b91. The table follows the commits throughout. Each percentage compares summed wall time of 4ad5419f to 9ddf7b91, excluding initial builds. Positive values mean slower. A win means the change took less time within a pair.
+
+| Workload | Original | Reversed | Third | All batches | Wins | Allocated MiB, median before / after |
+|---|---:|---:|---:|---:|---:|---:|
+| Flat replacement | +7.1% | +3.8% | +11.1% | +7.6% | 4/12 | 1,447 / 1,380 |
+| Skewed replacement | −7.1% | −6.5% | +1.7% | −4.4% | 8/12 | 1,434 / 1,366 |
+| Flat update cycle | −1.5% | −2.9% | +9.0% | +1.9% | 15/36 | 14.61 / 13.93 |
+| Skewed update cycle | +3.0% | +0.5% | +5.3% | +2.8% | 17/36 | 69.66 / 66.32 |
+
+All three batches passed qualification and matched SQL calls and row counts across arms. Allocation fell in all 24 replacement pairs and 72 cycle pairs. The flat slowdown persisted in each batch, with a median paired increase of 5.4%. Flat replacements took 137.65 s before and 148.16 s after in total. Summed PostgreSQL statement execution rose from 37.20 to 38.51 s. Server execution can overlap application work, so subtracting these sums cannot isolate SDK time. The distributions differ in key reuse, and timing varies between batches. Keep the integrated baseline pending a way to retain the allocation savings without losing flat throughput.
+
+### Direct allocation counters
+
+The [paired profile](child-profile.json) requalified both SDK revisions, then added the existing [thread allocation meter](RebuildMeter.cs) to disposable copies. Four fresh processes verified eight builds and 112 changes. Counters cover one warmed replacement and three warmed busiest renames per arm and distribution. Each interval stays on one thread, with no nesting or provider waits. All traces reported zero lost events. Instrumented timings are excluded.
+
+| Synchronous work per replacement | Flat MiB before / after | Skewed MiB before / after |
+|---|---:|---:|
+| Prepare lookup requests and batches | 171.82 / 171.82 | 168.11 / 168.11 |
+| Bind returned source rows | 272.96 / 272.96 | 270.36 / 270.36 |
+| Attach owners | 25.28 / 25.28 | 24.80 / 24.80 |
+| Build indexes, sort and advance roots | 89.92 / 47.27 | 88.84 / 46.19 |
+| Read and project parent fields | 43.20 / 43.20 | 43.20 / 43.20 |
+| Visit and project child rows | 108.84 / 96.63 | 108.84 / 96.63 |
+| Finish ordered collections | 46.45 / 34.24 | 46.45 / 34.24 |
+| Convert results to DTOs | 64.13 / 64.13 | 64.13 / 64.13 |
+
+These selected phases explain 67.07 MiB of savings on either distribution. Index construction and traversal saved 42.65 MiB. Visiting children and finishing collections each saved 12.21 MiB across 400,000 collections. The 4,451-load rename shows the same pattern, saving 1.90, 0.55 and 0.55 MiB respectively.
+
+Source binding was the largest measured phase. EventPipe attributed 149 and 197 MiB to input binding on the flat runs, even though direct counters measured the same 273 MiB on both. The sampler assigns each interval to one stack, and its categories have different boundaries from the meter. Use the sampled types to identify candidates and the counters to compare costs.
+
+[Source binding](https://github.com/cohesivesystems/cohesive/blob/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f/src/Cohesive.Relations/Execution/RelationQueryInMemorySources.cs) allocates scalar field storage, a snapshot of identity/value pairs and a set for checking unique identities. [Projection](https://github.com/cohesivesystems/cohesive/blob/9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f/src/Cohesive.Relations/Authoring/IndependentCollections.cs) builds another identity index for forward lookups. The next experiment should reuse the binding index for those lookups on the integrated baseline. Preserve duplicate rejection, source order and the snapshot used by the general evaluator. The 270–273 MiB includes all eleven acquired inputs, so only a fraction is addressable by sharing that index.
+
+Run from the materialized-view directory with a local SDK clone containing all three commits and fresh output paths. Run the timing batches sequentially, away from the allocation traces.
 
 ```sh
+parent=9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f
+child=4ad5419f59a39910a77c4712d323e3ee30180e28
+python3.13 twelve/current_pair.py /tmp/child-positions "$sdk" "$parent" "$child"
+python3.13 twelve/current_pair.py /tmp/child-positions-reverse "$sdk" "$child" "$parent"
+python3.13 twelve/current_pair.py /tmp/child-positions-repeat "$sdk" "$parent" "$child"
 python3.13 twelve/allocations.py /tmp/current-profile "$sdk" --scale current-overlap.json
-python3.13 twelve/current_pair.py /tmp/child-positions "$sdk" 9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f 4ad5419f59a39910a77c4712d323e3ee30180e28
+python3.13 twelve/allocations.py /tmp/child-profile "$sdk" --scale child-positions.json
 ```
 
 ## Current 100K reference comparison

@@ -107,7 +107,29 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_current_profile(self):
         """Check the matched concurrency profile on the qualified reference SDK."""
-        self.check_scale_profile("current-profile.json", "current-overlap.json", {})
+        self.check_scale_profile("current-profile.json", "current-overlap.json",
+                                 HISTORY["beforeChildProfile"]["inputs"])
+
+    def test_child_profile(self):
+        """Check coverage and counters for both SDKs in the child collection experiment."""
+        self.check_scale_profile("child-profile.json", "child-positions.json", {})
+
+        report = read_json(CASE / "child-profile.json")
+        for run in report["conditions"]["runs"]:
+            for sample in run["samples"]:
+                phases = sample["phases"]
+                roots = sample["roots"]
+                pages = (roots + 49) // 50
+                for name in ("setup", "evaluation", "dto"):
+                    self.assertEqual(phases[name]["count"], pages)
+                for name in ("bind", "attach"):
+                    self.assertEqual(phases[name]["count"], pages * 11)
+                self.assertEqual(phases["indexAndAdvance"]["count"], pages + roots)
+                for name in ("parent", "validate"):
+                    self.assertEqual(phases[name]["count"], roots)
+                for name in ("children", "finish"):
+                    self.assertEqual(phases[name]["count"], roots * 4)
+                self.assertLessEqual(sum(p["bytes"] for p in phases.values()), sample["allocated"])
 
     def check_scale_profile(self, filename, comparison, archive):
         """Verify independent counters and trace windows for the matching qualified candidate."""
@@ -115,15 +137,21 @@ class TwelveInputTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         data = report["conditions"]
         baseline = read_json(CASE / comparison)["conditions"]
-        revision = baseline["revision"] if comparison == "current-overlap.json" else baseline["revisions"]["candidate"]
-        self.assertEqual(data["revision"], revision)
+        if comparison == "child-positions.json":
+            self.assertEqual(data["revisions"], baseline["revisions"])
+            first, second = "parent", "candidate"
+        else:
+            revision = baseline["revision"] if comparison == "current-overlap.json" else baseline["revisions"]["candidate"]
+            self.assertEqual(data["revision"], revision)
+            first, second = "conventional", "source"
         paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
                  comparison, "indexed_sources.py", "reference_scale.py",
                  "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
+        if comparison == "child-positions.json":
+            paths += ("RebuildMeter.cs",)
         self.assertEqual(data["inputs"], {p: archive.get(p, sha(CASE / p)) for p in paths})
         self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
-                         [("flat", "conventional"), ("flat", "source"),
-                          ("skew", "source"), ("skew", "conventional")])
+                         [("flat", first), ("flat", second), ("skew", second), ("skew", first)])
         for run in data["runs"]:
             self.assertEqual(run["lost"], 0)
             busy = 200 if run["shape"] == "flat" else 4451
@@ -450,16 +478,24 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_child_positions(self):
         """Require matched SDK verdicts, root schedules and indexed reads on both distributions."""
-        report = read_json(CASE / "child-positions.json")
+        self.check_child_positions("child-positions.json", reverse=False)
+        self.check_child_positions("child-positions-reverse.json", reverse=True)
+        self.check_child_positions("child-positions-repeat.json", reverse=False)
+
+    def check_child_positions(self, filename, *, reverse):
+        """Verify both execution orders by commit, since the CLI labels arms by argument order."""
+        report = read_json(CASE / filename)
         self.assertTrue(report["passed"])
         original = read_json(CASE / "current-overlap.json")
         self.assertEqual(report["postgresImageId"], original["postgresImageId"])
         baseline = original["conditions"]
         data = report["conditions"]
         self.assertEqual(data["mongoImageId"], baseline["mongoImageId"])
-        self.assertEqual(data["revisions"], dict(
-            parent="9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f",
-            candidate="4ad5419f59a39910a77c4712d323e3ee30180e28"))
+        parent = "9ddf7b9186425ab3d9f62b87fc2efb734adcfe3f"
+        candidate = "4ad5419f59a39910a77c4712d323e3ee30180e28"
+        if reverse:
+            parent, candidate = candidate, parent
+        self.assertEqual(data["revisions"], dict(parent=parent, candidate=candidate))
         paths = ("current_pair.py", "current-overlap.json", "references/current/Cohesive.cs")
         self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
         for arm in ("parent", "candidate"):
