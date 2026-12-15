@@ -14,6 +14,7 @@ from cohesive_evals.order_details import (
     basket,
     basket_latency,
     basket_tail,
+    basket_variability,
     bursts,
     delivery,
     dispatch,
@@ -862,6 +863,98 @@ class ArchivedComparison(unittest.TestCase):
                 other = "boxing" if name == "typed" else "typed"
                 with self.assertRaises(ValueError):
                     replay(path, source, root, revisions=basket_tail.COMPARISONS[other])
+
+    def test_basket_variability_replays_fresh_pinned_builds(self):
+        """Require new independent trials on the two SDK revisions from the original comparison."""
+        root = HERE.parent / "authoring/basket"
+        source = HERE.parent / "matrix"
+        study = root / "variability"
+        repeat = study / "repeat"
+        original = root / "async/tail"
+        fresh = basket_tail.summarize(
+            repeat, source, root, revisions=("typed", "async")
+        )
+        self.assertEqual(read_json(repeat / "summary.json"), fresh)
+        self.assertEqual(
+            read_json(original / "summary.json")["revisions"], fresh["revisions"]
+        )
+        before = read_json(original / "inputs.json")
+        after = read_json(repeat / "inputs.json")
+        self.assertEqual(before["builds"], after["builds"])
+        old = {item["sha"] for item in before["trials"]}
+        self.assertTrue(old.isdisjoint(item["sha"] for item in after["trials"]))
+
+        folder = study / "crossover"
+        report = basket_variability.summarize(folder, source, root)
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        self.assertEqual(fresh["revisions"], report["revisions"])
+        self.assertEqual(1769472, report["calls"])
+        for mode in basket.SCHEDULES:
+            self.assertEqual(6, len(report[mode]["processP99"]["byPair"]))
+
+    def test_basket_variability_cancels_position_bias(self):
+        """Give the single slot a fixed 2x penalty and the candidate a real 10% slowdown."""
+        processes = {}
+        for name, _, duplicate in basket_variability.launches():
+            if duplicate == "typed":
+                ticks = {"rows": [100], "clone": [100], "integer": [220]}
+            else:
+                ticks = {"rows": [110], "clone": [110], "integer": [200]}
+            ratio, spread = basket_variability.contrast(
+                ticks, duplicate, load.percentile
+            )
+            self.assertEqual(1, spread)
+            processes[name] = {
+                mode: {"processP99": {"newVsOld": ratio, "duplicateSpread": spread}}
+                for mode in basket.SCHEDULES
+            }
+        result = basket_variability.pair_summary(processes)
+        for mode in basket.SCHEDULES:
+            self.assertAlmostEqual(1.1, result[mode]["processP99"]["pairedRatio"])
+            self.assertEqual(0, result[mode]["processP99"]["candidateLower"])
+
+    def test_basket_variability_distinguishes_a_noisy_duplicate_from_a_code_change(
+        self,
+    ):
+        """The duplicate spread is unsigned, independent of the new/old direction."""
+        ticks = {"rows": [100], "clone": [144], "integer": [120]}
+        for revision in ("typed", "async"):
+            ratio, spread = basket_variability.contrast(ticks, revision, median)
+            self.assertEqual(1, ratio)
+            self.assertEqual(1.44, spread)
+
+    def test_basket_variability_rejects_repeated_or_reordered_launches(self):
+        """Keep the two placements adjacent and refuse to reuse the original measured calls."""
+        root = HERE.parent / "authoring/basket"
+        source = HERE.parent / "matrix"
+        manifest = root / "variability/crossover/inputs.json"
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for change in ("order", "reuse"):
+                record = read_json(manifest)
+                if change == "order":
+                    record["order"].reverse()
+                else:
+                    prior = read_json(root / "async/tail/adapters/inputs.json")
+                    record["trials"][record["order"][0]] = prior["trials"][
+                        "first.json.gz"
+                    ]
+                dump(folder / "inputs.json", record)
+                with self.assertRaisesRegex(ValueError, "repeated crossover inputs"):
+                    basket_variability.summarize(folder, source, root)
+
+    def test_basket_variability_rejects_the_wrong_duplicate(self):
+        """A correctly hashed sample with the wrong loaded adapter must still fail replay."""
+        root = HERE.parent / "authoring/basket"
+        folder = root / "variability/crossover"
+        sample = load.read_trials(folder, ("first-duplicate-typed",))[
+            "first-duplicate-typed"
+        ]
+        sample["adapters"]["clone"] = sample["adapters"]["integer"]
+        with self.assertRaisesRegex(ValueError, "adapter placement"):
+            basket_variability.check_placement(
+                sample, "typed", basket_variability.reference(root)[1]
+            )
 
     def test_basket_async_reader_stages_and_adapter_medians(self):
         """Tie the two timing probes and the same-process medians to the exact reader builds."""

@@ -9,6 +9,7 @@ from cohesive_evals.order_details import (
     basket,
     basket_latency,
     basket_tail,
+    basket_variability,
     delivery,
     matrix,
     pagination,
@@ -51,6 +52,10 @@ def main():
                 ("tail", basket_tail.collect, basket_tail.summarize),
             )
         },
+        "basket-variability": (
+            basket_variability.collect,
+            basket_variability.summarize,
+        ),
         "basket-p50": (basket.collect, basket.summarize),
         "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
         "basket-allocation-repeat": (
@@ -171,7 +176,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, paired client root for basket tail and adapter comparisons, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

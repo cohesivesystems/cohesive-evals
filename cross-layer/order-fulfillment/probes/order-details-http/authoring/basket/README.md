@@ -18,6 +18,8 @@ The [latency study](latency/README.md) separates the generated command from read
 
 The [asynchronous decoder follow-up](async/README.md) measured 1,890 bytes per basket, 33.7% less than C#. It reduced the extra time spent reading rows by about 0.4 µs. Same-process p50 changed by less than 0.3%, with mixed p99 results.
 
+The [p99 repeat and position swap](variability/README.md) found no reproducible slowdown from the asynchronous decoder. The original short-matrix p99 increase reversed on the same binaries. At 18,432 calls per reader, the candidate's p99 changed by −0.27% batched and −0.56% interleaved.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |
