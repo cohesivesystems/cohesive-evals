@@ -145,3 +145,5 @@ Native ranked repeat 2 passed the evaluator. Its pick-list test exceeded its
 20-second readiness deadline after migration and restart. Replaying the same
 patch unchanged passed once. The cause of that timeout remains uncertain.
 These three diagnostic replays used no model calls and leave all scores intact.
+
+[Command token review](command-review.md) compares all 18 partial-release and cancellation submissions, with separate input, output, activity and LOC measurements.
