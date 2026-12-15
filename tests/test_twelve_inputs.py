@@ -621,6 +621,51 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_direct_owner_measurements(self):
+        """Verify the published adapter, cold-start controls and separately sampled SQL waits."""
+        prior = read_json(CASE / "optimized-pages.json")
+        baseline = prior["conditions"]
+        paths = {"owner_start.py", "Startup.cs", "single_moves.py", "client_costs.py", "linux_spin.py",
+                 "optimized-pages.json", "current-overlap.json", "retirement-allocations.json", "retirement.json"}
+        for traced in (False, True):
+            report = read_json(CASE / ("owner-waits.json" if traced else "owner-start.json"))
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["revision"], "26dfd3a9428aa6527d4d5190eafac8324985948e")
+            changed = {"LoadSearch.dll", "Cohesive.Adapters.Postgres.dll"}
+            arms = ("trial", "prepare", "rehearse")
+            if traced:
+                paths.update(("owner_waits.py", "MoveObserver.cs", "linux_phases.py", "LinuxPhases.cs"))
+                changed.add("Cohesive.Relations.dll")
+                arms = ("trial",)
+            else:
+                self.assertEqual(data["cases"], {k: v for k, v in baseline["cases"].items() if k.startswith("compiled_")})
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            original = baseline["hosts"]["compiled"]
+            self.assertEqual(data["host"], original | {k: data["host"][k] for k in changed})
+            expected = [(shape, rev, a) for shape in ("flat", "skew") for rev in (False, True) for a in arms]
+            self.assertEqual([(r["shape"], r["reverse"], r["arm"]) for r in data["runs"]], expected)
+            for run in data["runs"]:
+                self.assertEqual(len(run["samples"]), 256)
+                for index, sample in enumerate(run["samples"]):
+                    self.assertEqual((sample["mode"], sample["roots"]), ("move", 1))
+                    self.assertEqual((sample["calls"], sample["rows"], sample["reverseCalls"]), (14, 16, 0))
+                    self.assertEqual(sample["startup"] is not None, index == 0 and run["arm"] != "trial")
+                    if sample["startup"]:
+                        self.assertGreater(sample["startup"]["ms"], 0)
+                        self.assertGreaterEqual(sample["startup"]["jitMs"], 0)
+                    self.assertEqual("observation" in sample, traced)
+                    if traced:
+                        self.assertTrue(0 <= sample["commitMs"] <= sample["sqlMs"])
+                        observation = sample["observation"]
+                        self.assertGreaterEqual(observation["gapMs"], 0)
+                        self.assertGreaterEqual(observation["ambiguous"], 0)
+                        self.assertTrue({"commit", "source", "root", "state", "write"} <= sample["phases"].keys())
+                        for key, count in observation["waits"].items():
+                            self.assertIn(key.split("/")[0], sample["phases"])
+                            self.assertGreater(count, 0)
+
     def test_single_moves(self):
         """Check both mirror orders, adapter isolation, per-move traffic and phase coverage."""
         prior = read_json(CASE / "optimized-pages.json")

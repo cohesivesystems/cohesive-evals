@@ -103,6 +103,47 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Direct owner, startup and slow commits
+
+[SDK 26dfd3a9](https://github.com/cohesivesystems/cohesive/commit/26dfd3a9428aa6527d4d5190eafac8324985948e) fetches the root directly when one inverse owner key identifies the only possible source root. The [earlier paired trial](#single-root-latency-and-first-use) estimates the savings against the parent. Here we test the published code and ask whether to prepare the first update ahead of time.
+
+### First change after publication
+
+The [startup experiment](owner-start.json) passed all 11 checks. Both seeded defects failed at their expected checks. Every measured move executed 14 SQL statements, including zero reverse queries, down from 16 statements in the parent experiment. All 12 publications and 3,072 moves passed document and write verification. Each fresh process built 100,000 loads and made 128 pairs of single-root Stop updates using default Linux thread-pool settings. The live gate and durable commit were unchanged.
+
+Medians in milliseconds, four fresh processes per strategy (flat and skewed, two orders each). The combined column sums costs within a process before taking the median. Warm excludes the first 32 moves per process, leaving 896 observations per strategy.
+
+| Strategy | Preparation | First change | JIT during first | Combined | Warm median | Warm over 10 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| No preparation | 0 | 12.62 | 7.34 | 12.62 | 2.00 | 14 |
+| Prepare four methods | 5.27 | 13.30 | 4.86 | 18.57 | 1.90 | 11 |
+| Rehearse and roll back | 12.91 | 2.40 | 0.80 | 15.25 | 1.89 | 10 |
+
+[Method preparation](Startup.cs) covers ApplyAsync, ApplyInTransactionAsync, Refresh, ReadOwners and their async state machines. It reduced process-wide JIT time during the first change but lost three of four latency pairs. JIT activity can overlap I/O. The preparation arm always occupied the middle build position. These few starts give directional evidence only.
+
+[Rehearsal](owner_start.py) submitted the existing Stop as both images in a caller transaction, checked one affected owner, rolled back and verified zero committed writes. All four first changes finished in 2.28–3.77 ms, but rehearsal itself took 10.18–60.26 ms. This moves work before the first request and adds real provider calls and database work. Rollback cannot undo external callbacks or avoid all WAL. Keep both techniques experimental. The default SDK does neither.
+
+### What happens during a slow update
+
+The [separate diagnostic](owner-waits.json) repeats the unprepared path twice per shape. The [observer](MoveObserver.cs) samples the live writer's PostgreSQL wait event from another database, sleeping 1 ms between queries. It assigns samples only when the entire round trip lies within a single client phase. Other samples are marked ambiguous. The source phase covers all related providers together. A ClientRead there means PostgreSQL was waiting for its client. It cannot distinguish MongoDB latency from local processing or scheduling.
+
+The server COMMIT time comes from pg_stat_statements per operation. A separate thread sleeps for 1 ms and records the longest sleep interval overlapping the operation, clipped to the timer. It can indicate broad pauses but cannot detect a delayed continuation on an individual worker. Sampling adds load, may miss short waits and can observe several events in one update. Other containers were active on this host. Compare phases within this run only.
+
+Of 896 warm moves, the slowest nine all had WalSync samples during commit. Among the slowest 45, 31 had this signal, compared with 38 of the other 851. Median client commit time was 5.90 vs 0.17 ms in those groups, while related reads were 0.68 vs 0.62 ms. The longest observed heartbeat overlap was 1.54 ms. Longer commits inherently give the sampler more chances to catch a wait.
+
+Only one warm update exceeded 10 ms. It took 40.72 ms, including 39.32 ms in commit, with 28 WalSync samples, a 1.46 ms maximum heartbeat overlap, zero measured JIT and zero GC pause. The statement counter recorded just 0.00025 ms for COMMIT, so it cannot account for the flush interval. Use the client interval and sampled wait together. WAL synchronization explains this spike well. The frequency varied across runs and this cannot explain every earlier spike.
+
+Keep durable commits. If tail latency warrants further work, test small batches of changes in one caller-owned transaction against the same stream, including queueing time, rollback behavior and individual completion latency. Batching can only amortize a flush when multiple changes are ready together.
+
+### Reproduction
+
+Use the [single-root prerequisites](#single-root-latency-and-first-use) with a checkout containing 26dfd3a9. The first diagnostic build of the wait probe lost MSBuild workers. A later attempt failed reading the statistics result before any verified move. The archived run uses the corrected reader loop and fresh build workers.
+
+```sh
+python3.13 twelve/owner_start.py /tmp/owner-start /tmp/retirement-first /tmp/optimized-first "$sdk"
+MSBUILDDISABLENODEREUSE=1 python3.13 twelve/owner_waits.py /tmp/owner-waits /tmp/retirement-first /tmp/optimized-first "$sdk"
+```
+
 ## Single-root latency and first use
 
 ### Rechecking the original spikes
