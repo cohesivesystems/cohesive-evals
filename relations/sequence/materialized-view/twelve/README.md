@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [full comparison with individual commits](#full-comparison-with-individual-commits) covers 100,000 loads. Cohesive won all eight skewed replacement builds and 22 of 24 flat incremental cycles. Skewed cycle means were close, with longer SDK tails.
+
 The [optimized batch comparison](#optimized-batches-against-conventional-c) covers both SDK changes against conventional C#. Cohesive led in 60 of 80 backlog streams. At size 32 it allocated 17–23% less per change than the previous SDK.
 
 The [size-32 investigation](#allocation-and-lookup-costs-around-size-32) traced over half the allocation gap to change-key extraction. Skipping two reverse queries saved about 0.3 ms per transaction in paired blocks, with large outliers still present.
@@ -114,6 +116,51 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Full comparison with individual commits
+
+The [first schedule](full-refresh.json) and [reverse schedule](full-refresh-reverse.json) compare conventional C#, the [previous SDK](#fresh-generation-inserts-and-scalar-snapshot-reads) at da740d57 and [109ba501](https://github.com/cohesivesystems/cohesive/commit/109ba50181e350c9135420083d9e0d758213bf58) from the batch comparison. Archive labels are `conventional`, `cohesive` and `compiled` respectively. We kept the original single-change application, 50-root pages, four concurrent SDK reads, Linux images and default .NET thread pool. Only the Relations and PostgreSQL assemblies differ between SDKs.
+
+Each schedule rotated the three workers on independent stores. Each worker published 100,000 loads five times, then ran 12 cycles of seven separately committed changes. Each cycle moves one stop to another facility and back and renames five facilities. Source mutations, verification and SQL statistics collection are outside the timer. All three arms passed the 11 checks and detected both seeded defects in each schedule. Across both distributions the workers verified 60 publications and 1,008 changes.
+
+### Publication and update costs
+
+Means include first use and all outliers. Each cell shows elapsed ms / client CPU ms / managed MiB. Wins count matched positions where 109ba501 finished sooner than conventional C#.
+
+| Distribution | Operation | C# | da740d57 | 109ba501 | Wins |
+|---|---|---:|---:|---:|---:|
+| Flat | Initial | 7,854 / 6,057 / 761.5 | 6,553 / 5,455 / 878.4 | 7,656 / 6,091 / 881.8 | 1/2 |
+| Flat | Replacement | 8,018 / 4,198 / 742.4 | 6,927 / 3,742 / 862.8 | 7,639 / 3,954 / 862.8 | 5/8 |
+| Flat | Cycle | 92.91 / 47.41 / 7.48 | 86.07 / 55.57 / 8.92 | 85.09 / 54.39 / 8.90 | 22/24 |
+| Skew | Initial | 10,392 / 6,957 / 754.0 | 6,770 / 5,564 / 872.8 | 5,781 / 5,103 / 875.8 | 2/2 |
+| Skew | Replacement | 8,653 / 4,338 / 734.7 | 6,439 / 3,525 / 858.4 | 6,592 / 3,536 / 858.4 | 8/8 |
+| Skew | Cycle | 422.23 / 202.76 / 35.24 | 423.02 / 219.56 / 42.15 | 423.70 / 228.91 / 42.08 | 17/24 |
+
+Skewed replacements took 23.8% less time than C#. Flat replacements averaged 4.7% less, but the ordering flipped between runs (8.46 vs 7.78 s, then 6.82 vs 8.26 s). The previous SDK was faster on six of eight flat replacements. The changes target incremental work, and this experiment gives no evidence of a rebuild improvement over da740d57. Initial builds have only two samples per cell.
+
+### Incremental latency
+
+Nearest-rank p50 / p95 in ms across 24 cycles, 48 individual moves and 24 busy facility changes per arm and shape. The last two operations are already included in the cycle.
+
+| Distribution | Operation | C# | da740d57 | 109ba501 |
+|---|---|---:|---:|---:|
+| Flat | Cycle | 86.87 / 110.01 | 82.22 / 114.93 | 80.52 / 108.76 |
+| Flat | Move | 2.00 / 3.71 | 2.13 / 5.34 | 1.81 / 3.93 |
+| Flat | Busy, 200 roots | 17.50 / 24.90 | 15.36 / 25.92 | 15.63 / 22.15 |
+| Skew | Cycle | 324.88 / 686.01 | 290.52 / 795.21 | 336.54 / 966.86 |
+| Skew | Move | 2.25 / 8.38 | 2.36 / 14.85 | 2.39 / 13.22 |
+| Skew | Busy, 4,451 roots | 275.27 / 600.44 | 245.60 / 693.64 | 274.68 / 832.56 |
+
+The SDK eliminated two reverse SQL calls per move. All other statement counts and row counts matched the corresponding baseline. Excluding each worker's first move, mean flat move time fell from 2.27 to 1.92 ms against da740d57 (C# 2.14 ms). First moves averaged 22.54 ms on the new SDK vs 13.48 ms on C#. Cycle allocation remained about 19% above C# in both shapes.
+
+All three arms slowed in the reverse skewed schedule. Mean cycle times rose from 304 / 276 / 285 ms to 541 / 570 / 563 ms in table order. The busy rename alone averaged 358 ms on 109ba501 and accounts for most of the tail. With 24 cycles the p95 is the second slowest observation. Repeat this workload under controlled host load before attributing that tail to the SDK.
+
+To reproduce from materialized-view, retain the first [optimized build](#fresh-generation-inserts-and-scalar-snapshot-reads) and [batch build](#optimized-batches-against-conventional-c) directories. The runner checks binary hashes against both archives before qualification.
+
+```sh
+python3.13 twelve/full_refresh.py /tmp/full-first /tmp/optimized-first "$fast_build"
+python3.13 twelve/full_refresh.py /tmp/full-reverse /tmp/optimized-first "$fast_build" --reverse
+```
 
 ## Optimized batches against conventional C#
 

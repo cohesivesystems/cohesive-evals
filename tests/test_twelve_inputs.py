@@ -1257,6 +1257,53 @@ class TwelveInputTests(unittest.TestCase):
         self.check_page_comparison("page-setup", "page-collections", "b4aba26c7f911924c310561df607cc8e5bfe1f23",
                                    "afe61779b281b7e1b5144bae978237120e59e924b7ceb20b265f1c9f850dcbb1")
 
+    def test_full_refresh(self):
+        """Match the original workload with only the direct move lookup removed on the new SDK."""
+        paths = ("full_refresh.py", "retirement.py", "linux_spin.py", "compiled_pages.py",
+                 "fast_batches.py", "optimized-pages.json", "fast-batches.json", "current-overlap.json")
+        baseline = read_json(CASE / "optimized-pages.json")["conditions"]
+        fast = read_json(CASE / "fast-batches.json")["conditions"]
+        replacements = {name: fast["hosts"]["compiled"][name]
+                        for name in ("Cohesive.Relations.dll", "Cohesive.Adapters.Postgres.dll")}
+        for suffix in ("", "-reverse"):
+            prior = read_json(CASE / f"optimized-pages{suffix}.json")
+            report = read_json(CASE / f"full-refresh{suffix}.json")
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["revision"], fast["revision"])
+            self.assertEqual(data["parent"], baseline["revision"])
+            for key in ("reverse", "linuxImageId", "mongoImageId", "cases"):
+                self.assertEqual(data[key], prior["conditions"][key])
+            for kind in ("", "checks"):
+                control = "conventional" + kind
+                original = baseline["hosts"]["compiled" + kind]
+                self.assertEqual(data["hosts"][control], baseline["hosts"][control])
+                self.assertEqual(data["hosts"]["cohesive" + kind], original)
+                self.assertEqual(data["hosts"]["compiled" + kind], original | replacements)
+            expected = prior["conditions"]["runs"]
+            # The optimized arm from the last comparison is the baseline for both SDKs.
+            sdk = {(r["shape"], r["step"]): r for r in expected if r["arm"] == "compiled"}
+            for step, old in zip(data["runs"], expected, strict=True):
+                for key in ("shape", "step", "arm"):
+                    self.assertEqual(step[key], old[key])
+                if old["arm"] == "cohesive":
+                    old = sdk[old["shape"], old["step"]]
+                for sample, previous in zip(step["samples"], old["samples"], strict=True):
+                    for key in ("mode", "roots"):
+                        self.assertEqual(sample[key], previous[key])
+                    traffic = self.traffic(previous)
+                    if step["arm"] == "compiled" and previous["mode"] == "move":
+                        traffic.remove((34, 2, 1))
+                    self.assertEqual(self.traffic(sample), traffic)
+                    for key in ("ms", "allocated"):
+                        self.assertGreater(sample[key], 0)
+                    for key in ("userMs", "kernelMs"):
+                        self.assertGreaterEqual(sample[key], 0)
+                    for cost in sample["costs"]:
+                        self.assertGreaterEqual(cost["walBytes"], 0)
+
     def test_optimized_pages(self):
         """Verify both orders of the combined SDK change and the exact fresh-only insert boundary."""
         self.check_page_comparison("page-collections", "optimized-pages", "da740d575fa16681632933c41e4a13a15d5c9fe5",
