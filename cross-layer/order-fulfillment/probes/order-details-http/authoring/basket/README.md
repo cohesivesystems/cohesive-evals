@@ -12,6 +12,8 @@ The [integer decoding follow-up](integer/README.md) compares SDK `771ec2ad` with
 
 The [matched p99 follow-up](tail/README.md) alternates both builds and compares their adapters directly in one process. The earlier p99 regression did not reproduce.
 
+The [typed nested reader](typed/README.md) keeps integer quantities typed and reuses Boolean values. It allocates about 26% less than hand-written C# for the eight-line basket. The [first implementation](boxing/README.md) and its p99 cost remain available for comparison.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

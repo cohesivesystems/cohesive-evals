@@ -15,15 +15,18 @@ from cohesive_evals.order_details.load import (
 from cohesive_evals.paired import TRIALS, compare
 
 REVISIONS = ("rows", "integer")
+BOXING = ("integer", "boxing")
+TYPED = ("integer", "typed")
+COMPARISONS = {"basket": REVISIONS, "boxing": BOXING, "typed": TYPED}
 CLIENTS = ("concise", "shared")
 
 
-def schedule():
+def schedule(revisions=REVISIONS):
     """Match trial indices within adjacent pairs and reverse the leader on each pair."""
     for client in CLIENTS:
         for index, pair in enumerate(basket.PROCESSES):
             trial = index % len(TRIALS) if client == "concise" else index
-            order = REVISIONS if index % 2 == 0 else REVISIONS[::-1]
+            order = revisions if index % 2 == 0 else revisions[::-1]
             for revision in order:
                 yield client, pair, trial, revision
 
@@ -33,7 +36,7 @@ def trial_name(client, pair, revision):
     return f"{client}-{pair}-{revision}"
 
 
-def original_builds(source, baseline):
+def original_builds(source, baseline, revisions):
     """Check the source patches and image settings before collecting or replaying trials."""
     for client in CLIENTS:
         patches = (
@@ -41,7 +44,7 @@ def original_builds(source, baseline):
             if client == "shared"
             else matrix.authoring_patches(source, "authoring")
         )
-        for revision in REVISIONS:
+        for revision in revisions:
             path = baseline / revision / client / "inputs.json"
             inputs = read_json(path)
             if (
@@ -53,11 +56,13 @@ def original_builds(source, baseline):
             yield client, revision, inputs, sha(path)
 
 
-def collect(source, original, work, baseline):
+def collect(source, original, work, baseline, *, revisions=REVISIONS):
     """Check all four original builds before starting any fresh database or client."""
     clients = {}
     builds = {}
-    for client, revision, inputs, digest in original_builds(source, baseline):
+    for client, revision, inputs, digest in original_builds(
+        source, baseline, revisions
+    ):
         name = f"{client}-{revision}"
         path = build_output(original / revision / client / source.name)
         if matrix.binaries(path) != inputs["binaries"]:
@@ -68,7 +73,7 @@ def collect(source, original, work, baseline):
     result = work / "results"
     result.mkdir()
     trials = []
-    for client, pair, trial, revision in schedule():
+    for client, pair, trial, revision in schedule(revisions):
         name = trial_name(client, pair, revision)
         print("Basket tail", name, flush=True)
         args = ("basket",) if client == "shared" else ()
@@ -120,9 +125,9 @@ def shared_metrics(data, trial, definition):
     }
 
 
-def paired_effects(pairs, metric):
+def paired_effects(pairs, metric, revisions=REVISIONS):
     """Compare candidate to previous once per adjacent process pair, retaining order effects."""
-    previous, candidate = REVISIONS
+    previous, candidate = revisions
     control = [pair[previous][metric] for pair in pairs.values()]
     new = [pair[candidate][metric] for pair in pairs.values()]
     # Blocks share a client and database. Weight each pair of processes once.
@@ -145,12 +150,17 @@ def paired_effects(pairs, metric):
     }
 
 
-def checked_manifest(folder, source, baseline):
+def checked_manifest(folder, source, baseline, revisions=REVISIONS):
     """Bind launch order and fresh sample hashes to the four archived build manifests."""
     record = read_json(folder / "inputs.json")
+    expected = {f"{client}-{revision}" for client in CLIENTS for revision in revisions}
+    if set(record["builds"]) != expected:
+        raise ValueError("Unexpected basket build pair")
     builds = {}
     seen = set()
-    for client, revision, inputs, digest in original_builds(source, baseline):
+    for client, revision, inputs, digest in original_builds(
+        source, baseline, revisions
+    ):
         key = f"{client}-{revision}"
         if record["builds"][key] != digest:
             raise ValueError(f"Changed basket build {key}")
@@ -158,7 +168,7 @@ def checked_manifest(folder, source, baseline):
         seen.update(inputs["trials"].values())
     # The list is chronological. Sorting by filename would lose which SDK ran first.
     for entry, (client, pair, _, revision) in zip(
-        record["trials"], schedule(), strict=True
+        record["trials"], schedule(revisions), strict=True
     ):
         name = trial_name(client, pair, revision)
         if (
@@ -171,28 +181,28 @@ def checked_manifest(folder, source, baseline):
     return builds
 
 
-def summarize(folder, source, baseline):
+def summarize(folder, source, baseline, *, revisions=REVISIONS):
     """Recompute both comparisons, rejecting changed client, runtime, projection or schedule."""
-    builds = checked_manifest(folder, source, baseline)
-    reference = baseline / REVISIONS[0] / "concise"
+    builds = checked_manifest(folder, source, baseline, revisions)
+    reference = baseline / revisions[0] / "concise"
     definitions = read_json(reference / "definitions.json")
     expected = matrix.replay(
         reference, source, patches=matrix.authoring_patches(source, "authoring")
     )
-    revisions = {}
-    for revision in REVISIONS:
+    commits = {}
+    for revision in revisions:
         concise = baseline / revision / "concise"
         sdk = builds[f"concise-{revision}"]["sdk"]
         if (
-            sdk in revisions.values()
+            sdk in commits.values()
             or sdk != builds[f"shared-{revision}"]["sdk"]
             or read_json(concise / "definitions.json") != definitions
         ):
             raise ValueError("Expected distinct SDKs with identical query definitions")
-        revisions[revision] = sdk
+        commits[revision] = sdk
 
     pairs = {key: {} for key in CLIENTS}
-    for client, pair, trial, revision in schedule():
+    for client, pair, trial, revision in schedule(revisions):
         name = trial_name(client, pair, revision)
         data = read_trials(folder, (name,))[name]
         inputs = builds[f"{client}-{revision}"]
@@ -212,12 +222,15 @@ def summarize(folder, source, baseline):
 
     effects = {}
     for client, runs in pairs.items():
-        keys = runs[basket.PROCESSES[0]][REVISIONS[0]]
-        effects[client] = {key: paired_effects(runs, key) for key in keys}
-    return {"revisions": revisions, "effects": effects, "pairs": pairs}
+        keys = runs[basket.PROCESSES[0]][revisions[0]]
+        effects[client] = {key: paired_effects(runs, key, revisions) for key in keys}
+    return {"revisions": commits, "effects": effects, "pairs": pairs}
 
 
-ADAPTERS = ("rows", "clone", "integer")
+# The pinned C# probe uses the first comparison's directory names as wire
+# labels. Resolve them to the selected builds in both staging and replay.
+ADAPTER_ARMS = ("rows", "integer")
+ADAPTERS = (ADAPTER_ARMS[0], "clone", ADAPTER_ARMS[1])
 
 
 def adapter_patches(source):
@@ -225,27 +238,27 @@ def adapter_patches(source):
     return (*basket.patches(source), source.parent / "authoring/basket/adapters.patch")
 
 
-def collect_adapters(source, original, work, baseline):
+def collect_adapters(source, original, work, baseline, *, revisions=REVISIONS):
     """Compile the crossover client against pinned DLLs, then isolate the two provider builds."""
     reference = work / "reference"
     reference.mkdir()
-    for revision in REVISIONS:
+    for revision in revisions:
         path = build_output(original / revision / "shared" / source.name)
         inputs = read_json(baseline / revision / "shared/inputs.json")
         if matrix.binaries(path) != inputs["binaries"]:
             raise ValueError(f"Changed adapter source {revision}")
-        if revision == "integer":
+        if revision == revisions[1]:
             for name in inputs["binaries"]:
                 if name != path.name:
                     copy2(path.parent / name, reference)
     patches = adapter_patches(source)
     client = build(source, work, patch=patches)
-    for revision in REVISIONS:
+    for arm, revision in zip(ADAPTER_ARMS, revisions, strict=True):
         path = build_output(original / revision / "shared" / source.name)
-        target = client.parent / revision
+        target = client.parent / arm
         target.mkdir()
         copy2(path.parent / ADAPTER, target)
-    sdk = read_json(baseline / "integer/shared/inputs.json")["sdk"]
+    sdk = read_json(baseline / revisions[1] / "shared/inputs.json")["sdk"]
     return matrix.capture_trials(
         source, client, work, sdk, patches, basket.PROCESSES, "basket"
     )
@@ -268,24 +281,28 @@ def block_effects(blocks):
     }
 
 
-def adapter_summary(folder, source, baseline):
+def adapter_summary(folder, source, baseline, *, revisions=REVISIONS):
     """Verify actual loaded adapter hashes and compare p99 within the same database and process."""
     original = {
-        key: read_json(baseline / key / "shared/inputs.json") for key in REVISIONS
+        arm: read_json(baseline / revision / "shared/inputs.json")
+        for arm, revision in zip(ADAPTER_ARMS, revisions, strict=True)
     }
     inputs = read_json(folder / "inputs.json")
-    expected = original["integer"]
+    previous, candidate = ADAPTER_ARMS
+    expected = original[candidate]
     if inputs["sdk"] != expected["sdk"] or inputs["binaries"] != {
         **expected["binaries"],
         "matrix.dll": inputs["binaries"]["matrix.dll"],
     }:
         raise ValueError("Changed common dependencies")
     hashes = {key: value["binaries"][ADAPTER] for key, value in original.items()}
-    hashes["clone"] = hashes["rows"]
-    if hashes["integer"] == hashes["rows"]:
+    hashes["clone"] = hashes[previous]
+    if hashes[candidate] == hashes[previous]:
         raise ValueError("Expected different adapter binaries")
-    definition = read_json(baseline / "integer/concise/definitions.json")["basket"]
-    runtime = read_json(baseline / "integer/concise/summary.json")["runtime"]
+    definition = read_json(baseline / revisions[1] / "concise/definitions.json")[
+        "basket"
+    ]
+    runtime = read_json(baseline / revisions[1] / "concise/summary.json")["runtime"]
     trials = matrix.verified_trials(
         folder, source, adapter_patches(source), basket.PROCESSES
     )
@@ -308,7 +325,10 @@ def adapter_summary(folder, source, baseline):
             mode: block_effects(blocks) for mode, blocks in groups.items()
         }
     return {
-        "revisions": {key: value["sdk"] for key, value in original.items()},
+        "revisions": {
+            revision: original[arm]["sdk"]
+            for arm, revision in zip(ADAPTER_ARMS, revisions, strict=True)
+        },
         "perProcess": processes,
         **{mode: block_effects(blocks) for mode, blocks in combined.items()},
     }

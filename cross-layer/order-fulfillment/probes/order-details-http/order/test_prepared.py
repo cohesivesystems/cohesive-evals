@@ -581,6 +581,8 @@ class ArchivedComparison(unittest.TestCase):
             (root / "allocation/after", root / "allocation/explicit"),
             (root / "rows/after", root / "rows/explicit"),
             (root / "integer/after", root / "integer/explicit"),
+            (root / "boxing/after", root / "boxing/explicit"),
+            (root / "typed/after", root / "typed/explicit"),
         ):
             result = basket.allocation_summary(folder, parent / "matrix", baseline)
             self.assertEqual(read_json(folder / "summary.json"), result)
@@ -614,6 +616,8 @@ class ArchivedComparison(unittest.TestCase):
             ("lookup", "allocation"),
             ("allocation", "rows"),
             ("rows", "integer"),
+            ("integer", "boxing"),
+            ("integer", "typed"),
         ):
             with self.subTest(current=current):
                 self.check_basket_revision(
@@ -645,7 +649,12 @@ class ArchivedComparison(unittest.TestCase):
     def test_basket_closing_controls(self):
         """Bracket each change with fresh traffic on the same original concise client."""
         root = HERE.parent / "authoring/basket"
-        for baseline, current in (("allocation", "rows"), ("rows", "integer")):
+        for baseline, current in (
+            ("allocation", "rows"),
+            ("rows", "integer"),
+            ("integer", "boxing"),
+            ("integer", "typed"),
+        ):
             with self.subTest(current=current):
                 self.check_basket_closing_control(root / baseline, root / current)
 
@@ -754,6 +763,35 @@ class ArchivedComparison(unittest.TestCase):
         self.assertEqual(6, len(result["perProcess"]))
         for mode in basket.SCHEDULES:
             self.assertEqual(36, result[mode]["candidateVsControls"]["pairs"])
+
+    def test_basket_boxing_controls_match_the_original_and_typed_builds(self):
+        """Replay both schedules and ensure the new run uses the intended two revisions."""
+        root = HERE.parent / "authoring/basket"
+        for name in ("boxing", "typed"):
+            with self.subTest(name=name):
+                self.check_boxing_controls(root, name)
+
+    def check_boxing_controls(self, root, name):
+        """Reject swapped baselines, including the other build with typed integers."""
+        folder = root / name / "tail"
+        source = HERE.parent / "matrix"
+        expected = {
+            revision: read_json(root / revision / "concise/inputs.json")["sdk"]
+            for revision in ("integer", name)
+        }
+        for path, replay in (
+            (folder, basket_tail.summarize),
+            (folder / "adapters", basket_tail.adapter_summary),
+        ):
+            with self.subTest(path=path):
+                result = replay(
+                    path, source, root, revisions=basket_tail.COMPARISONS[name]
+                )
+                self.assertEqual(read_json(path / "summary.json"), result)
+                self.assertEqual(expected, result["revisions"])
+                other = "typed" if name == "boxing" else "boxing"
+                with self.assertRaises(ValueError):
+                    replay(path, source, root, revisions=basket_tail.COMPARISONS[other])
 
     def test_basket_adapter_control_weight(self):
         """Compare each candidate to the mean of two equally sized control quantiles."""
