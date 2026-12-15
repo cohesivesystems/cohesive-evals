@@ -88,3 +88,111 @@ Physical source lines in the hand-written fixture, including blank lines and com
 The 84-line inherited TypeScript model includes lifecycle behavior outside the probe and a raw helper unused by native. The C# program implements only the tested subset. These totals describe the files and cannot rank authoring efficiency. No model tokens were measured.
 
 See [warehouse assignment](evolution.md) for a proposed schema evolution sequence with a simple additive control and a mixed-writer migration.
+
+## Compact commands and six shipment implementations
+
+[Evaluation #270](https://github.com/cohesivesystems/cohesive-evals/issues/270) adds a
+[compact Cohesive implementation](cohesive-compact/Program.cs) alongside the retained
+[original](cohesive/Program.cs). The six candidate implementations are conventional
+TypeScript, Effect, Alchemy with SQL snapshots, native Alchemy, conventional C# and
+compact Cohesive. This is a hand-written HTTP qualification of shipment changes.
+The four-task fulfillment authoring study has separate starters and measures model usage.
+
+Use the SDK checkouts at dc49608f and [5e0d8be7](https://github.com/cohesivesystems/cohesive/pull/855)
+to build separate feeds. In each checkout run `COHESIVE_NUGET_LOCAL_FEED=/absolute/feed/path bash eng/pack-local.sh 0.1.0-eval.REVISION`
+with the respective eight-character revision in place of REVISION. Then run here
+
+```sh
+COHESIVE_FEED=/absolute/original/feed COMPACT_FEED=/absolute/compact/feed \
+  UPSTREAM=1 ADAPTERS='conventional-typescript effect raw native conventional cohesive cohesive-compact' sh run.sh
+```
+
+The conventional TypeScript and Effect variants import their own order logic and share
+the same Fastify routes, SQL transaction and dispatch implementation as raw Alchemy.
+[Conventional C#](conventional/Program.cs) uses Npgsql row locks, a shipment ledger, and
+a per-subscriber acknowledgement table. Each run uses a fresh database per adapter.
+The same [HTTP checks](check.mjs) and [receiver](receiver.mjs) apply to all seven.
+The shared checks now retry a historical command and reject a conflicting quantity
+after the unit field is introduced, in addition to replaying before the schema change.
+
+### Compact implementation
+
+The command compiles to a canonical transition plus typed event documents. Convention
+names cover the first revision. The second pins the event ID and opts into reading the
+exact original receipt. The operation key comes from the body. Authorization and HTTP
+responses remain explicit. The fixed scope check is for this loopback fixture only.
+Production hosts need a policy that authorizes the caller for each subject and replay.
+
+A direct commit stores the order, operation receipt and publication together.
+Subscriber positions are durable per subscriber and order. Workers replay from the
+start on restart and skip acknowledged commits. Run one process per subscription.
+The SDK bounds parallelism within a page. Slow calls can delay later pages, and
+the history endpoint still scans the log. Receivers deduplicate delivery attempts.
+The sample does not address distributed worker ownership, pruning or high throughput.
+
+Two earlier versions failed qualification. In 5e87be7f an identical concurrent command
+could miss the receipt, observe post-commit state and return KeyReused. The SDK added
+an exact request lookup on direct commit conflict. In 21a40c4b the new transition
+revision correctly rejected a different definition but the adapter could no longer
+replay a previously accepted request. The opt-in prior reference permits a second
+authorized read only. Reusing the key with different input still fails.
+
+### Size accounting
+
+The TypeScript SQL variants share 146 physical lines across server.mjs, delivery.mjs,
+raw.mjs and dispatch.mjs. Add the inherited order.ts for each. Native includes 113 lines
+across server.mjs, delivery.mjs, native.mjs and host.mjs plus its inherited order.ts.
+Each C# entry counts Program.cs. Counts include blanks and comments, exclude generated
+copies, project files, framework code and the common 185-line HTTP test. Full inherited
+models contain additional actions. These counts describe the fixture and cannot predict
+token use or comprehension. The earlier raw count above predates the adapter selector.
+
+### Recovery trials
+
+[Individual observations](recovery-270.csv) cover three fresh PostgreSQL 16 databases
+per configuration. The compact matrix ran in the order 4, 2, 1, 2, 1, 4, 1, 4, 2.
+Set `SUBSCRIBER_PARALLELISM` and `ADAPTERS=cohesive-compact` to reproduce a cell.
+The other adapters ran in three different orders. Some series overlapped on the same
+host. The first series predates the extra timer for order B, so its cells are empty.
+All series include both post-upgrade key checks. Times include local process startup
+for restart measurements. The timer for B starts at the first carrier request and ends
+when B's second shipment reaches the receiver after its first shipment hit a 503.
+This separates progress during an outage from recovery after a kill.
+
+Each row passed 3 of 3 trials with 24 unique receiver effects per trial.
+Times are medians in milliseconds. B has two observations for each non-compact
+adapter and three per compact setting.
+
+| Adapter | Physical lines | B finishes | Carrier retry | Billing ready |
+|---|---:|---:|---:|---:|
+| Conventional TypeScript | 157 | 291.5 | 128 | 171 |
+| Effect | 194 | 291 | 209 | 254 |
+| Alchemy SQL | 230 | 290.5 | 284 | 324 |
+| Alchemy native ef8d8df5 | 197 | 259.5 | 10,426 | 613 |
+| Conventional C# | 126 | 8,198 | 208 | 319 |
+| Cohesive dc49608f | 190 | 255 | 500 | 504 |
+| Cohesive 5e0d8be7, parallelism 1 | 109 | 8,509 | 520 | 522 |
+| Cohesive 5e0d8be7, parallelism 2 | 109 | 258 | 563 | 572 |
+| Cohesive 5e0d8be7, parallelism 4 | 109 | 256 | 540 | 543 |
+
+Keep the compact SDK default of four for the next study. Two workers also let B
+finish promptly while A was blocked. One worker serialized retries behind two
+four-second timeouts. Conventional C# waits for a full batch on each poll and
+showed a similar delay. The original Cohesive adapter has a slightly faster
+median restart here. The compact adapter saves 81 application lines and avoids
+application-owned delivery checkpoints. Three local trials cannot establish a
+general throughput optimum or distinguish small latency differences reliably.
+
+### Transfer to the authoring benchmark
+
+Keep [#270](https://github.com/cohesivesystems/cohesive-evals/issues/270) open.
+Coordinate one SDK, guide and tool pin with discovery before running authors.
+For native Alchemy, the shipment aggregate starts with a fixed quantity. The
+full starter needs to support arbitrary seeded quantities and make catalog,
+fulfillment and shipping reads agree after a restart. Qualify those changes
+before exposing the standard partial-release, remainder, ranked and dispatch-view
+requests. Run identical model and effort settings with three independent sequences
+per arm. Report setup failures separately, compare behavioral regressions at each
+step and record uncached input, cached input, output, production and test line
+changes. Keep an explicit Cohesive control on the same SDK to isolate the effect
+of defaults from unrelated SDK changes.

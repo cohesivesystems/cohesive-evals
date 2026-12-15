@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 probe=$PWD
 for adapter in ${ADAPTERS:-raw native}; do
-  case "$adapter" in raw|native|cohesive) ;; *) echo "Unknown adapter $adapter" >&2; exit 1 ;; esac
+  case "$adapter" in raw|native|cohesive|cohesive-compact|conventional|conventional-typescript|effect) ;; *) echo "Unknown adapter $adapter" >&2; exit 1 ;; esac
 done
 work=$(mktemp -d)
 container=
@@ -15,7 +15,9 @@ cleanup() {
 trap cleanup EXIT
 cp ./*.mjs ../../durability/typescript/native/alchemy/package*.json ../../conditions/alchemy/tsconfig.json "$work/"
 mkdir "$work/src"
-# Both adapters need three units to distinguish the order of two shipments.
+cp ../../conditions/effect/src/order.ts "$work/src/effect.ts"
+cp ../../conditions/conventional-typescript/src/order.ts "$work/src/conventional-typescript.ts"
+# Both Alchemy adapters need three units to distinguish the order of two shipments.
 grep -q 'held: false, remaining: 1' ../../conditions/alchemy/src/order.ts
 sed 's/held: false, remaining: 1/held: false, remaining: 3/' ../../conditions/alchemy/src/order.ts > "$work/src/order.ts"
 cd "$work"
@@ -24,13 +26,20 @@ sed -e 's/Domain.Event("Shipped", { quantity: Schema.Int })/Domain.Event("Shippe
 npm ci --prefer-offline --ignore-scripts --no-audit
 npm run build
 if [ "${UPSTREAM:-0}" = 1 ]; then sh "$probe/upstream.sh"; fi
-case " ${ADAPTERS:-raw native} " in
-  *" cohesive "*)
-    mkdir cohesive
-    cp "$probe"/cohesive/*.cs* cohesive/
-    dotnet restore cohesive --source "${COHESIVE_FEED:?Set COHESIVE_FEED to the dc49608f SDK folder}" --source https://api.nuget.org/v3/index.json
-    dotnet build cohesive --no-restore ;;
-esac
+for adapter in ${ADAPTERS:-raw native}; do
+  case "$adapter" in
+    cohesive) feed=${COHESIVE_FEED:?Set COHESIVE_FEED to the dc49608f SDK folder} ;;
+    cohesive-compact) feed=${COMPACT_FEED:?Set COMPACT_FEED to the 5e0d8be7 SDK folder} ;;
+    conventional) feed= ;;
+    *) continue ;;
+  esac
+  mkdir "$adapter"
+  cp "$probe/$adapter"/*.cs* "$adapter/"
+  set -- --source https://api.nuget.org/v3/index.json
+  if [ -n "$feed" ]; then set -- "$@" --source "$feed"; fi
+  dotnet restore "$adapter" "$@"
+  dotnet build "$adapter" --no-restore
+done
 container=$(docker run --rm -d -e POSTGRES_PASSWORD=fixture-only -p 127.0.0.1::5432 postgres:16-alpine)
 port=$(docker port "$container" 5432 | cut -d: -f2)
 for attempt in $(seq 1 30); do

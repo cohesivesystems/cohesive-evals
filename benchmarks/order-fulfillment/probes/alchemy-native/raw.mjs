@@ -1,6 +1,7 @@
 import { startWorkers } from "./dispatch.mjs";
 import pg from "pg";
-import { change } from "./dist/order.js";
+const model = process.argv[3] === "raw" ? "order" : process.argv[3];
+const { change, ship } = await import(`./dist/${model}.js`);
 const subscribers = JSON.parse(process.env.SUBSCRIBERS);
 
 const db = new pg.Pool({ connectionString: process.env.CLUSTER_DATABASE_URL });
@@ -39,7 +40,7 @@ export async function execute(id, action, input) {
     const { rows: [prior] } = await connection.query(
       "SELECT id,key,quantity FROM shipments WHERE id=$1 AND key=$2", [id, key]);
     if (prior) return prior.quantity === quantity ? prior : { code: "KeyReused" };
-    const next = change(order, "ship", { quantity });
+    const next = ship ? ship(order, quantity) : change(order, "ship", { quantity });
     if (next === 409) return { code: "NotShippable" };
     if (typeof next === "number") throw Error("Invalid probe request");
     await connection.query("UPDATE orders SET status=$2,remaining=$3 WHERE id=$1",

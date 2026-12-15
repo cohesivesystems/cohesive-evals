@@ -9,6 +9,7 @@ export async function checkDelivery(phase, winner) {
   const effects = new Map();
   const attempts = [];
   const errors = [];
+  let carrierStart;
   let carrierRetry;
   let billingReady;
   let restart;
@@ -22,6 +23,11 @@ export async function checkDelivery(phase, winner) {
     } else if ("unit" in request.body) errors.push("Changed legacy payload");
     const identity = [name, id, key].join("/");
     attempts.push(identity);
+    if (!restart && name === "carrier") {
+      carrierStart ??= Date.now();
+      if (identity === "carrier/b/one" && !effects.has(identity))
+        console.log("Milliseconds to finish B from first carrier request", Date.now() - carrierStart);
+    }
     if (restart && identity === "carrier/a/one") carrierRetry ??= Date.now() - restart;
     if (restart && identity === "billing/a/two") billingReady ??= Date.now() - restart;
     if (identity === "carrier/b/two" && outage) {
@@ -60,6 +66,10 @@ export async function checkDelivery(phase, winner) {
       assert.deepEqual(errors, []);
       stall = false;
       await until(() => effects.has("carrier/a/two"));
+      // An accepted v1 command is still replayable after the v2 event shape ships.
+      assert.deepEqual(await call("a", "ship", { key: "one", quantity: 1 }),
+        { id: "a", key: "one", quantity: 1 });
+      assert.deepEqual(await call("a", "ship", { key: "one", quantity: 2 }), { code: "KeyReused" });
       await call("e", "pack", {});
       const input = { key: "live", quantity: 2 };
       for (let i = 0; i < 2; i++)
