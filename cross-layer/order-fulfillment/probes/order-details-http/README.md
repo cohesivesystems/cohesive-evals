@@ -2,6 +2,8 @@
 
 ## Typed query authoring
 
+The [same-process basket comparison](authoring/basket/README.md) isolates the original p50 alert. Across 884,736 reads, the concise declaration differed by at most 0.13% in the two aggregate comparisons. Both fresh matrix pairs cleared the original regression checks.
+
 [Compare explicit and concise C# declarations](authoring/README.md) on the same pinned SDK. The matched version produced identical SQL and fingerprints for four readers. The report preserves both direct runs and a basket p50 alert against the second control.
 
 ## Short PostgreSQL page reads

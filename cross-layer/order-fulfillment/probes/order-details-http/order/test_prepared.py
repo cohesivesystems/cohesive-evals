@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import (
+    basket,
     bursts,
     delivery,
     dispatch,
@@ -569,6 +570,85 @@ class ArchivedComparison(unittest.TestCase):
                 list(
                     matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
                 )
+
+    def test_basket_crossover_replay(self):
+        """Require balanced process, call and preparation orders in the archived basket measurements."""
+        root = HERE.parent / "authoring"
+        paired = root / "basket/shared"
+        result = basket.summarize(
+            paired, HERE.parent / "matrix", root / "reverse/explicit"
+        )
+        self.assertEqual(read_json(paired / "summary.json"), result)
+        self.assertEqual(884736, result["calls"])
+        for mode in basket.SCHEDULES:
+            self.assertEqual(36, result[mode]["conciseVsControls"]["pairs"])
+
+    def test_basket_crossover_rejects_drift(self):
+        """Reject reused permutations, incorrect plans and incomplete or nonpositive samples."""
+        root = HERE.parent / "authoring"
+        expected = read_json(root / "reverse/explicit/definitions.json")["basket"]
+        first = load.read_trials(root / "basket/shared", ("first",))["first"]
+        sample = first["samples"][0]
+        for field, value in (
+            ("assembly", first["assembly"][::-1]),
+            ("strategies", {}),
+            ("samples", first["samples"][:-1]),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                list(basket.checked_blocks({**first, field: value}, 0, expected))
+        for field, value in (
+            ("order", first["samples"][1]["order"]),
+            ("schedule", "interleaved"),
+            ("ticks", {**sample["ticks"], "explicit": [0] * matrix.COUNT}),
+            ("ticks", {**sample["ticks"], "clone": [1]}),
+        ):
+            data = {
+                **first,
+                "samples": [{**sample, field: value}, *first["samples"][1:]],
+            }
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                list(basket.checked_blocks(data, 0, expected))
+
+    def test_basket_controls_have_equal_weight_within_each_block(self):
+        """Use the matched mean even when the two control p50s disagree."""
+        result = basket.block_summary(
+            [
+                {"explicit": 2, "clone": 6, "concise": 3, "csharp": 1},
+                {"explicit": 6, "clone": 2, "concise": 4, "csharp": 1},
+            ]
+        )
+        self.assertEqual(0.875, result["conciseVsControls"]["pairedRatio"])
+        self.assertEqual(1, result["conciseVsControls"]["faster"])
+
+    def test_basket_matrix_repeats(self):
+        """Require new traffic from the archived binaries and replay both collection orders."""
+        root = HERE.parent / "authoring"
+        seen = set()
+        runs = {}
+        for variant, original in (
+            ("explicit", "reverse/explicit"),
+            ("concise", "exact"),
+        ):
+            for order in ("first", "second"):
+                folder = root / "basket" / order / variant
+                summary = matrix.repeat_summary(
+                    folder, HERE.parent / "matrix", root / original
+                )
+                self.assertEqual(read_json(folder / "summary.json"), summary)
+                hashes = read_json(folder / "inputs.json")["trials"].values()
+                self.assertTrue(seen.isdisjoint(hashes))
+                seen.update(hashes)
+                runs[order, variant] = summary
+                matrix.regression_checks(
+                    read_json(root / original / "summary.json"), summary
+                )
+        for order in ("first", "second"):
+            matrix.regression_checks(runs[order, "explicit"], runs[order, "concise"])
+        source = HERE.parent / "matrix"
+        with self.assertRaisesRegex(ValueError, "Reused"):
+            matrix.repeat_summary(root / "exact", source, root / "exact")
+        with self.assertRaisesRegex(ValueError, "changed build"):
+            matrix.repeat_summary(root / "exact", source, root / "reverse/explicit")
 
     def test_authoring_comparison(self):
         """Replay both collection orders and require the original SDK and query patch."""

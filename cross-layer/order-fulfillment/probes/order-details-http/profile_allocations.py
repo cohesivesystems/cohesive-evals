@@ -5,7 +5,7 @@ from functools import partial
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import delivery, matrix, pagination, rotation
+from cohesive_evals.order_details import basket, delivery, matrix, pagination, rotation
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -32,6 +32,8 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "basket-p50": (basket.collect, basket.summarize),
+        "matrix-repeat": (matrix.repeat_matrix, matrix.repeat_summary),
         **{
             study: (
                 partial(matrix.collect_authoring, study=study),
@@ -139,7 +141,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

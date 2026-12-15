@@ -1,5 +1,7 @@
 # Typed query authoring on PostgreSQL
 
+**Basket follow-up.** The [controlled comparison](basket/README.md) found +0.13% p50 in batches and +0.02% interleaved for concise vs explicit readers. The original ratio alert below did not reproduce in either full repeat.
+
 The [SDK change](https://github.com/cohesivesystems/cohesive/pull/835) lets the same typed filter and line projection serve two different query results. The following declarations replace explicit parameter markers, inverse traversals and key and field assignments in the [original fixture](../matrix/Reads.cs).
 
 ```csharp

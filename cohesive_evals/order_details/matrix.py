@@ -81,6 +81,13 @@ def execute(linux, database, client, *arguments, env=()):
 
 def collect(source, sdk, work, *, revision="HEAD", patches=()):
     """Build committed sources and launch a fresh process and database per trial."""
+    result = collect_trials(source, sdk, work, revision, patches, TRIALS)
+    dump(result / "summary.json", summarize(result, source, patches=patches))
+    return result
+
+
+def collect_trials(source, sdk, work, revision, patches, names, *arguments):
+    """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
         "git",
         "rev-parse",
@@ -91,6 +98,16 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
     )
     export_sdk(sdk, revision, work / "sdk")
     client = build(source, work, patch=patches)
+    return capture_trials(source, client, work, revision, patches, names, *arguments)
+
+
+def binaries(client):
+    """Identify every managed assembly shipped alongside this exact executable."""
+    return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
+
+
+def capture_trials(source, client, work, revision, patches, names, *arguments):
+    """Run one already built matrix binary in fresh processes and databases."""
     result = work / "results"
     result.mkdir()
     manifest = {
@@ -98,17 +115,17 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
         "sources": sources(source, patches),
         "postgres": POSTGRES,
         "linux": IMAGE,
-        "binaries": {
-            file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))
-        },
+        "binaries": binaries(client),
     }
-    for index, name in enumerate(TRIALS):
+    for index, name in enumerate(names):
         print("Native operations", name, flush=True)
         with (
             runner("direct", []) as linux,
             verification_run(work / name, "order-matrix", WrongResult) as database,
         ):
-            data = execute(linux, database, client, str(index), str(COUNT), str(ROUNDS))
+            data = execute(
+                linux, database, client, str(index), str(COUNT), str(ROUNDS), *arguments
+            )
             data["postgresImage"] = database.image_id
             data["runtimes"] = capture(
                 "docker", "exec", linux.name, "dotnet", "--list-runtimes"
@@ -122,7 +139,41 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))
     }
     dump(result / "inputs.json", manifest)
-    dump(result / "summary.json", summarize(result, source, patches=patches))
+    return result
+
+
+def repeat_matrix(source, original, work, baseline):
+    """Rerun all nine operations only if the supplied client matches the saved build."""
+    inputs = read_json(baseline / "inputs.json")
+    patches = repeat_patches(source, inputs)
+    replay(baseline, source, patches=patches)
+    client = build_output(original / source.name)
+    if binaries(client) != inputs["binaries"]:
+        raise ValueError("Changed matrix binaries")
+    return capture_trials(source, client, work, inputs["sdk"], patches, TRIALS)
+
+
+def repeat_patches(source, inputs):
+    """Resolve only the original and matched query variants from their exact source digests."""
+    for patches in ((), authoring_patches(source, "authoring")):
+        if inputs["sources"] == sources(source, patches):
+            return patches
+    raise ValueError("Unexpected matrix variant")
+
+
+def repeat_summary(folder, source, baseline):
+    """Recheck source and assembly identity and require fresh measurements in the same runtime."""
+    inputs = read_json(baseline / "inputs.json")
+    patches = repeat_patches(source, inputs)
+    current = read_json(folder / "inputs.json")
+    if any(current[key] != inputs[key] for key in ("sdk", "binaries", "sources")):
+        raise ValueError("Matrix repeat changed build")
+    if set(inputs["trials"].values()) & set(current["trials"].values()):
+        raise ValueError("Reused an existing trial")
+    previous = replay(baseline, source, patches=patches)
+    result = summarize(folder, source, patches=patches)
+    if any(previous[key] != result[key] for key in ("strategies", "runtime")):
+        raise ValueError("Changed matrix repeat context")
     return result
 
 
@@ -168,6 +219,17 @@ def batches(data, index):
 
 def summarize(folder, source, *, patches=()):
     """Check the pinned inputs and report within-round ratios independently for each case."""
+    trials = verified_trials(folder, source, patches, TRIALS)
+    first = trials[TRIALS[0]]
+    groups = {name: {reader: [] for reader in READERS} for name in CASES}
+    for index, data in enumerate(trials.values()):
+        for (name, _, reader), values in batches(data, index):
+            groups[name][reader].append(values)
+    return matrix_summary(groups, first)
+
+
+def verified_trials(folder, source, patches, names):
+    """Verify all hashes and require identical execution settings across independent processes."""
     manifest = read_json(folder / "inputs.json")
     if (
         manifest["sources"] != sources(source, patches)
@@ -175,19 +237,21 @@ def summarize(folder, source, *, patches=()):
         or manifest["postgres"] != POSTGRES
         or not re.fullmatch("[0-9a-f]{40}", manifest["sdk"])
         or manifest["trials"]
-        != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in TRIALS}
+        != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in names}
     ):
         raise ValueError("Changed native operation inputs")
-    groups = {name: {reader: [] for reader in READERS} for name in CASES}
-    trials = read_trials(folder)
-    first = trials[TRIALS[0]]
-    for index, data in enumerate(trials.values()):
+    trials = read_trials(folder, names)
+    first = trials[names[0]]
+    for data in trials.values():
         if data["client"] != manifest["binaries"]["matrix.dll"] or any(
             data[k] != first[k] for k in ("postgresImage", "runtimes", "strategies")
         ):
             raise ValueError("Changed runtime or projection strategy")
-        for (name, _, reader), values in batches(data, index):
-            groups[name][reader].append(values)
+    return trials
+
+
+def matrix_summary(groups, first):
+    """Compute per-case paired ratios and retain the original runtime and projection choices."""
     summary = {}
     for name, rows in groups.items():
         summary[name] = {}
@@ -211,9 +275,9 @@ def summarize(folder, source, *, patches=()):
     }
 
 
-def replay(folder, source):
-    """Fail offline if a stored report diverges from the raw trials."""
-    result = summarize(folder, source)
+def replay(folder, source, *, patches=()):
+    """Fail offline if the archived inputs, client patches or raw trials diverge from the report."""
+    result = summarize(folder, source, patches=patches)
     if result != read_json(folder / "summary.json"):
         raise ValueError("Stale native operation report")
     return result
