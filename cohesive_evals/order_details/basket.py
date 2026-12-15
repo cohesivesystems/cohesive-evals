@@ -1,17 +1,19 @@
-"""Measure basket authoring in a shared process with two independently prepared controls."""
+"""Measure basket declarations and indexed lookups with balanced, same-process controls."""
 
 from itertools import permutations
+from math import factorial
 from statistics import median
 
 from cohesive_evals.evidence import read_json
 from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details.fixture import plan_nodes
 from cohesive_evals.paired import TRIALS, compare
 
 SDK = ("explicit", "clone", "concise")
 READERS = (*SDK, "csharp")
 PROCESSES = (*TRIALS, "fourth", "fifth", "sixth")
 SCHEDULES = ("batched", "interleaved")
-ORDERS = tuple(permutations(READERS))
+COST_READERS = ("sdk", "schema", "raw", "csharp")
 
 
 def patches(source):
@@ -33,31 +35,39 @@ def collect(source, sdk, work, baseline):
 def checked_blocks(data, trial, definition):
     """Validate setup and all timed permutations before comparing the same calls per reader."""
     setup = tuple(permutations(SDK))[trial]
+    if tuple(data["assembly"]) != setup or data["strategies"] != {
+        key: {**definition, "compiled": True} for key in SDK
+    }:
+        raise ValueError("Changed basket reader")
+    yield from measured_blocks(data, trial, READERS)
+
+
+def measured_blocks(data, trial, readers):
+    """Validate complete permutation coverage and extract per-reader medians in microseconds."""
+    orders = tuple(permutations(readers))
     if (
         data["trial"] != trial
-        or tuple(data["assembly"]) != setup
-        or data["strategies"] != {key: {**definition, "compiled": True} for key in SDK}
         or data["version"] != "17.10"
         or data["frequency"] != 1_000_000_000
         or data["warmups"] != 2
         or data["count"] != matrix.COUNT
         or data["rounds"] != matrix.ROUNDS
-        or len(data["samples"]) != matrix.ROUNDS * len(ORDERS)
+        or len(data["samples"]) != matrix.ROUNDS * len(orders)
     ):
         raise ValueError("Changed basket reader or incomplete schedule")
 
     samples = iter(data["samples"])
     for block in range(matrix.ROUNDS):
         schedule = SCHEDULES[(block + trial) % 2]
-        durations = {name: [] for name in READERS}
-        for step in range(len(ORDERS)):
+        durations = {name: [] for name in readers}
+        for step in range(len(orders)):
             sample = next(samples)
-            order = ORDERS[(step + trial + block + data["warmups"]) % len(ORDERS)]
+            order = orders[(step + trial + block + data["warmups"]) % len(orders)]
             if (
                 sample["block"] != block
                 or sample["schedule"] != schedule
                 or tuple(sample["order"]) != order
-                or set(sample["ticks"]) != set(READERS)
+                or set(sample["ticks"]) != set(readers)
             ):
                 raise ValueError("Unexpected basket order")
             for name, ticks in sample["ticks"].items():
@@ -112,10 +122,95 @@ def summarize(folder, source, baseline):
             "preparation": data["assembly"],
             **{s: block_summary(blocks) for s, blocks in groups.items()},
         }
-    calls_per_block = len(ORDERS) * matrix.COUNT * len(READERS)
+    calls_per_block = calls_per_schedule_block(READERS)
     return {
         "sdk": sdk,
         "calls": len(PROCESSES) * matrix.ROUNDS * calls_per_block,
         "perProcess": per_process,
         **{s: block_summary(blocks) for s, blocks in combined.items()},
     }
+
+
+def calls_per_schedule_block(readers):
+    """Count calls across every permutation in one timing block."""
+    return factorial(len(readers)) * matrix.COUNT * len(readers)
+
+
+def cost_patches(source):
+    """Layer plan capture and two SQL controls over the existing basket schedule."""
+    return (*patches(source), source.parent / "authoring/basket/cost.patch")
+
+
+def collect_cost(source, sdk, work, baseline):
+    """Select the SDK from a verified explicit matrix and collect one crossover per trial."""
+    matrix.replay(baseline, source)
+    revision = read_json(baseline / "inputs.json")["sdk"]
+    return matrix.collect_trials(
+        source, sdk, work, revision, cost_patches(source), TRIALS, "basket"
+    )
+
+
+def lookup_plan(data, name, definition):
+    """Check the timed command against its artifact and report the executed order lookup."""
+    evidence = data["strategies"][name]
+    command = data["commands"][name]
+    (plan,) = data["plans"][name]
+    root = plan["Plan"]
+    if (
+        evidence["query"] != definition["query"]
+        or evidence["compiled"] is not True
+        or not command.endswith(f"FROM ({evidence['sql']}) AS bounded_result LIMIT 65")
+        or root["Node Type"] != "Limit"
+        or root["Actual Rows"] != 8
+    ):
+        raise ValueError("Unexpected basket query or bounds")
+    scans = [node for node in plan_nodes(root) if node.get("Relation Name") == "orders"]
+    if len(scans) != 1 or scans[0]["Actual Rows"] != 1 or scans[0]["Actual Loops"] != 1:
+        raise ValueError("Expected one order lookup")
+    scan = scans[0]
+    return {
+        "scan": scan["Node Type"],
+        "index": scan.get("Index Name"),
+        "condition": scan.get("Index Cond"),
+        "discarded": scan.get("Rows Removed by Filter", 0),
+    }
+
+
+def cost_summary(folder, source, baseline):
+    """Replay the four arms on the matrix runtime and compare medians within balanced blocks."""
+    reference = matrix.replay(baseline, source)
+    sdk = read_json(baseline / "inputs.json")["sdk"]
+    if read_json(folder / "inputs.json")["sdk"] != sdk:
+        raise ValueError("Changed lookup SDK")
+    definition = read_json(baseline / "definitions.json")["basket"]
+    trials = matrix.verified_trials(folder, source, cost_patches(source), TRIALS)
+    plans = {}
+    groups = {s: [] for s in SCHEDULES}
+    for trial, (name, data) in enumerate(trials.items()):
+        if reference["runtime"] != {
+            "postgres": data["postgresImage"],
+            "dotnet": data["runtimes"],
+        } or data["strategies"]["sdk"] != {**definition, "compiled": True}:
+            raise ValueError("Changed lookup runtime or artifact")
+        plans[name] = {
+            arm: lookup_plan(data, arm, definition) for arm in ("sdk", "schema")
+        }
+        for schedule, block in measured_blocks(data, trial, COST_READERS):
+            groups[schedule].append(block)
+    result = {
+        "sdk": sdk,
+        "calls": len(TRIALS) * matrix.ROUNDS * calls_per_schedule_block(COST_READERS),
+        "plans": plans,
+    }
+    for schedule, blocks in groups.items():
+        values = {key: [block[key] for block in blocks] for key in COST_READERS}
+        result[schedule] = {
+            "medianUs": {key: median(samples) for key, samples in values.items()},
+            "vsCsharp": {
+                key: compare(values[key], values["csharp"])
+                for key in ("sdk", "schema", "raw")
+            },
+            "sdkVsRaw": compare(values["sdk"], values["raw"]),
+            "schemaVsSdk": compare(values["schema"], values["sdk"]),
+        }
+    return result

@@ -2,6 +2,8 @@
 
 **The +22.65% alert did not follow the concise API.** With all three SDK readers in one process, concise p50 differed from the mean of the explicit controls by +0.13% in batches and +0.02% when interleaved. The results support run-to-run variation in the SDK/C# ratio as the explanation for the original alert. We kept [SDK 9d946c1b](https://github.com/cohesivesystems/cohesive/commit/9d946c1b3da236e5c9169c131f31640f816b48d5) unchanged.
 
+The [standalone lookup follow-up](lookup/README.md) isolates the shared gap to C# and repeats this schedule on SDK `2e143580`. The earlier measurements below remain pinned to `9d946c1b`.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |

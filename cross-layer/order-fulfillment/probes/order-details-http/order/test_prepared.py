@@ -571,6 +571,84 @@ class ArchivedComparison(unittest.TestCase):
                     matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
                 )
 
+    def test_basket_cost_replays_the_lookup_change(self):
+        """Tie both plan captures to the same query and require real two-key index conditions."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring"
+        cost = root / "basket/lookup"
+        controls = []
+        for folder, baseline in (
+            (cost / "control", root / "reverse/explicit"),
+            (cost / "optimized", cost / "explicit"),
+        ):
+            result = basket.cost_summary(folder, source, baseline)
+            self.assertEqual(read_json(folder / "summary.json"), result)
+            self.assertEqual(442368, result["calls"])
+            for mode in basket.SCHEDULES:
+                self.assertEqual(18, result[mode]["schemaVsSdk"]["pairs"])
+            for trial in result["plans"].values():
+                for name, scan in trial.items():
+                    if name == "sdk" and folder == cost / "control":
+                        self.assertEqual("Seq Scan", scan["scan"])
+                        self.assertEqual(1024, scan["discarded"])
+                    else:
+                        self.assertEqual("orders_pkey", scan["index"])
+                        self.assertIn("tenant =", scan["condition"])
+                        self.assertIn("id =", scan["condition"])
+                        self.assertEqual(0, scan["discarded"])
+            controls.append(load.read_trials(folder, ("first",))["first"]["strategies"])
+        before, after = controls
+        self.assertEqual(before["schema"], after["schema"])
+        self.assertNotEqual(before["sdk"]["sql"], after["sdk"]["sql"])
+
+    def test_basket_cost_rejects_changed_query_or_plan(self):
+        """Reject a different command, missing overflow bound or unexecuted plan."""
+        folder = HERE.parent / "authoring/basket/lookup/optimized"
+        data = load.read_trials(folder, ("first",))["first"]
+        definition = read_json(folder.parent / "explicit/definitions.json")["basket"]
+        with self.assertRaises(ValueError):
+            basket.lookup_plan(data, "sdk", {**definition, "query": "other"})
+        for command in (data["commands"]["schema"], data["commands"]["sdk"][:-1]):
+            with self.assertRaises(ValueError):
+                basket.lookup_plan(
+                    {**data, "commands": {"sdk": command}}, "sdk", definition
+                )
+        data["plans"]["sdk"][0]["Plan"]["Actual Rows"] = 0
+        with self.assertRaises(ValueError):
+            basket.lookup_plan(data, "sdk", definition)
+
+    def test_basket_lookup_matrix_and_shared_readers(self):
+        """Verify all four query identities and the original regression budgets after the SQL change."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring"
+        cost = root / "basket/lookup"
+        original = root / "reverse/explicit"
+        explicit = cost / "explicit"
+        concise = cost / "concise"
+        matrix.regression_checks(
+            matrix.replay(original, source), matrix.replay(explicit, source)
+        )
+        result = matrix.authoring_summary(concise, source, explicit, study="authoring")
+        original_concise = matrix.replay(
+            root / "exact",
+            source,
+            patches=matrix.authoring_patches(source, "authoring"),
+        )
+        matrix.regression_checks(original_concise, result)
+        self.assertEqual(read_json(concise / "summary.json"), result)
+        definitions = read_json(explicit / "definitions.json")
+        self.assertEqual(definitions, read_json(concise / "definitions.json"))
+        old = read_json(original / "definitions.json")
+        self.assertEqual(
+            {k: v["query"] for k, v in old.items()},
+            {k: v["query"] for k, v in definitions.items()},
+        )
+        shared = cost / "shared"
+        self.assertEqual(
+            read_json(shared / "summary.json"),
+            basket.summarize(shared, source, explicit),
+        )
+
     def test_basket_crossover_replay(self):
         """Require balanced process, call and preparation orders in the archived basket measurements."""
         root = HERE.parent / "authoring"

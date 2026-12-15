@@ -1,0 +1,134 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -25,7 +25,7 @@
+     readonly PostgresQueryReader<int, Header[]> page;
+     readonly NpgsqlDataSource db;
+
+-    public Reads(NpgsqlDataSource db, bool concise = false)
++    public Reads(NpgsqlDataSource db, bool concise = false, bool schema = false)
+     {
+         this.db = db;
+         var domain = new DomainModelBuilder();
+@@ -38,6 +38,7 @@
+         var author = notes.References(row => row.OrderId, orders);
+         Storage = PostgresPersistenceBindings.Define(new("bench"), b =>
+         {
++            if (schema) b.Schema();
+             b.Entity(orders, PostgresEntityRepositoryMapping.For(orders).Table("public", "orders")
+                 .Identity(x => x.Id, "id").Partition(x => x.Tenant, "tenant").Column(x => x.Number, "number").Build());
+             b.Entity(lines, PostgresEntityRepositoryMapping.For(lines).Table("public", "lines")
+@@ -106,14 +107,51 @@
+
+     public object Strategies => new { basket = basket.HasCompiledProjection, detail = detail.HasCompiledProjection, bins = bins.HasCompiledProjection, page = page.HasCompiledProjection };
+
+-    public async Task<Basket?> BasketById(bool sdk, string id)
++    public async Task<(string Sql, string Plan)> InspectAsync()
++    {
++        // Resolve the actual bounded SELECT on our only connector after auto-prepare.
++        await using var connection = await db.OpenConnectionAsync();
++        await using var find = connection.CreateCommand();
++        find.CommandText = """
++            SELECT name, statement FROM pg_prepared_statements
++            WHERE strpos(statement, $1) > 0
++            """;
++        find.Parameters.AddWithValue(basket.Artifact.Statement.Text);
++        string name, sql;
++        await using (var rows = await find.ExecuteReaderAsync())
++        {
++            if (!await rows.ReadAsync()) throw new InvalidDataException("Missing basket command");
++            name = rows.GetString(0);
++            sql = rows.GetString(1);
++            if (await rows.ReadAsync()) throw new InvalidDataException("Ambiguous basket command");
++        }
++        // Only the tenant literal can occur more than once. Reject changes in
++        // the runtime input, tenant or presence marker before timing the raw arm.
++        var slots = basket.Artifact.Statement.Parameters;
++        if (slots.Length < 3 || slots[0].Binding == null || slots[^1].ConstantValue is not true
++            || slots.Skip(1).SkipLast(1).Any(s => !Equals(s.ConstantValue, "local")))
++            throw new InvalidDataException("Unexpected basket arguments");
++        var tenants = string.Join(",", Enumerable.Repeat("'local'", slots.Length - 2));
++        using var quote = new NpgsqlCommandBuilder();
++        await using var plan = connection.CreateCommand();
++        plan.CommandText = $"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE {quote.QuoteIdentifier(name)}('o1',{tenants},true)";
++        return (sql, (string)(await plan.ExecuteScalarAsync())!);
++    }
++
++    public async Task<Basket?> BasketById(bool sdk, string id, string? raw = null)
+     {
+         if (sdk) return await basket.ReadAsync(id);
+-        await using var cmd = db.CreateCommand("""
++        await using var cmd = db.CreateCommand(raw ?? """
+             SELECT o.id,l.id,l.units FROM orders o LEFT JOIN lines l ON l.order_id=o.id
+             WHERE o.tenant='local' AND o.id=$1
+             """);
+         cmd.Parameters.AddWithValue(id);
++        if (raw != null)
++        {
++            for (int i = 1; i < basket.Artifact.Statement.Parameters.Length - 1; i++)
++                cmd.Parameters.AddWithValue("local");
++            cmd.Parameters.AddWithValue(true);
++        }
+         await using var reader = await cmd.ExecuteReaderAsync();
+         var lines = new List<Item>();
+         string? key = null;
+--- a/Program.cs
++++ b/Program.cs
+@@ -31,23 +31,24 @@
+ {
+     if (args is [_, _, _, _, "basket"])
+     {
+-        // All three readers are independently prepared before timing. Each process
+-        // uses one of the six preparation orders and the same one-connector pool.
+-        string[] sdkNames = ["explicit", "clone", "concise"];
+-        var assembly = (from a in sdkNames from b in sdkNames where a != b
+-                        from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
+-        var prepared = assembly.ToDictionary(name => name, name => new Reads(db, name == "concise"));
+-        var evidence = prepared.ToDictionary(pair => pair.Key, pair => pair.Value.BasketEvidence);
+-        if (evidence.Values.Distinct().Count() != 1)
+-            throw new InvalidDataException("Different basket definitions or PostgreSQL artifacts");
+-
+-        string[] names = [.. sdkNames, "csharp"];
+-        var readers = names.Select(name => name == "csharp" ? prepared["explicit"] : prepared[name]).ToArray();
++        var sdk = new Reads(db, concise: true);
++        var schema = new Reads(db, concise: true, schema: true);
++        var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());
++        foreach (var reader in new[] { sdk, schema })
++            for (int i = 0; i < 32; i++) Check(await reader.BasketById(true, "o1"), expected, "basket");
++        var command = await sdk.InspectAsync();
++        var admitted = await schema.InspectAsync();
++        string[] names = ["sdk", "schema", "raw", "csharp"];
++        Func<Task<Basket?>>[] readers = [
++            () => sdk.BasketById(true, "o1"),
++            () => schema.BasketById(true, "o1"),
++            () => sdk.BasketById(false, "o1", command.Sql),
++            () => sdk.BasketById(false, "o1")
++        ];
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+                       from d in names where d != a && d != b && d != c
+                       select new[] { a, b, c, d }).ToArray();
+-        var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());
+         var samples = new List<object>();
+         string server;
+         await using (var connectionCheck = await db.OpenConnectionAsync())
+@@ -71,7 +72,7 @@
+                     int index = indices[batched ? i / count : i % names.Length];
+                     int call = batched ? i % count : i / names.Length;
+                     var start = Stopwatch.GetTimestamp();
+-                    results[i] = await readers[index].BasketById(names[index] != "csharp", "o1");
++                    results[i] = await readers[index]();
+                     durations[index][call] = Stopwatch.GetTimestamp() - start;
+                 }
+                 foreach (var value in results)
+@@ -83,7 +84,10 @@
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+-            assembly, strategies = evidence, samples
++            strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
++            commands = new { sdk = command.Sql, schema = admitted.Sql },
++            plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),
++                          schema = JsonSerializer.Deserialize<JsonElement>(admitted.Plan) }, samples
+         }));
+         return;
+     }
