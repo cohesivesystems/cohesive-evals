@@ -6,10 +6,15 @@ import unittest
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import (
+    basket,
+    basket_latency,
+    basket_tail,
+    basket_variability,
     bursts,
     delivery,
     dispatch,
@@ -569,6 +574,619 @@ class ArchivedComparison(unittest.TestCase):
                 list(
                     matrix.batches({**trial, "observations": [{**row, key: value}]}, 0)
                 )
+
+    def test_basket_allocation_profiles(self):
+        """Replay each marked pair against its own native matrix and process counters."""
+        parent = HERE.parent
+        root = parent / "authoring/basket"
+        for folder, baseline in (
+            (root / "allocation/before", root / "lookup/explicit"),
+            (root / "allocation/after", root / "allocation/explicit"),
+            (root / "rows/after", root / "rows/explicit"),
+            (root / "integer/after", root / "integer/explicit"),
+            (root / "boxing/after", root / "boxing/explicit"),
+            (root / "typed/after", root / "typed/explicit"),
+            (root / "async/after", root / "async/explicit"),
+        ):
+            result = basket.allocation_summary(folder, parent / "matrix", baseline)
+            self.assertEqual(read_json(folder / "summary.json"), result)
+            for reader in matrix.READERS:
+                capture = read_json(folder / f"{reader}.json")
+                self.assertEqual(16384, capture["count"])
+                self.assertAlmostEqual(
+                    sum(site["weight"] for site in capture["sites"]),
+                    sum(result[reader]["sampledBytesPerRead"].values()) * 16384,
+                )
+
+    def test_basket_allocation_repeats_require_fresh_samples_on_the_original_build(
+        self,
+    ):
+        """Replay the reversed trace order and reject reusing the original measurements."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket"
+        for name in ("typed", "async"):
+            baseline = root / name
+            for pair in ("first", "second"):
+                folder = root / "async/traces" / pair / name
+                result = basket.repeated_allocation_summary(folder, source, baseline)
+                self.assertEqual(read_json(folder / "summary.json"), result)
+            with self.assertRaisesRegex(ValueError, "reused allocation samples"):
+                basket.repeated_allocation_summary(baseline / "after", source, baseline)
+
+    def test_basket_allocations_reject_unmatched_traces(self):
+        """Reject crossed reader labels, different clients and missing samples."""
+        parent = HERE.parent
+        root = parent / "authoring/basket/allocation"
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            dump(folder / "csharp.json", read_json(root / "after/csharp.json"))
+            sdk = read_json(root / "after/sdk.json")
+            for change in ({"reader": "csharp"}, {"client": "0" * 64}, {"sites": []}):
+                dump(folder / "sdk.json", {**sdk, **change})
+                with self.assertRaises(ValueError):
+                    basket.allocation_summary(
+                        folder, parent / "matrix", root / "explicit"
+                    )
+
+    def test_basket_allocation_native_runs(self):
+        """Confirm SQL identity, unchanged limits, matched comparisons and fresh trials."""
+        basket_root = HERE.parent / "authoring/basket"
+        for baseline, current in (
+            ("lookup", "allocation"),
+            ("allocation", "rows"),
+            ("rows", "integer"),
+            ("integer", "boxing"),
+            ("integer", "typed"),
+            ("typed", "async"),
+        ):
+            with self.subTest(current=current):
+                self.check_basket_revision(
+                    basket_root / baseline, basket_root / current
+                )
+
+    def check_basket_revision(self, old, root):
+        """Check one SDK change against its own prior binary and corresponding explicit control."""
+        source = HERE.parent / "matrix"
+        repeat = matrix.repeat_summary(root / "repeat", source, old / "concise")
+        self.assertEqual(read_json(root / "repeat/summary.json"), repeat)
+        explicit = matrix.replay(root / "explicit", source)
+        matrix.regression_checks(matrix.replay(old / "explicit", source), explicit)
+        concise = matrix.authoring_summary(
+            root / "concise", source, root / "explicit", study="authoring"
+        )
+        self.assertEqual(read_json(root / "concise/summary.json"), concise)
+        matrix.regression_checks(repeat, concise)
+        for label in ("explicit", "concise"):
+            self.assertEqual(
+                read_json(old / label / "definitions.json"),
+                read_json(root / label / "definitions.json"),
+            )
+        self.assertEqual(
+            read_json(root / "shared/summary.json"),
+            basket.summarize(root / "shared", source, root / "explicit"),
+        )
+
+    def test_basket_closing_controls(self):
+        """Bracket each change with fresh traffic on the same original concise client."""
+        root = HERE.parent / "authoring/basket"
+        for baseline, current in (
+            ("allocation", "rows"),
+            ("rows", "integer"),
+            ("integer", "boxing"),
+            ("integer", "typed"),
+            ("typed", "async"),
+        ):
+            with self.subTest(current=current):
+                self.check_basket_closing_control(root / baseline, root / current)
+
+    def check_basket_closing_control(self, old, root):
+        """Replay the closing control and check candidate ratios and trial independence."""
+        source = HERE.parent / "matrix"
+        closing = root / "closing"
+        result = matrix.repeat_summary(closing, source, old / "concise")
+        self.assertEqual(read_json(closing / "summary.json"), result)
+        candidate = matrix.replay(
+            root / "concise",
+            source,
+            patches=matrix.authoring_patches(source, "authoring"),
+        )
+        matrix.regression_checks(result, candidate)
+        opening = read_json(root / "repeat/inputs.json")
+        repeated = read_json(closing / "inputs.json")
+        self.assertTrue(
+            set(opening["trials"].values()).isdisjoint(repeated["trials"].values())
+        )
+
+    def test_basket_latency_replay(self):
+        """Verify every timing against the typed reader, plan, workload and published summary."""
+        folder = HERE.parent / "authoring/basket/latency"
+        source = HERE.parent / "matrix"
+        baseline = folder.parent / "typed/explicit"
+        result = basket_latency.summarize(folder, source, baseline)
+        self.assertEqual(read_json(folder / "summary.json"), result)
+        self.assertEqual(4 * 442368, sum(study["calls"] for study in result.values()))
+        for study in result.values():
+            for plans in study["setupPlans"].values():
+                self.assertEqual("orders_pkey", plans["sdk"]["index"])
+                self.assertIn("tenant =", plans["sdk"]["condition"])
+                self.assertIn("id =", plans["sdk"]["condition"])
+        for mode in basket.SCHEDULES:
+            self.assertEqual(18, result["cost"][mode]["p99"]["sdkVsRaw"]["pairs"])
+
+    def test_basket_clock_keeps_whole_calls_together(self):
+        """Place the slowest read outside the p99 band and reject mismatched phase totals."""
+        ticks = list(range(100, 200))
+        rows = [{"Setup": 1, "Execute": t - 4, "Read": 2, "Finish": 1} for t in ticks]
+        rows[0].update(Execute=1, Read=97)
+        # Reverse acquisition order to require ranking by total latency.
+        record = {"ticks": {"sdk": ticks[::-1]}, "phases": {"sdk": rows[::-1]}}
+        values = basket_latency.phase_metrics([record], "sdk", ticks[::-1])
+        self.assertEqual(198.5, values["nearP99Total"])
+        self.assertEqual(2, values["nearP99Read"])
+        rows[0]["Read"] = 98
+        with self.assertRaisesRegex(ValueError, "Invalid basket clock"):
+            basket_latency.phase_metrics([record], "sdk", ticks[::-1])
+        record["phases"]["sdk"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing basket clock"):
+            basket_latency.phase_metrics([record], "sdk", ticks[::-1])
+
+    def test_basket_latency_rejects_changed_sql_controls(self):
+        """Reject a different presence witness or predicate disguised as padding."""
+        folder = HERE.parent / "authoring/basket/latency"
+        for name, key, check in (
+            ("binds", "two", basket_latency.check_variants),
+            ("length", "padded", basket_latency.check_length),
+        ):
+            trial = load.read_trials(folder / name, ("first",))["first"]
+            check(trial)
+            trial["variants"][key] = "SELECT false"
+            with self.assertRaises(ValueError):
+                check(trial)
+
+    def test_basket_cost_replays_the_lookup_change(self):
+        """Tie both plan captures to the same query and require real two-key index conditions."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring"
+        cost = root / "basket/lookup"
+        controls = []
+        for folder, baseline in (
+            (cost / "control", root / "reverse/explicit"),
+            (cost / "optimized", cost / "explicit"),
+        ):
+            result = basket.cost_summary(folder, source, baseline)
+            self.assertEqual(read_json(folder / "summary.json"), result)
+            self.assertEqual(442368, result["calls"])
+            for mode in basket.SCHEDULES:
+                self.assertEqual(18, result[mode]["schemaVsSdk"]["pairs"])
+            for trial in result["plans"].values():
+                for name, scan in trial.items():
+                    if name == "sdk" and folder == cost / "control":
+                        self.assertEqual("Seq Scan", scan["scan"])
+                        self.assertEqual(1024, scan["discarded"])
+                    else:
+                        self.assertEqual("orders_pkey", scan["index"])
+                        self.assertIn("tenant =", scan["condition"])
+                        self.assertIn("id =", scan["condition"])
+                        self.assertEqual(0, scan["discarded"])
+            controls.append(load.read_trials(folder, ("first",))["first"]["strategies"])
+        before, after = controls
+        self.assertEqual(before["schema"], after["schema"])
+        self.assertNotEqual(before["sdk"]["sql"], after["sdk"]["sql"])
+
+    def test_basket_cost_rejects_changed_query_or_plan(self):
+        """Reject a different command, missing overflow bound or unexecuted plan."""
+        folder = HERE.parent / "authoring/basket/lookup/optimized"
+        data = load.read_trials(folder, ("first",))["first"]
+        definition = read_json(folder.parent / "explicit/definitions.json")["basket"]
+        with self.assertRaises(ValueError):
+            basket.lookup_plan(data, "sdk", {**definition, "query": "other"})
+        for command in (data["commands"]["schema"], data["commands"]["sdk"][:-1]):
+            with self.assertRaises(ValueError):
+                basket.lookup_plan(
+                    {**data, "commands": {"sdk": command}}, "sdk", definition
+                )
+        data["plans"]["sdk"][0]["Plan"]["Actual Rows"] = 0
+        with self.assertRaises(ValueError):
+            basket.lookup_plan(data, "sdk", definition)
+
+    def test_basket_lookup_matrix_and_shared_readers(self):
+        """Verify all four query identities and the original regression budgets after the SQL change."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring"
+        cost = root / "basket/lookup"
+        original = root / "reverse/explicit"
+        explicit = cost / "explicit"
+        concise = cost / "concise"
+        matrix.regression_checks(
+            matrix.replay(original, source), matrix.replay(explicit, source)
+        )
+        result = matrix.authoring_summary(concise, source, explicit, study="authoring")
+        original_concise = matrix.replay(
+            root / "exact",
+            source,
+            patches=matrix.authoring_patches(source, "authoring"),
+        )
+        matrix.regression_checks(original_concise, result)
+        self.assertEqual(read_json(concise / "summary.json"), result)
+        definitions = read_json(explicit / "definitions.json")
+        self.assertEqual(definitions, read_json(concise / "definitions.json"))
+        old = read_json(original / "definitions.json")
+        self.assertEqual(
+            {k: v["query"] for k, v in old.items()},
+            {k: v["query"] for k, v in definitions.items()},
+        )
+        shared = cost / "shared"
+        self.assertEqual(
+            read_json(shared / "summary.json"),
+            basket.summarize(shared, source, explicit),
+        )
+
+    def test_basket_adapter_crossover(self):
+        """Replay the in-process comparison and require all six balanced preparation orders."""
+        root = HERE.parent / "authoring/basket"
+        folder = root / "tail/adapters"
+        result = basket_tail.adapter_summary(folder, HERE.parent / "matrix", root)
+        self.assertEqual(read_json(folder / "summary.json"), result)
+        self.assertEqual(6, len(result["perProcess"]))
+        for mode in basket.SCHEDULES:
+            self.assertEqual(36, result[mode]["candidateVsControls"]["pairs"])
+
+    def test_basket_controls_match_each_pair_of_sdk_builds(self):
+        """Replay both schedules and ensure the new run uses the intended two revisions."""
+        root = HERE.parent / "authoring/basket"
+        for control, name in (
+            ("integer", "boxing"),
+            ("integer", "typed"),
+            ("typed", "async"),
+        ):
+            with self.subTest(name=name):
+                self.check_basket_controls(root, control, name)
+
+    def check_basket_controls(self, root, control, name):
+        """Reject swapped baselines, including the other build with typed integers."""
+        folder = root / name / "tail"
+        source = HERE.parent / "matrix"
+        expected = {
+            revision: read_json(root / revision / "concise/inputs.json")["sdk"]
+            for revision in (control, name)
+        }
+        for path, replay in (
+            (folder, basket_tail.summarize),
+            (folder / "adapters", basket_tail.adapter_summary),
+        ):
+            with self.subTest(path=path):
+                result = replay(
+                    path, source, root, revisions=basket_tail.COMPARISONS[name]
+                )
+                self.assertEqual(read_json(path / "summary.json"), result)
+                self.assertEqual(expected, result["revisions"])
+                other = "boxing" if name == "typed" else "typed"
+                with self.assertRaises(ValueError):
+                    replay(path, source, root, revisions=basket_tail.COMPARISONS[other])
+
+    def test_basket_variability_replays_fresh_pinned_builds(self):
+        """Require new independent trials on the two SDK revisions from the original comparison."""
+        root = HERE.parent / "authoring/basket"
+        source = HERE.parent / "matrix"
+        study = root / "variability"
+        repeat = study / "repeat"
+        original = root / "async/tail"
+        fresh = basket_tail.summarize(
+            repeat, source, root, revisions=("typed", "async")
+        )
+        self.assertEqual(read_json(repeat / "summary.json"), fresh)
+        self.assertEqual(
+            read_json(original / "summary.json")["revisions"], fresh["revisions"]
+        )
+        before = read_json(original / "inputs.json")
+        after = read_json(repeat / "inputs.json")
+        self.assertEqual(before["builds"], after["builds"])
+        old = {item["sha"] for item in before["trials"]}
+        self.assertTrue(old.isdisjoint(item["sha"] for item in after["trials"]))
+
+        folder = study / "crossover"
+        report = basket_variability.summarize(folder, source, root)
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        self.assertEqual(fresh["revisions"], report["revisions"])
+        self.assertEqual(1769472, report["calls"])
+        for mode in basket.SCHEDULES:
+            self.assertEqual(6, len(report[mode]["processP99"]["byPair"]))
+
+    def test_basket_variability_cancels_position_bias(self):
+        """Give the single slot a fixed 2x penalty and the candidate a real 10% slowdown."""
+        processes = {}
+        for name, _, duplicate in basket_variability.launches():
+            if duplicate == "typed":
+                ticks = {"rows": [100], "clone": [100], "integer": [220]}
+            else:
+                ticks = {"rows": [110], "clone": [110], "integer": [200]}
+            ratio, spread = basket_variability.contrast(
+                ticks, duplicate, load.percentile
+            )
+            self.assertEqual(1, spread)
+            processes[name] = {
+                mode: {"processP99": {"newVsOld": ratio, "duplicateSpread": spread}}
+                for mode in basket.SCHEDULES
+            }
+        result = basket_variability.pair_summary(processes)
+        for mode in basket.SCHEDULES:
+            self.assertAlmostEqual(1.1, result[mode]["processP99"]["pairedRatio"])
+            self.assertEqual(0, result[mode]["processP99"]["candidateLower"])
+
+    def test_basket_variability_distinguishes_a_noisy_duplicate_from_a_code_change(
+        self,
+    ):
+        """The duplicate spread is unsigned, independent of the new/old direction."""
+        ticks = {"rows": [100], "clone": [144], "integer": [120]}
+        for revision in ("typed", "async"):
+            ratio, spread = basket_variability.contrast(ticks, revision, median)
+            self.assertEqual(1, ratio)
+            self.assertEqual(1.44, spread)
+
+    def test_basket_variability_rejects_repeated_or_reordered_launches(self):
+        """Keep the two placements adjacent and refuse to reuse the original measured calls."""
+        root = HERE.parent / "authoring/basket"
+        source = HERE.parent / "matrix"
+        manifest = root / "variability/crossover/inputs.json"
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for change in ("order", "reuse"):
+                record = read_json(manifest)
+                if change == "order":
+                    record["order"].reverse()
+                else:
+                    prior = read_json(root / "async/tail/adapters/inputs.json")
+                    record["trials"][record["order"][0]] = prior["trials"][
+                        "first.json.gz"
+                    ]
+                dump(folder / "inputs.json", record)
+                with self.assertRaisesRegex(ValueError, "repeated crossover inputs"):
+                    basket_variability.summarize(folder, source, root)
+
+    def test_basket_variability_rejects_the_wrong_duplicate(self):
+        """A correctly hashed sample with the wrong loaded adapter must still fail replay."""
+        root = HERE.parent / "authoring/basket"
+        folder = root / "variability/crossover"
+        sample = load.read_trials(folder, ("first-duplicate-typed",))[
+            "first-duplicate-typed"
+        ]
+        sample["adapters"]["clone"] = sample["adapters"]["integer"]
+        with self.assertRaisesRegex(ValueError, "adapter placement"):
+            basket_variability.check_placement(
+                sample, "typed", basket_variability.reference(root)[1]
+            )
+
+    def test_basket_async_reader_stages_and_adapter_medians(self):
+        """Tie the two timing probes and the same-process medians to the exact reader builds."""
+        root = HERE.parent / "authoring/basket"
+        source = HERE.parent / "matrix"
+        folder = root / "async/reader"
+        report = basket_latency.summarize(
+            folder, source, root / "async/explicit", probes=basket_latency.READER_PROBES
+        )
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        self.assertEqual({"cost", "phases"}, set(report))
+        adapters = root / "async/tail/adapters"
+        comparison = basket_tail.adapter_summary(
+            adapters, source, root, revisions=("typed", "async"), statistic=median
+        )
+        self.assertEqual(read_json(adapters / "p50.json"), comparison)
+        for mode in basket.SCHEDULES:
+            self.assertEqual(36, comparison[mode]["candidateVsControls"]["pairs"])
+            self.assertEqual(
+                18, report["phases"][mode]["medianRead"]["sdkVsRaw"]["pairs"]
+            )
+
+    def test_basket_adapter_control_weight(self):
+        """Compare each candidate to the mean of two equally sized control quantiles."""
+        result = basket_tail.block_effects(
+            [
+                {"integer": 5, "rows": 2, "clone": 6, "csharp": 2},
+                {"integer": 8, "rows": 12, "clone": 8, "csharp": 4},
+            ]
+        )
+        self.assertAlmostEqual(1.025, result["candidateVsControls"]["pairedRatio"])
+        self.assertEqual(1, result["candidateVsControls"]["faster"])
+        self.assertEqual(-0.5, result["differenceUs"])
+
+    def test_basket_tail_replay(self):
+        """Verify hashes, process order, SDK identities and all paired basket measurements."""
+        root = HERE.parent / "authoring/basket"
+        result = basket_tail.summarize(root / "tail", HERE.parent / "matrix", root)
+        self.assertEqual(read_json(root / "tail/summary.json"), result)
+        for runs in result["pairs"].values():
+            self.assertEqual(6, len(runs))
+            for index, pair in enumerate(runs.values()):
+                self.assertEqual(
+                    ["rows", "integer"] if index % 2 == 0 else ["integer", "rows"],
+                    list(pair),
+                )
+
+    def test_basket_tail_rejects_reordered_or_reused_trials(self):
+        """Keep trial pairing meaningful even when every individual file is genuine."""
+        root = HERE.parent / "authoring/basket"
+        record = read_json(root / "tail/inputs.json")
+        first, second, *rest = record["trials"]
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            name = first["name"] + ".json.gz"
+            (path / name).write_bytes((root / "tail" / name).read_bytes())
+            for trials in (
+                [second, first, *rest],
+                [first, {**second, "sha": first["sha"]}, *rest],
+            ):
+                dump(path / "inputs.json", {**record, "trials": trials})
+                with self.assertRaisesRegex(ValueError, "repeated or reordered"):
+                    basket_tail.checked_manifest(path, HERE.parent / "matrix", root)
+
+    def test_basket_tail_takes_percentiles_after_combining_permutations(self):
+        """Thirty-one slow calls reach p99 across 3,072 calls even in a single permutation."""
+        source = HERE.parent / "authoring/basket/rows"
+        expected = read_json(source / "concise/definitions.json")["basket"]
+        data = load.read_trials(source / "shared", ("first",))["first"]
+        for sample in data["samples"]:
+            sample["ticks"]["concise"] = [1000] * 128
+        ticks = data["samples"][0]["ticks"]["concise"]
+        ticks[:31] = [9000] * 31
+        first, second = list(
+            basket.checked_blocks(data, 0, expected, statistic=load.percentile)
+        )[:2]
+        self.assertEqual(9, first[1]["concise"])
+        self.assertEqual(1, second[1]["concise"])
+        ticks[30] = 1000
+        _, changed = next(
+            basket.checked_blocks(data, 0, expected, statistic=load.percentile)
+        )
+        self.assertEqual(1, changed["concise"])
+
+    def test_basket_tail_uses_paired_process_ratios(self):
+        """Cancel common slowdowns and preserve which revision led each adjacent pair."""
+
+        def sample(ticks):
+            """Give both readers the same time scale within this process."""
+            return {
+                "tail": basket_tail.measurement(
+                    [{"sdk": ticks[0], "csharp": ticks[1]}], "sdk"
+                )
+            }
+
+        pairs = {
+            "a": {"rows": sample((10, 10)), "integer": sample((200, 100))},
+            "b": {"integer": sample((5, 10)), "rows": sample((10, 10))},
+        }
+        result = basket_tail.paired_effects(pairs, "tail")
+        self.assertEqual(2.0, result["previousFirst"])
+        self.assertEqual(0.5, result["candidateFirst"])
+        self.assertEqual(1.25, result["pairedRatio"])
+        self.assertEqual(1, result["candidateLower"])
+
+    def test_basket_crossover_replay(self):
+        """Require balanced process, call and preparation orders in the archived basket measurements."""
+        root = HERE.parent / "authoring"
+        paired = root / "basket/shared"
+        result = basket.summarize(
+            paired, HERE.parent / "matrix", root / "reverse/explicit"
+        )
+        self.assertEqual(read_json(paired / "summary.json"), result)
+        self.assertEqual(884736, result["calls"])
+        for mode in basket.SCHEDULES:
+            self.assertEqual(36, result[mode]["conciseVsControls"]["pairs"])
+
+    def test_basket_crossover_rejects_drift(self):
+        """Reject reused permutations, incorrect plans and incomplete or nonpositive samples."""
+        root = HERE.parent / "authoring"
+        expected = read_json(root / "reverse/explicit/definitions.json")["basket"]
+        first = load.read_trials(root / "basket/shared", ("first",))["first"]
+        sample = first["samples"][0]
+        for field, value in (
+            ("assembly", first["assembly"][::-1]),
+            ("strategies", {}),
+            ("samples", first["samples"][:-1]),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                list(basket.checked_blocks({**first, field: value}, 0, expected))
+        for field, value in (
+            ("order", first["samples"][1]["order"]),
+            ("schedule", "interleaved"),
+            ("ticks", {**sample["ticks"], "explicit": [0] * matrix.COUNT}),
+            ("ticks", {**sample["ticks"], "clone": [1]}),
+        ):
+            data = {
+                **first,
+                "samples": [{**sample, field: value}, *first["samples"][1:]],
+            }
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                list(basket.checked_blocks(data, 0, expected))
+
+    def test_basket_controls_have_equal_weight_within_each_block(self):
+        """Use the matched mean even when the two control p50s disagree."""
+        result = basket.block_summary(
+            [
+                {"explicit": 2, "clone": 6, "concise": 3, "csharp": 1},
+                {"explicit": 6, "clone": 2, "concise": 4, "csharp": 1},
+            ]
+        )
+        self.assertEqual(0.875, result["conciseVsControls"]["pairedRatio"])
+        self.assertEqual(1, result["conciseVsControls"]["faster"])
+
+    def test_basket_matrix_repeats(self):
+        """Require new traffic from the archived binaries and replay both collection orders."""
+        root = HERE.parent / "authoring"
+        seen = set()
+        runs = {}
+        for variant, original in (
+            ("explicit", "reverse/explicit"),
+            ("concise", "exact"),
+        ):
+            for order in ("first", "second"):
+                folder = root / "basket" / order / variant
+                summary = matrix.repeat_summary(
+                    folder, HERE.parent / "matrix", root / original
+                )
+                self.assertEqual(read_json(folder / "summary.json"), summary)
+                hashes = read_json(folder / "inputs.json")["trials"].values()
+                self.assertTrue(seen.isdisjoint(hashes))
+                seen.update(hashes)
+                runs[order, variant] = summary
+                matrix.regression_checks(
+                    read_json(root / original / "summary.json"), summary
+                )
+        for order in ("first", "second"):
+            matrix.regression_checks(runs[order, "explicit"], runs[order, "concise"])
+        source = HERE.parent / "matrix"
+        with self.assertRaisesRegex(ValueError, "Reused"):
+            matrix.repeat_summary(root / "exact", source, root / "exact")
+        with self.assertRaisesRegex(ValueError, "changed build"):
+            matrix.repeat_summary(root / "exact", source, root / "reverse/explicit")
+
+    def test_authoring_comparison(self):
+        """Replay both collection orders and require the original SDK and query patch."""
+        root = HERE.parent / "authoring"
+        source = HERE.parent / "matrix"
+        pairs = (
+            ("forward/concise", "forward/explicit", "authoring-direct"),
+            ("reverse/concise", "reverse/explicit", "authoring-direct"),
+            ("exact", "forward/explicit", "authoring"),
+        )
+        for run, control, study in pairs:
+            with self.subTest(run=run):
+                candidate = root / run
+                baseline = root / control
+                self.assertEqual(
+                    read_json(candidate / "summary.json"),
+                    matrix.authoring_summary(candidate, source, baseline, study=study),
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "Changed native operation inputs"
+                ):
+                    matrix.replay(candidate, source)
+                with TemporaryDirectory() as scratch:
+                    altered = Path(scratch)
+                    inputs = read_json(candidate / "inputs.json")
+                    inputs["sdk"] = "0" * 40
+                    dump(altered / "inputs.json", inputs)
+                    with self.assertRaisesRegex(ValueError, "changed SDK"):
+                        matrix.authoring_summary(altered, source, baseline, study=study)
+
+    def test_authoring_artifacts_and_repeat_alert(self):
+        """Compare generated commands and preserve the basket alert on the second control."""
+        root = HERE.parent / "authoring"
+        reference = read_json(root / "reverse/explicit/definitions.json")
+        direct = read_json(root / "reverse/concise/definitions.json")
+        self.assertEqual(set(reference), {"basket", "detail", "bins", "page"})
+        self.assertEqual(reference, read_json(root / "exact/definitions.json"))
+        self.assertEqual(
+            [key for key in reference if reference[key] != direct[key]], ["page"]
+        )
+        with self.assertRaises(SystemExit) as failure:
+            matrix.authoring_summary(
+                root / "exact",
+                HERE.parent / "matrix",
+                root / "reverse/explicit",
+                study="authoring",
+            )
+        alerts = str(failure.exception).splitlines()[1:]
+        self.assertEqual([line.split(":")[0] for line in alerts], ["basket p50Us"])
 
     def test_sibling_profiles(self):
         """Bind each allocation capture to its actual SDK and independently measured traffic."""

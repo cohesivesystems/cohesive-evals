@@ -5,7 +5,16 @@ from functools import partial
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import delivery, matrix, pagination, rotation
+from cohesive_evals.order_details import (
+    basket,
+    basket_latency,
+    basket_tail,
+    basket_variability,
+    delivery,
+    matrix,
+    pagination,
+    rotation,
+)
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -32,6 +41,41 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        **{
+            f"{name}-{diagnostic}": (
+                partial(collect_pair, revisions=pair),
+                partial(replay_pair, revisions=pair),
+            )
+            for name, pair in basket_tail.COMPARISONS.items()
+            for diagnostic, collect_pair, replay_pair in (
+                ("adapters", basket_tail.collect_adapters, basket_tail.adapter_summary),
+                ("tail", basket_tail.collect, basket_tail.summarize),
+            )
+        },
+        "basket-variability": (
+            basket_variability.collect,
+            basket_variability.summarize,
+        ),
+        "basket-p50": (basket.collect, basket.summarize),
+        "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
+        "basket-allocation-repeat": (
+            basket.repeat_allocations,
+            basket.repeated_allocation_summary,
+        ),
+        "basket-cost": (basket.collect_cost, basket.cost_summary),
+        "basket-latency": (basket_latency.collect, basket_latency.summarize),
+        "basket-reader": (
+            partial(basket_latency.collect, probes=basket_latency.READER_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.READER_PROBES),
+        ),
+        "matrix-repeat": (matrix.repeat_matrix, matrix.repeat_summary),
+        **{
+            study: (
+                partial(matrix.collect_authoring, study=study),
+                partial(matrix.authoring_summary, study=study),
+            )
+            for study in matrix.AUTHORING_PATCHES
+        },
         **{
             study: (
                 rotation.collect_reverse
@@ -132,7 +176,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, original matrix work directory for matrix-repeat, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
