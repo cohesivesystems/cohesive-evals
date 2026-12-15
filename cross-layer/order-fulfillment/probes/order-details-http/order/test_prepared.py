@@ -997,6 +997,157 @@ class ArchivedComparison(unittest.TestCase):
             delivery.session_summary(trials), read_json(folder / "sessions.json")
         )
 
+    def test_text_size_evidence(self):
+        """Replay both sides of the large-field regression against the same control."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "page-sizes"
+        merged = HERE.parent / "page-wire/native"
+        original = HERE.parent / "page-stream/native"
+        current = root / "native"
+        matrix.regression_checks(
+            matrix.replay(merged, source), matrix.replay(current, source)
+        )
+        for name, baseline in (("before", original), ("after", current)):
+            inputs = read_json(root / name / "first/inputs.json")
+            self.assertEqual(
+                inputs["builds"]["merged"]["sdk"],
+                read_json(merged / "inputs.json")["sdk"],
+            )
+            result = pagination.summarize_sizes(root / name, source, baseline)
+            self.assertEqual(result, read_json(root / name / "summary.json"))
+            for alphabet in ("ascii", "multibyte"):
+                for size in (8193, 16384, 65527):
+                    metric = result["combined"][f"{alphabet}-{size}"]["bytes"][
+                        "vsMerged"
+                    ]
+                    self.assertEqual(metric["pairs"], 36)
+                    if name == "before":
+                        self.assertGreater(metric["pairedRatio"], 1.5)
+                    else:
+                        self.assertLess(metric["pairedRatio"], 1.1)
+
+    def test_text_size_rejects_corrupt_blocks(self):
+        """Reject counter resets, changed widths, missing blocks and reader swaps."""
+        root = HERE.parent / "page-sizes"
+        data = pagination.read_probe(
+            root / "before/first",
+            HERE.parent / "matrix",
+            HERE.parent / "page-stream/native",
+            "page-sizes",
+        )
+        rows = data["observations"]
+        for bad in (
+            {"allocated": 0},
+            {"elapsed": -1},
+            {"round": False},
+            {"width": 127},
+            {"alphabet": "other"},
+            {"arm": "direct"},
+        ):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "text allocation block"),
+            ):
+                pagination.size_batches([rows[0] | bad, *rows[1:]])
+        with self.assertRaises(ValueError):
+            pagination.size_batches(rows[:-1])
+
+    def test_stream_page_evidence(self):
+        """Verify the same candidate and controls in both distributions and timing modes."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "page-stream"
+        baseline = root / "native"
+        prior = HERE.parent / "page-wire/native"
+        matrix.regression_checks(
+            matrix.replay(prior, source), matrix.replay(baseline, source)
+        )
+        control = read_json(prior / "inputs.json")["sdk"]
+        for name, tag in (("repeated", "stream"), ("distinct", "stream-distinct")):
+            for folder, mode in (("loops", "pair"), ("crossover", "cross")):
+                path = root / name / folder
+                study = f"{tag}-{mode}"
+                inputs = read_json(path / "first/inputs.json")
+                self.assertEqual(inputs["builds"]["pooled"]["sdk"], control)
+                self.assertEqual("distinctPatch" in inputs, name == "distinct")
+                self.assertEqual("sdkPatch" in inputs, mode == "pair")
+                report = pagination.repeated_crossover(path, source, baseline, study)
+                self.assertEqual(report, read_json(path / "summary.json"))
+                self.assertEqual(len(report["trials"]), 3 if mode == "pair" else 6)
+
+    def test_stream_page_rejects_mislabeled_workload(self):
+        """Distinct and repeated runs cannot substitute for each other at replay."""
+        root = HERE.parent / "page-stream"
+        for name, wrong in (
+            ("repeated", "stream-distinct-cross"),
+            ("distinct", "stream-cross"),
+        ):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "pagination probe patches"),
+            ):
+                pagination.read_probe(
+                    root / name / "crossover/first",
+                    HERE.parent / "matrix",
+                    root / "native",
+                    wrong,
+                )
+
+    def test_page_wire_evidence(self):
+        """Replay the merged matrix, ID stages and both all-distinct rotations."""
+        root = HERE.parent / "page-wire"
+        source = HERE.parent / "matrix"
+        baseline = root / "native"
+        matrix.regression_checks(
+            matrix.replay(HERE.parent / "page-fields/native", source),
+            matrix.replay(baseline, source),
+        )
+        wire = pagination.summarize_cost(
+            root / "stages", source, baseline, "page-wire", pagination.WIRE_COUNTERS
+        )
+        self.assertEqual(wire, read_json(root / "stages/summary.json"))
+        self.assertEqual(
+            wire["statements"],
+            read_json(HERE.parent / "page-fields/after/fields/summary.json")[
+                "statements"
+            ],
+        )
+        for folder, study in (
+            ("loops", "distinct-pair"),
+            ("crossover", "distinct-cross"),
+        ):
+            self.assertEqual(
+                pagination.repeated_crossover(root / folder, source, baseline, study),
+                read_json(root / folder / "summary.json"),
+            )
+
+    def test_page_wire_tail_excludes_counters(self):
+        """A count must never push a faster page into the slowest percentile."""
+        batch = [{"Execute": 1, "Pending": 0} for _ in range(97)]
+        batch.append({"Execute": 90, "Pending": 8})
+        # Two calls tie at the actual p99 threshold.
+        batch.extend([{"Execute": 95, "Pending": 0}] * 2)
+        self.assertEqual(
+            pagination.slow_pages([batch], ("Execute",)),
+            {"calls": 2, "meanUs": {"Execute": 0.095}},
+        )
+
+    def test_page_wire_rejects_misattributed_work(self):
+        """Empty pages and typed getters cannot record SDK wire work."""
+        counters = pagination.WIRE_COUNTERS
+        sample = dict.fromkeys(counters, 0) | {"Execute": 1}
+        for label, cursor, invalid in (
+            ("sdk", 1024, {"Prepare": 1}),
+            ("sdk", 512, {"Getter": 1}),
+            ("sdk", 1021, {"Pending": 4}),
+            ("generated", 512, {"Transfer": 1}),
+            ("csharp", 0, {"Pending": 1}),
+        ):
+            self.assertFalse(
+                pagination.valid_cost_sample(
+                    sample | invalid, counters, pagination.CURSORS.index(cursor), label
+                )
+            )
+
     def test_page_fields_evidence(self):
         """Check unchanged SQL and replay whole-page, row, field and allocation evidence."""
         root = HERE.parent / "page-fields"

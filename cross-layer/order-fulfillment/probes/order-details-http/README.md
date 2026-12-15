@@ -1,5 +1,17 @@
 # Order Details over HTTP
 
+## Medium and large PostgreSQL text
+
+[The UTF-8 size sweep](page-sizes/README.md) found an allocation regression above 8 KiB on SDK `391d19e9`. Restoring the pooled segment decoder in `17eb5c86` brought all six larger cases within 0.04% of the merged SDK. At exactly 8 KiB allocation fell 15.9% for ASCII and 25.5% for multibyte text.
+
+## Npgsql column stream length
+
+[Reusing the stream length](page-stream/README.md) at SDK `391d19e9` reduced row-loop p50 by 4.9% with repeated tenants and 4.7% with distinct tenants. Whole-page p99 changed +0.66% and −0.11%, respectively, against the merged SDK. Neither workload showed a consistent end-to-end gain. The native matrix measured 36.0% fewer bytes per page than C#.
+
+## Distinct text in pooled pages
+
+[Testing pages without repeated strings](page-wire/README.md) compared merged SDK `dadc2ea6` with `36bad54a`. Whole-page p99 changed by +0.25% in 216 paired rounds. Column stream access took the largest share of distinct ID acquisition time in all three diagnostic trials.
+
 ## Repeated text in pooled pages
 
 [Sharing adjacent text within a page](page-fields/README.md) at SDK `4d008731` cut pooled allocation to 1,638 B/page (36.0% below C#) and reduced row-loop p99 by 3.2%. Whole-page p99 was effectively unchanged against `36bad54a` (+0.10%) and 1.65% above C# across six interleaved trials with normal resets.

@@ -32,6 +32,10 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "page-sizes": (
+            partial(pagination.collect_probe, study="page-sizes"),
+            pagination.summarize_sizes,
+        ),
         "integers": (pagination.collect_integers, delivery.summarize_integers),
         "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
         "retained": (matrix.collect_retained, matrix.retained_summary),
@@ -51,20 +55,22 @@ def main():
             )
             for study in pagination.RETURN_STUDIES
         },
-        "page-fields": (
-            partial(pagination.collect_probe, study="page-fields"),
-            partial(
-                pagination.summarize_cost,
-                study="page-fields",
-                phases=pagination.FIELD_COUNTERS,
-            ),
-        ),
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.summarize_cost, study=study, phases=counters),
+            )
+            for study, counters in (
+                ("page-fields", pagination.FIELD_COUNTERS),
+                ("page-wire", pagination.WIRE_COUNTERS),
+            )
+        },
         **{
             study: (
                 partial(pagination.collect_probe, study=study),
                 partial(pagination.repeated_crossover, study=study),
             )
-            for study in ("field-pair", "field-cross")
+            for study in pagination.PAGE_STUDIES
         },
         "project-cross": (
             partial(pagination.collect_probe, study="project-cross"),
