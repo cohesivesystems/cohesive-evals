@@ -63,3 +63,38 @@ The second command checks recorded submissions and grades without model calls.
 python3.13 "$driver/transfer.py" "$new_root" "$new_root" "$exec_server" codex --restart
 python3.13 "$driver/transfer_report.py" "$new_root" --restart
 ```
+
+## Completed results
+
+All 36 independent grades and 36 participant test commands passed. Four authors
+hit their token threshold and the saved changes still passed. The [trial table](trials.csv)
+retains those observations. Medians count nonblank net LOC changes and charged
+tokens (uncached input and output) per attempt. Gross includes cached reads.
+
+| Starter | Median charged | Median gross | Median production ΔLOC | Median test ΔLOC | Total charged |
+|---|---:|---:|---:|---:|---:|
+| Machine | 40,170 | 552,785 | 71.5 | 138.5 | 478,447 |
+| Direct guards | 37,751.5 | 550,275.5 | 73 | 140.5 | 464,805 |
+| Guards + CLI/MCP | 54,127 | 928,102 | 85.5 | 159 | 642,015 |
+
+Pairing on request and repetition, direct guards saved a median 1,644.5
+charged tokens and 2.5 production lines versus the machine. They cost less
+in 7/12 pairs. The spread across three trajectories and the lack of a
+correctness difference leave the effect uncertain. The application still
+starts with 913 production lines, compared with 359 for the historical
+Alchemy starter. This intervention changes only one part of that difference.
+
+Tools increased charged tokens in 11/12 pairs versus the identical guard
+starter. The paired median increases were 16,028.5 tokens and two production
+lines. All 38 MCP lookup calls completed. There were 19 completed and three
+failed learn calls. Tool activity comes from local session events.
+Snapshot-backed CLI/MCP is a combined treatment including its instructions
+and refresh workflow. There is no attribution to a specific call or tool.
+The [isolated screen](../../../sdk-discovery/evidence/screen-02/README.md)
+had different results on smaller tasks.
+
+The application lane ran the nine trajectories sequentially. Model sessions
+accounted for 124.1 minutes. The remaining time included builds, restores,
+restarts, independent checks and participant tests. Only steps within a
+trajectory share state. Future runs can overlap independent trajectories with
+separate output ownership and bounded concurrency.
