@@ -1,5 +1,9 @@
 # Order Details over HTTP
 
+## PostgreSQL stream reader allocation
+
+[The constructor profile](page-reader/README.md) at merged SDK `fda77784` measured 3,280 B per streamed text field above 8 KiB. The SDK allocated about 2.2 KB more per single-row page than C# at 8,193 bytes.
+
 ## Medium and large PostgreSQL text
 
 [The UTF-8 size sweep](page-sizes/README.md) found an allocation regression above 8 KiB on SDK `391d19e9`. Restoring the pooled segment decoder in `17eb5c86` brought all six larger cases within 0.04% of the merged SDK. At exactly 8 KiB allocation fell 15.9% for ASCII and 25.5% for multibyte text.

@@ -32,6 +32,10 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "page-reader": (
+            partial(pagination.collect_probe, study="page-reader"),
+            pagination.summarize_reader,
+        ),
         "page-sizes": (
             partial(pagination.collect_probe, study="page-sizes"),
             pagination.summarize_sizes,
