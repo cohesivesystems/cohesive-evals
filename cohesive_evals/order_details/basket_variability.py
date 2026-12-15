@@ -283,7 +283,7 @@ def statement_patches(source, provider):
     return patches
 
 
-def statement_inputs(source, baseline, client_hash, provider):
+def statement_inputs(source, baseline, client_hash, provider, *, same_statement):
     """Pin shared dependencies to the candidate and require matching logical basket queries."""
     adapters = adapter_hashes(baseline, STATEMENT, provider)
     strategies = {}
@@ -299,7 +299,10 @@ def statement_inputs(source, baseline, client_hash, provider):
                 raise ValueError("Changed statement across authoring APIs")
 
     old, new = strategies.values()
-    if old["query"] != new["query"] or old["sql"] == new["sql"]:
+    if same_statement:
+        if old != new:
+            raise ValueError("Decoder comparison changed the SQL or artifact")
+    elif old["query"] != new["query"] or old["sql"] == new["sql"]:
         raise ValueError("Expected a SQL change on the same logical query")
     candidate = read_json(baseline / STATEMENT[1] / "shared/inputs.json")
     manifest = {
@@ -310,7 +313,9 @@ def statement_inputs(source, baseline, client_hash, provider):
     return manifest, adapters, strategies
 
 
-def collect_statement(source, original, work, baseline, *, provider=POSTGRES):
+def collect_statement(
+    source, original, work, baseline, *, provider=POSTGRES, same_statement=False
+):
     """Build one crossover client and measure both adapter placements on fresh databases."""
     client = basket_tail.build_adapters(
         source,
@@ -321,17 +326,21 @@ def collect_statement(source, original, work, baseline, *, provider=POSTGRES):
         statement_patches(source, provider),
         provider.assemblies,
     )
-    inputs, adapters, _ = statement_inputs(source, baseline, sha(client), provider)
+    inputs, adapters, _ = statement_inputs(
+        source, baseline, sha(client), provider, same_statement=same_statement
+    )
     if matrix.binaries(client) != inputs["binaries"]:
         raise ValueError("Changed statement dependencies")
     return run_layouts(client, work, inputs, adapters, provider)
 
 
-def summarize_statement(folder, source, baseline, *, provider=POSTGRES):
+def summarize_statement(
+    folder, source, baseline, *, provider=POSTGRES, same_statement=False
+):
     """Require the recorded query, SQL, artifact and adapter digest in both directions."""
     client_hash = read_json(folder / "inputs.json")["binaries"]["matrix.dll"]
     inputs, adapters, strategies = statement_inputs(
-        source, baseline, client_hash, provider
+        source, baseline, client_hash, provider, same_statement=same_statement
     )
     verify_manifest(folder, inputs, STATEMENT)
     result, control = replay(

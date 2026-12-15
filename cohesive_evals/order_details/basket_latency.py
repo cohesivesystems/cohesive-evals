@@ -25,20 +25,15 @@ class Probe:
         ("sdk", "raw"),
         ("schema", "sdk"),
     )
-    client: str | None = None
-    clock: str | None = None
-    arguments: str | None = None
+    clients: tuple[str, ...] = ()
+    clocks: tuple[str, ...] = ()
     check: Callable[[dict], None] | None = None
 
     def patches(self, source):
         """Resolve client and SDK inputs separately so each applies to the intended export."""
-        root = source.parent / "authoring/basket/latency"
-        client = basket.cost_patches(source)
-        if self.client:
-            client = (*client, root / self.client)
-        if self.arguments:
-            client = (*client, root.parent / self.arguments)
-        return client, root / self.clock if self.clock else None
+        root = source.parent / "authoring/basket"
+        client = (*basket.cost_patches(source), *(root / name for name in self.clients))
+        return client, tuple(root / name for name in self.clocks)
 
 
 def collect(source, sdk, work, baseline, *, probes=None):
@@ -50,7 +45,7 @@ def collect(source, sdk, work, baseline, *, probes=None):
     for name, probe in (PROBES if probes is None else probes).items():
         target = work / name
         target.mkdir()
-        patches, clock = probe.patches(source)
+        patches, clocks = probe.patches(source)
         archive = matrix.collect_trials(
             source,
             sdk,
@@ -59,7 +54,7 @@ def collect(source, sdk, work, baseline, *, probes=None):
             patches,
             TRIALS,
             "basket",
-            sdk_patch=clock,
+            sdk_patches=clocks,
         )
         move(archive, results / name)
     return results
@@ -100,12 +95,12 @@ BINDS = Probe(
         ("four", "csharp"),
         ("one", "csharp"),
     ),
-    client="binds.patch",
+    clients=("latency/binds.patch",),
     check=check_variants,
 )
 PROBES = {
     "cost": Probe(),
-    "phases": Probe(client="phases.patch", clock="clock.patch"),
+    "phases": Probe(clients=("latency/phases.patch",), clocks=("latency/clock.patch",)),
     "binds": BINDS,
     "length": Probe(
         readers=("raw", "compact", "padded", "csharp"),
@@ -116,7 +111,7 @@ PROBES = {
             ("compact", "csharp"),
             ("raw", "padded"),
         ),
-        client="length.patch",
+        clients=("latency/length.patch",),
         check=check_length,
     ),
 }
@@ -125,8 +120,34 @@ PROBES = {
 # Retain the same clocks and readers when only the prepared argument list changes.
 READER_PROBES = {name: PROBES[name] for name in ("cost", "phases")}
 TWO_SLOTS = {
-    name: replace(probe, arguments="parameters/two.patch")
+    name: replace(probe, clients=(*probe.clients, "parameters/two.patch"))
     for name, probe in READER_PROBES.items()
+}
+
+
+def decoder_probe(name, variants, *, instrumentation="decode.patch", comparisons=()):
+    """Compare one controlled substitution per arm, retaining the two-slot fixture and clocks."""
+    base = TWO_SLOTS["phases"]
+    return replace(
+        base,
+        clients=(*base.clients, f"decoder/{name}.patch"),
+        clocks=(*base.clocks, f"decoder/{instrumentation}"),
+        readers=("sdk", *variants),
+        pairs=tuple((variant, "sdk") for variant in variants) + comparisons,
+    )
+
+
+DECODER_PROBES = {
+    "fields": decoder_probe("fields", ("text", "integer", "marker")),
+    "transfer": decoder_probe(
+        "transfer", ("sync", "copy", "text"), comparisons=(("copy", "sync"),)
+    ),
+    "loop": decoder_probe(
+        "loop",
+        ("typed", "inline", "headers"),
+        instrumentation="loop-clock.patch",
+        comparisons=(("inline", "typed"), ("headers", "inline")),
+    ),
 }
 
 
@@ -183,9 +204,9 @@ def summarize(folder, source, baseline, *, probes=None):
     """Verify every raw archive and compare only calls from the same probe and schedule."""
     result = {}
     for name, probe in (PROBES if probes is None else probes).items():
-        patches, clock = probe.patches(source)
+        patches, clocks = probe.patches(source)
         sdk, plans, trials = basket.lookup_trials(
-            folder / name, source, baseline, (*patches, clock) if clock else patches
+            folder / name, source, baseline, (*patches, *clocks)
         )
         groups = {schedule: [] for schedule in basket.SCHEDULES}
         for trial, data in enumerate(trials.values()):
@@ -197,7 +218,7 @@ def summarize(folder, source, baseline, *, probes=None):
                 metrics = {}
                 for reader, ticks in durations.items():
                     values = {"p50": median(ticks), "p99": percentile(ticks)}
-                    if probe.clock:
+                    if probe.clocks:
                         values.update(phase_metrics(records, reader, ticks))
                     metrics[reader] = values
                 groups[schedule].append(metrics)

@@ -62,6 +62,22 @@ def main():
                 provider=basket_variability.WITH_SQL,
             ),
         ),
+        "basket-decoder-adapters": (
+            partial(
+                basket_variability.collect_statement,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            ),
+            partial(
+                basket_variability.summarize_statement,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            ),
+        ),
+        "basket-decoder": (
+            partial(basket_latency.collect, probes=basket_latency.DECODER_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.DECODER_PROBES),
+        ),
         "basket-two-slots": (
             partial(basket_latency.collect, probes=basket_latency.TWO_SLOTS),
             partial(basket_latency.summarize, probes=basket_latency.TWO_SLOTS),

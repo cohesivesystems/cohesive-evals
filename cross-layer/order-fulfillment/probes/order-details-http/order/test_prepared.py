@@ -872,7 +872,55 @@ class ArchivedComparison(unittest.TestCase):
         """Verify both parameter layouts, compiled readers and two-column index plans."""
         self.check_basket_profiles("parameters", basket_latency.TWO_SLOTS)
 
-    def check_basket_profiles(self, folder, candidate_probes):
+    def test_basket_decoder_profiles(self):
+        """Replay typed-getter diagnostics and both unmodified builds at the same SQL shape."""
+        self.check_basket_profiles(
+            "decoder", basket_latency.TWO_SLOTS, basket_latency.TWO_SLOTS
+        )
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "authoring/basket/decoder"
+        results = basket_latency.summarize(
+            root / "controls",
+            source,
+            root / "baseline/explicit",
+            probes=basket_latency.DECODER_PROBES,
+        )
+        self.assertEqual(read_json(root / "controls/summary.json"), results)
+        self.check_lookup_plans(results)
+        for arm in ("explicit", "concise"):
+            self.assertEqual(
+                read_json(root / "baseline" / arm / "definitions.json"),
+                read_json(root / "candidate" / arm / "definitions.json"),
+            )
+        folder = root / "crossover"
+        report = basket_variability.summarize_statement(
+            folder,
+            source,
+            root,
+            provider=basket_variability.WITH_SQL,
+            same_statement=True,
+        )
+        self.assertEqual(read_json(folder / "summary.json"), report)
+        with self.assertRaisesRegex(ValueError, "Expected a SQL change"):
+            basket_variability.summarize_statement(
+                folder, source, root, provider=basket_variability.WITH_SQL
+            )
+
+    def test_basket_decoder_rejects_a_compiler_change(self):
+        """The prior parameter experiment changes SQL while retaining the logical query."""
+        root = HERE.parent / "authoring/basket/parameters"
+        with self.assertRaisesRegex(ValueError, "Decoder comparison changed the SQL"):
+            basket_variability.summarize_statement(
+                root / "crossover",
+                HERE.parent / "matrix",
+                root,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            )
+
+    def check_basket_profiles(
+        self, folder, candidate_probes, baseline_probes=basket_latency.PROBES
+    ):
         """Check each build against its own inputs and compare logical queries and budgets."""
         source = HERE.parent / "matrix"
         root = HERE.parent / "authoring/basket" / folder
@@ -895,23 +943,25 @@ class ArchivedComparison(unittest.TestCase):
             queries.append({key: item["query"] for key, item in definitions.items()})
             shared = basket.summarize(build / "shared", source, explicit)
             self.assertEqual(read_json(build / "shared/summary.json"), shared)
-            probes = (
-                basket_latency.PROBES if revision == "baseline" else candidate_probes
-            )
+            probes = baseline_probes if revision == "baseline" else candidate_probes
             profile = basket_latency.summarize(
                 build / "profile", source, explicit, probes=probes
             )
             self.assertEqual(read_json(build / "profile/summary.json"), profile)
-            for study in profile.values():
-                for plan in study["setupPlans"].values():
-                    lookup = plan["sdk"]
-                    self.assertEqual("orders_pkey", lookup["index"])
-                    self.assertIn("tenant =", lookup["condition"])
-                    self.assertIn("id =", lookup["condition"])
-                    self.assertEqual(0, lookup["discarded"])
+            self.check_lookup_plans(profile)
         self.assertEqual(*queries)
         matrix.regression_checks(*explicit_results)
         matrix.regression_checks(*concise_results)
+
+    def check_lookup_plans(self, profile):
+        """Require both indexed columns and zero discarded rows in every SDK probe."""
+        for study in profile.values():
+            for plan in study["setupPlans"].values():
+                lookup = plan["sdk"]
+                self.assertEqual("orders_pkey", lookup["index"])
+                self.assertIn("tenant =", lookup["condition"])
+                self.assertIn("id =", lookup["condition"])
+                self.assertEqual(0, lookup["discarded"])
 
     def test_basket_statement_crossover(self):
         """Require matched queries and each adapter's own statement after switching roles."""

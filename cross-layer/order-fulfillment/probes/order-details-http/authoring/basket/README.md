@@ -24,6 +24,8 @@ The [statement study](statement/README.md) separates SQL execution from decoding
 
 The [parameter study](parameters/README.md) verifies the compiler and SQL renderer together. Sharing the tenant operand and emitting a fixed join witness reduced interleaved p50 by 0.45% across six reversed pairs. Batched p50 was inconclusive.
 
+The [bounded decoder study](decoder/README.md) locates the main row cost in scalar transfers. The read gap narrowed by 0.19–0.25 µs in separate profiles. Matched p50 and p99 changes stayed within the variation between identical readers.
+
 ## Reconstructing the alert
 
 | Original capture | SDK median p50 | C# median p50 | Median paired SDK/C# |
