@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [document and update profile](#document-persistence-and-synchronous-update-cpu) measured 33% lower PostgreSQL write time and 6% lower mean first-build latency in a disposable SDK trial. Projection, input admission and request preparation dominated synchronous CPU on 200-root updates.
+
 The [first-build and CPU investigation](#skewed-first-builds-and-flat-update-cpu) found similar skewed first-build times in six fresh pairs. The flat update CPU penalty fell from 21.2% in cycles 1–12 to 3.2% in cycles 13–52.
 
 The [flat update replay](#flat-incremental-latency-and-forward-lookups) found similar mean latency over 96 pairs. Reusing forward request dictionaries saved 1.4–1.8% of total allocation in a separate probe.
@@ -97,6 +99,78 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Document persistence and synchronous update CPU
+
+### What makes the first write expensive?
+
+The [previous comparison](#skewed-first-builds-and-flat-update-cpu) found that the SDK spent 571 ms more on document writes per skewed first build. The [isolated replay](document-writes.json) found a consistent cost for conflict handling. With the current payload, removing `ON CONFLICT DO UPDATE` saved **521 ms of PostgreSQL execution per 100K documents** on average. All 18 within-round comparisons across three payload paths favored plain insertion. Every target started empty.
+
+The [runner](document_writes.py) first published and independently verified 100K skewed documents. The [SQL replay](document_writes.sql) copied the source-only table's key and collation, generation foreign key and write trigger. Each of six rounds ran all six combinations, rotating order so each occupied every position once. Each combination wrote 2,000 ordered pages of 50 into a truncated logged table. A full join checked every scope, root and JSON body against the original. The trigger had to report 100K writes.
+
+| Input and extraction | Parse ms, insert / upsert | Execute ms, insert / upsert | Mean upsert penalty ms | Range of paired penalties ms |
+|---|---:|---:|---:|---:|
+| Explicit root and body, `jsonb_to_recordset` (SDK) | 616 / 602 | 900 / 1,420 | 521 | 283–699 |
+| Same payload, `jsonb_array_elements` | 609 / 640 | 909 / 1,518 | 609 | 167–1,138 |
+| Document array, root from `Id` (conventional) | 568 / 578 | 796 / 1,398 | 602 | 476–808 |
+
+On the SDK payload the plan reported about 4.8 MB more WAL with conflict handling. The paired median execution penalty was also 521 ms. Absolute times drifted considerably across rounds. Keeping the upsert and switching to a flat document array saved only 22 ms of mean execution and 25 ms of parsing, losing on combined time twice in six rounds. Inferring keys from the body would also require a contract for missing bodies and arbitrary identity mappings.
+
+The SQL probe times a cast of reconstructed PostgreSQL JSON text to JSONB separately, then passes the decoded page to `EXPLAIN (ANALYZE, WAL, TIMING OFF)`. It measures extraction and persistence together. Text formatting differs from the original .NET wire payload. Each replay uses one transaction, with no network, per-page commits or checkpoint work inside the measured statements. Compare differences within the replay. Adding parse and execution times does not reproduce the driver's server counter.
+
+### First-build trial with conflict handling restricted to revisits
+
+The [disposable adapter](fresh_scan.py) supplies a proposed generation UUID and compares it with the ID returned by registration. Only a matching ID in the source-only store enables plain inserts during the ordered initial scan. A resumed generation returns the existing ID. Resumes, replay scans, incremental changes and other stores retain upserts. This keeps the identity mapping, nullable body, primary key, foreign key, transaction and checkpoint behavior intact. A duplicate on the fresh path fails the page. The trial does not infer freshness from the cursor.
+
+The [six fresh pairs](fresh-scan.json) kept the SDK host, relation binary, payload, page size and databases fixed in configuration, swapping only the PostgreSQL adapter. Each arm ran in its own process and fresh store. Order alternated. The verifier checked all 100K writes and documents per arm. PostgreSQL recorded the expected statement on all 2,000 pages.
+
+| Mean per skewed first publication | SDK b4aba26c | Trial | Trial lower in |
+|---|---:|---:|---:|
+| Elapsed | 8.288 s | 7.786 s | 5/6 |
+| Document execution | 1,608 ms | 1,073 ms | 6/6 |
+| All PostgreSQL execution | 2,259 ms | 1,711 ms | 6/6 |
+| Statement WAL | 91.14 MiB | 86.56 MiB | 6/6 |
+| Client CPU | 6.363 s | 6.400 s | 3/6 |
+
+**Document execution fell 33.2%. Mean elapsed time fell 6.1%.** The median paired elapsed saving was 719 ms. In pair four, the trial took 1.78 s longer despite saving 397 ms in document execution. The first pair favored the trial by 1.84 s. Keep both observations. The server saving is more consistent than the elapsed gain. This experiment covers a fresh skewed first build only.
+
+The [trial qualification](fresh-scan-checks.json) passed all eleven checks, including rollback, resume, moves and incremental retry. Both negative controls failed at their expected checks. To repeat it, copy the checked `compiledchecks` host from the collection comparison, replace only `Cohesive.Adapters.Postgres.dll` from the trial and run the [existing qualification modes](compiled_pages.py) (`reference`, `drop-type`, `drop-move`) on fresh databases. The archive test matches the adapter hash and all three verdicts. Production adoption should add focused tests for a pending replay that has written beyond the scan cursor and for retry after an uncertain commit.
+
+### CPU inside 200-root updates
+
+The [Linux profile](update-cpu.json) uses the unchanged application binding with two disposable instrumented builds of b4aba26c. The [runner](update_cpu.py) mirrors their order on four fresh flat stores. Each process runs one initial publication and 52 verified seven-change cycles. Exclude the first 12 cycles for warmup. The three facility renames affecting exactly 200 roots (restored, middle and busy) yield 240 measured updates per probe. Each update reads four 50-root pages, admits 44 related inputs across those pages and projects 200 documents with 1,600 child records.
+
+The coarse probe reads the Linux thread CPU clock only around synchronous work on one thread. The table excludes database awaits, provider work, serialization and writes. It measures SDK costs, not excess CPU over C#. The earlier process clocks also included background and concurrent work.
+
+| Region | Mean µs per update | Share |
+|---|---:|---:|
+| Read fields, check output, sort and construct results | 463 | 32.3% |
+| Admit related inputs, including snapshots and identities | 388 | 27.1% |
+| Prepare provider requests and lookup keys | 267 | 18.6% |
+| Check returned keys and attach owners | 115 | 8.0% |
+| Page setup and root admission | 100 | 7.0% |
+| Group child positions and set up slots | 47 | 3.3% |
+| Build forward indexes | 37 | 2.6% |
+| Prepare evaluation and check limits | 14 | 1.0% |
+
+These regions total **1.43 ms per update**. The two process means were 1.62 and 1.24 ms. The same three regions led in both. The separate fine probe raised total measured CPU to 2.12 ms, mostly inside admission. Its nested Stopwatch intervals are clues about relative costs. They include timer overhead and possible preemption and cannot be added to the coarse figures.
+
+* **Projection.** Compiled reads, identity checks and guards took 213 µs for children and 115 µs for roots including the root field copy. DTO creation took 50 µs for children including rank and list insertion and 12 µs for roots. Sorting and assembling 800 arrays took 66 µs. The [compiled reader](https://github.com/cohesivesystems/cohesive/blob/b4aba26c7f911924c310561df607cc8e5bfe1f23/src/Cohesive.Relations/Authoring/CompiledPageReader.cs) follows references, reads snapshot slots and checks each value contract. These intervals cannot isolate contract checks from field access.
+* **Admission.** Related identity extraction, inverse owner checks, uniqueness checks and snapshot registration took 152 µs together. Across roots and related rows, conversion took 97 µs, compact storage 82 µs and input validation 56 µs. Empty intervals over the same 2,974–2,996 rows already took 46 µs. Removing validation has little measured upside and would break the contract.
+* **Requests.** Filling the 28 forward request maps and tracking owners took 94 µs. Ordering and copying their keys took 82 µs. The request path also includes inverse keys, grouping and scheduling. Index creation for later projection is a smaller CPU target than request preparation.
+
+For the next CPU experiment, specialize compiled slot reads for known scalar contracts while preserving null, missing, type and constraint checks and the general fallback. On the input side, test reading identity and inverse owner fields by precomputed snapshot ordinals. Keep immutable storage, duplicate detection and unexpected-key rejection. Benchmark with the per-row probes removed before drawing a speed conclusion.
+
+### Reproduction
+
+Run from `materialized-view` with the [client cost](#skewed-first-builds-and-flat-update-cpu), [retirement](#postgresql-generation-retirement) and [collection](#compact-child-grouping-and-page-identity-reuse) outputs and a checkout containing b4aba26c. The runners require fresh output paths. The document experiments reuse the checked first-build client. The CPU probe retains the same runtime switches, including required direct projection. All runs use the default Linux thread pool.
+
+```sh
+python3.13 twelve/document_writes.py /tmp/write-replay /tmp/client-costs
+python3.13 twelve/fresh_scan.py /tmp/first-inserts /tmp/client-costs "$sdk"
+python3.13 twelve/update_cpu.py /tmp/update-cpu /tmp/retirement-first /tmp/collections-first "$sdk"
+```
+
+For CPU means, discard the first 36 retained observations in each process and average each named interval's total milliseconds across the two runs of the same probe. Use `threadMs` from `coarse` for the table and `elapsedMs` from `fine` for nested timings. The latter include a paired empty interval for each admitted scalar row.
 ## Skewed first builds and flat update CPU
 
 **The skewed first build was a tie on average. The flat CPU gap was largest in the first twelve cycles.** The [original comparison](#compact-child-grouping-and-page-identity-reuse) reported 28.7% higher first-build latency and 21.7% higher flat cycle CPU for Cohesive. The [longer comparison](client-costs.json) uses conventional C# and [SDK b4aba26c](https://github.com/cohesivesystems/cohesive/commit/b4aba26c7f911924c310561df607cc8e5bfe1f23) with the same application bindings, default Linux thread pool, four SDK readers, 100K loads and 50-root pages.

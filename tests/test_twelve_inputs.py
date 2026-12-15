@@ -619,6 +619,86 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("sites", "types"):
                         self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
 
+    def test_document_persistence(self):
+        """Check the full write matrix, its matched first-build trial and provenance."""
+        prior = read_json(CASE / "client-costs.json")
+        for name in ("document-writes", "fresh-scan"):
+            report = read_json(CASE / (name + ".json"))
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            self.assertEqual(data["revision"], prior["conditions"]["revision"])
+            paths = ["client-costs.json", "page-collections.json", "linux_spin.py", name.replace("-", "_") + ".py"]
+            if name == "document-writes":
+                paths.append("document_writes.sql")
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            runs = data["runs"]
+            if name == "document-writes":
+                arms = {f"{form}_{write}" for form in ("flat", "nested", "record") for write in ("insert", "upsert")}
+                self.assertEqual([r["position"] for r in runs], list(range(1, 37)))
+                for i in range(6):
+                    self.assertEqual({r["arm"] for r in runs[6*i:6*i+6]}, arms)
+                    self.assertEqual({r["arm"] for r in runs[i::6]}, arms)
+                for r in runs:
+                    self.assertEqual((r["pages"], r["roots"]), (2000, 100000))
+                    self.assertTrue(all(r[k] > 0 for k in ("parse_ms", "execution_ms", "wal")))
+            else:
+                expected = [(i, arm) for i in range(6) for arm in
+                            (("baseline", "trial") if i % 2 == 0 else ("trial", "baseline"))]
+                self.assertEqual([(r["batch"], r["arm"]) for r in runs], expected)
+                sql = read_json(CASE / "current-overlap.json")["conditions"]["statements"][16]
+                for r in runs:
+                    self.assertEqual((r["mode"], r["roots"]), ("rebuild", 100000))
+                    self.assertEqual((r["write"]["calls"], r["write"]["rows"]), (2000, 100000))
+                    self.assertEqual(r["calls"], 26017)
+                    query = sql.replace("cohesive_root_documents", "cohesive_root_source_documents")
+                    if r["arm"] == "trial":
+                        query = query.split("\non conflict")[0]
+                    self.assertEqual(r["write"]["query"].strip(), query)
+                    self.assertGreater(r["ms"], 0)
+                    self.assertGreater(r["sqlMs"], r["write"]["execMs"])
+
+        checks = read_json(CASE / "fresh-scan-checks.json")
+        self.assertTrue(checks["passed"])
+        self.assertEqual(checks["postgresImageId"], prior["postgresImageId"])
+        self.assertEqual(checks["conditions"]["adapter"], read_json(CASE / "fresh-scan.json")["conditions"]["adapter"])
+        cases = read_json(CASE / "page-collections.json")["conditions"]["cases"]
+        self.assertEqual(checks["conditions"]["cases"], {k: v for k, v in cases.items() if k.startswith("compiled_")})
+
+    def test_update_cpu(self):
+        """Verify thread regions and field, child and snapshot counts on the 200-root path."""
+        report = read_json(CASE / "update-cpu.json")
+        prior = read_json(CASE / "page-collections.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], prior["conditions"]["revision"])
+        paths = ("update_cpu.py", "PageCpu.cs", "client_costs.py", "page-collections.json",
+                 "retirement-allocations.json", "retirement.json", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual([r["arm"] for r in data["runs"]], ["coarse", "fine", "fine", "coarse"])
+        self.assertNotEqual(data["hosts"]["fine"]["Cohesive.Relations.dll"],
+                            data["hosts"]["coarse"]["Cohesive.Relations.dll"])
+        calls = dict(roots=4, requests=8, admit=44, attach=44, prepare=4, group=4, indexes=4, materialize=4)
+        for run in data["runs"]:
+            self.assertEqual([s["mode"] for s in run["samples"]], ["restored", "middle", "busy"] * 52)
+            for sample in run["samples"]:
+                self.assertEqual(sample["roots"], 200)
+                counters = sample["counters"]
+                self.assertEqual({k: v["calls"] for k, v in counters["threadMs"].items()}, calls)
+                detail = counters["elapsedMs"]
+                for region in (detail, counters["threadMs"]):
+                    self.assertTrue(all(v["ms"] >= 0 for v in region.values()))
+                if run["arm"] == "coarse":
+                    self.assertEqual(detail, {})
+                else:
+                    rows = detail["empty"]["calls"]
+                    self.assertGreaterEqual(rows, 1800)
+                    expected = dict(empty=rows, convert=rows, validate=rows, store=rows, identity=rows-200,
+                                    forwardFill=28, forwardSort=28, rootRead=200, childRead=1600,
+                                    childCreate=1600, sortAndArray=800, rootCreate=200)
+                    self.assertEqual({k: v["calls"] for k, v in detail.items()}, expected)
+
     def test_client_costs(self):
         """Require independent fixtures, matched orders and complete CPU observations in both runs."""
         prior = read_json(CASE / "page-collections.json")
