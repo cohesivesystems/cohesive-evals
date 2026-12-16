@@ -255,6 +255,80 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(sorted(t["repeat"] for t in trials if t["arm"] == arm), [1, 2, 3, 4, 5])
         self.assertEqual(len(schedule()), 45)
 
+    def test_http_summary_package(self):
+        """Only the targeted XML text and its lock hashes can change in the private package."""
+        import base64
+        import hashlib
+        from repair_panel import HTTP_SUMMARY, OLD_SUMMARY, document_http
+
+        feed = self.root / "packages"
+        feed.mkdir()
+        package = feed / "Cohesive.Adapters.AspNet.0.1.0-eval.689adb2b.nupkg"
+        prefix = "lib/net10.0/Cohesive.Adapters.AspNet"
+        with ZipFile(package, "w") as archive:
+            archive.writestr(prefix + ".xml", "<summary>" + OLD_SUMMARY + "</summary>")
+            archive.writestr(prefix + ".dll", OLD_SUMMARY)
+        locks = [self.root / folder / "packages.lock.json"
+                 for folder in ("src/Fulfillment.Application", "tests/Fulfillment.Tests")]
+        for lock in locks:
+            lock.parent.mkdir(parents=True)
+            lock.write_bytes(base64.b64encode(hashlib.sha512(package.read_bytes()).digest()))
+        document_http(self.root)
+        with ZipFile(package) as archive:
+            self.assertEqual(archive.read(prefix + ".dll").decode(), OLD_SUMMARY)
+            self.assertEqual(archive.read(prefix + ".xml").decode(), "<summary>" + HTTP_SUMMARY + "</summary>")
+        for lock in locks:
+            self.assertEqual(base64.b64decode(lock.read_bytes()), hashlib.sha512(package.read_bytes()).digest())
+        with self.assertRaisesRegex(ValueError, "documentation"):
+            document_http(self.root)
+
+    def test_http_summary_visibility(self):
+        """Count complete current lookup output independently of hits, commands and diagnosis timing."""
+        from repair_panel import HTTP, HTTP_SUMMARY, ROLLBACK, readings, schedule
+
+        self.assertEqual(schedule(HTTP), schedule(ROLLBACK))
+        log = self.root / "events.jsonl"
+        data = dict(snapshotId="current", result=dict(items=[dict(summary=HTTP_SUMMARY)]))
+        mcp = dict(type="mcpToolCall", tool="lookup", result=dict(structuredContent=data))
+        cli = dict(type="commandExecution", command="cohesive lookup MapAtomicPost", aggregatedOutput="")
+        marker = dict(type="commandExecution", command="echo", aggregatedOutput="DIAGNOSIS: cause", exitCode=0)
+
+        def measure(*items):
+            """Replay completed actions in order against one expected snapshot."""
+            log.write_text("".join(json.dumps(dict(method="item/completed", params=dict(item=item))) + "\n"
+                                   for item in items))
+            return readings(log, "current")
+
+        self.assertTrue(measure(mcp, marker)["httpSummaryBeforeDiagnosis"])
+        data["snapshotId"] = "old"
+        self.assertFalse(measure(mcp, cli)["httpSummaryShown"])
+        cli["aggregatedOutput"] = HTTP_SUMMARY
+        result = measure(marker, cli)
+        self.assertTrue(result["httpSummaryShown"])
+        self.assertFalse(result["httpSummaryBeforeDiagnosis"])
+        self.assertEqual(result["httpSummaryChannels"], ["cli"])
+        cli["command"] = "unzip -p package.nupkg"
+        self.assertEqual(measure(cli)["httpSummaryChannels"], ["other-shell"])
+
+    def test_capped_diagnostics(self):
+        """A budget stop is excluded by default and never receives an official grade from the diagnostic."""
+        from unittest.mock import patch
+        import atomic_repair as panel
+        from repair_panel import HTTP, inspect_capped
+
+        root = self.root / "refusal"
+        (root / "cli1").mkdir(parents=True)
+        dump(root / "cli1/meter.json", {"stop": "token-budget"})
+        with patch.object(panel, "freeze", return_value="saved") as freeze, \
+                patch.object(panel.replay, "sizes", return_value={}), \
+                patch.object(panel.replay, "grade", return_value={"kind": "behavioral"}):
+            panel.qualify(root, self.root, slots=["cli1"])
+            freeze.assert_not_called()
+            inspect_capped(self.root, self.root, HTTP)
+            freeze.assert_called_once()
+        self.assertTrue((self.root / "capped/saved.json").exists())
+        self.assertFalse((self.root / "grades/saved.json").exists())
+
     def test_rollback_guidance(self):
         """Distinguish concept guidance from API matches and split token counts at diagnosis."""
         from repair_panel import readings

@@ -158,12 +158,12 @@ def freeze(root, slot, target):
     return replay.digest(target)
 
 
-def qualify(root, paired, *, extra_checks=None, slots=SLOTS, cache=None):
-    """Grade each distinct repair once, sharing evidence only for byte-identical application manifests."""
+def qualify(root, paired, *, extra_checks=None, slots=SLOTS, cache=None, stop="completed"):
+    """Grade byte-identical repairs once for a selected stop category, keeping capped diagnostics separate."""
     folder = paired / "inputs/remainder"
     for slot in slots:
         meter = root / slot / "meter.json"
-        if not meter.exists() or read_json(meter)["stop"] != "completed":
+        if not meter.exists() or read_json(meter)["stop"] != stop:
             continue
         with TemporaryDirectory() as temp:
             work = Path(temp) / "candidate"

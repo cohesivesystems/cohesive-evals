@@ -2,17 +2,20 @@
 
 import argparse
 import asyncio
+import base64
 from collections import Counter
 from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import difflib
+import hashlib
 import json
 from pathlib import Path
 from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+from zipfile import ZipFile
 
 from cohesive_evals.harness.budget import token_update, uncached
 from cohesive_evals.harness.schedule import blocks
@@ -38,6 +41,46 @@ class Configuration:
 ORIGINAL_DISCOVERY = "61a267da12c56517662f0e1818a12db04c22ec5e97ba6c0eac0394ff718f5d0c"
 ORIGINAL = Configuration("179d1e17", tuple(TASKS))
 ROLLBACK = Configuration("b77c7b00", ("refusal",), ("Abort", "AbortAtomic", "Rollback", "Transition", "TryTransition"))
+HTTP = Configuration("01989fa3", ROLLBACK.cases, ROLLBACK.aliases)
+OLD_SUMMARY = "Publish a fingerprinted Service and execute its response rules under request admission."
+HTTP_SUMMARY = (
+    "Publish a fingerprinted Service under request admission. A rejected strict Transition rolls back the atomic command. "
+    "MapAtomicPost returns HTTP 409 with conflictCode and skips the read. For projected outcomes, read runs after commit. "
+    "A failed read cannot roll back committed writes."
+)
+
+
+def document_http(work):
+    """Change only one XML summary in the private feed and refresh both locked NuGet hashes."""
+    name = "Cohesive.Adapters.AspNet"
+    package = work / "packages" / f"{name}.0.1.0-eval.689adb2b.nupkg"
+    xml = f"lib/net10.0/{name}.xml"
+    updated = package.with_suffix(".tmp")
+    with ZipFile(package) as original, ZipFile(updated, "w") as output:
+        if original.read(xml).count(OLD_SUMMARY.encode()) != 1:
+            raise ValueError("Unexpected MapAtomicPost documentation")
+        for entry in original.infolist():
+            data = original.read(entry)
+            if entry.filename == xml:
+                data = data.replace(OLD_SUMMARY.encode(), HTTP_SUMMARY.encode())
+            output.writestr(entry, data)
+    with ZipFile(package) as original, ZipFile(updated) as after:
+        changed = [n for n in original.namelist() if original.read(n) != after.read(n)]
+        if changed != [xml] or after.namelist() != original.namelist():
+            raise ValueError("Unexpected changes to the ASP.NET package")
+    old, new = [base64.b64encode(hashlib.sha512(p.read_bytes()).digest()).decode() for p in (package, updated)]
+    for lock in (work / replay.APP / "packages.lock.json", work / "tests/Fulfillment.Tests/packages.lock.json"):
+        cross.substitute(lock, old, new)
+    updated.replace(package)
+
+
+def http_fault(work):
+    """Keep the same regression while making the revised package documentation available to all arms."""
+    cross.inject(work)
+    previous = read_json(ROOT / "evidence/rollback-01/results.json")["cases"]["refusal"]
+    if replay.digest(work) != previous["input"]["source"]:
+        raise ValueError("Unexpected refusal application before the documentation change")
+    document_http(work)
 
 
 def discovery_hash(inputs):
@@ -54,13 +97,13 @@ def replay_fault(work):
                      "if (outcome == RemainderOutcome.Conflict)")
 
 
-def stage(case, folder, paired, inputs):
+def stage(case, folder, paired, inputs, config=ORIGINAL):
     """Recompile each fault and require independent evidence that its symptom reproduces."""
     if case == "mapping":
         panel.stage(folder, paired, inputs, packages=True)
     else:
         mutate = cross.inject if case == "refusal" else replay_fault
-        cross.stage(folder, paired, inputs, mutate=mutate, packages=True)
+        cross.stage(folder, paired, inputs, mutate=http_fault if config == HTTP else mutate, packages=True)
         checkpoint = paired / "inputs/remainder"
         if case == "refusal":
             dump(folder / "negative.json", cross.probe(folder / "broken", checkpoint))
@@ -151,6 +194,28 @@ def require_baseline(model, image, binary, hints):
         raise ValueError("Controller, image or hints differ from the baseline")
 
 
+def check_summary(current, evidence):
+    """Compare to the prior refusal panel, allowing only documentation and derived hash differences."""
+    prior = read_json(ROOT / "evidence/rollback-01/results.json")["cases"]["refusal"]
+    for key in ("starters", "inspectionPatch", "serviceDocument", "processDocument"):
+        if current[key] != prior["input"][key]:
+            raise ValueError(f"Fixture drift: {key}")
+    packages = prior["input"]["packageInputs"]
+    actual = current["packageInputs"]
+    changed = {key for key in packages if packages[key] != actual.get(key)}
+    if packages.keys() != actual.keys() or changed != {
+        "packages.lock.json", "packages/Cohesive.Adapters.AspNet.0.1.0-eval.689adb2b.nupkg"
+    }:
+        raise ValueError("Unexpected package changes")
+    baseline = prior["parity"]
+    items = baseline["lookups"]["MapAtomicPost"]["items"]
+    target, = [item for item in items if item["summary"] == OLD_SUMMARY]
+    target["summary"] = HTTP_SUMMARY
+    for key in ("discoveryHash", "lookups", "trace"):
+        if baseline[key] != evidence[key]:
+            raise ValueError(f"Discovery drift: {key}")
+
+
 def require_parity(root, inputs, config):
     """Reject incomplete or stale qualification before spending a reader turn."""
     common = None
@@ -162,9 +227,14 @@ def require_parity(root, inputs, config):
         expected = set(SYMBOLS).union(config.aliases)
         if evidence["snapshot"] != sha(folder / "bundle/workspace.json") or set(evidence["lookups"]) != expected:
             raise ValueError("Preflight missing or stale")
-        if config == ROLLBACK:
+        if config in (ROLLBACK, HTTP):
             previous = read_json(ROOT / "evidence/repair-panel-01/results.json")["cases"][case]
-            if previous["input"] != read_json(folder / "input.json") or previous["task"] != TASKS[case]:
+            current = read_json(folder / "input.json")
+            if config == HTTP:
+                check_summary(current, evidence)
+            elif current != previous["input"]:
+                raise ValueError("Refusal input changed")
+            if previous["task"] != TASKS[case]:
                 raise ValueError("Refusal fixture or prompt changed")
         if evidence.get("discoveryHash", ORIGINAL_DISCOVERY) != digest:
             raise ValueError("Discovery assembly changed after preflight")
@@ -179,7 +249,7 @@ def require_parity(root, inputs, config):
 async def run(root, inputs, binary, config):
     """Run matched trios in separate containers and preserve all stops, including capped turns."""
     require_parity(root, inputs, config)
-    if config == ROLLBACK:
+    if config in (ROLLBACK, HTTP):
         require_baseline(codex.MODEL, panel.SDK, sha(binary), panel.HINTS)
     plan = schedule(config)
     dump(root / "schedule.json", plan)
@@ -232,13 +302,25 @@ def qualify(root, paired, config, *, follow=False):
             job.result()
 
 
-def readings(path, snapshot):
+def inspect_capped(root, paired, config):
+    """Run supplemental checks on saved capped edits without changing the official grade cache."""
+    cache = root / "capped"
+    cache.mkdir(exist_ok=True)
+    for case in config.cases:
+        slots = [r["arm"] + str(r["repeat"]) for r in schedule(config) if r["task"] == case]
+        panel.qualify(root / case, paired, extra_checks=cross.check_repair, slots=slots, cache=cache,
+                      stop="token-budget")
+
+
+def readings(path, snapshot, summary=HTTP_SUMMARY):
     """Track voluntary use from actual structured results and shell output, without assuming comprehension."""
     trace = False
     lookup = False
     hit = False
     queries = []
     inspection = False
+    summary_channels = set()
+    summary_before = False
     shown = False
     diagnosis = False
     before = False
@@ -253,6 +335,7 @@ def readings(path, snapshot):
             continue
         item = event["params"]["item"]
         guidance = ""
+        channel = None
         if item["type"] == "mcpToolCall":
             data = (item.get("result") or {}).get("structuredContent") or {}
             if item["tool"] == "trace_post" and data.get("snapshotId") == snapshot:
@@ -261,6 +344,8 @@ def readings(path, snapshot):
                 lookup = True
                 if data.get("snapshotId") == snapshot:
                     guidance = data["result"].get("guidance") or ""
+                    if any(m.get("summary") == summary for m in data["result"].get("items", [])):
+                        channel = "mcp"
                 queries.append(dict(symbol=item.get("arguments", {}).get("symbol"),
                                     total=data.get("result", {}).get("total"), status=item.get("status")))
                 if data.get("snapshotId") == snapshot and data["result"].get("items"):
@@ -282,12 +367,19 @@ def readings(path, snapshot):
                 guidance = output
                 if '"signature":' in output and '"package":"Cohesive' in output:
                     hit = True
+            if summary in output:
+                channel = "cli" if "cohesive lookup" in command else "other-shell"
+        if channel:
+            summary_channels.add(channel)
+            summary_before = summary_before or not diagnosis
         if "AtomicRollbackTests" in guidance and "process.Transition(Confirm" in guidance:
             shown = True
             before = before or not diagnosis
     # Usage notifications bracket requests. Split only at the last observed counter before the marker.
     evidence = dict(trace=trace, lookup=lookup, lookupHit=hit, exampleShown=shown,
-                    exampleBeforeDiagnosis=before, postDiagnosisCharged=None, postDiagnosisILProbe=inspection)
+                    exampleBeforeDiagnosis=before, postDiagnosisCharged=None, postDiagnosisILProbe=inspection,
+                    httpSummaryShown=bool(summary_channels), httpSummaryBeforeDiagnosis=summary_before,
+                    httpSummaryChannels=sorted(summary_channels))
     if at_marker is not None:
         evidence["postDiagnosisCharged"] = charged - at_marker
     if queries:
@@ -317,7 +409,8 @@ def write_table(path, trials):
         writer.writerow(["case", "slot", "stop", "passed", "total_tokens", "cached_input", "output",
                          "charged", "elapsed_s", "diagnosis_s", "source_line_texts", "trace",
                          "lookup", "lookup_hit", "application_hash", "example_shown", "example_before_diagnosis",
-                         "post_diagnosis_charged", "post_diagnosis_il_probe"])
+                         "post_diagnosis_charged", "post_diagnosis_il_probe", "http_summary_shown",
+                         "http_summary_before_diagnosis", "http_summary_channels"])
         for t in trials:
             diagnosis = t["diagnosis"] or {}
             if not diagnosis.get("beforeFileChange"):
@@ -326,7 +419,8 @@ def write_table(path, trials):
                              t["usage"]["cachedInputTokens"], t["usage"]["outputTokens"], t["budget"]["charged"],
                              t["elapsedSeconds"], diagnosis.get("seconds"), diagnosis.get("sourceLineTexts"),
                              t["trace"], t["lookup"], t["lookupHit"], t.get("source"), t["exampleShown"],
-                             t["exampleBeforeDiagnosis"], t["postDiagnosisCharged"], t["postDiagnosisILProbe"]])
+                             t["exampleBeforeDiagnosis"], t["postDiagnosisCharged"], t["postDiagnosisILProbe"],
+                             t["httpSummaryShown"], t["httpSummaryBeforeDiagnosis"], ",".join(t["httpSummaryChannels"])])
 
 
 def collect(root, inputs, config):
@@ -343,7 +437,7 @@ def collect(root, inputs, config):
         slots = [r["arm"] + str(r["repeat"]) for r in schedule(config) if r["task"] == case]
         panel.collect(folder, inputs, task=task, slots=slots, cache=root / "grades")
         data = read_json(folder / "results.json")
-        if config == ROLLBACK:
+        if config in (ROLLBACK, HTTP):
             require_baseline(data["model"], data["image"], data["binary"], data["hints"])
         if data["sdk"] != config.sdk:
             raise ValueError("Wrong discovery revision")
@@ -354,14 +448,23 @@ def collect(root, inputs, config):
         for row in data["trials"]:
             slot = folder / row["slot"]
             row["case"] = case
-            row.update(readings(slot / "events.jsonl", data["input"]["snapshot"]))
+            summary = HTTP_SUMMARY if config == HTTP else OLD_SUMMARY
+            row.update(readings(slot / "events.jsonl", data["input"]["snapshot"], summary))
             row["passed"] = False
+            if row["stop"] == "token-budget" and (root / "capped").exists():
+                with TemporaryDirectory() as temp:
+                    digest = panel.freeze(folder, row["slot"], Path(temp) / "candidate")
+                diagnostic = read_json(root / "capped" / f"{digest}.json")
+                if diagnostic["source"] != digest:
+                    raise ValueError("Capped diagnostic manifest mismatch")
+                row["supplementalCheck"] = diagnostic
             if row["stop"] == "completed":
                 grade = row.pop("qualification")
                 row["source"] = grade["source"]
                 grades[grade["source"]] = grade
                 row["passed"] = (grade.get("tests") == "passed" and grade.get("scenarios") == PIN["scenarios"]
                                  and "crossLayer" in grade and not cross.failures(grade["crossLayer"]))
+            if row["stop"] == "completed" or "supplementalCheck" in row:
                 changes = []
                 for src in sorted((folder / "broken/src").rglob("*.cs")):
                     name = src.relative_to(folder / "broken")
@@ -391,10 +494,14 @@ def main():
     modes.add_argument("--qualify", action="store_true")
     modes.add_argument("--follow", action="store_true")
     modes.add_argument("--collect", action="store_true")
-    parser.add_argument("--rollback", action="store_true", help="Repeat refusal with rollback discovery")
+    modes.add_argument("--inspect-capped", action="store_true")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--rollback", dest="config", action="store_const", const=ROLLBACK)
+    variants.add_argument("--http-summary", dest="config", action="store_const", const=HTTP)
+    parser.set_defaults(config=ORIGINAL)
     args = parser.parse_args()
     root, paired, inputs = args.root.resolve(), args.paired.resolve(), args.inputs.resolve()
-    config = ROLLBACK if args.rollback else ORIGINAL
+    config = args.config
     digest = discovery_hash(inputs)
     if config == ORIGINAL and digest != ORIGINAL_DISCOVERY:
         raise ValueError("Original panel requires the original discovery assembly")
@@ -402,13 +509,15 @@ def main():
         raise ValueError("Unexpected database snapshot")
     if args.collect:
         collect(root, inputs, config)
+    elif args.inspect_capped:
+        inspect_capped(root, paired, config)
     elif args.qualify or args.follow:
         qualify(root, paired, config, follow=args.follow)
     elif args.binary:
         asyncio.run(run(root, inputs, args.binary.resolve(), config))
     else:
         for case in config.cases:
-            stage(case, root / case, paired, inputs)
+            stage(case, root / case, paired, inputs, config)
             asyncio.run(parity(inputs, root / case, config))
         require_parity(root, inputs, config)
 
