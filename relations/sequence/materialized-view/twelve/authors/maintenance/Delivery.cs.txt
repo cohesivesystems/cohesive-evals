@@ -1,0 +1,40 @@
+
+    public interface IChange
+    {
+        string Key { get; }
+        Task Apply(PostgresRootedView<Load, Document> target, NpgsqlTransaction? transaction);
+    }
+
+    public sealed record Change<T>(string Key, T? Before, T? After) : IChange where T : class
+    {
+        public Task Apply(PostgresRootedView<Load, Document> target, NpgsqlTransaction? transaction)
+        {
+            if (transaction is null)
+                return target.ApplyAsync(Before, After);
+            return target.ApplyInTransactionAsync(transaction, Before, After);
+        }
+    }
+
+    static IEnumerable<IChange> Pending(IReadOnlyList<IChange> changes)
+    {
+        return changes;
+    }
+
+    async Task<bool> Claim(string id, NpgsqlTransaction? transaction)
+    {
+        const string insert = "insert into receipts(id) values($1) on conflict do nothing";
+        await using var command = new NpgsqlCommand(insert, connection, transaction);
+        command.Parameters.AddWithValue(id);
+        return await command.ExecuteNonQueryAsync() == 1;
+    }
+
+    public async Task PublishAsync(string deliveryId, IReadOnlyList<IChange> changes)
+    {
+        await using var transaction = await connection.BeginTransactionAsync();
+        if (!await Claim(deliveryId, transaction))
+            return;
+        foreach (var change in Pending(changes))
+            await change.Apply(view, transaction);
+        await transaction.CommitAsync();
+    }
+}
