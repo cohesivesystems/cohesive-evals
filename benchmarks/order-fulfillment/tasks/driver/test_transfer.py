@@ -1,4 +1,5 @@
 """Check the matched sequence, parent isolation and comparable effort metrics without model calls."""
+import shutil
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -151,6 +152,35 @@ class TransferTests(unittest.TestCase):
                 archive.write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "Seed drift"):
                     checkpoint(root, row, plan, folder, root / "second", None, runtime)
+
+    def test_alchemy_replay_inputs(self):
+        """Reconstruct both locked trees and all four descendants without Docker or model access."""
+        from participant import stage_native
+        from qualify_transfer import CONDITIONS, apply_change, sha_request
+        from transfer import NODE
+
+        evidence = read_json(CONDITIONS.parent / "campaigns/alchemy-qualification-338/results.json")
+        for arm in ("alchemy", "alchemy-native"):
+            with self.subTest(arm=arm), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                starter = root / "starter"
+                if arm == "alchemy-native":
+                    stage_native(starter)
+                else:
+                    shutil.copytree(CONDITIONS / arm, starter, ignore=shutil.ignore_patterns("node_modules", "dist"))
+                self.assertEqual(digest(starter), read_json(MATCHED)["sources"][arm])
+                for task, parent in PARENT.items():
+                    work = root / task
+                    shutil.copytree(root / parent if parent else starter, work)
+                    expected = evidence[arm][task]
+                    self.assertEqual(expected["parent"], parent)
+                    self.assertEqual(expected["request"], sha_request(task, NODE))
+                    self.assertEqual(expected["reference"], apply_change(work, arm, task))
+                    self.assertEqual(expected["source"], digest(work))
+                    self.assertEqual(expected["lines"], sizes(work))
+                if arm == "alchemy":
+                    with self.assertRaisesRegex(ValueError, "Parent input mismatch"):
+                        apply_change(root / "remainder", arm, "dispatch-view")
 
     def test_blocked_parent(self):
         """A failed release must never dispatch a descendant on repaired or unrelated data."""

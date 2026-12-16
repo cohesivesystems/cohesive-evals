@@ -1,0 +1,244 @@
+{
+  "alchemy": {
+    "baseline": {
+      "node": "v26.3.1",
+      "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+      "seed": "6b6104a80b5fd21054946ad4f17dacb6fef8129dedb0c84da2efbf182350c83f",
+      "http": 52,
+      "invariants": {
+        "17": 60,
+        "83": 60,
+        "251": 60
+      },
+      "packing": 20,
+      "lifecycle": {
+        "paths": 130,
+        "steps": 450
+      },
+      "profiles": {
+        "e1": {
+          "commands": 118,
+          "cleanRestartVerified": true
+        },
+        "e2": {
+          "commands": 92,
+          "cleanRestartVerified": true
+        },
+        "packed": {
+          "commands": 29,
+          "cleanRestartVerified": true
+        }
+      }
+    },
+    "starter": {
+      "image": "sha256:e3cd3b54649191430f74aea48b36fbc30153772a86455ae38c906bc543d206df",
+      "source": "1fe2408a4e7e4bb177f577088d587610f7c36eaf05430c1c9fa48b7bc8a823fe",
+      "lines": {
+        "production": 359,
+        "tests": 45
+      },
+      "database": "fa318b271cf86dd4e8b43b735637a25b50139705d37efbd484fbeaf22491df19"
+    },
+    "partial-release": {
+      "parent": null,
+      "request": "3075321556ab947cf544c087026dafd7509316cfd7ffbe8cda250dcf6ec24d5e",
+      "reference": "59547a9ef89b12029eb4d89bf0e515234b1ab2512cdc808c8664a82bf3496058",
+      "databaseSha256": "fa318b271cf86dd4e8b43b735637a25b50139705d37efbd484fbeaf22491df19",
+      "source": "8d15e8ba8640af6934206d5e8b09a175fc320deb4e2633a6ac824fcdb565b338",
+      "lines": {
+        "production": 386,
+        "tests": 203
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "passed": 33,
+        "failures": 0
+      }
+    },
+    "remainder": {
+      "parent": "partial-release",
+      "request": "118bbaf728e929f9133991bc8f6855e223c5c55a8be20a2b384361892f93876d",
+      "inputDatabaseSha256": "fa318b271cf86dd4e8b43b735637a25b50139705d37efbd484fbeaf22491df19",
+      "reference": "608b5f6869d6d8bffd965cb55bce224e7626afddb6395af3a4fbb2eedcee2214",
+      "databaseSha256": "66d45b16dc0e939a207688a1e83a6070a6c016b90550541bd4a9ab3cfa2d13d9",
+      "source": "efa516354aec120e070abcb1c1183ca5fac69f9b4b89f0a109d78d08138da803",
+      "lines": {
+        "production": 442,
+        "tests": 408
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "scenarios": 5
+      }
+    },
+    "ranked": {
+      "parent": "remainder",
+      "request": "4c971a0063d7c44135b8f587e1213e53155fc629beef5d36cecefa52bd9edb3d",
+      "inputDatabaseSha256": "66d45b16dc0e939a207688a1e83a6070a6c016b90550541bd4a9ab3cfa2d13d9",
+      "reference": "4e0786a5ff33e9cf5e6f1ce259b6d78f5e202bc5714800831e36d5d5cd5e2596",
+      "databaseSha256": "a1539107f127be27c98cb4f15a7959b233d368c827a64b24e925d182677d83c7",
+      "source": "4f664ad46888e5665d48161bc79bc0e3c334b174c895608c3d2158912b4c6744",
+      "lines": {
+        "production": 465,
+        "tests": 408
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "checks": 15,
+        "orders": 120
+      }
+    },
+    "dispatch-view": {
+      "parent": "partial-release",
+      "request": "de49e318ebddf004e73022df0d5bf74dc42948a4a52db72152281eb2d0bfc4cb",
+      "inputDatabaseSha256": "66d45b16dc0e939a207688a1e83a6070a6c016b90550541bd4a9ab3cfa2d13d9",
+      "logicalReplication": true,
+      "reference": "f13e8ec5044e5e9febdecafe5807926246be490ed5adb176d6073a7c996a9857",
+      "databaseSha256": "62cf0bcc59bcf332e3f8aaf053448041b54ad9c5af52377b99760917513cdbf0",
+      "source": "09323905216f4c0cbaac67512cb3586a89305065d2e7a9381be2bcceb09c6b98",
+      "lines": {
+        "production": 478,
+        "tests": 255
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "seed": 129,
+        "committedWriterChanges": 24,
+        "resyncs": 2,
+        "unrelatedTupleRetained": true,
+        "storageKind": "r"
+      }
+    },
+    "historicalInput": {
+      "inputDatabaseSha256": "a1539107f127be27c98cb4f15a7959b233d368c827a64b24e925d182677d83c7",
+      "databaseSha256": "37ee60904d19f0ba7ded23c4f9a566fc0c4694117356ef6e3b583094dbf095dc",
+      "staged": 1024,
+      "coldRestore": true
+    }
+  },
+  "alchemy-native": {
+    "baseline": {
+      "node": "v26.3.1",
+      "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+      "seed": "6b6104a80b5fd21054946ad4f17dacb6fef8129dedb0c84da2efbf182350c83f",
+      "http": 52,
+      "invariants": {
+        "17": 60,
+        "83": 60,
+        "251": 60
+      },
+      "packing": 20,
+      "lifecycle": {
+        "paths": 130,
+        "steps": 450
+      },
+      "profiles": {
+        "e1": {
+          "commands": 118,
+          "cleanRestartVerified": true
+        },
+        "e2": {
+          "commands": 92,
+          "cleanRestartVerified": true
+        },
+        "packed": {
+          "commands": 29,
+          "cleanRestartVerified": true
+        }
+      }
+    },
+    "starter": {
+      "image": "sha256:36c5275d15a93c811a90670dd468519a1458b34be8510408797021d978408860",
+      "source": "f9cf361c7a58ba6db312efae50d37550542e9d795a8d13d20d3599e512c8e9b7",
+      "lines": {
+        "production": 449,
+        "tests": 54
+      },
+      "database": "572c4f861bb350c3ccfd90bc11f987459aba5a6ba34ae342626317f1e0e375b8"
+    },
+    "partial-release": {
+      "parent": null,
+      "request": "3075321556ab947cf544c087026dafd7509316cfd7ffbe8cda250dcf6ec24d5e",
+      "reference": "384edd56412b4592ab2b4fe9160da6649fa522c22e0dc0feb1bf91b74e72f061",
+      "databaseSha256": "572c4f861bb350c3ccfd90bc11f987459aba5a6ba34ae342626317f1e0e375b8",
+      "source": "ce14b8f1ec20be5dda8a510b978021b519e5438342ef4aa36c8e2af2ab56f3de",
+      "lines": {
+        "production": 460,
+        "tests": 69
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "passed": 33,
+        "failures": 0
+      }
+    },
+    "remainder": {
+      "parent": "partial-release",
+      "request": "118bbaf728e929f9133991bc8f6855e223c5c55a8be20a2b384361892f93876d",
+      "inputDatabaseSha256": "572c4f861bb350c3ccfd90bc11f987459aba5a6ba34ae342626317f1e0e375b8",
+      "reference": "64ed90c04a75e49f9e72a8fe94a965b5f8d6c443dbf2e67ba0dfcb31bbb45274",
+      "databaseSha256": "4276a1d2c5ee73846a6b93a25eed19e869bfaac225761fc6b6b46dc37050491a",
+      "source": "cb6e8bc0c2dccd9cc89d72bf225962047f2cef0503f5deaa0190bd033451b30a",
+      "lines": {
+        "production": 506,
+        "tests": 76
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "scenarios": 5
+      }
+    },
+    "ranked": {
+      "parent": "remainder",
+      "request": "4c971a0063d7c44135b8f587e1213e53155fc629beef5d36cecefa52bd9edb3d",
+      "inputDatabaseSha256": "4276a1d2c5ee73846a6b93a25eed19e869bfaac225761fc6b6b46dc37050491a",
+      "reference": "80c034a9a4516759702c8f9ecfb2ecf7c7f3fbd1a08640d0d9497f6c5116c24c",
+      "databaseSha256": "8af4faded9b47b2107ae94b479c6102ea02ece2608003357001227d8641dbbca",
+      "source": "78b14a174614725a85861217036661b8c4e9c81b5f41d243fef167c4b92cad37",
+      "lines": {
+        "production": 529,
+        "tests": 76
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "checks": 15,
+        "orders": 120
+      }
+    },
+    "dispatch-view": {
+      "parent": "partial-release",
+      "request": "de49e318ebddf004e73022df0d5bf74dc42948a4a52db72152281eb2d0bfc4cb",
+      "inputDatabaseSha256": "4276a1d2c5ee73846a6b93a25eed19e869bfaac225761fc6b6b46dc37050491a",
+      "logicalReplication": true,
+      "reference": "b67f946d9a069f7a1d2618432ba0d9bb97284656166cc3afe0dbefec67faabf1",
+      "databaseSha256": "433ee8aaacd0af9bcddb8c57fbaa9fb48c86c612dc18f39ae857535a1987c5cf",
+      "source": "53ea4bba1d00fd9eb5b4de48e25019581a5014278e081c2311a7f235a4185398",
+      "lines": {
+        "production": 557,
+        "tests": 69
+      },
+      "tests": "passed",
+      "grade": {
+        "kind": "passed",
+        "seed": 129,
+        "committedWriterChanges": 24,
+        "resyncs": 2,
+        "unrelatedTupleRetained": true,
+        "storageKind": "r"
+      }
+    },
+    "historicalInput": {
+      "inputDatabaseSha256": "8af4faded9b47b2107ae94b479c6102ea02ece2608003357001227d8641dbbca",
+      "databaseSha256": "1856356f3e3d8978682970abd4d9d92911d13ae112aa5d47009d86b3ae57a042",
+      "staged": 1024,
+      "coldRestore": true
+    }
+  }
+}

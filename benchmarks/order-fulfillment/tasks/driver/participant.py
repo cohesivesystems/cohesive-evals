@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +14,26 @@ from cohesive_evals.harness.sandbox import SDK, files, stage_packages
 
 PROJECT = Path("src/Fulfillment.Application")
 PUBLIC = ("Directory.Build.props", "global.json", "CONTRACT.md", "schemas.json", "seed.schema.json")
+
+
+def apply_overlay(work, patch):
+    """Apply a checked-in overlay inside the isolated tree, never in the outer Git checkout."""
+    subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=work, check=True,
+                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.parent)))
+
+
+def stage_native(work):
+    """Assemble the locked Domain starter in a new directory for either verification path."""
+    benchmark = Path(__file__).resolve().parents[2]
+    conditions = benchmark / "conditions"
+    source = conditions / "alchemy-native"
+    shutil.copytree(conditions / "alchemy", work, ignore=shutil.ignore_patterns("node_modules", "dist"))
+    for name in ("package.json", "package-lock.json"):
+        shutil.copyfile(benchmark / "durability/typescript/native/alchemy" / name, work / name)
+    for name in ("tsconfig.json", "README.md"):
+        shutil.copyfile(source / name, work / name)
+    shutil.copyfile(benchmark / "probes/alchemy-native/host.mjs", work / "src/host.mjs")
+    apply_overlay(work, source / "starter.patch")
 
 
 def stage(host, output, *, cache, cohesive):
