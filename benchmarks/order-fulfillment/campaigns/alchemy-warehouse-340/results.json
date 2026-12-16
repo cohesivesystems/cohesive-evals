@@ -1,0 +1,462 @@
+{
+  "alchemy": {
+    "historical": {
+      "task": "historical",
+      "arm": "alchemy",
+      "image": "sha256:e3cd3b54649191430f74aea48b36fbc30153772a86455ae38c906bc543d206df",
+      "mode": "reference",
+      "source": {
+        ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+        ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+        "CONTRACT.md": "78bb103b1964ecf02a9b0998fa0bc05902f09ccd5ca9f6f948130a4c2d073a73",
+        "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+        "README.md": "0424c1cee5011992ac4301333df1c22e850856fab563187faca6089c008973a1",
+        "SUBMISSION.md": "a3c3fb3e3fa8b00249d41f1396479513c67c9cca0e6829dbc9ef3e1b0f578390",
+        "package-lock.json": "d631cffd8036206931b7cc5ba138c790bd43cdc0916d1b455405ec2b746a5b2a",
+        "package.json": "fe0618ac145a0facc98e43e8da8d63dbb4e72bbad2ab67fe15ac2ea18d425283",
+        "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+        "src/catalog.ts": "6cf76c7143fa89b6daf980a338c311f719e3d01ef6053c989738b0c1b18d8426",
+        "src/fulfillment.ts": "ba3234f65966b765c4639f17d501b8c294e0d9eb62e6c48f8cd9be01284d1b47",
+        "src/history.ts": "de0cfd620c24cfd5f5b0f39124d36bed7dca38e7b0406ec19f47f72b8537cac8",
+        "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+        "src/order.ts": "fb93484116505fa3200a9445b7d40444242b51fefd6df38a6149d1c74c3dd5af",
+        "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+        "src/server.ts": "5ddbe1123201cce8f5351964ed2bae02837f1f07da5776fc70c69ff1f0b93171",
+        "tests/cancel-remainder.test.js": "ecd5682e84c68bff2b471a10d0fa4b33205071b5a3c27a912e47c612d5723105",
+        "tests/release-quantity.test.js": "5d43a64e6d16cfd73c87af5fe0b47d8ba4f9f5c5c3e360dbc4c1a5ccdb8ebeca",
+        "tests/shipping.test.js": "3b26e2d1037ba012fc3056f4826ac1cecc18c07fa1599903dda6f4a45c61f04d",
+        "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c"
+      },
+      "lines": {
+        "production": 538,
+        "tests": 408
+      },
+      "inputDatabaseSha256": "37ee60904d19f0ba7ded23c4f9a566fc0c4694117356ef6e3b583094dbf095dc",
+      "request": "be54cf4a90ed7eeaf472bfea1991296bbda864ae570a622cc92adcee4f8fc6be",
+      "tests": 0,
+      "observation": {
+        "kind": "passed",
+        "windows": [
+          {
+            "rate": 16,
+            "elapsedSeconds": 6.112,
+            "completed": 95,
+            "reads": 27
+          },
+          {
+            "rate": 4,
+            "elapsedSeconds": 6.201,
+            "completed": 24,
+            "reads": 26
+          }
+        ],
+        "pausedAt": 121,
+        "imported": 1024,
+        "liveVisibilitySeconds": [
+          0.053,
+          0.048
+        ],
+        "historyPageRows": 50
+      },
+      "preserved": [
+        "cancelled-balance",
+        "widget-stock"
+      ],
+      "databaseSha256": "c9894c89e8756567012320d4b4c9e0afcb75488af51bd9892b450331bd337cf0",
+      "kind": "passed",
+      "fault": {
+        "injection": "deferred assignment commit error",
+        "beforeRestart": [
+          0,
+          0,
+          0
+        ],
+        "afterRestart": [
+          1024,
+          1024,
+          1024
+        ],
+        "checkpoint": 1024
+      },
+      "negative": {
+        "kind": "behavioral",
+        "assertion": "atomic-progress",
+        "changed": {
+          "src/history.ts": "d946fe6bf2a22fc37855700689a723c96feb4a3c5e60acb72ef5f8a00ad011eb"
+        },
+        "expected": [
+          121,
+          121,
+          121
+        ],
+        "observed": [
+          121,
+          0,
+          0
+        ]
+      },
+      "replay": {
+        "baseline": "passed",
+        "baselineInputSha256": "b38c6f956ec1cc78b0696d90c40cb9cc099700e4892077b1a3f0e4da8f8ea50f",
+        "releaseChecks": 33,
+        "cancelSchedules": 5,
+        "rankedChecks": 15
+      }
+    },
+    "search-cutover": {
+      "task": "search-cutover",
+      "arm": "alchemy",
+      "image": "sha256:e3cd3b54649191430f74aea48b36fbc30153772a86455ae38c906bc543d206df",
+      "mode": "reference",
+      "source": {
+        ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+        ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+        "CONTRACT.md": "78bb103b1964ecf02a9b0998fa0bc05902f09ccd5ca9f6f948130a4c2d073a73",
+        "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+        "README.md": "0424c1cee5011992ac4301333df1c22e850856fab563187faca6089c008973a1",
+        "SUBMISSION.md": "a3c3fb3e3fa8b00249d41f1396479513c67c9cca0e6829dbc9ef3e1b0f578390",
+        "package-lock.json": "d631cffd8036206931b7cc5ba138c790bd43cdc0916d1b455405ec2b746a5b2a",
+        "package.json": "fe0618ac145a0facc98e43e8da8d63dbb4e72bbad2ab67fe15ac2ea18d425283",
+        "publish.sql": "55ebef8ce9cd91cb59c4b5b9992532f84b869d2eefd20f5c9314a22ac0927141",
+        "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+        "src/catalog.ts": "7c305c3117757538d5b0f3f312ad6844dbd4f3454ddf0fc32d7ddef8f1c77de1",
+        "src/fulfillment.ts": "ba3234f65966b765c4639f17d501b8c294e0d9eb62e6c48f8cd9be01284d1b47",
+        "src/history.ts": "de0cfd620c24cfd5f5b0f39124d36bed7dca38e7b0406ec19f47f72b8537cac8",
+        "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+        "src/order.ts": "fb93484116505fa3200a9445b7d40444242b51fefd6df38a6149d1c74c3dd5af",
+        "src/publication.ts": "8c45b9d83d623d87f64a1fbbf2660848eee64c901f8bb5f589452e3562ec92af",
+        "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+        "src/server.ts": "9f08de88fa0444c540684449c037e5fa51b35d4bab6858165c8d2a3159222252",
+        "tests/cancel-remainder.test.js": "ecd5682e84c68bff2b471a10d0fa4b33205071b5a3c27a912e47c612d5723105",
+        "tests/release-quantity.test.js": "5d43a64e6d16cfd73c87af5fe0b47d8ba4f9f5c5c3e360dbc4c1a5ccdb8ebeca",
+        "tests/shipping.test.js": "3b26e2d1037ba012fc3056f4826ac1cecc18c07fa1599903dda6f4a45c61f04d",
+        "tsconfig.json": "bf9620428e03933ddf88b54ec63ca608fd10f874f28fce029454cce55e391b7c"
+      },
+      "lines": {
+        "production": 652,
+        "tests": 408
+      },
+      "inputDatabaseSha256": "c9894c89e8756567012320d4b4c9e0afcb75488af51bd9892b450331bd337cf0",
+      "request": "f17c96e74ee2e5aab884199b75191616e4143d00bdc98297be1c0ec9aaf1afd2",
+      "tests": 0,
+      "observation": {
+        "kind": "passed",
+        "activationReadRounds": 3,
+        "stockVisibilitySeconds": 0.256,
+        "movedBothSeconds": 0.342,
+        "externalReadDelta": 4
+      },
+      "preserved": [
+        "cancelled-balance",
+        "widget-stock"
+      ],
+      "databaseSha256": "1179288aa0d1ddc19eddc7ec11ba9f11252252f37d5991df106a0b4f681b56a9",
+      "searchSha256": "4ff6518701bdcfbd9a6f280d26202c2d97df683197ac7d6347ed072a697dd279",
+      "restoredVersions": {
+        "A": 2,
+        "B": 3,
+        "H": 1
+      },
+      "kind": "passed",
+      "fault": {
+        "fault": "destination acknowledged, local transaction aborted",
+        "retainedClaims": 1,
+        "finalClaims": 0,
+        "beforeVersion": 1,
+        "acknowledgedVersion": 2,
+        "replayedVersion": 3,
+        "sameLogicalDocument": true
+      },
+      "negative": {
+        "kind": "behavioral",
+        "assertion": "picker-A",
+        "changed": {
+          "src/publication.ts": "bd276e8d29a36ec0567c22faef462b28a0b6db6483dae11b6bcced612f92217e"
+        },
+        "status": 200,
+        "expectedRows": 50,
+        "observedPrefixRows": 10
+      },
+      "searchImage": "docker.elastic.co/elasticsearch/elasticsearch@sha256:b21843a4a2efafcb0475ead137ce0a669fca412739694de833a2697f121a87b9",
+      "replay": {
+        "baseline": "passed",
+        "baselineInputSha256": "b38c6f956ec1cc78b0696d90c40cb9cc099700e4892077b1a3f0e4da8f8ea50f",
+        "releaseChecks": 33,
+        "cancelSchedules": 5,
+        "rankedChecks": 15,
+        "historical": {
+          "kind": "passed",
+          "import": {
+            "kind": "passed",
+            "windows": [
+              {
+                "rate": 16,
+                "elapsedSeconds": 6.214,
+                "completed": 93,
+                "reads": 27
+              },
+              {
+                "rate": 4,
+                "elapsedSeconds": 6.11,
+                "completed": 24,
+                "reads": 27
+              }
+            ],
+            "pausedAt": 120,
+            "imported": 1024,
+            "liveVisibilitySeconds": [
+              0.052,
+              0.04
+            ],
+            "historyPageRows": 50
+          },
+          "abort": {
+            "injection": "deferred assignment commit error",
+            "beforeRestart": [
+              0,
+              0,
+              0
+            ],
+            "afterRestart": [
+              1024,
+              1024,
+              1024
+            ],
+            "checkpoint": 1024
+          }
+        }
+      }
+    }
+  },
+  "alchemy-native": {
+    "historical": {
+      "task": "historical",
+      "arm": "alchemy-native",
+      "image": "sha256:36c5275d15a93c811a90670dd468519a1458b34be8510408797021d978408860",
+      "mode": "reference",
+      "source": {
+        ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+        ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+        "CONTRACT.md": "b3754c5b17341daa50519906b9afb8542c3a0e994c5864f9556d29a6a9dc6858",
+        "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+        "README.md": "314bee5aa0e721712c5ebab0458b8d3404414198661243eed41d4aafe0bc1b64",
+        "package-lock.json": "04b5f70916a35a9889a9c303c5cfdffd870824f28988364c21888a745693d60e",
+        "package.json": "ad3b17c8c704d85daffd1b8be298de72a8606a4325b9e6a1c9ac956e99d44181",
+        "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+        "src/balance.ts": "1e2d0d6e0998f2b0d92fa922d77c98d91a6753412f5954375da6f1f0b63df5c6",
+        "src/catalog.ts": "f196c74b97cd689cc5cb664641c452f53adde912f6be2cc45a6f2b3bae7bc655",
+        "src/fulfillment.ts": "2e5dfdfd9f76c1e6104ef7c9685c80f9e5f7ec8a9d416d071a286c6f733f73fb",
+        "src/history.ts": "de0cfd620c24cfd5f5b0f39124d36bed7dca38e7b0406ec19f47f72b8537cac8",
+        "src/host.mjs": "1fdee40b33f559153b448a4342bca1ab0f48486dc0a9f5c80897c80662921fb4",
+        "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+        "src/native.mjs": "c6f0ff8bb18f4413a434a098e665c0ae0ec8aa058741bdb42fe0ac677d5178e6",
+        "src/order.ts": "1681f9f02df40c7338ac4de02f6c1d815123d085b33aff34171e256d919196fb",
+        "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+        "src/server.ts": "252775aabda6a484e31461ad711ee72739ec9f03566107035ae45c2ebc653ca9",
+        "tests/balance.test.js": "afa77c0d33d1a8bdd4e6fd4888a1479c160b7a8da4e7c0b8e9e103d2ced8ede2",
+        "tests/shipping.test.js": "90eb78af300acfcfe919cba7271bb94442a62b5dc2e813f67d8390209deb4d7d",
+        "tsconfig.json": "23c89c97cea36b827b19111fd90fb70adb62108491002f115ddbdd054a53970b"
+      },
+      "lines": {
+        "production": 602,
+        "tests": 76
+      },
+      "inputDatabaseSha256": "1856356f3e3d8978682970abd4d9d92911d13ae112aa5d47009d86b3ae57a042",
+      "request": "be54cf4a90ed7eeaf472bfea1991296bbda864ae570a622cc92adcee4f8fc6be",
+      "tests": 0,
+      "observation": {
+        "kind": "passed",
+        "windows": [
+          {
+            "rate": 16,
+            "elapsedSeconds": 6.243,
+            "completed": 97,
+            "reads": 27
+          },
+          {
+            "rate": 4,
+            "elapsedSeconds": 6.087,
+            "completed": 25,
+            "reads": 26
+          }
+        ],
+        "pausedAt": 124,
+        "imported": 1024,
+        "liveVisibilitySeconds": [
+          0.05,
+          0.045
+        ],
+        "historyPageRows": 50
+      },
+      "preserved": [
+        "cancelled-balance",
+        "widget-stock"
+      ],
+      "databaseSha256": "0a9898889cc3d1245bd34832be0d0d54eadda414434c72918ca8921fdc324154",
+      "kind": "passed",
+      "fault": {
+        "injection": "deferred assignment commit error",
+        "beforeRestart": [
+          0,
+          0,
+          0
+        ],
+        "afterRestart": [
+          1024,
+          1024,
+          1024
+        ],
+        "checkpoint": 1024
+      },
+      "negative": {
+        "kind": "behavioral",
+        "assertion": "atomic-progress",
+        "changed": {
+          "src/history.ts": "d946fe6bf2a22fc37855700689a723c96feb4a3c5e60acb72ef5f8a00ad011eb"
+        },
+        "expected": [
+          123,
+          123,
+          123
+        ],
+        "observed": [
+          123,
+          0,
+          0
+        ]
+      },
+      "replay": {
+        "baseline": "passed",
+        "baselineInputSha256": "b38c6f956ec1cc78b0696d90c40cb9cc099700e4892077b1a3f0e4da8f8ea50f",
+        "releaseChecks": 33,
+        "cancelSchedules": 5,
+        "rankedChecks": 15
+      }
+    },
+    "search-cutover": {
+      "task": "search-cutover",
+      "arm": "alchemy-native",
+      "image": "sha256:36c5275d15a93c811a90670dd468519a1458b34be8510408797021d978408860",
+      "mode": "reference",
+      "source": {
+        ".dockerignore": "ec8bdc749bb5c4271b10a7516f949fc77c1df7806ac369b7b1e134e167155dcb",
+        ".gitignore": "790e3169bc19b046fe55ba1da6d13b976c28363c8c00462a2195fe5faf260910",
+        "CONTRACT.md": "b3754c5b17341daa50519906b9afb8542c3a0e994c5864f9556d29a6a9dc6858",
+        "Dockerfile": "21d9aad90360a9418ed93ce93a069618e442aabe329dd90c82c1506e8afb052c",
+        "README.md": "314bee5aa0e721712c5ebab0458b8d3404414198661243eed41d4aafe0bc1b64",
+        "package-lock.json": "04b5f70916a35a9889a9c303c5cfdffd870824f28988364c21888a745693d60e",
+        "package.json": "ad3b17c8c704d85daffd1b8be298de72a8606a4325b9e6a1c9ac956e99d44181",
+        "publish.sql": "55ebef8ce9cd91cb59c4b5b9992532f84b869d2eefd20f5c9314a22ac0927141",
+        "schemas.json": "727eca242e6959cf90756ce1fd46a0aa7cf2470f7310062400dbf37d79fda76b",
+        "src/balance.ts": "1e2d0d6e0998f2b0d92fa922d77c98d91a6753412f5954375da6f1f0b63df5c6",
+        "src/catalog.ts": "4932cf333d111669550e65c3b7a8e00c7619d4e8217e0f2abc4e0df174996eb6",
+        "src/fulfillment.ts": "2e5dfdfd9f76c1e6104ef7c9685c80f9e5f7ec8a9d416d071a286c6f733f73fb",
+        "src/history.ts": "de0cfd620c24cfd5f5b0f39124d36bed7dca38e7b0406ec19f47f72b8537cac8",
+        "src/host.mjs": "1fdee40b33f559153b448a4342bca1ab0f48486dc0a9f5c80897c80662921fb4",
+        "src/input.ts": "ef89df1b6fb46d6a6b920439fc186ea380503cd79ec489f4715e18e4018df71d",
+        "src/native.mjs": "c6f0ff8bb18f4413a434a098e665c0ae0ec8aa058741bdb42fe0ac677d5178e6",
+        "src/order.ts": "1681f9f02df40c7338ac4de02f6c1d815123d085b33aff34171e256d919196fb",
+        "src/publication.ts": "8c45b9d83d623d87f64a1fbbf2660848eee64c901f8bb5f589452e3562ec92af",
+        "src/seed.ts": "081417b0ce64ccb57d7035516a267feced4a021c3310a14a6925954626e3fc3b",
+        "src/server.ts": "cf994b62d884a1430a4f3bdfd1b792fad0d88408a281698682df033e2e3af078",
+        "tests/balance.test.js": "afa77c0d33d1a8bdd4e6fd4888a1479c160b7a8da4e7c0b8e9e103d2ced8ede2",
+        "tests/shipping.test.js": "90eb78af300acfcfe919cba7271bb94442a62b5dc2e813f67d8390209deb4d7d",
+        "tsconfig.json": "23c89c97cea36b827b19111fd90fb70adb62108491002f115ddbdd054a53970b"
+      },
+      "lines": {
+        "production": 716,
+        "tests": 76
+      },
+      "inputDatabaseSha256": "0a9898889cc3d1245bd34832be0d0d54eadda414434c72918ca8921fdc324154",
+      "request": "f17c96e74ee2e5aab884199b75191616e4143d00bdc98297be1c0ec9aaf1afd2",
+      "tests": 0,
+      "observation": {
+        "kind": "passed",
+        "activationReadRounds": 3,
+        "stockVisibilitySeconds": 0.226,
+        "movedBothSeconds": 0.357,
+        "externalReadDelta": 4
+      },
+      "preserved": [
+        "cancelled-balance",
+        "widget-stock"
+      ],
+      "databaseSha256": "3ad902b3adf5f45323d03a4dc956a8f7320301c8dd9ea80dd7587cdb242c70a5",
+      "searchSha256": "a04f83fb7bdbe5ed017cacdd895517388b7975ad4aab1a955ba1ae044041ee32",
+      "restoredVersions": {
+        "A": 2,
+        "B": 3,
+        "H": 1
+      },
+      "kind": "passed",
+      "fault": {
+        "fault": "destination acknowledged, local transaction aborted",
+        "retainedClaims": 1,
+        "finalClaims": 0,
+        "beforeVersion": 1,
+        "acknowledgedVersion": 2,
+        "replayedVersion": 3,
+        "sameLogicalDocument": true
+      },
+      "negative": {
+        "kind": "behavioral",
+        "assertion": "picker-A",
+        "changed": {
+          "src/publication.ts": "bd276e8d29a36ec0567c22faef462b28a0b6db6483dae11b6bcced612f92217e"
+        },
+        "status": 200,
+        "expectedRows": 50,
+        "observedPrefixRows": 10
+      },
+      "searchImage": "docker.elastic.co/elasticsearch/elasticsearch@sha256:b21843a4a2efafcb0475ead137ce0a669fca412739694de833a2697f121a87b9",
+      "replay": {
+        "baseline": "passed",
+        "baselineInputSha256": "b38c6f956ec1cc78b0696d90c40cb9cc099700e4892077b1a3f0e4da8f8ea50f",
+        "releaseChecks": 33,
+        "cancelSchedules": 5,
+        "rankedChecks": 15,
+        "historical": {
+          "kind": "passed",
+          "import": {
+            "kind": "passed",
+            "windows": [
+              {
+                "rate": 16,
+                "elapsedSeconds": 6.18,
+                "completed": 95,
+                "reads": 27
+              },
+              {
+                "rate": 4,
+                "elapsedSeconds": 6.238,
+                "completed": 25,
+                "reads": 26
+              }
+            ],
+            "pausedAt": 122,
+            "imported": 1024,
+            "liveVisibilitySeconds": [
+              0.059,
+              0.119
+            ],
+            "historyPageRows": 50
+          },
+          "abort": {
+            "injection": "deferred assignment commit error",
+            "beforeRestart": [
+              0,
+              0,
+              0
+            ],
+            "afterRestart": [
+              1024,
+              1024,
+              1024
+            ],
+            "checkpoint": 1024
+          }
+        }
+      }
+    }
+  }
+}
