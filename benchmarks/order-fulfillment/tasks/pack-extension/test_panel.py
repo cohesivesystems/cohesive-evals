@@ -50,3 +50,20 @@ class FrozenPanelTests(unittest.TestCase):
         self.assertEqual(panel.phase(error), "migration-timeout")
         self.assertEqual(panel.phase({"kind": "setup", "detail": "Docker unavailable"}), "setup")
         self.assertEqual(panel.phase({"kind": "behavioral"}), "behavioral")
+
+    def test_match_cohort(self):
+        """Reuse only Cohesive slots while isolating the new run from the historical inputs."""
+        import match_panel
+
+        self.assertNotEqual(match_panel.ROOT, panel.ROOT)
+        plan = panel.read_json(match_panel.DEST / "freeze.json")
+        self.assertEqual(plan["baseline"], panel.sha(panel.HERE / "freeze.json"))
+        self.assertEqual(plan["schedule"], match_panel.ROWS)
+        self.assertEqual({row["arm"] for row in match_panel.ROWS}, {"cohesive"})
+        self.assertCountEqual([row["repeat"] for row in match_panel.ROWS], range(1, 6))
+        historical = panel.read_json(match_panel.DEST.parent / "pack-extension-01/cohesive-inputs.json")
+        candidate = panel.read_json(match_panel.DEST / "cohesive-inputs.json")
+        for name in set(historical) | set(candidate):
+            if name.endswith((".csproj", "packages.lock.json")) or name.startswith("packages/Cohesive."):
+                continue
+            self.assertEqual(historical[name], candidate[name], name)

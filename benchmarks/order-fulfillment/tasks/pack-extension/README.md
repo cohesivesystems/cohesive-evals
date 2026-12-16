@@ -38,3 +38,17 @@ python3.13 "$task/panel.py" report
 ```
 
 The grader can also follow the runner concurrently. It waits for all 20 checkpoints. Reusing a completed slot skips authoring. Inspect a partial session before restarting. Keep transcripts, database archives and submitted source private.
+
+## Cohesive bounded cardinality follow-up
+
+[Comparison #299](../../campaigns/pack-extension-02/README.md) reuses the historical Cohesive slots and checkpoints. The [follow-up runner](match_panel.py) works under .benchmark-runs/match-961. Stage the exact private packages under release/packages with dependency-manifest.json alongside that directory. The CLI directory contains the Release publish output for Cohesive.Sdk.Cli at 0c4efa50. Restore both historical project locks with the SDK upgrade helper. In a disposable checkout with the prerequisites above, run the following steps.
+
+```sh
+python3.13 "$task/match_panel.py" stage "$CLI_DIRECTORY"
+python3.13 "$task/match_panel.py" qualify
+# Paid authoring, five new sessions only.
+python3.13 "$task/match_panel.py" run
+python3.13 "$task/match_panel.py" report
+```
+
+The immutable packages were built with packaging/build-packages.py at the pinned revision using version 0.1.0-eval.0c4efa50 and the standard roots plus Cohesive.Transitions.Assurance, Cohesive.Simulation, Cohesive.AI, Cohesive.Integrations, Cohesive.Adapters.AzureStorage and Cohesive.Adapters.DurableTask. A local rebuild can yield different archive hashes. Treat a rebuild as a new freeze.

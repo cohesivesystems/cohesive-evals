@@ -168,12 +168,12 @@ def prepare(arm):
                 )
 
 
-def control(arm):
+def control(arm, *, root=ROOT):
     """Check the full scenario on real storage and starter reads with the new POST simulated."""
     from checks import exercise
     from reference import apply
 
-    folder = ROOT / arm
+    folder = root / arm
     archive = folder / "database.dump"
     checks = []
     with t.compiled_host(folder / "starter", image=image(arm), runtime=runtime(arm), environment=ENV) as (
@@ -243,11 +243,11 @@ def pins():
     return result
 
 
-async def dispatch(row):
+async def dispatch(row, *, root=ROOT, tools=TOOLS):
     """Start a paid session only for a fresh slot with its own inherited database."""
     arm = row["arm"]
-    folder = ROOT / arm
-    run = ROOT / row["id"]
+    folder = root / arm
+    run = root / row["id"]
     session = run / "session"
     if (session / "session.json").exists():
         return
@@ -263,7 +263,7 @@ async def dispatch(row):
         db / "checkpoint.json", dict(source=t.files(work), databaseSha256=sha(db / "database.dump"), **metadata)
     )
     (stage / "task.md").write_text(packet(arm))
-    cli = (TOOLS / "tools/Cohesive.Sdk.Cli", t.ROOT / "cohesive") if arm == "cohesive" else None
+    cli = (tools / "tools/Cohesive.Sdk.Cli", t.ROOT / "cohesive") if arm == "cohesive" else None
     await t.author(
         arm,
         run / "trees",
@@ -298,11 +298,11 @@ async def run_all():
                 raise outcome
 
 
-def grade(work, executable_image, *, arm, tests):
+def grade(work, executable_image, *, arm, tests, root=ROOT):
     """Run independent behavioral and participant evidence against separate clean databases."""
     from checks import WrongObservation, exercise
 
-    folder = ROOT / arm
+    folder = root / arm
     archive = folder / "database.dump"
     engine = runtime(arm)
     if executable_image != image(arm):
@@ -332,10 +332,10 @@ def grade(work, executable_image, *, arm, tests):
     return {"kind": "passed", "checks": checks}
 
 
-def assess(row):
+def assess(row, *, root=ROOT):
     """Freeze and replay participant files, verifying controller counters before scoring."""
     arm = row["arm"]
-    output = ROOT / row["id"]
+    output = root / row["id"]
     frozen = output / "evidence"
     session = output / "session"
     saved = read_json(session / "session.json")
@@ -345,10 +345,10 @@ def assess(row):
             output,
             frozen,
             stage=output / "stage",
-            grader=partial(grade, arm=arm),
+            grader=partial(grade, arm=arm, root=root),
             sdk=None if arm in t.NODE_ARMS else image(arm),
         )
-    before = t.sizes(ROOT / arm / "starter")
+    before = t.sizes(root / arm / "starter")
     after = t.sizes(session / "work")
     result = dict(
         row,
@@ -394,9 +394,9 @@ def phase(grade):
     return grade["kind"]
 
 
-def summarize(row, control):
+def summarize(row, control, *, root=ROOT):
     """Reject stale submissions and expose metrics without private code or provider transcripts."""
-    run = ROOT / row["id"]
+    run = root / row["id"]
     saved = read_json(run / "result.json")
     if any(saved[key] != value for key, value in row.items()):
         raise ValueError("Slot mismatch")
@@ -408,7 +408,7 @@ def summarize(row, control):
     if (
         dispatch["authorImage"] != control["control"]["image"]
         or dispatch["databaseSha256"] != control["control"]["database"]
-        or dispatch["source"] != t.files(ROOT / row["arm"] / "starter")
+        or dispatch["source"] != t.files(root / row["arm"] / "starter")
         or control["instructions"] not in dispatch["packet"]
     ):
         raise ValueError("Unexpected dispatch")
