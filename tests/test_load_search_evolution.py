@@ -381,6 +381,44 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(order[stage, 1], order[stage, 2][::-1])
         return results
 
+    def test_page_key_controls(self):
+        """Bind every matched triple to its component parent and prior-stage grade."""
+        structure = HERE / "pilot/public/structure"
+        folder = structure / "page-keys"
+        study = read_json(folder / "manifest.json")
+        prior = read_json(structure / "swaps/manifest.json")
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        self.assertEqual(study["components"], sha(structure / "swaps/manifest.json"))
+        self.assertEqual(study["parent"], prior["parent"])
+        self.assertEqual(study["qualification"], prior["qualification"])
+        self.assertEqual(len({c["source"] for c in study["controls"].values()}), 24)
+        order = {}
+        for row in study["schedule"]:
+            reader, setting = row["style"].split("_", 1)
+            stage, trial = row["stage"], row["trial"]
+            order.setdefault((stage, setting, trial), []).append(reader)
+            suffix = "" if setting == "base" else setting
+            if reader != "gpt":
+                suffix = f"reader_{suffix}" if suffix else "reader"
+            control = study["controls"][f"Conventional{stage}-{row['style']}"]
+            parent = prior["controls"][f"Conventional{stage}-{suffix or 'original'}"]
+            self.assertEqual(control["source"] != parent["source"], reader == "keys")
+            for key in ("donor", "original", "checks", "reopened", "scorer"):
+                self.assertEqual(control[key], parent[key])
+            self.assertIsNone(row["previous"])
+            self.assertEqual((row["provider"], row["arm"]), ("gpt", "Conventional"))
+        self.assertEqual(len(study["schedule"]), 48)
+        target = read_json(folder / "target.json")
+        for stage in (12, 14):
+            result = target[f"Conventional{stage}"]
+            case = cases[f"conventional{stage}"]
+            self.assertEqual(result["scorer"], case["scorer"])
+            self.assertEqual(result["passed"], len(case["passed"]))
+            self.assertTrue(result["reopened"])
+            for setting in ("base", "owners", "publication", "owners_publication"):
+                self.assertCountEqual(order[stage, setting, 1], ("gpt", "reviewed", "keys"))
+                self.assertEqual(order[stage, setting, 1], order[stage, setting, 2][::-1])
+
     def test_gpt_component_swaps(self):
         """Verify all component combinations and the exact cumulative baselines."""
         folder = HERE / "pilot/public/structure/swaps"
