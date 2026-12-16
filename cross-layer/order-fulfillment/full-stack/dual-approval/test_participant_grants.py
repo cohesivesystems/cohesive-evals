@@ -257,3 +257,54 @@ class TimingReplay(unittest.TestCase):
                 self.assertEqual(prior["authorTests"], result["authorTests"])
                 self.assertEqual({}, result["differences"])
                 self.assertEqual(len(SCENARIOS), result["passed"])
+
+
+class TimingTrials(DiscoveryTrials):
+    """Check fresh timing SDK sessions separately from modified copies of earlier submissions."""
+
+    previous = RUN / "compact/guard-trial"
+    parent_pins = previous / "pins"
+    evidence = RUN / "compact/timing-trial"
+
+    def test_timing_release(self):
+        """Apply the qualified timing release to the exact previous starter."""
+        base = read_json(RUN / "compact/guard-trial.json")
+        release = read_json(self.previous / "timing/sdk.json")
+        pins = read_json(RUN / "compact/timing-trial.json")
+        self.assertEqual(pins, dict(base, **{k: release[k] for k in ("manifest", "tools", "revision")}))
+        self.assertEqual(sha(RUN / "compact/starter.patch"), pins["starterComments"])
+
+    def check_grades(self, arm, checks):
+        """Use the last passing original cohort for behavior since #315 stopped at setup."""
+        expected = read_json(RUN / "compact" / arm / "checks.json")["scenarios"]
+        self.assertEqual(set(SCENARIOS), set(checks["scenarios"]))
+        self.assertEqual(expected, checks["scenarios"])
+        supervised = "failed" if arm == "cohesive-mcp" else "passed"
+        self.assertEqual({"offline": "passed", "membership": "passed", "supervised": supervised},
+                         checks["authorTests"])
+
+    def test_discovery_before_edit(self):
+        """Pin when advice reached each author without inferring why they chose an API."""
+        for arm in NATIVE:
+            with self.subTest(arm=arm):
+                folder = self.evidence / arm
+                fresh = read_json(folder / "checks.json")["discovery"]["fresh"]
+                calls = read_json(folder / "public.json")["calls"]
+                self.assertEqual(calls.get("lookup.completed", 0), len(fresh["lookups"]))
+                self.assertEqual(calls.get("learn.completed", 0), len(fresh["learnResponses"]))
+                for key in ("leaseMargin", "eligibility"):
+                    self.assertLess(fresh["firstDeliveryGuidance"][key], fresh["beforeFirstSourceWrite"]["line"])
+
+    def test_lock_diagnostic(self):
+        """Keep the original timeout and bind the separate wait probe to the MCP test alone."""
+        folder = self.evidence / "cohesive-mcp"
+        checks = read_json(folder / "checks.json")
+        self.assertEqual("failed", checks["authorTests"]["supervised"])
+        self.assertEqual(142, checks["authorFailure"]["line"])
+        result = read_json(folder / "wait.json")
+        patch = folder / "wait.patch"
+        self.assertEqual(sha(patch), result["patchSha256"])
+        self.assertEqual(read_json(folder / "public.json")["submittedTree"], result["parent"])
+        paths = [line[4:] for line in patch.read_text().splitlines() if line.startswith(("--- ", "+++ "))]
+        self.assertEqual([f"{side}/{checks['authorFailure']['test']}" for side in ("a", "b")], paths)
+        self.assertEqual((1, 2, "passed"), (result["direct"], result["total"], result["supervised"]))
