@@ -99,7 +99,7 @@ HINTS = {
 }
 
 
-async def run_slot(root, inputs, binary, slot, *, task=TASK):
+async def run_slot(root, inputs, binary, slot, *, task=TASK, sdk="179d1e17"):
     """Run one independent writable trial with matching code and only the selected discovery interface."""
     arm = slot[:-1]
     output = root / slot
@@ -126,7 +126,7 @@ async def run_slot(root, inputs, binary, slot, *, task=TASK):
     policy = replace(CALIBRATION, limit=40000)
     packet = HINTS[arm] + "\n" + task
     dump(output / "dispatch.json", dict(slot=slot, model=codex.MODEL, image=SDK, binary=sha(binary),
-                                        prompt=packet, input=baseline["source"], sdk="179d1e17"))
+                                        prompt=packet, input=baseline["source"], sdk=sdk))
     async with codex.controller(work, binary, codex.MODEL, manifest, writable=True, extra_args=options,
                                 pinned_tools=sorted([*TOOLS, "trace_post"])) as session:
         app, _, thread, env, _ = session

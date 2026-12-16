@@ -244,6 +244,50 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(counts, {case: 15 for case in TASKS})
         self.assertEqual(TASKS["mapping"], TASKS["replay"])
 
+    def test_rollback_schedule(self):
+        """Restrict the repeat to matched refusal trios without mutating the original panel."""
+        from repair_panel import ROLLBACK, schedule
+
+        trials = schedule(ROLLBACK)
+        self.assertEqual(len(trials), 15)
+        self.assertEqual({t["task"] for t in trials}, {"refusal"})
+        for arm in ("source", "cli", "mcp"):
+            self.assertEqual(sorted(t["repeat"] for t in trials if t["arm"] == arm), [1, 2, 3, 4, 5])
+        self.assertEqual(len(schedule()), 45)
+
+    def test_rollback_guidance(self):
+        """Distinguish concept guidance from API matches and split token counts at diagnosis."""
+        from repair_panel import readings
+
+        log = self.root / "events.jsonl"
+        text = "AtomicRollbackTests ... process.Transition(Confirm"
+        payload = dict(snapshotId="frozen", result=dict(items=[], total=0, guidance=text))
+        call = dict(type="mcpToolCall", tool="lookup", result=dict(structuredContent=payload))
+        marker = dict(type="commandExecution", command="echo", aggregatedOutput="DIAGNOSIS: test", exitCode=0)
+
+        def usage(total):
+            """Represent cumulative usage with a fixed cached prefix."""
+            return dict(method="thread/tokenUsage/updated",
+                        params=dict(tokenUsage=dict(total=dict(totalTokens=total, cachedInputTokens=10))))
+
+        def done(item):
+            """Wrap a tool call as a completed controller item."""
+            return dict(method="item/completed", params=dict(item=item))
+
+        events = [usage(50), done(call), done(marker), usage(110)]
+        log.write_text("".join(json.dumps(event) + "\n" for event in events))
+        result = readings(log, "frozen")
+        self.assertTrue(result["exampleBeforeDiagnosis"])
+        self.assertFalse(result["lookupHit"])
+        self.assertEqual(result["postDiagnosisCharged"], 60)
+        self.assertFalse(readings(log, "other")["exampleShown"])
+        cli = dict(type="commandExecution", command="cohesive lookup Abort", aggregatedOutput=text)
+        log.write_text(json.dumps(done(marker)) + "\n" + json.dumps(done(cli)))
+        result = readings(log, "frozen")
+        self.assertTrue(result["exampleShown"])
+        self.assertFalse(result["exampleBeforeDiagnosis"])
+        self.assertIsNone(result["postDiagnosisCharged"])
+
     def test_repair_panel_replay(self):
         """Keep the HTTP mapping intact and change only the process branch."""
         from repair_panel import FILE, replay_fault

@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter
+from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import difflib
@@ -13,6 +14,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
+from cohesive_evals.harness.budget import token_update, uncached
 from cohesive_evals.harness.schedule import blocks
 
 import atomic_repair as panel
@@ -22,6 +24,28 @@ from atomic_repair import FILE, PIN, ROOT, codex, dump, files, read_json, replay
 TASKS = {"mapping": panel.TASK, "refusal": cross.TASK, "replay": panel.TASK}
 ROUTE = "/orders/{id}/cancel-remainder"
 SYMBOLS = ["ProcessContext.Transition", "ProcessContext.TryTransition", "MapAtomicPost"]
+
+
+@dataclass(frozen=True)
+class Configuration:
+    """Select a fixed discovery build and its matched cases without changing earlier schedules."""
+
+    sdk: str
+    cases: tuple[str, ...]
+    aliases: tuple[str, ...] = ()
+
+
+ORIGINAL_DISCOVERY = "61a267da12c56517662f0e1818a12db04c22ec5e97ba6c0eac0394ff718f5d0c"
+ORIGINAL = Configuration("179d1e17", tuple(TASKS))
+ROLLBACK = Configuration("b77c7b00", ("refusal",), ("Abort", "AbortAtomic", "Rollback", "Transition", "TryTransition"))
+
+
+def discovery_hash(inputs):
+    """Require identical CLI and MCP discovery implementations and return their shared hash."""
+    hashes = {sha(inputs / "tools" / name / "Cohesive.Sdk.Discovery.dll") for name in panel.check_tools(inputs)}
+    if len(hashes) != 1:
+        raise ValueError("Discovery assemblies differ")
+    return hashes.pop()
 
 
 def replay_fault(work):
@@ -73,7 +97,7 @@ def cli(inputs, bundle, *args):
     return json.loads(subprocess.check_output(command, text=True, timeout=60))
 
 
-async def parity(inputs, folder):
+async def parity(inputs, folder, config=ORIGINAL):
     """Verify actual stdio and CLI responses for a single pinned semantic and package snapshot."""
     bundle = folder / "bundle"
     snapshot = sha(bundle / "workspace.json")
@@ -100,41 +124,64 @@ async def parity(inputs, folder):
         if trace != cli(inputs, bundle, "trace-post", ROUTE):
             raise ValueError("Trace mismatch")
         evidence = dict(snapshot=snapshot, trace=trace["result"], lookups={})
-        for serial, symbol in enumerate(SYMBOLS, 4):
+        for serial, symbol in enumerate([*SYMBOLS, *config.aliases], 4):
             mcp = (await call(serial, "lookup", symbol=symbol, expectedSnapshot=snapshot))["result"]
             result = cli(inputs, bundle, "lookup", symbol)
-            if not result["items"] or result != mcp:
+            if (not result["items"] and symbol not in config.aliases) or result != mcp:
                 raise ValueError(f"Lookup mismatch: {symbol}: {str(result)[:190]} vs {str(mcp)[:190]}")
+            if symbol in config.aliases and "AtomicRollbackTests" not in result.get("guidance", ""):
+                raise ValueError(f"Missing rollback example for {symbol}")
             evidence["lookups"][symbol] = result
+        evidence["discoveryHash"] = discovery_hash(inputs)
         dump(folder / "parity.json", evidence)
     finally:
         proc.stdin.close()
         await codex.terminate(proc)
 
 
-def schedule():
+def schedule(config=ORIGINAL):
     """Shuffle matched trios reproducibly while keeping the three arms together."""
-    return list(blocks([codex.MODEL], list(TASKS), list(panel.HINTS), 5, 286))
+    return list(blocks([codex.MODEL], list(config.cases), list(panel.HINTS), 5, 286))
 
 
-def require_parity(root):
+def require_baseline(model, image, binary, hints):
+    """Refuse to compare a changed controller, participant environment or interface prompt."""
+    prior = read_json(ROOT / "evidence/repair-panel-01/results.json")
+    if (model, image, binary, hints) != (prior["model"], prior["image"], prior["binary"], prior["hints"]):
+        raise ValueError("Controller, image or hints differ from the baseline")
+
+
+def require_parity(root, inputs, config):
     """Reject incomplete or stale qualification before spending a reader turn."""
     common = None
-    for case in TASKS:
+    digest = discovery_hash(inputs)
+    for case in config.cases:
         folder = root / case
         verify(case, folder)
         evidence = read_json(folder / "parity.json")
-        if evidence["snapshot"] != sha(folder / "bundle/workspace.json") or set(evidence["lookups"]) != set(SYMBOLS):
+        expected = set(SYMBOLS).union(config.aliases)
+        if evidence["snapshot"] != sha(folder / "bundle/workspace.json") or set(evidence["lookups"]) != expected:
             raise ValueError("Preflight missing or stale")
+        if config == ROLLBACK:
+            previous = read_json(ROOT / "evidence/repair-panel-01/results.json")["cases"][case]
+            if previous["input"] != read_json(folder / "input.json") or previous["task"] != TASKS[case]:
+                raise ValueError("Refusal fixture or prompt changed")
+        if evidence.get("discoveryHash", ORIGINAL_DISCOVERY) != digest:
+            raise ValueError("Discovery assembly changed after preflight")
+        for symbol in config.aliases:
+            if "AtomicRollbackTests" not in evidence["lookups"][symbol].get("guidance", ""):
+                raise ValueError("Missing rollback guidance")
         if common is not None and common != evidence["lookups"]:
             raise ValueError("Package results differ across tasks")
         common = evidence["lookups"]
 
 
-async def run(root, inputs, binary):
+async def run(root, inputs, binary, config):
     """Run matched trios in separate containers and preserve all stops, including capped turns."""
-    require_parity(root)
-    plan = schedule()
+    require_parity(root, inputs, config)
+    if config == ROLLBACK:
+        require_baseline(codex.MODEL, panel.SDK, sha(binary), panel.HINTS)
+    plan = schedule(config)
     dump(root / "schedule.json", plan)
     for offset in range(0, len(plan), 3):
         group = plan[offset:offset + 3]
@@ -143,7 +190,8 @@ async def run(root, inputs, binary):
             case = row["task"]
             slot = row["arm"] + str(row["repeat"])
             if not (root / case / slot / "meter.json").exists():
-                pending.append(panel.run_slot(root / case, inputs, binary, slot, task=TASKS[case]))
+                pending.append(panel.run_slot(root / case, inputs, binary, slot, task=TASKS[case],
+                                              sdk=config.sdk))
         if pending:
             print("block", offset // 3 + 1, case, group[0]["repeat"], flush=True)
             results = await asyncio.gather(*pending, return_exceptions=True)
@@ -152,12 +200,12 @@ async def run(root, inputs, binary):
                     raise result
 
 
-def qualify(root, paired, *, follow=False):
+def qualify(root, paired, config, *, follow=False):
     """Grade distinct source manifests once, optionally following the bounded live panel."""
     cache = root / "grades"
     cache.mkdir(exist_ok=True)
     scheduled = {}
-    pending = schedule()
+    pending = schedule(config)
     with ThreadPoolExecutor(max_workers=2) as workers:
         while pending:
             for row in pending.copy():
@@ -190,31 +238,58 @@ def readings(path, snapshot):
     lookup = False
     hit = False
     queries = []
+    inspection = False
+    shown = False
+    diagnosis = False
+    before = False
+    charged = None
+    at_marker = None
     for line in path.read_text().splitlines():
         event = json.loads(line)
+        update = token_update(event)
+        if update:
+            charged = uncached(update[0])
         if event["method"] != "item/completed":
             continue
         item = event["params"]["item"]
+        guidance = ""
         if item["type"] == "mcpToolCall":
             data = (item.get("result") or {}).get("structuredContent") or {}
             if item["tool"] == "trace_post" and data.get("snapshotId") == snapshot:
                 trace = True
             if item["tool"] == "lookup":
                 lookup = True
+                if data.get("snapshotId") == snapshot:
+                    guidance = data["result"].get("guidance") or ""
                 queries.append(dict(symbol=item.get("arguments", {}).get("symbol"),
                                     total=data.get("result", {}).get("total"), status=item.get("status")))
                 if data.get("snapshotId") == snapshot and data["result"].get("items"):
                     hit = True
         elif item["type"] == "commandExecution":
+            # Count explicit method-body probes, excluding checks for installed tools.
+            if diagnosis and any(name in item["command"] for name in
+                                 ("GetILAsByteArray", "GetMethodBody", "PEReader", "GetILBytes", "GetMethodIL")):
+                inspection = True
             command = item["command"].partition("<<")[0]
             output = item.get("aggregatedOutput") or ""
+            if not diagnosis and output.startswith("DIAGNOSIS:") and item.get("exitCode") == 0:
+                diagnosis = True
+                at_marker = charged
             if "cohesive trace-post" in command and snapshot in output:
                 trace = True
             if "cohesive lookup" in command:
                 lookup = True
+                guidance = output
                 if '"signature":' in output and '"package":"Cohesive' in output:
                     hit = True
-    evidence = dict(trace=trace, lookup=lookup, lookupHit=hit)
+        if "AtomicRollbackTests" in guidance and "process.Transition(Confirm" in guidance:
+            shown = True
+            before = before or not diagnosis
+    # Usage notifications bracket requests. Split only at the last observed counter before the marker.
+    evidence = dict(trace=trace, lookup=lookup, lookupHit=hit, exampleShown=shown,
+                    exampleBeforeDiagnosis=before, postDiagnosisCharged=None, postDiagnosisILProbe=inspection)
+    if at_marker is not None:
+        evidence["postDiagnosisCharged"] = charged - at_marker
     if queries:
         evidence["mcpLookups"] = queries
     return evidence
@@ -241,7 +316,8 @@ def write_table(path, trials):
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(["case", "slot", "stop", "passed", "total_tokens", "cached_input", "output",
                          "charged", "elapsed_s", "diagnosis_s", "source_line_texts", "trace",
-                         "lookup", "lookup_hit", "application_hash"])
+                         "lookup", "lookup_hit", "application_hash", "example_shown", "example_before_diagnosis",
+                         "post_diagnosis_charged", "post_diagnosis_il_probe"])
         for t in trials:
             diagnosis = t["diagnosis"] or {}
             if not diagnosis.get("beforeFileChange"):
@@ -249,22 +325,28 @@ def write_table(path, trials):
             writer.writerow([t["case"], t["slot"], t["stop"], t["passed"], t["usage"]["totalTokens"],
                              t["usage"]["cachedInputTokens"], t["usage"]["outputTokens"], t["budget"]["charged"],
                              t["elapsedSeconds"], diagnosis.get("seconds"), diagnosis.get("sourceLineTexts"),
-                             t["trace"], t["lookup"], t["lookupHit"], t.get("source")])
+                             t["trace"], t["lookup"], t["lookupHit"], t.get("source"), t["exampleShown"],
+                             t["exampleBeforeDiagnosis"], t["postDiagnosisCharged"], t["postDiagnosisILProbe"]])
 
 
-def collect(root, inputs):
+def collect(root, inputs, config):
     """Join the verified trials and retain a single copy of each independent build qualification."""
-    require_parity(root)
-    if read_json(root / "schedule.json") != schedule():
+    require_parity(root, inputs, config)
+    if read_json(root / "schedule.json") != schedule(config):
         raise ValueError("The schedule changed")
     cases = {}
     trials = []
     grades = {}
-    for case, task in TASKS.items():
+    for case in config.cases:
+        task = TASKS[case]
         folder = root / case
-        slots = [r["arm"] + str(r["repeat"]) for r in schedule() if r["task"] == case]
+        slots = [r["arm"] + str(r["repeat"]) for r in schedule(config) if r["task"] == case]
         panel.collect(folder, inputs, task=task, slots=slots, cache=root / "grades")
         data = read_json(folder / "results.json")
+        if config == ROLLBACK:
+            require_baseline(data["model"], data["image"], data["binary"], data["hints"])
+        if data["sdk"] != config.sdk:
+            raise ValueError("Wrong discovery revision")
         cases[case] = {key: data[key] for key in ("negative", "task", "input")}
         if case == "refusal":
             cases[case]["positive"] = read_json(folder / "positive.json")
@@ -289,11 +371,11 @@ def collect(root, inputs):
                 row["patch"] = "".join(changes)
             trials.append(row)
     stats = {}
-    for case in [*TASKS, "all"]:
+    for case in [*config.cases, "all"]:
         stats[case] = {arm: summarize([t for t in trials if t["arm"] == arm and case in ("all", t["case"])])
                        for arm in panel.HINTS}
     report = {key: data[key] for key in ("model", "binary", "image", "tools", "sdk", "hints")}
-    report.update(schedule=schedule(), cases=cases, trials=trials, grades=grades, summary=stats)
+    report.update(schedule=schedule(config), cases=cases, trials=trials, grades=grades, summary=stats)
     dump(root / "results.json", report)
     write_table(root / "trials.csv", trials)
     print(json.dumps(stats, indent=2))
@@ -309,22 +391,26 @@ def main():
     modes.add_argument("--qualify", action="store_true")
     modes.add_argument("--follow", action="store_true")
     modes.add_argument("--collect", action="store_true")
+    parser.add_argument("--rollback", action="store_true", help="Repeat refusal with rollback discovery")
     args = parser.parse_args()
     root, paired, inputs = args.root.resolve(), args.paired.resolve(), args.inputs.resolve()
-    panel.check_tools(inputs)
+    config = ROLLBACK if args.rollback else ORIGINAL
+    digest = discovery_hash(inputs)
+    if config == ORIGINAL and digest != ORIGINAL_DISCOVERY:
+        raise ValueError("Original panel requires the original discovery assembly")
     if sha(paired / "inputs/remainder/database.dump") != PIN["starters"]["remainder"]["database"]:
         raise ValueError("Unexpected database snapshot")
     if args.collect:
-        collect(root, inputs)
+        collect(root, inputs, config)
     elif args.qualify or args.follow:
-        qualify(root, paired, follow=args.follow)
+        qualify(root, paired, config, follow=args.follow)
     elif args.binary:
-        asyncio.run(run(root, inputs, args.binary.resolve()))
+        asyncio.run(run(root, inputs, args.binary.resolve(), config))
     else:
-        for case in TASKS:
+        for case in config.cases:
             stage(case, root / case, paired, inputs)
-            asyncio.run(parity(inputs, root / case))
-        require_parity(root)
+            asyncio.run(parity(inputs, root / case, config))
+        require_parity(root, inputs, config)
 
 
 if __name__ == "__main__":

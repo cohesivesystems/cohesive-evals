@@ -16,6 +16,8 @@ measures voluntary use when application source is available. The
 release from a failed balance read after commit. The
 [matched repair panel](evidence/repair-panel-01/) compares source, CLI and MCP
 across three defects with identical package inputs for both discovery tools.
+The [rollback follow-up](evidence/rollback-01/) repeats transactional refusal
+with a tested example in CLI and MCP lookup results.
 
 ## Frozen first panel
 
