@@ -51,22 +51,26 @@ class ParticipantTrials(unittest.TestCase):
                 self.assertEqual(charged, result["budget"]["charged"])
                 self.assertEqual(max(0, charged - 60_000), result["budget"]["overrun"])
                 checks = read_json(folder / "checks.json")
-                grades = checks["scenarios"]
-                self.assertEqual(set(SCENARIOS), set(grades))
-                original = read_json(self.previous / arm / "checks.json")
-                # Freeze transport counts per run. The oracle requires one commitment
-                # with a stable key and permits repeated POSTs after a lost reply.
-                expected = original["scenarios"]
-                expected["approval_recovery"]["postAttempts"] = self.post_attempts[arm]
-                self.assertEqual(expected, grades)
-                self.assertEqual({"offline": "passed", "membership": "passed", "supervised": "passed"},
-                                 checks["authorTests"])
+                self.check_grades(arm, checks)
                 for key, session in (("previous", before), ("fresh", result)):
                     evidence = checks["discovery"][key]
                     # A shell-only author emits no structured fileChange event.
                     first = evidence.get("beforeFirstSourceWrite") or evidence["beforeFirstFileChange"]
                     self.assertLessEqual(first["charged"], session["budget"]["charged"])
                     self.assertLessEqual(first["updates"], session["budget"]["updates"])
+
+    def check_grades(self, arm, checks):
+        """Compare successful cohorts with their predecessors, accounting for observed transport retries."""
+        grades = checks["scenarios"]
+        self.assertEqual(set(SCENARIOS), set(grades))
+        original = read_json(self.previous / arm / "checks.json")
+        # Freeze transport counts per run. The oracle requires one commitment
+        # with a stable key and permits repeated POSTs after a lost reply.
+        expected = original["scenarios"]
+        expected["approval_recovery"]["postAttempts"] = self.post_attempts[arm]
+        self.assertEqual(expected, grades)
+        self.assertEqual({"offline": "passed", "membership": "passed", "supervised": "passed"},
+                         checks["authorTests"])
 
 
 class DiscoveryTrials(ParticipantTrials):
@@ -166,3 +170,56 @@ class DeliveryReplay(unittest.TestCase):
                 self.assertEqual("rejected", result["registration"])
                 self.assertIn("partner-reservation/complete-recovery", result["cause"])
                 self.assertIn(reason, result["cause"])
+
+
+class GuardTrials(DiscoveryTrials):
+    """Keep the timeout diagnostic copies distinct from the original timed sessions."""
+
+    previous = RUN / "compact"
+    parent_pins = previous / "pins"
+    evidence = previous / "guard-trial"
+
+    def check_grades(self, arm, checks):
+        """Require a setup failure at registration and exclude it from behavioral scores."""
+        self.assertEqual(set(SCENARIOS), set(checks["scenarios"]))
+        for grade in checks["scenarios"].values():
+            self.assertEqual({"kind": "setup", "detail": "CalledProcessError"}, grade)
+        self.assertIn("250 ms beyond RequestTimeout", checks["migration"]["message"])
+        self.assertEqual({"offline": "passed", "membership": "setup", "supervised": "setup"},
+                         checks["authorTests"])
+
+    def test_only_sdk_and_tools_changed(self):
+        """Match starter hints to #307 and the upgraded release to its already qualified replay."""
+        pin = read_json(self.previous / "guard-trial.json")
+        baseline = read_json(self.previous / "sdk.json")
+        replay = read_json(self.previous / "replay/sdk.json")
+        self.assertEqual(pin, dict(baseline, **{k: replay[k] for k in ("manifest", "tools", "revision")}))
+        self.assertEqual(sha(self.previous / "starter.patch"), pin["starterComments"])
+
+    def test_timeout_control(self):
+        """Verify one removed setting per arm and preserve each independent observation."""
+        for arm in NATIVE:
+            with self.subTest(arm=arm):
+                folder = self.evidence / arm
+                patch = folder / "timeout.patch"
+                edits = [line for line in patch.read_text().splitlines()
+                         if line.startswith(("+", "-")) and not line.startswith(("+++ ", "--- "))]
+                self.assertEqual(1, len(edits))
+                self.assertEqual("-RequestTimeout=TimeSpan.FromSeconds(2)", edits[0].replace(" ", "").rstrip(","))
+                control = read_json(folder / "timeout.json")
+                self.assertEqual(sha(patch), control["patchSha256"])
+                self.assertEqual(read_json(folder / "public.json")["submittedTree"], control["parent"])
+                self.assertNotEqual(control["parent"], control["tree"])
+                self.assertEqual({"offline": "passed", "membership": "passed", "supervised": "passed"},
+                                 control["authorTests"])
+                self.assertEqual(set(SCENARIOS), set(control["scenarios"]))
+                expected = read_json(self.previous / arm / "checks.json")["scenarios"]
+                self.assertEqual(expected["reservation"], control["isolatedReservation"])
+                observed = control["scenarios"]
+                if arm == "cohesive":
+                    # Do not let a successful isolated repeat overwrite the initial deadline miss.
+                    miss = observed.pop("reservation")
+                    self.assertEqual("behavioral", miss["kind"])
+                    self.assertEqual("recovered-reservation", miss["assertion"])
+                    expected.pop("reservation")
+                self.assertEqual(expected, observed)

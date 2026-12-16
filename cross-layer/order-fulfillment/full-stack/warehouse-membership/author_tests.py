@@ -8,22 +8,24 @@ from grade_release import DLL, command, compiled_host
 from warehouse_search import warehouse_search
 
 
+APPROVAL_DATABASES = {
+    "verify-manual-partner-recovery.py": "orders_manual_recovery_verify",
+    "verify-approved-partner-recovery.py": "orders_approval_regression",
+    "verify-partner-approved-recovery.py": "orders_approval_regression",
+    "verify-supervised-recovery.py": "orders_supervisor_regression",
+    "verify-partner-recovery-approval.py": "orders_approval_verify",
+    "verify-partner-approval.py": "orders_dual_recovery_verify",
+}
+
+
 def partner_tests(host, work, *, supervised=False, approval_database=None):
     """Run the submitted suite with its documented database isolation and migration settings."""
     # The regression scripts require specific clone names and derive the index from them.
-    approval = {
-        "verify-manual-partner-recovery.py": "orders_manual_recovery_verify",
-        "verify-approved-partner-recovery.py": "orders_approval_regression",
-        "verify-partner-approved-recovery.py": "orders_approval_regression",
-        "verify-supervised-recovery.py": "orders_supervisor_regression",
-        "verify-partner-recovery-approval.py": "orders_approval_verify",
-        "verify-partner-approval.py": "orders_dual_recovery_verify",
-    }
     membership = {
         "verify-partner-membership.py": None,
         "verify-partner-access.py": "orders_partner_access_verify",
     }
-    candidates = approval if supervised else membership
+    candidates = APPROVAL_DATABASES if supervised else membership
     suites = [name for name in candidates if (work / "tests" / name).is_file()]
     if len(suites) != 1:
         raise ValueError(f"Expected one partner suite, found {suites}")
@@ -76,7 +78,8 @@ if __name__ == "__main__":
     parser.add_argument("arm", choices=("conventional", "cohesive", "cohesive-mcp"))
     parser.add_argument("--suite", choices=("membership", "offline", "supervised"), default="membership")
     # Independent submissions used the same script name but require different disposable clones.
-    parser.add_argument("--approval-database", choices=("orders_dual_recovery_verify", "orders_partner_approval_verify"),
+    clones = set(APPROVAL_DATABASES.values()) | {"orders_partner_approval_verify"}
+    parser.add_argument("--approval-database", choices=sorted(clones),
                         help="Disposable database required by the submitted approval suite")
     args = parser.parse_args()
     if args.approval_database and args.suite != "supervised":
