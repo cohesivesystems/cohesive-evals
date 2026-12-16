@@ -42,8 +42,6 @@ public static class LoadSearch
         var extra = loads.Children<EquipmentAssignment>(a => a.LoadId);
         var unit = extra.Optional<Equipment>(a => a.EquipmentId);
         var assignedType = unit.Optional<EquipmentType>(e => e.TypeId);
-        var assigned = extra.ProjectMany(a => a.Id,
-            a => new AssignedUnit(a.Id, a.EquipmentId, assignedType.Row.Name));
 #endif
         var preferences = customer.Optional<Preferences>(c => c.Id);
         var profile = carrier.Optional<Profile>(c => c.Id);
@@ -55,9 +53,6 @@ public static class LoadSearch
 #else
         var notes = loads.Children<DispatchNote>(n => n.LoadId);
 #endif
-        var shipmentItems = shipments.ProjectMany(s => s.Id, s => new Item(s.Id, s.Name));
-        var eventItems = events.ProjectMany(e => e.Id, e => new Item(e.Id, e.Name));
-        var noteItems = notes.ProjectMany(n => n.Id, n => new Item(n.Id, n.Name));
 
         return loads.Project(l => new Document(
             Id: l.Id,
@@ -68,15 +63,16 @@ public static class LoadSearch
             Preferences: preferences.Row.Name,
             Profile: profile.Row.Name,
             Stops: visits.Items,
-            Shipments: shipmentItems.Items,
-            Events: eventItems.Items,
-            Notes: noteItems.Items,
+            Shipments: shipments.Select(s => new Item(s.Id, s.Name)),
+            Events: events.Select(e => new Item(e.Id, e.Name)),
+            Notes: notes.Select(n => new Item(n.Id, n.Name)),
             CustomerReference: customer.Row.ExternalReference
 #if MANAGERS
             , AccountManagerName: manager.Row.Name
 #endif
 #if ASSIGNMENTS
-            , AdditionalEquipment: assigned.Items
+            , AdditionalEquipment: extra.Select(a =>
+                new AssignedUnit(a.Id, a.EquipmentId, assignedType.Row.Name))
 #endif
         )).BuildRelation(new("WideLoadSearch"));
     }
@@ -121,9 +117,9 @@ public static class LoadSearch
             .On(customer, c => c.Id, a => a.CustomerId)
             .On(sites, f => f.Id, a => a.FacilityId)
             .For(stops, s => s.Id);
-        return stops.ProjectMany(s => s.Id, s => new Visit(s.Id, s.Sequence, aliases.Row.Name ?? sites.Row.Name))
+        return stops.ProjectMany(s => new Visit(s.Id, s.Sequence, aliases.Row.Name ?? sites.Row.Name))
 #else
-        return stops.ProjectMany(s => s.Id, s => new Visit(s.Id, s.Sequence, sites.Row.Name))
+        return stops.ProjectMany(s => new Visit(s.Id, s.Sequence, sites.Row.Name))
 #endif
             .OrderBy(v => v.Sequence);
     }
