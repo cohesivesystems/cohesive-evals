@@ -1,0 +1,10 @@
+--- a/src/Fulfillment.Application/FulfillmentBackend.cs
++++ b/src/Fulfillment.Application/FulfillmentBackend.cs
+@@ -122,5 +122,6 @@
+         var claims = new List<System.Security.Claims.Claim> { new(System.Security.Claims.ClaimTypes.Name, identity.Actor.Id) };
+         claims.AddRange(identity.Grants.SelectMany(g => g.Capabilities.Select(c => new System.Security.Claims.Claim("permission", c))));
+-        httpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "local", System.Security.Claims.ClaimTypes.Name, "role"));
++        if (!httpContext.User.Identities.Any(caller => caller.IsAuthenticated))
++            httpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "local", System.Security.Claims.ClaimTypes.Name, "role"));
+         return ValueTask.FromResult(context.WithIdentityContext(identity));
+     }

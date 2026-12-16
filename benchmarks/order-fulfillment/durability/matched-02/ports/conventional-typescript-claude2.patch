@@ -1,0 +1,39 @@
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -122,0 +123 @@
++process.send?.(app.server.address());
+--- a/tests/recovery.test.js
++++ b/tests/recovery.test.js
+@@ -16 +15,0 @@
+-let nextPort = 5300 + (process.pid % 500);
+@@ -34 +33 @@
+-  return { dbName, env, dir, db, port: nextPort++ };
++  return { dbName, env, dir, db };
+@@ -37,2 +36,7 @@
+-function start(ctx, extra = {}) {
+-  const proc = spawn("node", ["dist/server.js"], { env: { ...ctx.env, PORT: String(ctx.port), ...extra }, stdio: "inherit" });
++async function start(ctx, extra = {}) {
++  const proc = spawn("node", ["dist/server.js"], { env: { ...ctx.env, PORT: "0", ...extra }, stdio: ["ignore", "inherit", "inherit", "ipc"] });
++  const address = await new Promise((resolve, reject) => {
++    proc.once("message", resolve);
++    proc.once("exit", () => reject(Error("server exited before listening")));
++  });
++  ctx.port = address.port;
+@@ -67 +71 @@
+-    start(ctx, { EVAL_CRASH_POINT: point, EVAL_CRASH_MARKER: marker });
++    await start(ctx, { EVAL_CRASH_POINT: point, EVAL_CRASH_MARKER: marker });
+@@ -73 +77 @@
+-    start(ctx);
++    await start(ctx);
+@@ -93 +97 @@
+-  start(ctx, { EVAL_CRASH_POINT: "after-release", EVAL_CRASH_MARKER: marker });
++  await start(ctx, { EVAL_CRASH_POINT: "after-release", EVAL_CRASH_MARKER: marker });
+@@ -99 +103 @@
+-  start(ctx);
++  await start(ctx);
+@@ -111 +115 @@
+-  start(ctx, { EVAL_FAIL_POINT: "before-reserve", EVAL_FAIL_MARKER: marker });
++  await start(ctx, { EVAL_FAIL_POINT: "before-reserve", EVAL_FAIL_MARKER: marker });
+@@ -120 +124 @@
+-  start(ctx);
++  await start(ctx);

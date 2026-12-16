@@ -1,0 +1,122 @@
+{
+  "patchSha256": "8e5a808272b6c3f98f8d7186e5da6b744cfa7672b5c7f43a7d51751452d4ae05",
+  "dispatchSha256": "af4c6ba9744610a5434842a767aef73a6a82e9a640bf016b9be7dfc35ec1580a",
+  "compliance": "passed",
+  "protocol": "committed-effects-v2",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "ReserveActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "SubmitActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "CreateReservationActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "RecordResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ]
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "FulfillOrchestrator",
+          "status": "Completed",
+          "activities": [
+            {
+              "id": 0,
+              "name": "ReserveActivity",
+              "completed": true
+            },
+            {
+              "id": 1,
+              "name": "SubmitActivity",
+              "completed": true
+            },
+            {
+              "id": 2,
+              "name": "ReleaseActivity",
+              "completed": true
+            },
+            {
+              "id": 3,
+              "name": "RecordResultActivity",
+              "completed": true
+            }
+          ]
+        }
+      ],
+      "inventoryChanges": [
+        [
+          5,
+          2,
+          1
+        ],
+        [
+          2,
+          5,
+          2
+        ]
+      ]
+    }
+  }
+}

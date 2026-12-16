@@ -1,0 +1,14 @@
+{
+  "kind": "passed",
+  "command": [
+    "dotnet",
+    "run",
+    "--no-build",
+    "--project",
+    "tests/Fulfillment.RecoveryTests/Fulfillment.RecoveryTests.csproj",
+    "--",
+    "/tmp/work/src/Fulfillment.Application/bin/Debug/net10.0/Fulfillment.Application.dll"
+  ],
+  "exitCode": 0,
+  "output": "ok: admission 202\nok: acknowledged work completed after restart: 200 {\"status\":\"Submitted\",\"outcome\":\"ReservedAndSubmitted\"}\nok: stock decremented exactly once\nok: duplicate replays original admission\nok: changed input conflicts\nok: rejection compensates: 200 {\"status\":\"Rejected\",\"outcome\":\"OrderRejected\"}\nok: compensated stock restored\nok: completed result retained across restart\nAll recovery tests passed.\n"
+}
