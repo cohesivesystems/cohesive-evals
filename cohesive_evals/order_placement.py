@@ -6,7 +6,7 @@ import json
 import math
 import re
 import shutil
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -201,6 +201,26 @@ def allocation_group(site):
     return "other"
 
 
+def setup_stage(frame):
+    """Group nearest frames for the binding and finalization study, including split helpers."""
+    if frame.startswith(
+        "Cohesive.Processes.Execution.ProcessExpressionReferenceEvaluation."
+    ):
+        return "processExpressions"
+    if not frame.startswith(INTERPRETER):
+        return None
+    method = frame.removeprefix(INTERPRETER).partition("(")[0].partition("[")[0]
+    if method == "Engine.ExecuteTransition":
+        return "invocation"
+    if method in (
+        "Engine.CompleteDecision",
+        "Engine.OrderedSnapshot",
+        "Engine.FindSafePoint",
+    ):
+        return "finalization"
+    return None
+
+
 def profile_summary(folder, probe, revision):
     """Validate marked profiles and report exclusive sampled bytes per placement."""
     records = read_trials(folder, matrix.READERS)
@@ -231,8 +251,18 @@ def profile_summary(folder, probe, revision):
         # are disjoint. Weight approximates allocation traffic, not object size.
         groups = Counter()
         methods = Counter()
+        stages = defaultdict(Counter)
         for site in sites:
             frame = site["site"]
+            # A separate view of the same ticks. The expression helper lives outside
+            # ProcessReferenceInterpreter and was previously visible only under other.
+            stage = setup_stage(frame)
+            if stage:
+                # Merge generic arguments while distinguishing backing arrays from objects.
+                type_name = site["type"].partition("[")[0]
+                if site["type"].endswith("[]"):
+                    type_name += "[]"
+                stages[stage][type_name] += site["weight"]
             group = allocation_group(frame)
             groups[group] += site["weight"]
             if group == "interpreter":
@@ -247,6 +277,14 @@ def profile_summary(folder, probe, revision):
                 k: v / record["count"] for k, v in sorted(groups.items())
             },
         }
+        if stages:
+            result[arm]["setupBytesByType"] = {
+                stage: {
+                    key: weight / record["count"]
+                    for key, weight in counts.most_common()
+                }
+                for stage, counts in sorted(stages.items())
+            }
         if methods:
             result[arm]["interpreterBytesByMethod"] = {
                 name: weight / record["count"] for name, weight in methods.most_common()
@@ -392,6 +430,9 @@ RUNS = (
     ("decision", "decision", ("profile",)),
     ("decision-repeat", "decision", ()),
     ("interpreter", "interpreter", ("profile",)),
+    ("interpreter-repeat", "interpreter", ()),
+    ("bindings", "bindings", ("profile",)),
+    ("finalization", "finalization", ("profile",)),
 )
 
 

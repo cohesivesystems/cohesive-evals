@@ -96,13 +96,33 @@ class PlacementTests(unittest.TestCase):
         for control in ("resumed", "resumed-repeat"):
             for baseline in ("native", "repeat"):
                 self.assertLess(max(ratios[control]), min(ratios[baseline]) / 2)
-            self.assertLess(max(ratios["prepared"]), min(ratios[control]))
 
-        for control in ("prepared", "prepared-repeat"):
-            self.assertLess(max(ratios["decision"]), min(ratios[control]))
+        for before, after in (
+            ("resumed", "prepared"),
+            ("prepared", "decision"),
+            ("decision", "interpreter"),
+            ("interpreter", "bindings"),
+            ("bindings", "finalization"),
+        ):
+            for control in (before, before + "-repeat"):
+                if control in ratios:
+                    self.assertLess(max(ratios[after]), min(ratios[control]))
 
-        for control in ("decision", "decision-repeat"):
-            self.assertLess(max(ratios["interpreter"]), min(ratios[control]))
+    def test_setup_stage(self):
+        """Preserve attribution across helper extraction without matching unrelated frames."""
+        stage = order_placement.setup_stage
+        engine = "Cohesive.Processes.Execution.ProcessReferenceInterpreter+Engine."
+        helper = "Cohesive.Processes.Execution.ProcessExpressionReferenceEvaluation."
+        self.assertEqual(stage(helper + "Evaluate(...)"), "processExpressions")
+        self.assertEqual(stage(engine + "ExecuteTransition(...)"), "invocation")
+        for method in (
+            "CompleteDecision()",
+            "OrderedSnapshot[T](...)",
+            "FindSafePoint(...)",
+        ):
+            self.assertEqual(stage(engine + method), "finalization")
+        self.assertIsNone(stage(engine + "ExecuteTransitionHelper(...)"))
+        self.assertIsNone(stage("Other.Engine.CompleteDecision()"))
 
     def test_trace_costs(self):
         """Require comparable events and separate the populated control from placement."""
@@ -134,11 +154,29 @@ class PlacementTests(unittest.TestCase):
 
     def test_interpreter_sites(self):
         """Account for each interpreter tick once, excluding the separate scheduler."""
-        for name in ("decision", "interpreter"):
+        for name in ("decision", "interpreter", "bindings", "finalization"):
             profile = order_placement.read_json(
                 PROBE / name / "profile" / "summary.json"
             )["profiles"]["sdk"]
             sites = profile["interpreterBytesByMethod"]
+            stages = profile["setupBytesByType"]
+            self.assertAlmostEqual(
+                sum(stages["invocation"].values()), sites["Engine.ExecuteTransition"]
+            )
+            self.assertAlmostEqual(
+                sum(stages["finalization"].values()),
+                sum(
+                    amount
+                    for method, amount in sites.items()
+                    if method.startswith(
+                        (
+                            "Engine.CompleteDecision",
+                            "Engine.FindSafePoint",
+                            "Engine.OrderedSnapshot",
+                        )
+                    )
+                ),
+            )
             self.assertIn("Engine.AddTrace", sites)
             self.assertNotIn("Engine.ReplaceToken", sites)
             self.assertAlmostEqual(
