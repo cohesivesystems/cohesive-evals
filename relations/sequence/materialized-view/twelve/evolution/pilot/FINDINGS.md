@@ -67,6 +67,39 @@ then tested these application edits on disposable copies.
 
 Each passing copy cleared all 28 checks and fresh-process readback. These manual
 repairs demonstrate feasibility. They do not change the pilot grades or measure
-whether a model can discover the APIs. The next experiment should start each stage 11
-session from the same reviewed stage 10 code within its arm, with the observer fixed
-in advance and any guide change tracked separately.
+whether a model can discover the APIs.
+
+## Fresh stage 11 pilot
+
+**All four new submissions passed 28 checks and fresh-process readback.**
+In the original independent stage 11 sessions both Cohesive answers failed at
+runtime. Both conventional answers passed on diagnostic replay. The original
+grades above remain unchanged.
+
+Each model started from the same reviewed stage 10 reference within its arm.
+The [frozen manifest](stage11/manifest.json) retains the original prompts,
+contracts, schema, models and limits. The conventional feed was unchanged.
+The Cohesive feed replaced the two assemblies tested above and the adapter XML
+documentation. The participant guide included the new shared lookup example.
+The same qualified observer was fixed before dispatch and used on both clean
+references and all four sealed answers. No repairs or grader feedback were used.
+
+| Model and submission | Charged tokens | Uncached input | Output | Commands | Seconds | Final code lines |
+|---|---:|---:|---:|---:|---:|---:|
+| [GPT conventional](stage11/gpt-Conventional-independent-11.cs) | 29,358 | 21,220 | 8,138 | 7 | 176 | 322 |
+| [GPT Cohesive](stage11/gpt-Cohesive-independent-11.cs) | 47,008 | 38,249 | 8,759 | 19 | 227 | 133 |
+| [Claude conventional](stage11/claude-Conventional-independent-11.cs) | 35,425 | 21,935 | 13,490 | 8 | 100 | 339 |
+| [Claude Cohesive](stage11/claude-Cohesive-independent-11.cs) | 30,851 | 25,836 | 5,015 | 9 | 48 | 120 |
+
+GPT switched from the starter's derived plan to manual page composition. It
+collected both sets of equipment keys and used the new `BindLookup` method to
+scope the primary traversal. Claude kept the derived plan and expressed two
+paths to the same equipment and type sources.
+
+The [records](stage11/results.json) show opposite token effects. GPT used
+17,650 more charged tokens on Cohesive, including 17,029 more uncached input.
+Claude used 4,574 fewer, with 8,475 fewer output tokens. Final line counts
+include starters of 100 Cohesive and 308 conventional lines. All four sessions
+completed within budget. One attempt per cell with a joint SDK and guide change
+cannot establish a reliable win rate or isolate the guide's contribution.
+These reviewed starters also bypass the cumulative failures at stage 10.

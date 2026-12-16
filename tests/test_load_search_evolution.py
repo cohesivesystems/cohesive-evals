@@ -211,3 +211,51 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(len(outcomes), 26)
             self.assertNotIn("unsupported", outcomes)
             self.assertEqual(outcomes.count("passed"), passes)
+
+    def test_stage_eleven_followup(self):
+        """Require four fresh starts with original prompts, approved SDK changes and a fixed observer."""
+        pilot = HERE / "pilot"
+        path = pilot / "stage11"
+        manifest = read_json(path / "manifest.json")
+        archive = read_json(path / "results.json")
+        prior = read_json(pilot / "results/results.json")
+        replay = read_json(pilot / "recheck.json")
+        self.assertEqual(archive["manifest"], sha(path / "manifest.json"))
+        self.assertEqual(archive["prior"], sha(pilot / "results/results.json"))
+        self.assertEqual(archive["qualification"], sha(HERE / "qualified.json"))
+        self.assertEqual(archive["images"], prior["images"])
+        self.assertEqual(manifest["probe"], replay["probe"])
+        self.assertEqual(manifest["sdk"], "1c0e83541c9d3032f81105275d8c9f0c0938d148")
+        for key in ("controllers", "execServer", "models", "tokens", "seconds", "image"):
+            self.assertEqual(manifest[key], self.pilot[key])
+        entries = [entry for entry in self.pilot["schedule"] if entry["stage"] == 11 and not entry["previous"]]
+        self.assertEqual(len(entries), 4)
+        self.assertEqual(manifest["schedule"], entries)
+        for arm in ("Conventional", "Cohesive"):
+            packet = arm + "11"
+            for section, key, allowed in (
+                ("packets", packet, {"work/SDK.md"}),
+                ("feeds", arm, {"lib/" + name for name in replay["libraries"]} | {"lib/Cohesive.Adapters.Postgres.xml"}),
+            ):
+                old, new = self.pilot[section][key], manifest[section][key]
+                self.assertEqual(old.keys(), new.keys())
+                self.assertEqual({k for k in new if old[k] != new[k]}, allowed if arm == "Cohesive" else set())
+        for name, digest in replay["libraries"].items():
+            self.assertEqual(manifest["feeds"]["Cohesive"]["lib/" + name], digest)
+        for entry, row in zip(entries, archive["runs"], strict=True):
+            name = entry["name"]
+            self.assertEqual(row["name"], name)
+            self.assertEqual(row["initial"], manifest["packets"][entry["arm"] + "11"]["work/Search.cs"])
+            self.assertEqual(row["source"], sha(path / (name + ".cs")))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertIn(row["stop"], ("completed", "wall-budget", "token-budget"))
+            schedule = self.qualified["cases"][entry["arm"].lower() + "11"]["passed"]
+            if row["kind"] == "passed":
+                self.assertEqual(row["passed"], len(schedule))
+                self.assertTrue(row["reopened"])
+                self.assertIsNone(row["failed"])
+            elif row["kind"] == "behavior":
+                self.assertEqual(row["failed"], schedule[row["passed"]])
+            else:
+                self.assertIn(row["kind"], ("runtime", "unsupported", "readback", "build"))
+                self.assertIsNone(row["failed"])
