@@ -28,3 +28,35 @@ for slot in 1-source 1-cli 2-cli 2-source; do
 done
 python3.13 "$Q/fresh_pause.py" report "${args[@]}"
 ```
+
+## Regrade without a model
+
+With the newly staged `U` and the same Python path, the committed patches reconstruct the frozen applications. The report records the full source tree hash and the hash of the original patch. Keep regrades outside the first results.
+
+```sh
+export U Q
+python3.13 - <<'PY'
+import gzip
+import os
+from pathlib import Path
+import shutil
+from trial import apply, read_json, tool_digest
+
+root = Path(os.environ["U"])
+study = Path(os.environ["Q"]) / "fresh"
+for row in read_json(study / "results.json"):
+    app = root / "archived" / row["slot"]
+    shutil.copytree(root / "starter", app)
+    patch = study / "submissions" / (row["slot"] + ".patch")
+    export = patch.with_suffix(".export.patch.gz")
+    if export.exists():
+        snapshot = app.with_suffix(".export.patch")
+        snapshot.write_bytes(gzip.decompress(export.read_bytes()))
+        apply(app, snapshot)
+    apply(app, patch)
+    assert tool_digest(app) == row["tree"]
+PYTHON
+for slot in 1-source 1-cli 2-cli 2-source; do
+  python3.13 "$P/verify_pause.py" "$U/archived/$slot" "$DB" "$SRC" "$U/regraded/$slot" || exit 1
+done
+```
