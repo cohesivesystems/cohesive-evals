@@ -1,0 +1,52 @@
+{
+  "slot": "2-cli",
+  "original": "f2f07fc75d0a973ee26e62e2127f07433f98e2abc4762a7bd2ca712e978b9421",
+  "diagnostic": "7233d1f19023dc381997d8347737afc046b1d7851a7bcf8dbe9a8eed382a1505",
+  "patch": "fb9e516f58c8f2cfca65abfe25806c7fca2e9ae3f14d1e7468f5d0d023369a13",
+  "scored": {
+    "pause.approve": {
+      "kind": "behavioral",
+      "assertion": "approval.paused",
+      "expected": [
+        409,
+        null
+      ],
+      "observed": [
+        422,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    },
+    "pause.order.approve": {
+      "kind": "behavioral",
+      "assertion": "order.pause-first",
+      "expected": [
+        409,
+        null
+      ],
+      "observed": [
+        422,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    }
+  },
+  "unscored": {
+    "pause.approve": {
+      "kind": "passed"
+    },
+    "pause.order.approve": {
+      "kind": "passed",
+      "overlap": true,
+      "status": 409
+    }
+  }
+}

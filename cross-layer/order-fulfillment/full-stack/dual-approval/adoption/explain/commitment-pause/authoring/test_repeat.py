@@ -1,12 +1,14 @@
 """Exercise matched assignment, patch reconstruction and grading gates without author sessions."""
+from hashlib import sha256
 from pathlib import Path
+import gzip
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 from cohesive_evals.evidence import dump, read_json
-from repeat import HERE, IMAGE, MODEL, ORDER, files, reader, reconstruct, report, ticket
+from repeat import FOLDER, HERE, IMAGE, MODEL, ORDER, files, reader, reconstruct, report, ticket
 from verify_pause import panel
 
 
@@ -73,3 +75,50 @@ class RepeatTests(TestCase):
             self.assertEqual(grades["control.authority"]["kind"], failure)
             self.assertEqual(set(grades), set(panel(None)))
             self.assertEqual(sum(g["kind"] == "blocked" for g in grades.values()), 26)
+
+
+class EvidenceTests(TestCase):
+    """Check public evidence against both immutable assignments, without the private transcripts."""
+
+    def test_controller_and_reference(self):
+        """Only the planned SDK and starter inputs vary across the original and repeat."""
+        from cohesive_evals.evidence import sha
+
+        old = read_json(HERE / "pins.json")
+        new = read_json(FOLDER / "pins.json")
+        for key in ("model", "budget", "seconds", "image", "controller", "binary", "order", "checkpoint"):
+            self.assertEqual(old[key], new[key], key)
+        self.assertNotEqual(old["digest"], new["digest"])
+        self.assertNotEqual(old["starter"]["tree"], new["starter"])
+        for entry, folder in ((old, HERE), (new, FOLDER)):
+            for name, digest in entry["hashes"].items():
+                self.assertEqual(sha(folder / name), digest, name)
+        cases = new["qualification"]["reference"]
+        self.assertEqual(set(panel(None)), set(cases))
+        self.assertEqual({c["kind"] for c in cases.values()}, {"passed"})
+        for name, prior in old["qualification"]["controls"].items():
+            current = new["qualification"]["controls"][name]
+            for key in ("scenario", "assertion", "expected", "observed"):
+                self.assertEqual(prior[key], current[key], (name, key))
+
+    def test_comparison(self):
+        """Reassemble each original diff and enforce distinct author traces and complete grading."""
+        prior = read_json(HERE / "results.json")
+        rows = read_json(FOLDER / "results.json")
+        self.assertEqual([r["slot"] for r in rows], list(ORDER))
+        self.assertEqual(len({row["trace"] for row in prior + rows}), 8)
+        for old, new in zip(prior, rows, strict=True):
+            self.assertEqual((new["slot"], new["reader"]), (old["slot"], old["reader"]))
+            self.assertEqual(new["charged"], new["uncached"] + new["output"])
+            self.assertEqual(set(new["checks"]), set(panel(None)))
+            self.assertEqual(new["stop"], "token-budget")
+            patch = FOLDER / "submissions" / (new["slot"] + ".patch")
+            lines = patch.read_bytes().splitlines(keepends=True)
+            # The archived text uses empty lines for blank diff context.
+            raw = b"".join(b" \n" if line == b"\n" else line for line in lines)
+            export = patch.with_suffix(".export.patch.gz")
+            if export.exists():
+                raw = gzip.decompress(export.read_bytes()) + raw
+            self.assertEqual(sha256(raw).hexdigest(), new["patch"])
+        self.assertEqual(rows[0]["tree"], read_json(FOLDER / "pins.json")["starter"])
+        self.assertEqual(rows[0]["changed"], [])
