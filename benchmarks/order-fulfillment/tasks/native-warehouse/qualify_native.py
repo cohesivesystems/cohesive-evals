@@ -9,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 TASKS = HERE.parent
-SDK = "edc11b972908fbacb01df3b915b905ab0b158877"
+SDK = "a92ac2895417580950a3ab68075b649c8f1f7718"
 ARCHIVE = TASKS / "historical/evidence/cohesive"
 sys.path[:0] = [str(TASKS / path) for path in ("driver", "ranked", "remainder", "historical")]
 from grade_release import DOTNET, DLL, PROJECT, compiled_host

@@ -3,14 +3,14 @@
 @@ -16,4 +16,6 @@
  builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
  HostSetup.Configure(builder.Services);
-+builder.Services.AddSingleton<HistoryImport>();
-+builder.Services.AddHostedService(p => p.GetRequiredService<HistoryImport>());
++builder.Services.AddSingleton(p => new TicketCommands().Bind(p.GetRequiredService<NpgsqlDataSource>()));
++builder.Services.AddHostedService(p => p.GetRequiredService<Cohesive.Adapters.Postgres.Services.PostgresStagedImport<TicketInput>>());
  var app = builder.Build();
  await app.Services.GetRequiredService<IFulfillmentBackend>().Initialize();
 @@ -31,4 +33,5 @@
  }
  HostSetup.Configure(app);
-+HistoryImport.Map(app);
++await HistoryImport.MapAsync(app);
  app.MapPickList();
  // The local fixture has one host-provided identity/scope. It exposes no seed,
 --- a/PickList.cs
