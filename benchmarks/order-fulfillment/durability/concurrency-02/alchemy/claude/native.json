@@ -1,0 +1,102 @@
+{
+  "patchSha256": "5012e56adf7c36b4d921530b7fd0632f05a9a8c525bfca82d2aa2c572e304f80",
+  "dispatchSha256": "0a6c2cf47e0fb3ace76b5c79c48c1103c35091fccbd72b20e4af77ece90899d5",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentWorkflow",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257926724300312576",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257926724354838528",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257926724400975872",
+              "name": "reservation",
+              "completed": true
+            },
+            {
+              "id": "257926724442918912",
+              "name": "record-result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentWorkflow",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257926736124055552",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257926736203747328",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257926736262467584",
+              "name": "release",
+              "completed": true
+            },
+            {
+              "id": "257926736308604928",
+              "name": "record-result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

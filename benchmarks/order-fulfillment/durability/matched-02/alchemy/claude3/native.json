@@ -1,0 +1,112 @@
+{
+  "patchSha256": "64fb41a6b956bca902fa58bf738a25555d6fb581a5199ff19afa2b93b586c9ad",
+  "dispatchSha256": "a4f73822d1f4b8b90f9dfb2e76d7f2417ef70d7169fc83cace9d9be93d63ffc2",
+  "compliance": "passed",
+  "kind": "separate-activities",
+  "cases": {
+    "fulfillment": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 2,
+        "status": "Submitted",
+        "rows": [
+          [
+            "a",
+            "stock",
+            3
+          ]
+        ]
+      },
+      "completion": [
+        200,
+        {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentWorkflow",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257741935798652928",
+              "name": "decide",
+              "completed": true
+            },
+            {
+              "id": "257741935857373184",
+              "name": "debit",
+              "completed": true
+            },
+            {
+              "id": "257741935907704832",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257741935945453568",
+              "name": "reserve",
+              "completed": true
+            },
+            {
+              "id": "257741935983202304",
+              "name": "commit-result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "compensation": {
+      "kind": "separate-activities",
+      "baseline": [],
+      "ledger": {
+        "available": 5,
+        "status": "Submitted",
+        "rows": []
+      },
+      "completion": [
+        200,
+        {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        }
+      ],
+      "runs": [
+        {
+          "workflow": "Workflow/FulfillmentWorkflow",
+          "status": "Success",
+          "activities": [
+            {
+              "id": "257741945881759744",
+              "name": "decide",
+              "completed": true
+            },
+            {
+              "id": "257741945927897088",
+              "name": "debit",
+              "completed": true
+            },
+            {
+              "id": "257741945957257216",
+              "name": "submit",
+              "completed": true
+            },
+            {
+              "id": "257741945990811648",
+              "name": "refund",
+              "completed": true
+            },
+            {
+              "id": "257741946024366080",
+              "name": "commit-result",
+              "completed": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+// Replace RunAsync in the inspection copy only. No HTTP port is opened.
+var docs = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+    .Single(endpoint => endpoint.Metadata.GetMetadata<Cohesive.Adapters.AspNet.Services.AtomicPostDocuments>() != null)
+    .Metadata.GetRequiredMetadata<Cohesive.Adapters.AspNet.Services.AtomicPostDocuments>();
+if (!Cohesive.Api.Services.ServiceDefinitionDocuments.ValidateAndProject(docs.Service, out var service).IsValid
+    || service!.Operations.Single() is not Cohesive.Api.Services.ServiceAtomicPostOperation post
+    || post.Process != docs.Process.Reference || post.Process.DefinitionId.Value != "fulfillment/cancel-remainder"
+    || post.Process.RevisionId.Value != "2" || post.AuthorizationRequirements.Single().Id != "fulfillment.demo"
+    || post.UnauthenticatedStatus != 401 || post.ForbiddenStatus != 403 || post.MissingStatus != 404
+    || post.CardinalityMismatchStatus != 409 || post.TransitionRejectedStatus != 409 || post.ConflictStatus != 409
+    || post.Route != "/orders/{id}/cancel-remainder" || post.Method != "POST"
+    || post.Execution.Timeout != TimeSpan.FromSeconds(5) || post.Missing != "Missing"
+    || post.Conflict != "Conflict" || post.ConflictCode != "OrderRemainderNotCancellable"
+    || post.Projection != "reservation-balance" || !post.Projected.SequenceEqual(["Applied", "Replay"])
+    || !post.ProjectionStatuses.SequenceEqual([200, 404, 409]))
+    throw new InvalidOperationException("Unexpected cancellation contract");
+await File.WriteAllTextAsync("/tmp/service.json", Cohesive.Execution.ExecutionDefinitionJsonSerializer.Serialize(docs.Service));
+await File.WriteAllTextAsync("/tmp/process.json", Cohesive.Execution.ExecutionDefinitionJsonSerializer.Serialize(docs.Process));
+await app.DisposeAsync();

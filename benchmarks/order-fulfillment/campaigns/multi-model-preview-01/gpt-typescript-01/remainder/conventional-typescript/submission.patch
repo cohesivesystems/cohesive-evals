@@ -1,0 +1,354 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -1,5 +1,5 @@
+ # Deployment and tests
+
+-With the supplied `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` variables set, build and migrate the existing database before starting the updated service.
++Use Node 24 or later and the supplied `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` variables. From the application directory, build and migrate the existing database before starting the updated service.
+
+ ```sh
+@@ -9,7 +9,17 @@
+ ```
+
+-The migration adds a `released` column to `orders`. Existing orders start with an allowance of zero. Running the command again preserves existing allowances and order data. Fresh database setup via `--seed` applies the same migration automatically.
++The migration adds `orders.remainder_cancelled` with a default of zero. It also installs the earlier `orders.released` column if needed. The command can be rerun before or after serving traffic and preserves existing order data, allowances, reservations, inventory, and recorded cancellations. Fresh database setup via `--seed` runs the same migration.
+
+-Run the tests with the same PostgreSQL environment.
++## Reservation balance
++
++`GET /orders/{id}/reservation-balance` returns `id`, `status`, `shipped`, `cancelled` and `outstanding`. For an order with one reservation, outstanding comes from the order's remaining quantity. Shipped is the original reservation quantity minus outstanding and cancelled.
++
++`POST /orders/{id}/cancel-remainder` takes no body and returns the same fields. It requires a packed order with one reservation and units remaining. It credits those units to inventory and records the cancellation in the same transaction. The original reservation ID and quantity remain visible in order details. A repeat returns the stored result, including after a restart.
++
++Both endpoints return 404 for an unknown order. Balance returns 409 if there is no single reservation or the stored quantities cannot form a valid balance. Cancellation returns 409 if the balance is unavailable or the order is ineligible, including unpacked and fully shipped orders.
++
++## Verification
++
++Run the test suite with the same PostgreSQL environment.
+
+ ```sh
+@@ -17,3 +27,9 @@
+ ```
+
+-The integration test creates and removes an isolated schema in the configured database. It exercises the migration twice, including after a grant, and verifies that the allowance survives a service restart.
++Run the remainder cancellation tests alone after building.
++
++```sh
++node --test tests/reservation-balance.test.js
++```
++
++The integration tests create and remove isolated schemas in the configured database. The cancellation tests reproduce the legacy order, check both inventory outcomes depending on whether shipping happens first, race cancellation with partial and final shipments, verify concurrent retries and replay after repeated migration and restart, and check conflicts and reservation identity.
+--- a/src/migrate.ts
++++ b/src/migrate.ts
+@@ -5,4 +5,7 @@
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0
+       CHECK (released >= 0 AND released <= remaining);
++    ALTER TABLE orders ADD COLUMN IF NOT EXISTS remainder_cancelled integer NOT NULL DEFAULT 0
++      CHECK (remainder_cancelled >= 0 AND (remainder_cancelled = 0 OR
++        (status = 'Cancelled' AND remaining = 0 AND NOT shipping_hold AND released = 0)));
+   `);
+ }
+--- /dev/null
++++ b/src/reservation-balance.ts
+@@ -0,0 +1,78 @@
++import type { FastifyInstance } from "fastify";
++import type pg from "pg";
++
++type Path = { Params: { id: string } };
++type BalanceRow = {
++  id: string;
++  status: string;
++  outstanding: number;
++  cancelled: number;
++  sku: string | null;
++  quantity: number | null;
++};
++
++const balanceQuery = `
++  SELECT o.id, o.status, o.remaining AS outstanding, o.remainder_cancelled AS cancelled,
++         r.sku, r.quantity
++  FROM orders o
++  LEFT JOIN LATERAL (
++    SELECT sku, quantity FROM reservations WHERE order_id=o.id LIMIT 2
++  ) r ON true
++  WHERE o.id=$1`;
++
++function readBalance(rows: BalanceRow[]) {
++  const row = rows[0];
++  if (rows.length !== 1 || row.quantity === null || row.sku === null) return;
++  const { id, status, outstanding, cancelled, quantity, sku } = row;
++  const shipped = quantity - outstanding - cancelled;
++  if (shipped < 0) return;
++  return { sku, view: { id, status, shipped, cancelled, outstanding } };
++}
++
++export function registerReservationBalance(app: FastifyInstance, db: pg.Pool) {
++  app.get<Path>("/orders/:id/reservation-balance", async (request, reply) => {
++    const { rows } = await db.query<BalanceRow>(balanceQuery, [request.params.id]);
++    if (!rows.length) return reply.code(404).send();
++    const balance = readBalance(rows);
++    if (!balance) return reply.code(409).send({ code: "ReservationBalanceUnavailable" });
++    return balance.view;
++  });
++
++  app.post<Path>("/orders/:id/cancel-remainder", async (request, reply) => {
++    const { id } = request.params;
++    const connection = await db.connect();
++    try {
++      await connection.query("BEGIN");
++      // Ship and the other order transitions take this same lock before reading order state.
++      const order = await connection.query("SELECT id FROM orders WHERE id=$1 FOR UPDATE", [id]);
++      if (!order.rowCount) {
++        await connection.query("ROLLBACK");
++        return reply.code(404).send();
++      }
++      const { rows } = await connection.query<BalanceRow>(balanceQuery, [id]);
++      const balance = readBalance(rows);
++      if (balance?.view.cancelled) {
++        await connection.query("COMMIT");
++        return balance.view;
++      }
++      if (!balance || balance.view.status !== "Packed" || balance.view.outstanding === 0) {
++        await connection.query("ROLLBACK");
++        return reply.code(409).send({ code: "OrderRemainderNotCancellable" });
++      }
++
++      const { outstanding, shipped } = balance.view;
++      await connection.query("UPDATE inventory SET available=available+$2 WHERE sku=$1",
++        [balance.sku, outstanding]);
++      await connection.query(
++        `UPDATE orders SET status='Cancelled', shipping_hold=false, remaining=0,
++                           released=0, remainder_cancelled=$2 WHERE id=$1`, [id, outstanding]);
++      await connection.query("COMMIT");
++      return { id, status: "Cancelled", shipped, cancelled: outstanding, outstanding: 0 };
++    } catch (error) {
++      await connection.query("ROLLBACK");
++      throw error;
++    } finally {
++      connection.release();
++    }
++  });
++}
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -2,4 +2,5 @@
+ import { registerCatalog } from "./catalog.js";
+ import { registerFulfillment } from "./fulfillment.js";
++import { registerReservationBalance } from "./reservation-balance.js";
+ import { migrate } from "./migrate.js";
+ import { seed } from "./seed.js";
+@@ -25,6 +26,7 @@
+ app.addContentTypeParser("application/json", { parseAs: "string" }, (req, text, done) => {
+   // These transitions take no input, even when a client sends a body.
+-  if (req.routeOptions.url === "/orders/:id/:action" &&
+-      ["cancel", "submit", "pack", "unpack", "hold", "release"].includes((req.params as { action: string }).action))
++  if (req.routeOptions.url === "/orders/:id/cancel-remainder" ||
++      (req.routeOptions.url === "/orders/:id/:action" &&
++      ["cancel", "submit", "pack", "unpack", "hold", "release"].includes((req.params as { action: string }).action)))
+     return done(null, undefined);
+   let body: unknown;
+@@ -42,4 +44,5 @@
+ registerCatalog(app, db);
+ registerFulfillment(app, db);
++registerReservationBalance(app, db);
+
+ const quantityRequest = z.object({ quantity: z.int32().positive() });
+--- /dev/null
++++ b/tests/reservation-balance.test.js
+@@ -0,0 +1,196 @@
++import assert from "node:assert/strict";
++import { execFile, spawn } from "node:child_process";
++import { randomUUID } from "node:crypto";
++import { once } from "node:events";
++import { createServer } from "node:net";
++import { setTimeout as delay } from "node:timers/promises";
++import test from "node:test";
++import { promisify } from "node:util";
++import pg from "pg";
++
++const run = promisify(execFile);
++const entry = "dist/server.js";
++const host = "127.0.0.1";
++
++test("reservation balance and remainder cancellation on migrated orders", { timeout: 30_000 }, async t => {
++  const schema = "remainder_test_" + randomUUID().replaceAll("-", "");
++  const db = new pg.Pool({ options: `-c search_path=${schema}` });
++  const env = { ...process.env, PGOPTIONS: `-c search_path=${schema}` };
++  let server;
++  let base;
++
++  async function stop() {
++    if (!server) return;
++    server.child.kill();
++    await server.closed;
++    server = undefined;
++  }
++
++  t.after(async () => {
++    try {
++      await stop();
++      await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
++    } finally {
++      await db.end();
++    }
++  });
++
++  await db.query(`
++    CREATE SCHEMA ${schema};
++    CREATE TABLE orders (
++      id text COLLATE "C" PRIMARY KEY, status text NOT NULL,
++      shipping_hold boolean NOT NULL DEFAULT false,
++      remaining integer NOT NULL DEFAULT 1 CHECK (remaining >= 0),
++      released integer NOT NULL DEFAULT 0 CHECK (released >= 0 AND released <= remaining)
++    );
++    CREATE TABLE inventory (
++      sku text COLLATE "C" PRIMARY KEY, available integer NOT NULL CHECK (available >= 0),
++      max_per_order integer NOT NULL DEFAULT 2147483647 CHECK (max_per_order > 0)
++    );
++    CREATE TABLE reservations (
++      id text COLLATE "C" PRIMARY KEY, order_id text NOT NULL REFERENCES orders(id),
++      sku text NOT NULL REFERENCES inventory(sku), quantity integer NOT NULL CHECK (quantity > 0)
++    );
++    INSERT INTO orders VALUES
++      ('legacy', 'Packed', true, 2, 1), ('ship-first', 'Packed', true, 2, 1),
++      ('race', 'Packed', true, 2, 1), ('last-unit-race', 'Packed', false, 1, 0),
++      ('complete', 'Packed', false, 1, 0), ('no-reservation', 'Packed', false, 2, 0),
++      ('multiple', 'Packed', false, 2, 0), ('mismatch', 'Packed', false, 4, 0),
++      ('unpacked', 'Packed', true, 2, 1), ('old-cancelled', 'Cancelled', false, 1, 0);
++    INSERT INTO inventory(sku, available) VALUES
++      ('widget', 7), ('ship-first', 7), ('race', 7), ('last-unit-race', 7),
++      ('other', 7);
++    INSERT INTO reservations VALUES
++      ('res-legacy', 'legacy', 'widget', 3),
++      ('res-ship-first', 'ship-first', 'ship-first', 3),
++      ('res-race', 'race', 'race', 3), ('res-last-unit', 'last-unit-race', 'last-unit-race', 2),
++      ('res-complete', 'complete', 'other', 2),
++      ('res-multiple-1', 'multiple', 'other', 2), ('res-multiple-2', 'multiple', 'other', 2),
++      ('res-mismatch', 'mismatch', 'other', 3), ('res-unpacked', 'unpacked', 'other', 3),
++      ('res-old-cancelled', 'old-cancelled', 'other', 1);
++  `);
++
++  const migrate = () => run(process.execPath, [entry, "--migrate"], { env });
++
++  async function start() {
++    const socket = createServer().listen(0, host);
++    await once(socket, "listening");
++    const { port } = socket.address();
++    const closed = once(socket, "close");
++    socket.close();
++    await closed;
++
++    base = `http://${host}:${port}`;
++    const child = spawn(process.execPath, [entry], {
++      env: { ...env, PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"]
++    });
++    server = { child, closed: once(child, "close") };
++    let stderr = "";
++    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
++    for (let attempt = 0; attempt < 100; attempt++) {
++      if (child.exitCode !== null) break;
++      const response = await fetch(base + "/orders/legacy").catch(() => undefined);
++      if (response?.ok) return;
++      await delay(25);
++    }
++    assert.fail(`Server did not start. ${stderr}`);
++  }
++
++  async function request(path, method = "GET", body) {
++    const response = await fetch(base + path, {
++      method,
++      ...(body === undefined ? {} : {
++        headers: { "content-type": "application/json" }, body: JSON.stringify(body)
++      })
++    });
++    const payload = await response.text();
++    return { status: response.status, body: payload ? JSON.parse(payload) : undefined };
++  }
++
++  async function expect(response, status = 200) {
++    const result = await response;
++    assert.equal(result.status, status, JSON.stringify(result.body));
++    return result.body;
++  }
++
++  const order = (id, action, method, body) => request(`/orders/${id}/${action}`, method, body);
++  const cancel = id => order(id, "cancel-remainder", "POST");
++  const balance = id => order(id, "reservation-balance");
++  const ship = id => order(id, "ship", "POST", { quantity: 1 });
++  const available = async sku => (await expect(request(`/inventory/${sku}`))).available;
++
++  await migrate();
++  await start();
++  assert.deepEqual(await expect(balance("legacy")),
++    { id: "legacy", status: "Packed", shipped: 1, cancelled: 0, outstanding: 2 });
++  const legacy = { id: "legacy", status: "Cancelled", shipped: 1, cancelled: 2, outstanding: 0 };
++  const cancellations = await Promise.all([cancel("legacy"), cancel("legacy"), cancel("legacy")]);
++  for (const result of cancellations) assert.deepEqual(await expect(result), legacy);
++  assert.deepEqual(await expect(balance("legacy")), legacy);
++  assert.deepEqual(await expect(order("legacy", "shipping")),
++    { id: "legacy", status: "Cancelled", held: false, remaining: 0, released: 0 });
++  assert.deepEqual(await expect(order("legacy", "details")), {
++    id: "legacy", status: "Cancelled",
++    reservations: [{ id: "res-legacy", sku: "widget", quantity: 3, availableStock: 9 }]
++  });
++  await expect(ship("legacy"), 409);
++
++  await expect(ship("ship-first"));
++  assert.deepEqual(await expect(balance("ship-first")),
++    { id: "ship-first", status: "Packed", shipped: 2, cancelled: 0, outstanding: 1 });
++  assert.equal(await available("ship-first"), 7);
++  assert.deepEqual(await expect(cancel("ship-first")),
++    { id: "ship-first", status: "Cancelled", shipped: 2, cancelled: 1, outstanding: 0 });
++  assert.equal(await available("ship-first"), 8);
++
++  await expect(balance("missing"), 404);
++  await expect(cancel("missing"), 404);
++  for (const id of ["no-reservation", "multiple", "mismatch", "old-cancelled"]) {
++    const before = await expect(order(id, "shipping"));
++    await expect(cancel(id), 409);
++    assert.deepEqual(await expect(order(id, "shipping")), before);
++  }
++  for (const id of ["no-reservation", "multiple", "mismatch"]) await expect(balance(id), 409);
++  await expect(order("unpacked", "unpack", "POST"));
++  await expect(cancel("unpacked"), 409);
++  assert.deepEqual(await expect(order("unpacked", "shipping")),
++    { id: "unpacked", status: "Submitted", held: true, remaining: 2, released: 1 });
++  assert.deepEqual(await expect(balance("unpacked")),
++    { id: "unpacked", status: "Submitted", shipped: 1, cancelled: 0, outstanding: 2 });
++
++  await expect(ship("complete"));
++  await expect(cancel("complete"), 409);
++  assert.deepEqual(await expect(balance("complete")),
++    { id: "complete", status: "Shipped", shipped: 2, cancelled: 0, outstanding: 0 });
++  assert.equal(await available("other"), 7);
++
++  const [shipment, cancellation] = await Promise.all([ship("race"), cancel("race")]);
++  assert.ok([200, 409].includes(shipment.status));
++  const shipped = shipment.status === 200 ? 2 : 1;
++  const cancelled = 3 - shipped;
++  const race = { id: "race", status: "Cancelled", shipped, cancelled, outstanding: 0 };
++  assert.deepEqual(await expect(cancellation), race);
++  assert.deepEqual(await expect(balance("race")), race);
++  await expect(ship("race"), 409);
++  assert.equal(await available("race"), 7 + cancelled);
++
++  const [lastShipment, lastCancellation] = await Promise.all([
++    ship("last-unit-race"), cancel("last-unit-race")
++  ]);
++  assert.ok([200, 409].includes(lastShipment.status));
++  const fullyShipped = lastShipment.status === 200;
++  await expect(lastCancellation, fullyShipped ? 409 : 200);
++  assert.deepEqual(await expect(balance("last-unit-race")), {
++    id: "last-unit-race", status: fullyShipped ? "Shipped" : "Cancelled",
++    shipped: fullyShipped ? 2 : 1, cancelled: fullyShipped ? 0 : 1, outstanding: 0
++  });
++  assert.equal(await available("last-unit-race"), fullyShipped ? 7 : 8);
++
++  await stop();
++  await migrate();
++  await migrate();
++  await start();
++  assert.deepEqual(await expect(cancel("legacy")), legacy);
++  assert.deepEqual(await expect(balance("legacy")), legacy);
++  assert.equal(await available("widget"), 9);
++});

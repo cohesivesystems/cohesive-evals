@@ -21,7 +21,7 @@ from cohesive_evals.order_details.load import read_trials
 
 PROBE = (
     Path(__file__).resolve().parents[1]
-    / "cross-layer/order-fulfillment/probes/order-placement"
+    / "benchmarks/order-fulfillment/probes/order-placement"
 )
 NATIVE = PROBE / "native"
 

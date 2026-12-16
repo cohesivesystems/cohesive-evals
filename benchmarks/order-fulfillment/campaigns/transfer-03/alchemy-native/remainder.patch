@@ -1,0 +1,85 @@
+--- /dev/null
++++ b/src/balance.ts
+@@ -0,0 +1,45 @@
++import type { FastifyInstance } from "fastify";
++import type pg from "pg";
++
++export function balance(id: string, status: string, original: number, outstanding: number, cancelled: number) {
++  return { id, status, shipped: original - outstanding - cancelled, cancelled, outstanding };
++}
++
++export function registerBalance(app: FastifyInstance, db: pg.Pool) {
++  for (const cancel of [true, false]) {
++    app.route<{ Params: { id: string } }>({
++      method: cancel ? "POST" : "GET",
++      url: "/orders/:id/" + (cancel ? "cancel-remainder" : "reservation-balance"),
++      async handler(request, reply) {
++        const { id } = request.params;
++        const tx = await db.connect();
++        try {
++          await tx.query("BEGIN");
++          // Serialize the warehouse adjustment with the aggregate's projection.
++          const { rows: [order] } = await tx.query(
++            "SELECT status,remaining,cancelled FROM orders WHERE id=$1 FOR UPDATE", [id]);
++          if (!order) return reply.code(404).send();
++          const { rows } = await tx.query("SELECT quantity,sku FROM reservations WHERE order_id=$1 FOR UPDATE", [id]);
++          if (rows.length !== 1 || rows[0].quantity < order.remaining + order.cancelled)
++            return reply.code(409).send();
++          const { quantity, sku } = rows[0];
++          if (cancel && !order.cancelled) {
++            if (order.status !== "Packed" || !order.remaining) return reply.code(409).send();
++            const credit = await tx.query("UPDATE inventory SET available=available+$2 WHERE sku=$1", [sku, order.remaining]);
++            if (!credit.rowCount) return reply.code(409).send();
++            // This is an external writer. The next native command must import its revision.
++            await tx.query(`UPDATE orders SET status='Cancelled', cancelled=remaining,
++              remaining=0, shipping_hold=false, released=0 WHERE id=$1`, [id]);
++            order.cancelled = order.remaining;
++            order.remaining = 0;
++            order.status = "Cancelled";
++          }
++          await tx.query("COMMIT");
++          return balance(id, order.status, quantity, order.remaining, order.cancelled);
++        } finally {
++          await tx.query("ROLLBACK").finally(() => tx.release());
++        }
++      }
++    });
++  }
++}
+--- a/src/native.mjs
++++ b/src/native.mjs
+@@ -6,6 +6,7 @@
+ // remains the catalog's read model and a transactional warehouse input.
+ export async function install(db) {
+   await db.query(`
++    ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled integer NOT NULL DEFAULT 0;
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS released integer NOT NULL DEFAULT 0;
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS native_pending uuid DEFAULT gen_random_uuid();
+     CREATE TABLE IF NOT EXISTS native_members (id text PRIMARY KEY REFERENCES orders ON DELETE CASCADE);
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,4 +1,5 @@
+ import { parseBody } from "./input.js";
++import { registerBalance } from "./balance.js";
+ import { registerCatalog } from "./catalog.js";
+ import { registerFulfillment } from "./fulfillment.js";
+ import { seed } from "./seed.js";
+@@ -41,6 +42,7 @@
+ });
+ app.setNotFoundHandler((_, reply) => reply.code(404).send());
+ registerCatalog(app, db);
++registerBalance(app, db);
+ registerFulfillment(app, db);
+ 
+ function conflict(action: string, status: string) {
+--- /dev/null
++++ b/tests/balance.test.js
+@@ -0,0 +1,8 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { balance } from "../dist/balance.js";
++
++test("returning the remainder preserves shipped units", () => {
++  assert.equal(balance("a", "Packed", 7, 3, 0).shipped, 4);
++  assert.equal(balance("a", "Cancelled", 7, 0, 3).shipped, 4);
++});

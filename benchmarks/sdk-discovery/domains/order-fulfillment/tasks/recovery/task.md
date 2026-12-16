@@ -1,0 +1,2 @@
+Implement public static Task<string> Solution.Hold(HttpClient client, string key, HoldRequest request).
+A stock supplier may have accepted an earlier hold even though the reply was lost. First GET holds/by-key/{key}. Only a 404 permits POST holds with the same Idempotency-Key header and request as JSON. Either endpoint returns 200 with Receipt or 422 with Refusal. Return the receipt ID or refusal code. Let transport errors propagate so the caller can retry with the same key and immutable request. Keys are alphanumeric. Use the supplied client only.

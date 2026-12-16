@@ -12,8 +12,8 @@ from cohesive_evals.evolution import index_graph, read, report, score
 from cohesive_evals.fulfillment_history import inventory
 
 
-ROOT = Path(__file__).resolve().parents[1] / "cross-layer/order-fulfillment"
-GRAPH = ROOT / "graph-v1.json"
+ROOT = Path(__file__).resolve().parents[1] / "benchmarks/order-fulfillment"
+GRAPH = ROOT / "sequences/graph-v1.json"
 EXAMPLE = ROOT / "scoring/example.json"
 
 
@@ -27,7 +27,7 @@ class EvolutionTests(unittest.TestCase):
 
     def test_documented_task_paths(self):
         """Compare every arrow in the published Mermaid tree with the manifest's parent links."""
-        guide = (ROOT / "TASK-GRAPH.md").read_text()
+        guide = (ROOT / "sequences/TASK-GRAPH.md").read_text()
         diagram = guide.split("```mermaid", 1)[1].split("```", 1)[0]
         edges = []
         for line in diagram.splitlines():
@@ -39,7 +39,7 @@ class EvolutionTests(unittest.TestCase):
 
     def test_documented_obligations(self):
         """Keep each task's public index of IDs and direct prerequisites in sync with the scorer."""
-        guide = (ROOT / "OBLIGATION-GRAPH.md").read_text()
+        guide = (ROOT / "sequences/OBLIGATION-GRAPH.md").read_text()
         documented = {}
         for line in guide.splitlines():
             if not line.startswith("| ["):
