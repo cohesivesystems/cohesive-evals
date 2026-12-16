@@ -1,0 +1,31 @@
+name: Order performance budgets
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/order-performance.yml"
+      - "cohesive_evals/**"
+      - "cross-layer/order-fulfillment/probes/order-details-http/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Recompute paired ratios from the archived native trials
+        env:
+          PYTHONPATH: .
+        run: |
+          python -B cross-layer/order-fulfillment/probes/order-details-http/order/test_prepared.py \
+            -k native_matrix -k relative_regressions -k transaction_allocations \
+            -k transaction_mapping -k write_result_controls -k sibling_index_replay

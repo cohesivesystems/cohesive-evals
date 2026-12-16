@@ -104,19 +104,29 @@ STATE_STAGES = (
 )
 
 
-def state_patches(source):
+PAIR_STAGES = (
+    "mappedPair",
+    "typedInputs",
+    "canonicalRequests",
+    "snapshotPair",
+    "enumerateWrites",
+)
+
+
+def state_patches(source, *, pair=False):
     """Layer mapper instrumentation over the matched writer and original mapping loops."""
     root = source.parent / "writes"
     return (
         *matrix.reuse_patches(source),
         root / "mapping.patch",
         root / "state/state.patch",
+        *((root / "transaction/map.patch",) if pair else ()),
     )
 
 
-def collect_state(source, original, work, baseline):
+def collect_state(source, original, work, baseline, *, pair=False):
     """Measure typed repository mapping separately from I/O using the matrix assemblies."""
-    patches = state_patches(source)
+    patches = state_patches(source, pair=pair)
     client, revision = build_control(source, original, work, baseline, patches)
     dump(
         work / "mapping.json",
@@ -130,18 +140,19 @@ def collect_state(source, original, work, baseline):
     return work
 
 
-def state_summary(folder, source, baseline):
+def state_summary(folder, source, baseline, *, pair=False):
     """Validate the mapper control and convert thread allocation counters to bytes per call."""
     matrix.replay(baseline, source)
+    stages = STATE_STAGES + PAIR_STAGES if pair else STATE_STAGES
     record = read_json(folder / "mapping.json")
     check_dependencies(source, read_json(baseline / "inputs.json"), record)
     if (
-        record["sources"] != matrix.sources(source, state_patches(source))
+        record["sources"] != matrix.sources(source, state_patches(source, pair=pair))
         or record["repetitions"] != matrix.PROFILE_CALLS
-        or any(type(record[key]) is not int or record[key] < 0 for key in STATE_STAGES)
+        or any(type(record[key]) is not int or record[key] < 0 for key in stages)
     ):
         raise ValueError("Invalid typed write control")
-    return {key: record[key] / record["repetitions"] for key in STATE_STAGES}
+    return {key: record[key] / record["repetitions"] for key in stages}
 
 
 def measure_mapping(source, sdk, work, revision):
