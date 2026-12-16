@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [compiled scalar check experiment](#compiled-scalar-output-checks) reduced projection CPU by 18–23%, with mixed results through commit.
+
 The [compiled reader profile](#compiled-projection-readers) measured about 2.6 ms in output validation per large rename, the largest component inside the reader.
 
 The [binding trials and projection breakdown](#request-reuse-snapshot-capacity-and-projection-detail) found a reproducible allocation saving from larger snapshot buffers, with little change in median latency.
@@ -127,6 +129,43 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Compiled scalar output checks
+
+**Compiling one predicate per DTO cut projection CPU by 23% at 400 roots per page and 18% at 800.** The gains through commit were smaller and varied by page size. Keep the existing SDK implementation for now. The trial adds expression compilation and retains the general fallback, with no consistent improvement in tail latency.
+
+The [disposable implementation](guard_probe.py) combines output guards in constructor order, short-circuiting on failure. The [specialized check](GuardProbe.cs) accepts ordinary strings and Int64 values that pass the same Int32 range conversion as the validator. It runs the original predicate for every other representation and every constrained field. This matters because the [general validator](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive/Model/ObservationValidator.cs#L1079-L1092) also accepts some date and time representations for string fields. Presence, nullability, snapshot admission, scalar slot checks and the general evaluation fallback remain intact.
+
+### Results for the 4,451-root rename
+
+Means in milliseconds except where marked. Each row compares 32 matched rounds. Wins count lower values for the compiled variant. P95 uses nearest rank across each arm, so the second slowest observation determines it.
+
+| Metric | Original 400 | Compiled 400 | Wins | Original 800 | Compiled 800 | Wins |
+|---|---:|---:|---:|---:|---:|---:|
+| Projection CPU | 8.78 | 6.73 | 29/32 | 9.02 | 7.40 | 23/32 |
+| Projection elapsed | 8.45 | 6.61 | 29/32 | 8.58 | 7.12 | 24/32 |
+| Rename CPU | 73.20 | 70.62 | 20/32 | 65.68 | 66.25 | 13/32 |
+| Rename elapsed | 158.37 | 155.50 | 19/32 | 146.34 | 147.05 | 19/32 |
+| Rename p95 | 176.81 | 184.00 | — | 172.28 | 181.69 | — |
+| Rename managed MiB | 29.37 | 29.37 | — | 27.81 | 27.70 | — |
+| Seven-change cycle elapsed | 190.92 | 188.77 | 20/32 | 179.99 | 181.07 | 20/32 |
+
+Projection CPU improved in both batches at both sizes. At 800 the mean rename was 4.26 ms slower in the first batch and 2.85 ms faster in the second. The median paired change favored compilation by 3.55 ms at 400 and 2.28 ms at 800. The higher p95 readings warrant caution given the sample count.
+
+The [low-load criteria](#load-controls-and-reproduction) retained 25 complete pairs at 400 and 21 at 800. Projection CPU fell by 1.83 and 1.60 ms respectively. Mean rename time fell by 4.43 and 1.54 ms. The full sample remains primary because the filter includes CPU consumed by each operation.
+
+### Verification and reproduction
+
+Before timing, each worker compared the compiled predicate against the original validator on 26 values across 32 combinations of field level (root or child), scalar type, presence, nullability and constraints. Cases included undefined, null, string and date/time representations, integer boundaries and overflow, fractional numbers, nonfinite values, arrays and bytes. All 832 decisions matched per worker, with 148 accepted and 684 rejected. This matrix exercises the supported scalar paths and fallback, without claiming exhaustive equivalence.
+
+Two fresh Linux workers ran sequentially against the same SDK revision 109ba501 with default thread-pool settings and four concurrent SDK reads. Each worker precompiled both variants, made five 50-root publications, then ran 16 rounds rotating the four size and variant combinations. Worker two reversed the schedule. All ten publications and 896 separately committed updates passed the document and write-set checks using direct projection. Compilation cost is outside the measurements. Only the outer phase timers were active during measurement.
+
+Use the same directories as the [phase profile](#where-high-fanout-refreshes-spend-client-cpu). The [summary](guard_summary.py) reads the [archived comparison](guard-trials.json).
+
+```sh
+python3.13 twelve/fanout_trials.py /tmp/guard-trials "$retirement_build" /tmp/full-first "$sdk" --guards
+python3.13 twelve/guard_summary.py
+```
+
 ## Compiled projection readers
 
 **Output validation is the largest measured reader cost.** The 4,451-root facility rename checks 40,059 projected records, including eight children per load. The final output checks took about 2.6 ms at either page size. Forward lookups and scalar copies each took about 1.5–1.8 ms. Even eliminating all output check time would save only a small part of the [roughly 28 ms client CPU gap through projection](#where-high-fanout-refreshes-spend-client-cpu).
@@ -159,7 +198,7 @@ A fourth variant repeated the original output checks three extra times with the 
 
 The [CPU headroom filter](#load-controls-and-reproduction) retained seven complete rounds at 400 and eight at 800, requiring all four variants to qualify. Output validation remained largest at 2.48 / 2.13 ms, followed by forward lookups at 1.42 / 1.53 ms. Median CPU per additional guard pass was 2.73 / 2.47 ms.
 
-The next experiment worth running is to compile a direct output check for unconstrained, single-valued strings and integers when the compiler can prove equivalence with the [general validator](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive/Model/ObservationValidator.cs#L372-L415). Preserve nullability, presence, integer ranges and fallback for unproven contracts. This investigation leaves SDK behavior unchanged.
+The [follow-up experiment](#compiled-scalar-output-checks) tests a direct output check for unconstrained, single-valued strings and integers when the compiler can prove equivalence with the [general validator](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive/Model/ObservationValidator.cs#L372-L415). Preserve nullability, presence, integer ranges and fallback for unproven contracts. This investigation leaves SDK behavior unchanged.
 
 ### Reader profile reproduction
 

@@ -67,17 +67,20 @@ def projection(relations):
                 FanoutProbe.End(FanoutProbe.Part.RootDto, dto);"""))
 
 
-def stage(output, builds, clients, sdk, baseline, cycles, reader_probe):
+def stage(output, builds, clients, sdk, baseline, cycles, probe):
     """Build a shared experimental worker from the verified profile with per-cycle switches."""
     instrument(output, builds, clients, sdk, baseline)
     relations = output / baseline["revision"] / "src/Cohesive.Relations"
-    if reader_probe:
+    folder = output / "build-compiled"
+    if probe == "guards":
+        from guard_probe import guards
+        guards(relations, folder)
+    elif probe == "readers":
         from reader_probe import readers
         readers(relations)
     else:
         binding(relations)
         projection(relations)
-    folder = output / "build-compiled"
     substitute(folder / "scorer/Program.cs",
                ("int cycles = 40;", f"int cycles = {cycles};"),
                ("LinuxPhases.Start();", "FanoutProbe.Reset(); LinuxPhases.Start();"),
@@ -104,17 +107,20 @@ def schedule(trials, rounds):
         yield from variants[offset:] + variants[:offset]
 
 
-def measure(output, builds, clients, sdk, reader_probe=False):
+def measure(output, builds, clients, sdk, probe="binding"):
     """Verify every operation and retain load readings, clocks and SQL counts for all trials."""
-    trials = ("control", "groups", "fields", "repeat") if reader_probe else TRIALS
-    rounds = 8 if reader_probe else ROUNDS
+    trials, rounds, probes = {
+        "binding": (TRIALS, ROUNDS, ("FanoutProbe.cs",)),
+        "readers": (("control", "groups", "fields", "repeat"), 8, ("reader_probe.py", "ReaderProbe.cs")),
+        "guards": (("control", "compiled"), 16, ("guard_probe.py", "GuardProbe.cs")),
+    }[probe]
     prior = read_json(HERE / "fanout-pages.json")
     baseline = prior["conditions"]
     statements = read_json(HERE / "current-overlap.json")["conditions"]["statements"]
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
     with verification_run(output, "fantrials", pilot.VerdictError, server_args=options) as session:
         session.condition = "build"
-        hosts = stage(output, builds, clients, sdk, baseline, rounds * len(trials) * 2, reader_probe)
+        hosts = stage(output, builds, clients, sdk, baseline, rounds * len(trials) * 2, probe)
         runs = []
         with containers(session, baseline["linuxImageId"]) as (client, image):
             if image != baseline["mongoImageId"] or session.image_id != prior["postgresImageId"]:
@@ -144,7 +150,6 @@ def measure(output, builds, clients, sdk, reader_probe=False):
                         print(session.condition, size, available, round(samples[-1]["ms"], 2), flush=True)
                     if process.wait(timeout=30):
                         raise ValueError("Verifier failed")
-        probes = ("reader_probe.py", "ReaderProbe.cs") if reader_probe else ("FanoutProbe.cs",)
         paths = ("fanout_trials.py", *probes, *read_json(HERE / "fanout-profile.json")["conditions"]["inputs"])
         session.report(dict(revision=baseline["revision"], hosts=hosts, runs=runs,
                             linuxImageId=baseline["linuxImageId"], mongoImageId=image,
@@ -155,6 +160,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("output", "builds", "clients", "sdk"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--readers", action="store_true", help="Profile grouped and individual compiled reads")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--readers", dest="probe", action="store_const", const="readers", help="Profile compiled reads")
+    mode.add_argument("--guards", dest="probe", action="store_const", const="guards", help="Trial compiled output guards")
+    parser.set_defaults(probe="binding")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.builds.resolve(), args.clients.resolve(), args.sdk.resolve(), args.readers)
+    measure(args.output.resolve(), args.builds.resolve(), args.clients.resolve(), args.sdk.resolve(), args.probe)

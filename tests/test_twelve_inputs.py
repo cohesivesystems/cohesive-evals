@@ -1277,6 +1277,10 @@ class TwelveInputTests(unittest.TestCase):
         """Require direct, verified execution and one calibrated reading for each expected region."""
         self.check_reader_trials("reader-profile.json", ["control", "groups", "fields", "repeat"], 8)
 
+    def test_compiled_output_guards(self):
+        """Require equivalent scalar predicates before every verified high-fanout cycle."""
+        self.check_reader_trials("guard-trials.json", ["control", "compiled"], 16)
+
     def check_reader_trials(self, archive, variants, rounds):
         """Match workload, binary inputs, rotated schedules and diagnostic call counts."""
         prior = read_json(CASE / "fanout-profile.json")
@@ -1287,8 +1291,13 @@ class TwelveInputTests(unittest.TestCase):
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], prior["conditions"][key])
         inputs = dict(prior["conditions"]["inputs"])
-        if "groups" in variants:
-            for name in ("ReaderProbe.cs", "reader_probe.py", "fanout_trials.py"):
+        if "compiled" in variants:
+            for name in ("GuardProbe.cs", "guard_probe.py", "fanout_trials.py"):
+                inputs[name] = sha(CASE / name)
+        elif "groups" in variants:
+            # Runner before the two-arm guard trial.
+            inputs["fanout_trials.py"] = "d7e66a5230a48087622e508c6e6cacf169f9de6210f1c0050f2f4ab3a54b0d06"
+            for name in ("ReaderProbe.cs", "reader_probe.py"):
                 inputs[name] = sha(CASE / name)
         else:
             # Runner before the reader-specific schedule was added.
@@ -1322,6 +1331,13 @@ class TwelveInputTests(unittest.TestCase):
                 self.check_fanout_phases(sample, "compiled", size)
                 roots = sample["roots"]
                 pages = (roots + size - 1) // size
+                if "compiled" in variants:
+                    # Two types, presence, nullability, constraints and field levels, 26 images.
+                    verdict = sample["detail"]
+                    self.assertEqual(verdict["comparisons"], 2**5 * 26)
+                    self.assertTrue(0 < verdict["accepted"] < verdict["comparisons"])
+                    self.assertEqual(verdict, data["runs"][0]["samples"][0]["detail"])
+                    continue
                 if variants[trial] == "groups":
                     # Root and two stops traverse forward edges. All nine rows copy and validate.
                     counts = {"Empty": 9 * roots, "Index": pages, "Follow": 3 * roots,
