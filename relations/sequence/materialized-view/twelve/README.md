@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [binding trials and projection breakdown](#request-reuse-snapshot-capacity-and-projection-detail) found a reproducible allocation saving from larger snapshot buffers, with little change in median latency.
+
 The [400/800-root profile](#where-high-fanout-refreshes-spend-client-cpu) locates about 28 ms of extra SDK CPU in input handling and projection per large rename. JSON adds less than 0.6 ms.
 
 The [page-size comparison](#larger-pages-for-high-fanout-changes) cut mean SDK latency for a 4,451-root rename by 44% at 400 roots per page. Conventional C# gained more from larger pages.
@@ -122,6 +124,61 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Request reuse, snapshot capacity and projection detail
+
+**The larger snapshot buffer saved about 5% of total allocation without a clear latency improvement.** Reusing request dictionaries saved another roughly 0.4–0.6 MiB on its own. Neither change earned a default SDK change in this experiment. These are disposable variants of 109ba501. The [previous comparison](#where-high-fanout-refreshes-spend-client-cpu) measured conventional C# separately.
+
+### Binding experiments
+
+The [trial runner](fanout_trials.py) changes two things independently.
+
+- **Reuse** keeps a stack of request dictionaries local to one page. A dictionary becomes available only after all reads in its batch finish and its rows have been matched to owners. Clearing the dictionary leaves the owner sets referenced by downstream rows intact. This can save allocations across batches but does little for several simultaneous requests.
+- **Larger** raises the scalar snapshot chunk limit from 1,024 to 8,192 fields. This keeps two children per load in one chunk at these page sizes, avoiding a second representation of the admitted rows. Each backing array has at most 64 KiB of element storage on this fixture. The trial preserves scalar validation, immutable storage, decimal fallback, duplicate checks and dependency limits. Total allocation does not measure peak live memory.
+
+Each row represents 20 verified 4,451-root renames. Times are milliseconds. Allocation is managed MiB per rename. Wins compare elapsed time against the same round's control at the same size.
+
+| Roots | Trial | Mean | Median | Binding CPU | Total MiB | Wins |
+|---:|---|---:|---:|---:|---:|---:|
+| 400 | Control | 159.11 | 155.95 | 12.08 | 29.54 | — |
+| 400 | Reuse | 157.78 | 155.26 | 12.48 | 28.97 | 9/20 |
+| 400 | Larger | 162.07 | 155.91 | 11.90 | 28.11 | 10/20 |
+| 400 | Both | 167.07 | 157.11 | 12.43 | 27.65 | 9/20 |
+| 800 | Control | 144.14 | 143.46 | 11.10 | 27.90 | — |
+| 800 | Reuse | 149.02 | 148.01 | 10.57 | 27.54 | 5/20 |
+| 800 | Larger | 146.44 | 142.66 | 10.15 | 26.39 | 9/20 |
+| 800 | Both | 164.22 | 144.25 | 10.02 | 26.02 | 10/20 |
+
+The larger buffer allocated less in 40/40 comparisons. With the [host headroom filter](#load-controls-and-reproduction) applied to both observations, the mean elapsed differences for that variant were −0.98 ms at 400 (13 pairs) and −0.08 ms at 800 (18 pairs). The combined 800-root mean includes a 513.97 ms observation with 436.43 ms inside the database write. That one observation makes the mean a poor estimate of the typical difference.
+
+### Inside direct projection
+
+The [separate timing probe](FanoutProbe.cs) recorded 20 renames per size using the original binding and snapshot logic. The times below are approximate elapsed milliseconds per rename after subtracting the mean cost of an empty bracket scaled by call count. The probe uses synchronous thread allocation counters. Clock overhead, scheduling and overlapping runtime work limit precision. These regions omit some loop and index setup costs and should not be summed to reconstruct uninstrumented latency.
+
+| Region | 400 roots | 800 roots |
+|---|---:|---:|
+| Group child positions and prepare slots | 0.61 | 0.76 |
+| Order roots through first iteration | 0.26 | 0.21 |
+| Read and validate roots, copy fields | 2.02 | 2.11 |
+| Find first child positions | 0.53 | 0.60 |
+| Read and validate children, extract rank | 3.44 | 3.44 |
+| Construct child DTOs and append | 0.65 | 0.64 |
+| Sort children | 0.18 | 0.17 |
+| Allocate and fill collection arrays | 1.02 | 0.79 |
+| Construct root DTOs | 0.18 | 0.18 |
+
+Root and child reads account for about 5.5 ms across 4,451 roots and 35,608 children. Child ordering is cheap here because every collection has two items. A useful next probe would separate forward lookups, scalar field access and output guards inside the [compiled readers](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive.Relations/Authoring/TypedPageProbe.cs#L120-L161) before changing projection code.
+
+### Trial reproduction
+
+Two fresh SDK workers ran sequentially with default .NET worker settings. Each published five generations at size 50, then ran ten rounds of all five variants at both sizes. Each round rotated the starting position. The second worker reversed the schedule. Every trial used the same instrumented binary, switching variants between cycles. The detailed stopwatch ran only in the fifth variant. All ten publications and 1,400 separately committed changes passed the original write-set and document checks with direct projection. These observations apply to this data distribution. A production change would need separate coverage of unusual shapes and boundary sizes.
+
+Use the same directories as the [phase profile](#where-high-fanout-refreshes-spend-client-cpu). The [summary](fanout_trial_summary.py) reads the [complete trial archive](fanout-trials.json).
+
+```sh
+python3.13 twelve/fanout_trials.py /tmp/fanout-trials "$retirement_build" /tmp/full-first "$sdk"
+python3.13 twelve/fanout_trial_summary.py
+```
 
 ## Where high-fanout refreshes spend client CPU
 

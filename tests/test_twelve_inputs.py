@@ -1269,6 +1269,58 @@ class TwelveInputTests(unittest.TestCase):
         """Require every high-fanout profile to preserve the original workload and phase coverage."""
         self.check_skew_schedule("fanout-profile.json", 40, varied=True, metered=True)
 
+    def test_fanout_trials(self):
+        """Check rotated variants against the previously verified workload and exact child counts."""
+        prior = read_json(CASE / "fanout-profile.json")
+        report = read_json(CASE / "fanout-trials.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], prior["conditions"][key])
+        inputs = dict(prior["conditions"]["inputs"])
+        for name in ("FanoutProbe.cs", "fanout_trials.py"):
+            inputs[name] = sha(CASE / name)
+        self.assertEqual(data["inputs"], inputs)
+        reference = prior["conditions"]["runs"]
+        variants = ["control", "reuse", "larger", "both", "detail"]
+        self.assertEqual(len(data["runs"]), 210)
+        for i, row in enumerate(data["runs"]):
+            batch, step = divmod(i, 105)
+            self.assertEqual((row["batch"], row["step"]), (batch, step))
+            trial, size = 0, 50
+            expected = reference[step] if step < 5 else None
+            if step >= 5:
+                cycle = step - 5 if not batch else 104 - step
+                position = (cycle // 10 + cycle % 10) % 10
+                trial, index = divmod(position, 2)
+                size = (400, 800)[index]
+                expected = reference[5 + index]
+                self.assertTrue(1 <= len(row["windows"]) <= 12)
+                self.assertTrue(all(0 <= v <= 100 for v in row["windows"]))
+            self.assertTrue(0 <= row["idle"] <= 100)
+            self.assertEqual(row["variant"], variants[trial])
+            for sample, old in zip(row["samples"], expected["results"]["compiled"]["samples"], strict=True):
+                self.assertEqual(sample["trial"], trial)
+                self.assertEqual(sample["page"], size)
+                for key in ("mode", "roots", "calls"):
+                    self.assertEqual(sample[key], old[key])
+                self.check_fanout_phases(sample, "compiled", size)
+                if trial != 4:
+                    self.assertIsNone(sample["detail"])
+                    continue
+                roots = sample["roots"]
+                pages = (roots + size - 1) // size
+                # Each fixture root has four collections of two children each.
+                counts = {"Group": pages, "RootOrder": pages, "ReadRoot": roots, "RootDto": roots,
+                          "FindChildren": 4 * roots, "Sort": 4 * roots, "Array": 4 * roots,
+                          "Empty": 8 * roots, "ReadChild": 8 * roots, "ChildDto": 8 * roots}
+                self.assertEqual(set(sample["detail"]), set(counts))
+                for name, part in sample["detail"].items():
+                    self.assertEqual(part["calls"], counts[name])
+                    self.assertGreaterEqual(part["ms"], 0)
+                    self.assertGreaterEqual(part["bytes"], 0)
+
     def check_fanout_phases(self, sample, arm, size):
         """Check page coverage, direct execution and the continuous wall clock."""
         pages = (sample["roots"] + size - 1) // size
