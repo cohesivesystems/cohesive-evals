@@ -89,6 +89,21 @@ class FrozenPanelTests(unittest.TestCase):
         self.assertEqual(plan["starter"], plan["control"]["control"]["starter"])
         self.assertEqual(len(plan["control"]["checks"]), 38)
 
+    def test_starter_reads(self):
+        """Credit partial reads once per occurrence and ignore short incidental matches."""
+        from starter_audit import reads
+
+        lines = [f"line {n} " + "x" * 50 + "\n" for n in range(4)]
+        source = "".join(lines)
+        fragment = "".join(lines[1:3])
+        totals, repeats, whole = reads({"a": source, "b": fragment}, [source, fragment, lines[0]])
+        self.assertEqual(sum(totals.values()), len(source) + len(fragment))
+        self.assertEqual(whole["a"], 1)
+        self.assertEqual(sum(repeats.values()), 0)
+        totals, repeats, whole = reads({"a": source}, [source, fragment, lines[0]])
+        self.assertEqual(repeats["a"], len(fragment))
+        self.assertEqual(totals["a"], len(source) + len(fragment))
+
     def test_discovery_cohorts(self):
         """Keep both generations of the same five IDs and avoid adding historical rows to paired runs."""
         import discovery_cost

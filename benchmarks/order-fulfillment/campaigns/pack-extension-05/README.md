@@ -1,6 +1,6 @@
 # Pack extension with the improved Cohesive starter
 
-[Evaluation #317](https://github.com/cohesivesystems/cohesive-evals/issues/317) · [Five current trials](trials.csv) · [Original 20 trials](../pack-extension-01/trials.csv) · [Discovery audit](discovery.csv)
+[Evaluation #317](https://github.com/cohesivesystems/cohesive-evals/issues/317) · [Five current trials](trials.csv) · [Original 20 trials](../pack-extension-01/trials.csv) · [Discovery audit](discovery.csv) · [Starter reads and code comparison](starter-audit.md)
 
 Cohesive passed all 38 application checks and its added tests in every trial. Four sessions finished within the budget. That matches native Alchemy on all three counts. Median charged usage was 5% lower than native Alchemy, 1.93 times conventional C# and 2.55 times raw SQL Alchemy. The difference from native Alchemy is small compared with the range of current Cohesive attempts (42,969–61,854). These data support a similar performance range on this task.
 
