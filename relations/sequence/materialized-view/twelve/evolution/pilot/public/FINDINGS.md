@@ -22,6 +22,8 @@ In a [48-session component study](structure/swaps/README.md) starting with the c
 
 In a [48-session follow-up](structure/page-keys/README.md), passing customer and equipment keys into the reviewed helpers closed 78.8% of the reader gap measured in that cohort. The stage 12 totals were nearly equal. The modified reader still used 16.8% more tokens than GPT’s original at stage 14.
 
+In a [fresh comparison with the improved conventional reference](structure/matched/README.md), GPT used 11.7% fewer charged tokens with Cohesive over 12 reviewed-start pairs. Cohesive cost more for cancelled stops (+38.1%) and less for shipment notes (−24.3%) and route summaries (−31.3%). Each task showed the same direction in all four trials. These follow-up sessions are separate from the original pilot totals.
+
 A [24-session follow-up](structure/infrastructure/FINDINGS.md) tested inherited C# owner lookup, paging and publication while holding the starting readers fixed. Inheriting both helper groups did not reproduce the cumulative saving.
 
 The [starter analysis](STARTERS.md) holds the model and stage fixed across all four conditions. It traces the narrowing gap to repeated conventional rewrites and GPT’s SDK exploration.

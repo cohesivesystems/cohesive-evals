@@ -332,6 +332,21 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(set(order[arm, stage, 1]), styles)
             self.assertEqual(order[arm, stage, 1], order[arm, stage, 2][::-1])
 
+    def check_author_result(self, folder, name, row, control, checks):
+        """Verify sealed source, usage and primary outcome against the scheduled task."""
+        self.assertEqual(row["initial"], control["source"])
+        self.assertEqual(row["source"], sha(folder / "results" / (name + ".cs")))
+        self.assertEqual(row["charged"], row["uncached"] + row["output"])
+        self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
+        if row["throughBuild"] is not None:
+            self.assertTrue(0 < row["throughBuild"] <= row["charged"])
+        if row["kind"] == "passed":
+            self.assertEqual((row["passed"], row["failed"], row["reopened"]), (len(checks), None, True))
+        elif row["kind"] == "behavior":
+            self.assertEqual(row["failed"], checks[row["passed"]])
+        else:
+            self.assertIn(row["kind"], ("build", "runtime", "readback", "unsupported"))
+
     def check_conventional_study(self, folder, styles, stages=(10, 12, 14), *, reverse_block=True):
         """Bind each helper comparison to the control, donor, grade and reversed repeat."""
         public = HERE / "pilot/public"
@@ -361,19 +376,7 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(control["scorer"], prior["scorer"])
             self.assertEqual(control["checks"], len(prior["passed"]))
             self.assertTrue(control["reopened"])
-            self.assertEqual(row["initial"], control["source"])
-            self.assertEqual(row["source"], sha(folder / "results" / (name + ".cs")))
-            self.assertEqual(row["charged"], row["uncached"] + row["output"])
-            self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
-            if row["throughBuild"] is not None:
-                self.assertTrue(0 < row["throughBuild"] <= row["charged"])
-            checks = cases[f"conventional{stage}"]["passed"]
-            if row["kind"] == "passed":
-                self.assertEqual((row["passed"], row["failed"], row["reopened"]), (len(checks), None, True))
-            elif row["kind"] == "behavior":
-                self.assertEqual(row["failed"], checks[row["passed"]])
-            else:
-                self.assertIn(row["kind"], ("build", "runtime", "readback", "unsupported"))
+            self.check_author_result(folder, name, row, control, cases[f"conventional{stage}"]["passed"])
         self.assertEqual(len({c["source"] for c in study["controls"].values()}), len(stages) * len(styles))
         self.assertEqual(sources, {p.stem for p in (folder / "results").glob("*.cs")})
         for stage in stages:
@@ -382,6 +385,28 @@ class EvolutionPilotTests(unittest.TestCase):
             if reverse_block:
                 self.assertEqual(order[stage, 1], order[stage, 2][::-1])
         return results
+
+    def test_matched_page_key_results(self):
+        """Require a reconciled submission and grade for each of the 12 matched pairs."""
+        public = HERE / "pilot/public"
+        folder = public / "structure/matched"
+        study = read_json(folder / "manifest.json")
+        results = read_json(folder / "results/results.json")
+        self.assertEqual(results["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(results["images"], read_json(public / "results/results.json")["images"])
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        names = set()
+        for entry, row in zip(study["schedule"], results["runs"], strict=True):
+            arm, stage = entry["arm"], entry["stage"]
+            name = entry["name"]
+            self.assertEqual(row["name"], name)
+            names.add(name)
+            control = study["controls"][f"{arm}{stage}-matched"]
+            checks = cases[f"{arm.lower()}{stage}"]["passed"]
+            self.check_author_result(folder, name, row, control, checks)
+        self.assertEqual(len(names), 24)
+        self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
+        self.check_pair_replay(folder, results)
 
     def test_matched_page_key_starters(self):
         """Check prior-stage provenance and balanced, independent conventional and SDK starts."""

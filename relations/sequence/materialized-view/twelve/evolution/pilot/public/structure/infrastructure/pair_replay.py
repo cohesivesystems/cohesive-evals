@@ -54,11 +54,16 @@ Check(probe.Unknown.Count == 1, "unexpected projection");
 Observe(lookup.Replace("not s.cancelled", "true"), single);
 Check(probe.Unknown.Count == 1, "missing filter");
 '''.replace("QUERY", query).replace("PROJECTION", projection)
+    return check_probe(matrix, lambda work: observe(work, query), extra)
+
+
+def check_probe(matrix, patch, extra):
+    """Test a diagnostic probe with native and query-specific controls and return its digest."""
     with TemporaryDirectory() as temp:
         work = Path(temp)
         for name in ("Program.cs", "Probe.cs", "Controls.csproj"):
             shutil.copyfile(matrix / "observer-controls" / name, work / name)
-        observe(work, query)
+        patch(work)
         program = work / "Program.cs"
         program.write_text(program.read_text().replace("Console.WriteLine(", extra + "Console.WriteLine("))
         output = capture("dotnet", "run", "-c", "Release", "-p:NuGetAudit=false", cwd=work)
@@ -69,14 +74,19 @@ Check(probe.Unknown.Count == 1, "missing filter");
 
 def replay(base, matrix, name=NAME, query=QUERY, projection="distinct "):
     """Replay the single unsupported query without altering its application or primary grade."""
+    digest = controls(matrix, query, projection)
+    replay_checked(base, matrix, name, digest, lambda work: observe(work, query))
+
+
+def replay_checked(base, matrix, name, digest, patch):
+    """Bind a separate replay to the checked probe and the sealed, unsupported submission."""
     entry = next(r for r in read_json(base / "manifest.json")["schedule"] if r["name"] == name)
     prior = read_json(base / "grades" / name / "grade.json")
     if prior["kind"] != "unsupported":
         raise ValueError("Expected unsupported observation")
-    digest = controls(matrix, query, projection)
     target = base / "diagnostic" / digest / name
     if not (target / "grade.json").exists():
-        evaluate(base / "locked", matrix, base / "live", entry, target, False, lambda work: observe(work, query))
+        evaluate(base / "locked", matrix, base / "live", entry, target, False, patch)
     current = read_json(target / "grade.json")
     if current["diagnosticProbe"] != digest or any(
         current[k] != prior[k] for k in ("name", "source", "scorer", "images", "calibration")
