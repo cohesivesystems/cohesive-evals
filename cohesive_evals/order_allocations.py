@@ -209,6 +209,15 @@ PORTABLE = CONVERSION._replace(
     controls=SPLIT_CONTROLS,
     balanced_positions=tuple(name for name, _ in SPLIT_CONTROLS),
 )
+SUBJECTS = PORTABLE._replace(
+    folder="subjects",
+    control="portable-values/handoff",
+    pair=PROCESS.pair._replace(
+        baseline=PORTABLE.pair.candidate,
+        candidate="64a1fd6043588d7639af539313c4fc28f420a6b7",
+    ),
+    costs=(*PORTABLE.costs, placement.SUBJECTS),
+)
 STUDIES = {
     study.folder: study
     for study in (
@@ -220,6 +229,7 @@ STUDIES = {
         BINARY,
         CONVERSION,
         PORTABLE,
+        SUBJECTS,
     )
 }
 

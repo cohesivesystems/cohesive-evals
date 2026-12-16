@@ -1,5 +1,128 @@
 # Native order placement
 
+## Repeated transition subjects
+
+The order, reservation and outbox transitions used the same ID string but wrapped it three times. Sharing one immutable wrapper per activation saved **152 B/order** in process and **150–151 B/order (0.5%)** in the matched native comparison. Revision handoff retained its p99 and throughput gains.
+
+### Where the extra wrappers came from
+
+The [placement process](matrix/SdkStore.cs) debits one SKU, then uses the same order ID to create the order, reservation and outbox entry. A [host diagnostic](subjects/subjects.patch) recorded the actual inputs to both reads and all four transitions on eight activations per revision, reusing the same input object. It still verified six completed operations, the transition order and the terminal outcome. It rejected any subject wrapper seen in a previous activation.
+
+| Host call | Text | Same string object as | [Old wrapper](subjects/before-subjects/counters.json) | [New wrapper](subjects/after-subjects/counters.json) |
+|---|---|---|---:|---:|
+| Debit | sku0 | Inventory read key | 1 | 1 |
+| Submit | o0 | Order read key | 2 | 2 |
+| Hold | o0 | Submit subject | 3 | 2 |
+| Enqueue | o0 | Submit subject | 4 | 2 |
+
+The read keys have different contracts from the untyped subjects. Only the two repeated creation subjects were redundant. [SDK 64a1fd60](https://github.com/cohesivesystems/cohesive/commit/64a1fd6043588d7639af539313c4fc28f420a6b7) keeps the most recent concrete string subject on the private activation engine. After evaluating against the current token it can reuse that immutable wrapper if the string reference is identical. A different reference creates a new wrapper even for equal text. Other kinds and states clear the slot. Each host invocation, authorization check, result and trace occurrence remains independent. [Tests](https://github.com/cohesivesystems/cohesive/blob/64a1fd6043588d7639af539313c4fc28f420a6b7/src/Cohesive.Tests/ExecutionKernel/ProcessReferenceInterpreterTests.cs) exercise the identity boundary, a numeric subject, repeat calls and separate activations.
+
+The extra reference costs eight bytes per engine on the measured runtime, including activations without repeated subjects. It can retain one string until the next transition or activation completion. The compiled plan and durable state hold no cache.
+
+### Checking allocation and evidence independently
+
+The [constructor diagnostic](Values.cs.in) recorded identical counts and stacks across eight checked orders on each build, outside timing. Its isolated sizing loop measured 80 bytes per wrapper. The [in-process driver](binary-capabilities/Runtime.cs.in) includes the cost of the engine slot.
+
+| Per successful placement | [d212d2f6](subjects/before-values/counters.json) | [64a1fd60](subjects/after-values/counters.json) |
+|---|---:|---:|
+| Transition subject wrappers | 4 | 2 |
+| Other portable values | 16 | 16 |
+| Subject wrapper bytes | 320 | 160 |
+| In-process bytes | [17,760](subjects/before-runtime/summary.json) | [17,608](subjects/after-runtime/summary.json) |
+| Four transition decisions, bytes | [7,362](subjects/before-transition/summary.json) | [7,362](subjects/after-transition/summary.json) |
+
+The [original](subjects/before-storage/summary.json) and [new](subjects/after-storage/summary.json) serialized transition evidence digests matched, with 17 events across four decisions. The [original process evidence](subjects/before-trace-reads/summary.json) and [new process evidence](subjects/after-trace-reads/summary.json) matched across 128 placements per build. The full trace still contained six completed operations and the terminal event. First access allocated 4,472 bytes, and repeated access zero.
+
+The standalone in-process runs took 25.03 and 30.97 µs per placement during concurrent diagnostic work. The standalone increase did not repeat with [12 alternating launch pairs](subjects/runtime-pairs/summary.json) using one driver and swapping only the process assembly. Median time was 24.17 versus 24.10 µs per order. The median within-pair change was −0.03%, with six of 12 faster. [Every pair](subjects/runtime-pairs/pairs.json) saved 152 B/order.
+
+### Linux allocation profiles
+
+Each accepted pair covered 16,384 SDK and 16,384 C# orders with eight clients sharing one SKU. The first two baseline pairs both recorded two SDK inventory reads and 16,382 handoffs. The gate passes a revision only to a waiting writer. The archived profile check requires exactly one read and 16,383 handoffs per arm. The [first pair](subjects/excluded-before/sdk.json.gz) and [repeat](subjects/excluded-before-repeat/sdk.json.gz) are preserved with their C# controls and excluded from the table. The [regression test](../../../../tests/test_order_placement.py) checks the binaries and reproduces the rejection. With competing diagnostics finished, the same binaries met the required counts. The cause of the extra read was not instrumented.
+
+| Bytes per order | [d212d2f6](subjects/before/summary.json) | [64a1fd60](subjects/after/summary.json) |
+|---|---:|---:|
+| SDK process counter | 30,633 | 30,460 |
+| C# process counter | 13,726 | 13,630 |
+| End-to-end excess | 16,907 | 16,830 |
+| Sampled excess outside Npgsql | 24,112 | 23,851 |
+| Sampled Npgsql difference | −7,163 | −6,980 |
+| Sampled portable values, included above | 1,601 | 1,535 |
+
+EventPipe samples covered 100.5–100.8% of process counter totals. The sampled type estimates are approximate. The host identity and constructor probes establish the exact number of wrappers saved.
+
+### Comparing the two SDK versions
+
+The [first wave](subjects/warm/summary.json), [repeat](subjects/repeat/summary.json), [reversed wave](subjects/reversed/summary.json) and [reversed repeat](subjects/reversed-repeat/summary.json) used one driver with stock Npgsql and two socket policies. Within each policy the only change was `Cohesive.Processes.dll`. Each worker reported its loaded library hash. We checked every reused baseline assembly against the [previous native manifest](portable-values/handoff/inputs.json).
+
+Each of 16 launches rotated four warm workers through 32 timed batches of 128 placements each after eight warmup batches. [Combined results](subjects/combined.json) show the median within-launch change. Pooled p99 uses all 4,096 placements per worker in a launch. Batch p99 uses the median of the batch percentiles.
+
+| Matched comparison | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| New vs previous, default | −0.1% | −0.5% | −0.7% | 0.0% | −0.5% |
+| New vs previous, inline | −0.4% | +0.5% | −0.6% | +0.9% | −0.5% |
+| Inline vs default, new SDK | −9.6% | −8.9% | −11.5% | +14.7% | +2.4% |
+
+Allocations fell in all 32 comparisons. The median within-launch savings were 150 B/order on default sockets and 151 inline. Default pooled p99 fell in eight of 16 launches and throughput increased in eight. Inline pooled p99 fell in nine and throughput increased in 11. Switching from default to inline sockets on the new SDK raised throughput in all 16 launches at an extra 733 B/order. The socket choice is independent of subject reuse.
+
+Assignments mattered. In the first eight launches pooled p99 rose 3.9% on default sockets and 0.8% inline. With the assignments reversed it fell 6.2% and 4.5% respectively.
+
+### Duplicate-worker controls
+
+Each fixed-socket launch used two copies of each build, with one copy of each in an odd startup slot and one in an even slot. We alternated three waves per socket setting. Ratios divide the mean of the two new workers by the mean of the two baseline workers. Spread is the larger value divided by the smaller value minus one for identical builds. Each aggregate reports medians over 12 launch ratios and 24 same-build pairs.
+
+| Duplicate workers | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Default](subjects/default/summary.json) | −1.0% | 20.3% | −0.3% | 3.6% | −0.5% |
+| [Default repeat](subjects/default-repeat/summary.json) | −8.5% | 20.8% | +1.6% | 5.1% | −0.5% |
+| [Default confirmation](subjects/default-confirm/summary.json) | +22.4% | 9.9% | −0.3% | 3.0% | −0.5% |
+| All 12 default launches | −3.1% | 18.7% | +0.4% | 3.2% | −0.5% |
+| [Inline](subjects/inline/summary.json) | +14.0% | 20.5% | +0.5% | 8.9% | −0.5% |
+| [Inline repeat](subjects/inline-repeat/summary.json) | +0.4% | 11.5% | −1.5% | 5.3% | −0.5% |
+| [Inline confirmation](subjects/inline-confirm/summary.json) | −2.4% | 25.0% | +1.2% | 2.5% | −0.5% |
+| All 12 inline launches | +3.3% | 18.4% | +0.1% | 5.3% | −0.5% |
+
+Default pooled p99 fell in six of 12 duplicate launches and inline p99 fell in five. The median change was −3.1% on default sockets and +3.3% inline, compared with same-build spreads of 18.7% and 18.4%. Throughput changed by less than 0.5% in both aggregate controls. The allocation reduction held in all 24 launches. The evidence leaves small timing effects unresolved.
+
+When space ran low, we released temporary build exports and regenerable trace indexes during the default repeat between worker launches. We kept the original traces and all measurements, including that wave, which may have additional filesystem noise.
+
+### Native results against hand-written C#
+
+Each schedule checked 55,296 placements across one client, independent inventory and shared inventory, with both implementations and both gate policies. These are the shared-stock medians with handoff enabled.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](subjects/handoff/summary.json) | 10.18 | 16.13 | 746 | 30,387 | 8.56 | 12.70 | 926 | 13,603 |
+| [Default, reversed](subjects/handoff-repeat/summary.json) | 5.80 | 8.42 | 1,302 | 30,394 | 4.92 | 7.61 | 1,515 | 13,622 |
+| [Inline](subjects/inline-handoff/summary.json) | 5.16 | 9.24 | 1,348 | 31,128 | 4.44 | 7.54 | 1,636 | 13,857 |
+| [Inline, reversed](subjects/inline-handoff-repeat/summary.json) | 4.61 | 6.27 | 1,674 | 31,147 | 3.06 | 5.33 | 2,396 | 13,859 |
+| [Full trace, default](subjects/read-handoff/summary.json) | 5.31 | 8.45 | 1,375 | 34,889 | 4.81 | 7.51 | 1,569 | 13,620 |
+| [Two groups, default](subjects/handoff-split/summary.json) | 4.50 | 95.44 | 812 | 39,704 | 3.70 | 77.59 | 1,005 | 16,572 |
+
+The following medians of within-round ratios can differ from the ratios of the displayed medians. The first two comparisons measure revision handoff against the ordinary gate on **the same SDK revision**. The last three compare implementations with handoff enabled.
+
+| Schedule | Handoff p99 vs gate | Handoff orders/s vs gate | SDK p99 vs C# | SDK orders/s vs C# | SDK B/order vs C# |
+|---|---:|---:|---:|---:|---:|
+| Default | −17.4% | +18.3% | +12.8% | −13.3% | 2.23× |
+| Default, reversed | −14.2% | +15.4% | +14.7% | −14.9% | 2.23× |
+| Inline | −8.1% | +17.1% | +28.3% | −25.0% | 2.25× |
+| Inline, reversed | −17.7% | +14.9% | +19.3% | −30.8% | 2.25× |
+| Full trace, default | −30.2% | +27.2% | +18.6% | −13.4% | 2.56× |
+| Two groups, default | −5.7% | +14.3% | +20.2% | −14.3% | 2.40× |
+
+Handoff won 113 of 144 p99 comparisons and 121 of 144 throughput comparisons across the four standard schedules. It also improved both metrics with complete trace expansion. The SDK allocated 2.23–2.25× as much as C#, compared with 2.24–2.26× in the [previous schedules](#portable-values-in-transition-outcomes). With default sockets, the SDK still had 12.8–14.7% higher p99 and 13.3–14.9% lower throughput than C#.
+
+There were zero shared-stock retries in all single-group runs and 2,335 SDK retries in the two-group run. The [forced stale hint](subjects/force-conflict/inputs.json) was rejected and the fresh retry committed.
+
+Other containers were running on this host. For example, C# throughput ranged from 926 to 1,515 orders/s in the two default schedules. We retained both. Use the same-launch comparisons above to assess the change in the process library. Absolute times across runs are sensitive to host load.
+
+The [replay](../../../../cohesive_evals/order_allocations.py) verifies 331,776 schedule orders, 262,144 matched-worker orders and 393,216 duplicate-worker orders, for **987,136 timed native placements**. The 65,536 accepted profile orders, 65,536 excluded profile orders, 393,216 paired in-process placements, warmups, forced conflict and diagnostic counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study subjects
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study subjects --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/subjects"
+```
+
 ## Portable values in transition outcomes
 
 Reusing four immutable transition results saved **320 bytes per order** in the constructor and database-free measurements. The matched native workers saved **318–319 B/order (1.0%)**. The existing handoff gains held in all four standard schedules. The isolated change had no consistent effect on native pooled p99.

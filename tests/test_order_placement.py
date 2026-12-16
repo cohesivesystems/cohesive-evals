@@ -82,6 +82,7 @@ class PlacementTests(unittest.TestCase):
             (order_allocations.BINARY, 987136),
             (order_allocations.CONVERSION, 1183744),
             (order_allocations.PORTABLE, 987136),
+            (order_allocations.SUBJECTS, 987136),
         ):
             with self.subTest(study=study.folder):
                 reports = order_allocations.replay(PROBE, study)
@@ -171,9 +172,48 @@ class PlacementTests(unittest.TestCase):
             self.assertEqual(sum(returns.values()), 4)
             self.assertEqual({k: n for k, n in old.items() if k not in returns}, new)
 
+    def test_subject_identity_requires_an_earlier_matching_wrapper(self):
+        """Reject reuse across subjects, forward references and incompatible keys."""
+        root = PROBE / order_allocations.SUBJECTS.folder
+        rows = read_json(root / "after-subjects/counters.json")["results"]
+        for change in (
+            {"firstWrapper": 0},
+            {"firstWrapper": 3},
+            {"firstWrapper": True},
+            {"sameReadContract": True},
+            {"sameReadText": False},
+            {"firstText": 0},
+        ):
+            sample = rows[0].copy()
+            sample[2] = {**sample[2], **change}
+            with self.assertRaisesRegex(ValueError, "subject"):
+                order_placement.subject_counts([sample, *rows[1:]])
+
+    def test_subject_reuse_accounts_for_all_removed_wrappers(self):
+        """Reconcile independently counted constructors with identities at the host."""
+        root = PROBE / order_allocations.SUBJECTS.folder
+        for label, expected in (("before", [0, 1, 2, 3]), ("after", [0, 1, 1, 1])):
+            samples = read_json(root / f"{label}-subjects/counters.json")["results"]
+            identities = order_placement.subject_counts(samples)
+            self.assertEqual(identities["firstWrapper"], expected)
+            stacks = read_json(root / f"{label}-values/counters.json")["results"][
+                "samples"
+            ]
+            for sites in stacks:
+                count = sum(
+                    n
+                    for site, n in sites.items()
+                    if "Engine.ExecuteTransition" in site.split(" / ")
+                )
+                self.assertEqual(count, identities["wrappersPerOrder"])
+
     def test_balanced_positions_split_builds_within_every_launch(self):
         """Rotating startup must still put one copy of each build on each parity."""
-        for study in (order_allocations.CONVERSION, order_allocations.PORTABLE):
+        for study in (
+            order_allocations.CONVERSION,
+            order_allocations.PORTABLE,
+            order_allocations.SUBJECTS,
+        ):
             for name, inline in study.controls:
                 if name not in study.balanced_positions:
                     continue
@@ -422,6 +462,28 @@ class PlacementTests(unittest.TestCase):
                     order_placement.cost_summary(
                         folder, PROBE, record["sdk"], order_placement.PROJECTION
                     )
+
+    def test_subject_profiles_reject_both_extra_inventory_reads(self):
+        """Replay both excluded pairs against the accepted baseline's exact binaries."""
+        study = order_allocations.SUBJECTS
+        root = PROBE / study.folder
+        control = read_trials(root / "before", ("sdk", "csharp"))
+        for folder in ("excluded-before", "excluded-before-repeat"):
+            records = read_trials(root / folder, ("sdk", "csharp"))
+            for arm, record in records.items():
+                expected = control[arm]
+                for field in ("sdk", "sources", "binaries", "analyzer", "client"):
+                    self.assertEqual(record[field], expected[field])
+                self.assertEqual(record["reads"], 2 if arm == "sdk" else 1)
+                self.assertEqual(record["hints"] + record["reads"], record["count"])
+            with self.assertRaisesRegex(ValueError, "Invalid shared-stock profile"):
+                order_allocations.profile(
+                    PROBE,
+                    root / folder,
+                    study.pair.baseline,
+                    control["sdk"]["binaries"]["Npgsql.dll"],
+                    detail=study.detail,
+                )
 
     def test_shared_profile_rejects_wrong_path(self):
         """A matched order count cannot hide extra reads or a changed provider."""

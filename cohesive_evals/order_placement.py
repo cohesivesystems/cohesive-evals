@@ -487,6 +487,13 @@ TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 RUNTIME = CounterProbe(
     "runtime", "binary-capabilities/Runtime.cs.in", "Cohesive.Processes"
 )
+SUBJECTS = CounterProbe(
+    "subjects",
+    RUNTIME.template,
+    RUNTIME.assembly,
+    patch="subjects/subjects.patch",
+    count=8,
+)
 JSON_CONVERSION = CounterProbe(
     "json",
     "json-conversion/Conversions.cs.in",
@@ -758,6 +765,43 @@ def projection_traffic(rows, count):
     }
 
 
+def subject_counts(samples):
+    """Verify host subject identities and count distinct wrappers in each activation."""
+    if not isinstance(samples, list) or len(samples) != SUBJECTS.count:
+        raise ValueError("Missing subject samples")
+    expected = ("sku0", "o0", "o0", "o0")
+    wrappers = []
+    for rows in samples:
+        if not isinstance(rows, list) or len(rows) != len(expected):
+            raise ValueError("Incomplete transition subjects")
+        first = []
+        for index, (row, text) in enumerate(zip(rows, expected, strict=True)):
+            if (
+                not isinstance(row, dict)
+                or row.get("text") != text
+                or row.get("sameReadText") is not True
+                or row.get("sameReadContract") is not False
+                or type(row.get("firstText")) is not int
+                or row["firstText"] != expected.index(text)
+            ):
+                raise ValueError("Unexpected subject or point-read contract")
+            # A reused wrapper must point directly to the first occurrence of
+            # that wrapper, with the identical string object as its payload.
+            origin = row.get("firstWrapper")
+            if (
+                type(origin) is not int
+                or not 0 <= origin <= index
+                or rows[origin]["firstText"] != row["firstText"]
+                or (origin < index and first[origin] != origin)
+            ):
+                raise ValueError("Invalid subject wrapper identity")
+            first.append(origin)
+        wrappers.append(first)
+    if any(row != wrappers[0] for row in wrappers):
+        raise ValueError("Inconsistent subject reuse across placements")
+    return {"firstWrapper": wrappers[0], "wrappersPerOrder": len(set(wrappers[0]))}
+
+
 def runtime_costs(rows):
     """Check complete inline placements and report median per-order batch costs."""
     if (
@@ -944,6 +988,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == SUBJECTS:
+        return {**identity, **subject_counts(rows)}
     if kind == RUNTIME:
         return {**identity, **runtime_costs(rows)}
     if kind == JSON_CONVERSION:
