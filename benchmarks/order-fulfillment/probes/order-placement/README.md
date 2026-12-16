@@ -1,5 +1,80 @@
 # Native order placement
 
+## Immutable state validation
+
+**Validating immutable snapshots directly cut allocation by 6.1–6.2% across both socket settings.** With eight clients sharing one SKU, Cohesive allocated 2.43–2.45× as much as hand-written C#, down from 2.60–2.61×. Revision handoff retained its p99 and throughput gains. The library swap alone had inconsistent effects on pooled p99.
+
+### Where the bytes went
+
+The [baseline Linux profile](validation-buffers/before/summary.json) attributed about 1,334 bytes per shared-stock order to constructing `MutableStateBuffer`, the largest individual allocation site among model and transition methods. To separate its costs, a [single-threaded probe](validation-buffers/arrays.patch) measured current-thread allocations around [each array construction](validation-buffers/arrays-sdk.patch) in a disposable copy of SDK `ce7652e2`. It checked each transition’s result, warmed up 1,024 times and projected 16,384 times on macOS arm64 with .NET 10.0.13. The native timing binaries contain no counters.
+
+| [Bytes per order](validation-buffers/before-arrays/counters.json) | Original values | Pending values | Two presence arrays | Total |
+|---|---:|---:|---:|---:|
+| Inventory update | 0 | 0 | 0 | 0 |
+| Order | 184 | 184 | 64 | 432 |
+| Reservation | 152 | 152 | 64 | 368 |
+| Outbox | 184 | 184 | 64 | 432 |
+| Total | 520 | 520 | 192 | 1,232 |
+
+The two value arrays accounted for **84.4%** of the array bytes. All 49,152 calls to this constructor came from the three creates and none wrote a field. The inventory update uses a different projection path. [SDK 3c6ff8f8](https://github.com/cohesivesystems/cohesive/commit/3c6ff8f80da861c04a361b11b3dee7465599c67b) reads the immutable fields directly and reuses the interpreter for each entity definition. Computed fields still get a private working copy so later expressions see earlier results in declaration order. The receiving definition checks the observation once, then checks computed values, constraints, invariants and machine classification.
+
+The uninstrumented [before](validation-buffers/before-transition/counters.json) and [after](validation-buffers/after-transition/counters.json) controls measured **2,480 → 192 B** for the three creation validations and **4,128 → 1,840 B** for all four projections. These measurements overlap. Of the 2,288 bytes saved, 1,232 came from the arrays. The rest includes the buffer and interpreter objects and a redundant state wrapper and validation pass. Inventory projection stayed at 976 bytes. The four transition decisions, typed snapshots and state construction measured the same on both revisions.
+
+In separate Linux allocation captures with eight clients sharing a stock row, Cohesive went from **35,464 to 33,313 B/order** and C# from 13,640 to 13,774. Each of the four workers ran 16,384 measured orders. EventPipe sampling covered 100.4–100.8% of process allocation counters. The [new profile](validation-buffers/after/summary.json) attributes about 1,184 B/order to converting CLR object properties, now the largest sampled model or transition site. These estimates overlap the direct counters.
+
+Serialized transition evidence matched across eight deterministic placements ([before](validation-buffers/before-storage/summary.json), [after](validation-buffers/after-storage/summary.json)). Complete process evidence also matched for 128 orders ([before](validation-buffers/before-trace-reads/summary.json), [after](validation-buffers/after-trace-reads/summary.json)). First access cost 4,472 bytes and subsequent access allocated zero.
+
+### Matched workers
+
+The [first wave](validation-buffers/warm/summary.json) and [repeat](validation-buffers/repeat/summary.json) varied only `Cohesive.Transitions.dll` and the process-wide socket setting. The driver [verified the loaded library](validation-buffers/transitions.patch). Four workers rotated startup order, with eight warmup batches followed by 32 measured batches of 128 orders each. [Combined results](validation-buffers/combined.json) give equal weight to each of eight launch ratios. Pooled p99 uses all 4,096 measured orders per worker in one launch.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Validation only, default | −1.8% | −3.1% | −19.3% | +2.6% | −6.2% |
+| Validation only, inline | −3.2% | −1.8% | +16.4% | +1.2% | −6.1% |
+| Inline only, 3c6ff8f8 | −14.2% | −14.4% | −5.4% | +20.2% | +2.2% |
+| Inline only, ce7652e2 | −15.4% | −16.0% | −22.4% | +23.4% | +2.1% |
+| 3c6ff8f8 inline vs ce7652e2 default | −18.2% | −18.1% | −12.1% | +24.4% | −4.1% |
+
+The new library allocated less in **all 16 matched pairs**. Pooled p99 on default scheduling improved in five of eight launches (−2.5% and −32.4% by wave). Inline pooled p99 improved in three of eight (+21.7% and +4.8% by wave). Batch p99 uses each worker’s median across batches, while pooled p99 can reflect a few long stalls. For example, [launch two](validation-buffers/warm/summary.json) had pooled p99 of 80.25 → 46.49 ms on default and 34.55 → 69.78 ms inline. All launches count.
+
+On the new SDK, opting into inline socket completions raised throughput in seven of eight launches. Pooled p99 improved in four, with the direction changing between waves. The SDK leaves this process-wide choice to the application.
+
+We also held scheduling fixed and ran two copies of each revision together for four launches each on [default](validation-buffers/replicas-default/summary.json) and [inline](validation-buffers/replicas/summary.json). Change compares the two candidate workers’ mean with the two baseline workers’ mean per launch, then takes the median. Spread is the median larger-to-smaller ratio minus one across eight same-build pairs.
+
+| Metric | Default change | Default spread | Inline change | Inline spread |
+|---|---:|---:|---:|---:|
+| Pooled p99 | +6.2% | 36.1% | −1.7% | 5.7% |
+| Throughput | +2.4% | 9.9% | +0.8% | 2.0% |
+| Batch p50 | −3.2% | 5.2% | +0.3% | 1.8% |
+| Batch p99 | −4.3% | 8.6% | +1.2% | 4.6% |
+| Bytes/order | −6.2% | 0.05% | −6.1% | 0.02% |
+
+Both controls reproduced the allocation saving. Each had two launches with better pooled p99 and two with worse. Both median p99 changes reversed direction relative to the mixed waves and were smaller than the variation between identical workers. Throughput changes were positive but also smaller than same-build variation. These runs do not establish latency equivalence or a repeatable p99 regression from the validation change.
+
+### Native results against C#
+
+Each schedule checked 55,296 placements across one client, independent stock and shared stock, both implementations and both gate policies. This table shows shared-stock medians with revision handoff enabled. Percentage comparisons use the median within-round ratio, which can differ from dividing the displayed medians.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](validation-buffers/handoff/summary.json) | 5.57 | 9.81 | 1,272 | 33,187 | 4.85 | 7.36 | 1,538 | 13,627 |
+| [Default, reversed](validation-buffers/handoff-repeat/summary.json) | 6.37 | 11.62 | 1,149 | 33,192 | 5.50 | 10.67 | 1,294 | 13,624 |
+| [Inline](validation-buffers/inline-handoff/summary.json) | 5.42 | 9.34 | 1,360 | 33,892 | 4.53 | 7.59 | 1,702 | 13,855 |
+| [Inline, reversed](validation-buffers/inline-handoff-repeat/summary.json) | 5.14 | 8.14 | 1,470 | 33,894 | 3.56 | 6.04 | 2,080 | 13,859 |
+| [Full trace, default](validation-buffers/read-handoff/summary.json) | 9.12 | 13.77 | 854 | 37,648 | 9.26 | 14.07 | 835 | 13,613 |
+| [Two groups, default](validation-buffers/handoff-split/summary.json) | 3.18 | 64.03 | 1,143 | 43,390 | 2.79 | 55.32 | 1,328 | 16,587 |
+
+The four single-group runs with normal evidence access used **2.43–2.45× C# bytes**. With default scheduling, p99 was 9.3–24.9% higher and throughput 14.0–16.7% lower than C#. With inline completions in both clients, p99 was 23.4–36.7% higher and throughput 26.0–26.6% lower. Compared with Cohesive’s ordinary gate in the same rounds, revision handoff cut p99 by 7.3–14.4% and increased throughput by 14.2–19.1% with zero retries. Two independent groups exercised 2,304 SDK retries. The [forced conflict](validation-buffers/force-conflict/inputs.json) rejected a stale revision and committed the fresh retry.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) checks 331,776 native schedule orders, 131,072 matched-worker orders and 131,072 duplicate-worker orders. The 65,536 profiled orders, forced conflict, warmups and allocation controls are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study validation-buffers
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study validation-buffers --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/validation-buffers"
+```
+
 ## Transition state and observation fields
 
 **Compact observation fields lowered shared-stock allocation from 2.72–2.73× to 2.60–2.61× hand-written C#.** The native runs used eight clients sharing one stock row. Full process and transition evidence matched byte for byte.

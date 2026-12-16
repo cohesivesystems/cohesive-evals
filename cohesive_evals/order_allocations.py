@@ -44,6 +44,12 @@ class Study(NamedTuple):
     integrated: str | None = None
     controls: tuple[tuple[str, str], ...] = (("replicas", "1"),)
 
+    baseline_only: tuple[placement.CounterProbe, ...] = ()
+
+    def counters(self, label):
+        """Apply removed-buffer instrumentation only to the revision that owns it."""
+        return (*self.costs, *self.baseline_only) if label == "before" else self.costs
+
     @property
     def revisions(self):
         """Use stable archive labels regardless of which library changes."""
@@ -80,7 +86,22 @@ FIELDS = Study(
     state_sites=True,
     controls=(("replicas", "1"), ("replicas-default", "0")),
 )
-STUDIES = {study.folder: study for study in (PROCESS, FIELDS)}
+VALIDATION = Study(
+    "validation-buffers",
+    "state-fields/handoff",
+    reduction.Comparison(
+        FIELDS.pair.candidate,
+        "3c6ff8f80da861c04a361b11b3dee7465599c67b",
+        library="Cohesive.Transitions.dll",
+        digest_field="transitions",
+        patches=(*PROCESS.pair.patches, "validation-buffers/transitions.patch"),
+    ),
+    (placement.TRANSITION, placement.STORAGE, placement.TRACE_READS),
+    state_sites=True,
+    controls=FIELDS.controls,
+    baseline_only=(placement.VALIDATION_ARRAYS,),
+)
+STUDIES = {study.folder: study for study in (PROCESS, FIELDS, VALIDATION)}
 
 
 def replica_effects(launches):
@@ -249,6 +270,13 @@ def profile(probe, folder, revision, provider, *, state_sites=False):
 
 def check_evidence(reports, study=PROCESS):
     """Require matching process and transition payloads on identical diagnostic runtimes."""
+    for kind in study.baseline_only:
+        instrumented = reports[f"before-{kind.name}"]
+        reference = reports[f"before-{placement.TRANSITION.name}"]
+        if any(
+            instrumented[key] != reference[key] for key in ("sdk", "runtime", "version")
+        ):
+            raise ValueError("Mismatched validation diagnostic runtime")
     for kind in study.costs:
         before = reports[f"before-{kind.name}"]
         after = reports[f"after-{kind.name}"]
@@ -315,7 +343,7 @@ def replay(probe, study=PROCESS):
             provider,
             state_sites=study.state_sites,
         )
-        for kind in study.costs:
+        for kind in study.counters(label):
             name = f"{label}-{kind.name}"
             diagnostics[name] = placement.cost_summary(
                 root / name, probe, revision, kind
@@ -372,7 +400,7 @@ def collect(probe, sdk, work, study=PROCESS):
                 state_sites=study.state_sites,
             ),
         )
-        for kind in study.costs:
+        for kind in study.counters(label):
             name = f"{label}-{kind.name}"
             target = work / name
             target.mkdir()

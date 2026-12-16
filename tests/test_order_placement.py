@@ -72,16 +72,49 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(case[arm]["retries"]["after"], 0)
                     self.assertGreater(case[arm]["hints"]["after"], 0)
 
-    def test_state_fields_replay(self):
-        """Require the new core library in both schedules, including duplicate workers."""
-        reports = order_allocations.replay(PROBE, order_allocations.FIELDS)
-        self.assertEqual(sum(run["orders"] for run in reports.values()), 593920)
-        for name in ("warm", "repeat", "replicas", "replicas-default"):
-            for launch in reports[name]["launches"].values():
-                self.assertEqual(len(launch), 4)
-                self.assertTrue(
-                    all(row["attemptsPerOrder"] == 1 for row in launch.values())
-                )
+    def test_state_studies_replay(self):
+        """Check each library swap, including both duplicate-worker schedules."""
+        for study in (order_allocations.FIELDS, order_allocations.VALIDATION):
+            with self.subTest(study=study.folder):
+                reports = order_allocations.replay(PROBE, study)
+                self.assertEqual(sum(run["orders"] for run in reports.values()), 593920)
+                for name in ("warm", "repeat", "replicas", "replicas-default"):
+                    for launch in reports[name]["launches"].values():
+                        self.assertEqual(len(launch), 4)
+                        self.assertTrue(
+                            all(row["attemptsPerOrder"] == 1 for row in launch.values())
+                        )
+
+    def test_buffer_counts_enforce_projection_boundaries(self):
+        """Reject partial samples, misplaced validation and malformed byte counts."""
+        record = read_json(PROBE / "validation-buffers/before-arrays/counters.json")
+        rows = record["results"]
+        for name, changes in (
+            ("debit", {"Calls": 1}),
+            ("hold", {"Original": rows["hold"]["Original"] + record["count"]}),
+            ("submit", {"Writes": True}),
+            ("enqueue", {"Flags": -1}),
+            ("submit", {"Calls": record["count"] - 1}),
+        ):
+            with self.subTest(name=name, changes=changes):
+                sample = {**rows, name: {**rows[name], **changes}}
+                with self.assertRaisesRegex(ValueError, name):
+                    order_placement.validation_arrays(sample, record["count"])
+        # A genuine write changes the finding, not the validity of the counter.
+        rows["submit"]["Writes"] = 1
+        report = order_placement.validation_arrays(rows, record["count"])
+        self.assertEqual(report["writes"], 1)
+
+    def test_buffer_diagnostic_requires_same_runtime(self):
+        """Prevent attributing allocation changes using a different runtime."""
+        folder = PROBE / "validation-buffers"
+        reports = {
+            key: read_json(folder / key / "summary.json")
+            for key in ("before-arrays", "before-transition")
+        }
+        reports["before-arrays"]["version"] += "-other"
+        with self.assertRaisesRegex(ValueError, "diagnostic runtime"):
+            order_allocations.check_evidence(reports, order_allocations.VALIDATION)
 
     def test_socket_controls_cannot_be_interchanged(self):
         """Reject a complete inline schedule presented as a default-worker control."""

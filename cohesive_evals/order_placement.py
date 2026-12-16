@@ -468,6 +468,13 @@ class CounterProbe:
         return matrix.sources(probe / "matrix", files)
 
 
+VALIDATION_ARRAYS = CounterProbe(
+    "arrays",
+    "Costs.cs.in",
+    "Cohesive.Transitions",
+    patch="validation-buffers/arrays.patch",
+    sdk_patch="validation-buffers/arrays-sdk.patch",
+)
 PROJECTION = CounterProbe("projection", "state-fields/Projection.cs.in", "Cohesive")
 TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 LOCKS = CounterProbe(
@@ -661,6 +668,33 @@ def storage_counts(rows):
     }
 
 
+def validation_arrays(rows, count):
+    """Check actual projection calls and report array bytes per four-transition order."""
+    if set(rows) != {"debit", "submit", "hold", "enqueue"}:
+        raise ValueError("Incomplete validation array measurements")
+    sizes = ("Original", "Dirty", "Flags")
+    for name, row in rows.items():
+        # Only the three creates call full state validation after projection.
+        if (
+            set(row) != {"Calls", "Writes", *sizes}
+            or any(type(value) is not int or value < 0 for value in row.values())
+            or row["Calls"] != (0 if name == "debit" else count)
+            or (not row["Calls"] and any(row.values()))
+            or (
+                row["Calls"] and any(row[key] == 0 or row[key] % count for key in sizes)
+            )
+            or row["Original"] != row["Dirty"]
+        ):
+            raise ValueError(f"Invalid validation array counters for {name}")
+    totals = {key: sum(row[key] for row in rows.values()) // count for key in sizes}
+    return {
+        "calls": sum(row["Calls"] for row in rows.values()),
+        "writes": sum(row["Writes"] for row in rows.values()),
+        "bytesPerOrder": totals,
+        "total": sum(totals.values()),
+    }
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
@@ -683,6 +717,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == VALIDATION_ARRAYS:
+        return {**identity, **validation_arrays(rows, kind.count)}
     if kind == PROJECTION:
         if set(rows) != {"request", "stock", "missing"} or any(
             type(n) not in (int, float) or not math.isfinite(n) or n <= 0
