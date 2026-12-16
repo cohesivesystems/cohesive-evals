@@ -2,6 +2,8 @@
 
 Repeat [#339](../README.md) with [Cohesive #1017](https://github.com/cohesivesystems/cohesive/pull/1017) and the repaired offline exporter. Each pair compares source access with access to the full CLI. The comparison with #339 measures the combined change. It cannot isolate any single API, the tooling or the exporter fix.
 
+The [post-session SDK replay](replay/README.md) preserves these scores. Both required reads compile on #1020. One explicit rejection policy brings the separate 2-cli copy to 27/27.
+
 ## What changed since [#339](../README.md)
 
 **All three submissions with code used the new actor-only overload on both literal paths.** One came from the source-only arm. Neither CLI author invoked `cohesive explain` or another CLI command. The second CLI author read installed XML documentation. The new overload's summary was visible in shell output in both CLI sessions. This comparison cannot attribute adoption to CLI execution.
