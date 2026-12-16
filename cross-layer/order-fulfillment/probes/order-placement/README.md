@@ -1,8 +1,44 @@
 # Native order placement
 
-At eight independent clients, the outcome workload fell from **49,934 to 48,142 B/order** (3.6%). The paired allocation ratio fell from **3.255× to 3.139× C#**. The same control binary measured 3.26× in the prior study. Hand-written Npgsql used 15,339 B/order, leaving a 32.8 KB gap. With full process evidence read on every attempt, allocation fell from 54,361 to 52,627 B/order (3.2%). The outcome workload now allocates 84.8% less than the initial 317,340 B/order.
+## Shared-SKU latency and throughput
+
+**The earlier shared-SKU slowdown did not reproduce under normal benchmark settings.** With eight clients sharing one inventory row, the new process trace used 4.6% fewer bytes per order in a direct SDK comparison. Batch p99 fell 2.3% and throughput fell 0.35%. Both timing changes were smaller than the typical differences between identical binaries. We kept the trace optimization in [#952](https://github.com/cohesivesystems/cohesive/pull/952) unchanged. There is still a gap to C# and a separate slowdown when profiling PostgreSQL.
+
+### Direct comparison
+
+The [worker patch](contention.patch) keeps the placement loop, behavioral checks, readback and exact post-batch assertions. We varied only `Cohesive.Processes.dll` between [27b3aede](https://github.com/cohesivesystems/cohesive/commit/27b3aede80db0ea16008b4ea8b86c62ebc591ffc) and [7d32e8c8](https://github.com/cohesivesystems/cohesive/commit/7d32e8c80f7e27fae29fd2baec7ef232bd01deda). Three warm SDK processes shared one Linux container and one fresh PostgreSQL database per launch. Two loaded the same library. The third loaded the other revision. Only one process ran at a time. Each batch reset the tables, then placed 128 orders from eight clients against one SKU. The [manifest](contention/inputs.json) pins the builds and each process reported its loaded library hash.
+
+After two warmups we used all six process orders once, then exchanged the duplicated revision on a fresh database. The [analysis](../../../../cohesive_evals/order_contention.py) divides the singleton by the geometric mean of its two controls, inverting when necessary to report candidate/control. For batch metrics it takes the median across the six rounds. It combines the two opposite layouts geometrically and reports the median of six pairs. Pooled p99 ranks all 768 orders per process. Aggregate throughput divides 768 by total batch time. The duplicate spread is the median larger/smaller same-build ratio within launches, before combining opposite layouts. It describes variability and is not a confidence interval.
+
+The first wave contained four plain pairs and two profiled pairs. To check the difference between them, a second wave reversed the launch sequence within each pair and switched profiling on or off for each schedule. Both waves are included. We kept PostgreSQL statement instrumentation out of the primary estimate.
+
+[Results from 55,296 timed orders](contention/summary.json), half per condition. Each row shows candidate/control. The spread columns use the same batch metrics on identical binaries.
+
+| Condition | Batch p99 | Batch throughput | Pooled p99 | Aggregate throughput | B/order | p99 spread | Throughput spread |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Plain | 0.977× | 0.996× | 0.982× | 1.008× | 0.954× | 1.102× | 1.089× |
+| Statement profiling | 1.021× | 0.986× | 1.060× | 0.969× | 0.953× | 1.127× | 1.150× |
+
+Plain pooled p99 improved in four of six pairs and aggregate throughput improved in three. With `pg_stat_statements` enabled, aggregate throughput was lower in **all six pairs**. Pooled p99 rose in five. The locking stock query took 5.6% longer per attempt in that comparison, while attempts per order changed by only −0.1%. This is a repeatable signal in the instrumented sample. The two conditions ran at different times, so the results cannot establish whether instrumentation caused the difference or exclude a small SDK effect.
+
+In profiled batches the stock `SELECT … FOR UPDATE` accounted for 71.8% of summed client request time on both builds (median across workers). This includes server execution and waiting. We reset counters before each batch and checked one stock hit and one order miss per attempt. Workers averaged about 4.2 attempts per order, but the requests at batch p99 typically took 83–84 attempts. Repeated contention amplifies small changes in time per attempt. The profiler cannot separate time waiting for a lock from time executing the statement.
+
+### Native reruns against C#
+
+Eight additional runs checked **221,184 timed orders** across the ordinary three scenarios. Each cell shows control → candidate. Ratios are medians of 36 within-round SDK/C# pairs per scenario. The repeated runs used the same binaries in reverse launch order on fresh databases.
+
+| Eight clients sharing one SKU | SDK B/order | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|---:|
+| Outcome | [138,969](sku-control/summary.json) → [128,746](sku-current/summary.json) | 4.17× → 3.92× | 1.22× → 1.06× | 1.16× → 1.09× | 0.84× → 0.93× |
+| Full trace | [150,994](read-sku-control/summary.json) → [140,455](read-sku-current/summary.json) | 4.57× → 4.23× | 1.14× → 1.09× | 1.19× → 1.08× | 0.86× → 0.91× |
+| Outcome repeat | [132,782](sku-control-repeat/summary.json) → [128,187](sku-current-repeat/summary.json) | 3.97× → 3.90× | 1.12× → 1.12× | 1.17× → 1.14× | 0.85× → 0.87× |
+| Full trace repeat | [146,964](read-sku-control-repeat/summary.json) → [145,107](read-sku-current-repeat/summary.json) | 4.46× → 4.41× | 1.09× → 1.18× | 1.18× → 1.25× | 0.86× → 0.85× |
+
+Both outcome reruns reversed the earlier relative slowdown. Reading the complete trace on every attempt gave opposite results across passes. Absolute rates also moved for the unchanged C# control. For example, in the outcome repeat C# rose from 810 to 879 orders/s between the candidate and control launches, while the SDK rose from 707 to 765. At eight independent clients the SDK fell from 49,952 to 48,161 B/order and from 49,953 to 48,154 on repeat. With full trace reads it fell from 54,387 to 52,635 and from 54,406 to 52,643.
 
 ## Deferred process trace storage
+
+At eight independent clients, the outcome workload fell from **49,934 to 48,142 B/order** (3.6%). The paired allocation ratio fell from **3.255× to 3.139× C#**. The same control binary measured 3.26× in the prior study. Hand-written Npgsql used 15,339 B/order, leaving a 32.8 KB gap. With full process evidence read on every attempt, allocation fell from 54,361 to 52,627 B/order (3.2%). The outcome workload now allocates 84.8% less than the initial 317,340 B/order.
 
 ### Attribution
 
@@ -52,7 +88,7 @@ Eight runs verified **221,184 timed orders** in 24 trials. Cells show control �
 
 At eight independent clients, every candidate trial had a lower allocation ratio than every matching control trial. Outcome p99 improved relative to C# on both passes, but the size varied widely. Full-evidence p99 and throughput changed direction on repeat. These timings do not establish a general speedup.
 
-With eight clients sharing one SKU, SDK bytes per order fell in all four comparisons. **Outcome p99 and throughput worsened relative to C# on both passes.** Paired p99 rose from 1.08× to 1.18× and from 1.08× to 1.13×. Throughput fell from 0.92× to 0.86× and from 0.98× to 0.86×. Retry counts and absolute rates varied substantially, and the full-evidence comparison changed direction. The cause of the contention result remains unresolved.
+With eight clients sharing one SKU, SDK bytes per order fell in all four comparisons. **Outcome p99 and throughput worsened relative to C# on both passes.** Paired p99 rose from 1.08× to 1.18× and from 1.08× to 1.13×. Throughput fell from 0.92× to 0.86× and from 0.98× to 0.86×. Retry counts and absolute rates varied substantially, and the full-evidence comparison changed direction. The [shared-SKU follow-up](#shared-sku-latency-and-throughput) tests this observation directly.
 
 ## Process tokens and transition events
 
@@ -652,7 +688,7 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,769,472 across all 64 runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,990,656 across all 72 runs. The separate shared-SKU experiment adds 55,296 timed orders.
 
 Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](blocks/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
@@ -661,6 +697,7 @@ Run from the eval repository root with Python 3.13.
 ```sh
 probe=cross-layer/order-fulfillment/probes/order-placement
 python3.13 -B -m cohesive_evals.order_placement "$probe"
+python3.13 -B -m cohesive_evals.order_contention "$probe"
 python3.13 -B -m unittest tests.test_order_placement
 ```
 
@@ -674,7 +711,10 @@ python3.13 -B -m cohesive_evals.order_placement "$probe" \
 python3.13 -B -m cohesive_evals.order_placement "$probe" --read-evidence \
   --sdk "$COHESIVE_SDK" --revision 7d32e8c80f7e27fae29fd2baec7ef232bd01deda \
   --work "$work/read"
+python3.13 -B -m cohesive_evals.order_contention "$probe" --sdk "$COHESIVE_SDK" --work "$work/direct"
 ```
+
+The direct comparison exports both pinned SDKs automatically. It changes only the driver in a disposable build and saves all layouts to `$work/direct/results`.
 
 For the deferred trace comparison use `27b3aede80db0ea16008b4ea8b86c62ebc591ffc` as control. Run both commands per revision. To reproduce the diagnostics replace `--read-evidence` with `--blocks`, `--trace-reads`, `--storage` or `--profile`, each in a fresh directory. Only `--blocks` and `--storage` modify the diagnostic export. The archive reuses the `storage` and `read-storage` control binaries, profile, trace-read and object counters. The control buffer counter and all eight timing runs are fresh. Use `matrix.capture_trials` to repeat the same builds in reverse order.
 

@@ -68,41 +68,38 @@ def batches(data, trial):
                     or row["skus"] != skus
                 ):
                     raise ValueError("Changed placement order or contention")
-                ticks = row["ticks"]
-                retries = row["retries"]
-                elapsed = row["elapsed"]
-                allocated = row["allocated"]
-                if (
-                    len(ticks) != matrix.COUNT
-                    or len(retries) != matrix.COUNT
-                    or any(type(t) is not int or t <= 0 for t in ticks)
-                    or type(elapsed) is not int
-                    or max(ticks) > elapsed
-                    or sum(ticks) > clients * elapsed
-                    or type(allocated) is not int
-                    or allocated <= 0
-                    or any(
-                        type(r) is not int or not 0 <= r < matrix.COUNT for r in retries
-                    )
-                    or (clients == skus and any(retries))
-                ):
-                    raise ValueError(
-                        "Invalid placement timing, allocation or retry count"
-                    )
-                # Retain the retry count of the latency-ranked request, not the p99 retry count.
-                tail = percentile(ticks)
-                yield (
-                    name,
-                    arm,
-                    {
-                        "p50Us": median(ticks) / 1000,
-                        "p99Us": tail / 1000,
-                        "p99Retries": retries[ticks.index(tail)],
-                        "bytes": allocated / matrix.COUNT,
-                        "ordersPerSecond": matrix.COUNT * data["frequency"] / elapsed,
-                        "retries": sum(retries),
-                    },
-                )
+                yield name, arm, batch_metrics(row, clients, skus, data["frequency"])
+
+
+def batch_metrics(row, clients, skus, frequency):
+    """Validate one order batch and measure latency, retries, allocation and throughput."""
+    ticks = row["ticks"]
+    retries = row["retries"]
+    elapsed = row["elapsed"]
+    allocated = row["allocated"]
+    if (
+        len(ticks) != matrix.COUNT
+        or len(retries) != matrix.COUNT
+        or any(type(t) is not int or t <= 0 for t in ticks)
+        or type(elapsed) is not int
+        or max(ticks) > elapsed
+        or sum(ticks) > clients * elapsed
+        or type(allocated) is not int
+        or allocated <= 0
+        or any(type(r) is not int or not 0 <= r < matrix.COUNT for r in retries)
+        or (clients == skus and any(retries))
+    ):
+        raise ValueError("Invalid placement timing, allocation or retry count")
+    # Retain the retry count of the latency-ranked request, not the p99 retry count.
+    tail = percentile(ticks)
+    return {
+        "p50Us": median(ticks) / 1000,
+        "p99Us": tail / 1000,
+        "p99Retries": retries[ticks.index(tail)],
+        "bytes": allocated / matrix.COUNT,
+        "ordersPerSecond": matrix.COUNT * frequency / elapsed,
+        "retries": sum(retries),
+    }
 
 
 def summarize(folder, source, patches=()):
@@ -766,6 +763,10 @@ RUNS = (
     ("blocks", "blocks", ("profile",)),
     ("blocks-repeat", "blocks", ()),
     ("blocks-control-repeat", "storage", ()),
+    ("sku-control", "storage", ()),
+    ("sku-current", "blocks", ()),
+    ("sku-current-repeat", "blocks", ()),
+    ("sku-control-repeat", "storage", ()),
 )
 
 # Keep this separate from the ordinary outcome-only allocation comparisons.
@@ -790,6 +791,10 @@ EVIDENCE_RUNS = (
     ("read-blocks", "blocks"),
     ("read-blocks-repeat", "blocks"),
     ("read-blocks-control-repeat", "storage"),
+    ("read-sku-control", "storage"),
+    ("read-sku-current", "blocks"),
+    ("read-sku-current-repeat", "blocks"),
+    ("read-sku-control-repeat", "storage"),
 )
 
 

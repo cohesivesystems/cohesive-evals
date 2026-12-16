@@ -7,7 +7,7 @@ from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from cohesive_evals import order_placement
+from cohesive_evals import order_contention, order_placement
 from cohesive_evals.order_details.load import read_trials
 
 PROBE = (
@@ -19,6 +19,54 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_shared_sku_crossover(self):
+        """Check both layouts and keep the statement profiler out of primary timing."""
+        report = order_contention.replay(PROBE)
+        self.assertEqual(report["orders"], 55_296)
+        self.assertEqual(len(report["launches"]), 24)
+        self.assertNotIn("stockMsPerAttempt", report["native"])
+        self.assertIn("stockMsPerAttempt", report["profile"])
+        for mode in ("native", "profile"):
+            metrics = report[mode]
+            self.assertEqual(len(metrics["pooledP99Ms"]["byPair"]), 6)
+            self.assertLess(metrics["bytesPerOrder"]["candidateOverControl"], 1)
+            self.assertGreaterEqual(metrics["ordersPerSecond"]["duplicateSpread"], 1)
+
+    def test_reversed_contention_layout(self):
+        """Cancel an artificial placement effect and preserve the actual version ratio."""
+
+        def fake(ratio):
+            """Supply the known metric ratio from one synthetic launch."""
+            return {"effects": {"rate": {"ratio": ratio, "spread": 1.05}}}
+
+        result = order_contention.paired([(fake(1.1 * 2), fake(1.1 / 2))])
+        self.assertAlmostEqual(result["rate"]["candidateOverControl"], 1.1)
+
+    def test_shared_sku_rejects_drift(self):
+        """Detect mixed binaries, wrong command order and lost lock attempts."""
+        folder = PROBE / "contention"
+        manifest = order_placement.read_json(folder / "inputs.json")
+        runtime = order_placement.read_json(PROBE / "storage/summary.json")["runtime"]
+        name, index, duplicate, profile = next(
+            spec for spec in order_contention.launches() if spec[-1]
+        )
+        for field in ("binary", "schedule", "locks"):
+            with self.subTest(field=field):
+                data = read_trials(folder, [name])[name]
+                row = data["samples"][0]
+                if field == "binary":
+                    data["ready"]["clone"]["processes"] = data["ready"]["other"][
+                        "processes"
+                    ]
+                elif field == "schedule":
+                    row["round"] += 1
+                else:
+                    row["statements"][0]["calls"] += 1
+                with self.assertRaises(ValueError):
+                    order_contention.checked_batches(
+                        data, index, duplicate, profile, manifest, runtime
+                    )
 
     def test_native_placement(self):
         """Require full pairs and evidence that the hot SKU actually saw contention."""
@@ -479,6 +527,8 @@ class PlacementTests(unittest.TestCase):
             ("read-storage-control-repeat", "read-storage-repeat"),
             ("read-blocks-control", "read-blocks"),
             ("read-blocks-control-repeat", "read-blocks-repeat"),
+            ("read-sku-control", "read-sku-current"),
+            ("read-sku-control-repeat", "read-sku-current-repeat"),
         ):
             with self.subTest(candidate=candidate):
                 before, after = (
@@ -517,6 +567,14 @@ class PlacementTests(unittest.TestCase):
             ("blocks-control", "blocks-control-repeat"),
             ("read-blocks", "read-blocks-repeat"),
             ("read-blocks-control", "read-blocks-control-repeat"),
+            ("storage", "sku-control"),
+            ("blocks", "sku-current"),
+            ("read-storage", "read-sku-control"),
+            ("read-blocks", "read-sku-current"),
+            ("sku-control", "sku-control-repeat"),
+            ("sku-current", "sku-current-repeat"),
+            ("read-sku-control", "read-sku-control-repeat"),
+            ("read-sku-current", "read-sku-current-repeat"),
         ):
             with self.subTest(repeat=repeat):
                 first, second = (
