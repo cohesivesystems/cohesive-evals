@@ -32,10 +32,7 @@ def observations(reports):
                 key = (row["shape"], name, data["reverse"], step, index)
                 if row["arm"] in values[key]:
                     raise ValueError(f"Repeated worker at {key}")
-                values[key][row["arm"]] = (
-                    sum(s["ms"] for s in group),
-                    sum(s["userMs"] + s["kernelMs"] for s in group),
-                    sum(s["allocated"] for s in group) / 2**20)
+                values[key][row["arm"]] = group
     pairs = defaultdict(list)
     for (shape, name, _, _, _), group in values.items():
         if set(group) != set(ARMS):
@@ -44,14 +41,62 @@ def observations(reports):
     return pairs
 
 
-def summarize(reports):
+def totals(samples):
+    """Return wall time, client CPU and managed MiB across the group of commits."""
+    return (sum(s["ms"] for s in samples),
+            sum(s["userMs"] + s["kernelMs"] for s in samples),
+            sum(s["allocated"] for s in samples) / 2**20)
+
+
+def packing(samples):
+    """Keep exact synchronous allocation separate from approximate process phase counters."""
+    phases = [s["phases"] for s in samples]
+
+    def phase(names, key="bytes"):
+        """Sum disjoint regions measured outside concurrent provider calls."""
+        return sum(p[name][key] for p in phases for name in names if name in p)
+
+    rows = sum(s["packing"]["Rows"] for s in samples)
+    size = sum(s["packing"]["Bytes"] for s in samples)
+    payload = sum(s["packing"]["Payload"] for s in samples)
+    mib = 2**20
+    binding = ("roots", "requests", "admit", "attach", "validate")
+    return dict(total=totals(samples)[2], pack=size / mib, perRoot=size / rows,
+                payload=payload / mib, outside=totals(samples)[2] - size / mib,
+                source=phase(["source"]) / mib, binding=phase(binding) / mib,
+                projection=phase(["projection"]) / mib, identities=phase(["identities"]) / mib,
+                write=phase(["write"]) / mib, control=phase(["control"]) / mib,
+                jsonCpu=phase(["json"], "cpuMs"), writeCpu=phase(["write"], "cpuMs"),
+                packWriteMs=phase(["json", "write"], "ms"))
+
+
+def allocation_summary(pairs):
+    """Compare observed end-to-end savings to the packing delta and the C# allocation gap."""
+    for (shape, label), groups in pairs.items():
+        print(shape, label, len(groups))
+        values = {}
+        for arm in ARMS:
+            rows = [packing(group[arm]) for group in groups]
+            values[arm] = {k: mean(row[k] for row in rows) for k in rows[0]}
+            if arm == ARMS[0]:
+                print("means", *values[arm])
+            print(arm, *(round(x, 4) for x in values[arm].values()))
+        control, current, trial = (values[a] for a in ARMS)
+        gap = current["total"] - control["total"]
+        saved = current["total"] - trial["total"]
+        print("gap, extra packing vs C#, saved, residual MiB",
+              *(round(x, 4) for x in (gap, current["pack"] - control["pack"], saved, gap - saved)))
+
+
+def summarize(reports, include_packing=False):
     """Print means, nearest-rank latencies and candidate wins against both controls."""
     print("mean ms / CPU ms / MiB / p50 / p95 per arm", *ARMS, "then percent change and wins")
-    for (shape, label), groups in observations(reports).items():
+    pairs = observations(reports)
+    for (shape, label), groups in pairs.items():
         print(shape, label, len(groups), end=" | ")
         times = {}
         for arm in ARMS:
-            ms, cpu, mib = zip(*(g[arm] for g in groups), strict=True)
+            ms, cpu, mib = zip(*(totals(g[arm]) for g in groups), strict=True)
             times[arm] = ms
             stats = (mean(ms), mean(cpu), mean(mib), *percentiles(ms)[:2])
             print(*(f"{x:.3f}" for x in stats), end=" | ")
@@ -61,10 +106,17 @@ def summarize(reports):
             print(f"{100 * (mean(new) / mean(old) - 1):+.2f}%",
                   sum(a < b for a, b in zip(new, old, strict=True)), end=" ")
         print()
+    if include_packing:
+        allocation_summary(pairs)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("reports", nargs="*", type=Path,
-                        default=[HERE / f"store-refresh{suffix}.json" for suffix in ("", "-reverse")])
-    summarize([read_json(path) for path in parser.parse_args().reports])
+    parser.add_argument("reports", nargs="*", type=Path)
+    parser.add_argument("--packing", action="store_true", help="Use the document allocation diagnostic archives")
+    args = parser.parse_args()
+    paths = args.reports
+    if not paths:
+        stem = "document-allocations" if args.packing else "store-refresh"
+        paths = [HERE / f"{stem}{suffix}.json" for suffix in ("", "-reverse")]
+    summarize([read_json(path) for path in paths], args.packing)

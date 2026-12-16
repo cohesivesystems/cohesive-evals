@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [document serialization profile](#document-serialization-allocations) found that a reusable UTF-8 buffer saves about 98 MiB per 100,000-load rebuild with the same PostgreSQL statements.
+
 The [full comparison with the updated SDK](#full-comparison-after-read-scheduling-and-document-transport-changes) found 22–35% faster replacement rebuilds and 14–26% faster incremental cycles than conventional C# by mean elapsed time. Allocation remained higher.
 
 The [read scheduling and payload trials](#earlier-reads-and-postgresql-payloads) cut high-fanout SDK latency by 14–15% at the cost of roughly 1 MiB per rename.
@@ -134,6 +136,57 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Document serialization allocations
+
+**Sending UTF-8 slices directly to Npgsql saved about 98 MiB per 100,000-load replacement.** The prototype closed 65–67% of the total allocation gap on rebuilds and about 60% on incremental cycles. Allocation still exceeded conventional C# by 6.6–7.2% on rebuilds and 9.2–9.4% on cycles. The published SDK remains unchanged.
+
+### Where the bytes go
+
+Mean managed MiB per operation. Each cell shows total / synchronous document packing. The last column is the prototype's remaining total allocation above C#. A cycle consists of seven committed changes. Replacement means exclude the initial build.
+
+| Workload | Conventional C# | SDK fc4c3e4a | UTF-8 trial | Remaining gap |
+|---|---:|---:|---:|---:|
+| Flat replacement | 743.15 / 110.22 | 890.84 / 143.09 | 792.34 / 45.11 | 49.19 |
+| Skewed replacement | 735.47 / 109.84 | 886.54 / 142.70 | 788.41 / 45.11 | 52.95 |
+| Flat cycle | 7.49 / 1.13 | 9.19 / 1.45 | 8.18 / 0.45 | 0.69 |
+| Skewed cycle | 35.28 / 5.48 | 43.48 / 7.10 | 38.58 / 2.23 | 3.31 |
+
+Two comparisons answer different questions. The current SDK allocates about **33 MiB more** for packing than C# per replacement, roughly 22% of the total gap. Both serialize to UTF-16 strings. C# creates one JSON array string per page, while the SDK creates a string for each document. Bypassing strings entirely saves **98 MiB** because it removes work shared by both approaches. Outside the synchronous packing window, total allocation changed by less than 0.6 MiB per replacement between SDK arms. The driver did not offset the savings with comparable allocations.
+
+The [EventPipe trace](document-trace.json) sampled the skewed path separately. Across two warm replacements per SDK arm, the current transport averaged 97.28 MiB of allocation ticks per replacement at `JsonReaderHelper.TranscodeHelper`. The prototype had no corresponding site among the top sampled sites. Under `AddDocuments`, the prototype still averaged 30.81 MiB of `WriteStackFrame[]` from `System.Text.Json` and 11.85 MiB of array enumerators for items and visits. Reusing the writer still leaves a serializer invocation per document. These are sampled estimates covering the entire batch construction method, including parameter setup. The table uses exact current-thread byte deltas around packing alone.
+
+**Outside serialization**, the skewed prototype spent approximately 442 MiB acquiring sources, 187 MiB binding and validating inputs, 98 MiB projecting and 9 MiB indexing document identities. C# spent about 567 MiB acquiring sources and 48 MiB projecting. C# builds some lookups during acquisition, so compare the combined work through identity construction. That stage costs roughly 121 MiB more in the SDK. The prototype's packing advantage offsets about 65 MiB of it. The largest remaining opportunity is in binding and projection. A single-root move saves only about 1 KiB in packing.
+
+### Timing and scope
+
+Mean milliseconds through commit, including first-use changes. The last column counts matched observations where the prototype was faster than the current SDK.
+
+| Workload | Conventional C# | SDK fc4c3e4a | UTF-8 trial | Wins |
+|---|---:|---:|---:|---:|
+| Flat replacement | 7,695 | 6,534 | 6,481 | 4/8 |
+| Skewed replacement | 7,854 | 6,158 | 5,793 | 4/8 |
+| Flat cycle | 105.61 | 96.20 | 90.29 | 13/24 |
+| Skewed cycle | 404.58 | 331.49 | 306.27 | 16/24 |
+
+Timing varied by schedule. The prototype was 4.5% faster on flat replacements in the first schedule and 4.6% slower in reverse. Skewed cycles improved in both orders. Use these instrumented runs to assess allocation. A production change warrants a fresh uninstrumented latency comparison.
+
+The [probe](DocumentProbe.cs) reuses an `ArrayBufferWriter<byte>` and an `Utf8JsonWriter` in each sequential worker. The SDK sends nullable `ReadOnlyMemory<byte>` slices as explicit PostgreSQL `text[]` parameters with the existing SQL and transaction. The probe starts at 32 KiB and replaces buffers over 128 KiB before the next page. It measures cumulative managed allocation, excluding retained capacity and server memory from the comparison. Production code should give each active write exclusive buffer ownership through batch completion, respect the connection encoding, bound retained capacity, and test null projections, escaping, oversized payloads, cancellation and concurrent views. The diagnostic's static state assumes one operation at a time.
+
+### Allocation profile reproduction
+
+The [first](document-allocations.json) and [reverse](document-allocations-reverse.json) schedules used the [full comparison](#full-comparison-after-read-scheduling-and-document-transport-changes) workload, default thread-pool settings and 50-root pages. The [runner](document_allocations.py) instruments disposable copies. Archive labels are `conventional` for C#, `cohesive` for SDK strings and `compiled` for UTF-8. The two SDK workers share binaries. All 60 publications and 1,008 changes passed write-set and document verification. Archive tests also compare SQL calls, affected rows and payload lengths after accounting for C# array punctuation. The fixture uses default JSON escaping.
+
+The conventional diagnostic materializes its deferred DTO sequence before serialization to separate projection from packing. Its total includes this temporary array. Phase allocations use approximate process counters across asynchronous work. The packing counter includes key and value arrays on the SDK side and excludes provider setup. The [trace run](document_trace.py) recorded three publications and twelve cycles per SDK worker without lost events. It excludes the first publication and first cycle from site totals. Divide each rebuild group's sampled bytes by two for a per-replacement estimate.
+
+Use the original retirement build and the first full comparison directory from the section below. The [summary](store_refresh_summary.py) reads the archived pair by default and accepts new report paths after `--packing`.
+
+```sh
+python3.13 twelve/document_allocations.py /tmp/doc-first "$retirement_build" /tmp/store-first "$sdk"
+python3.13 twelve/document_allocations.py /tmp/doc-reverse "$retirement_build" /tmp/store-first "$sdk" --reverse
+python3.13 twelve/document_trace.py /tmp/doc-trace /tmp/doc-first
+python3.13 twelve/store_refresh_summary.py --packing
+```
 
 ## Full comparison after read scheduling and document transport changes
 

@@ -601,6 +601,33 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
                          [("flat", "conventional"), ("flat", "compiled"),
                           ("skew", "compiled"), ("skew", "conventional")])
+        self.check_trace_operations(data, baseline)
+
+    def test_document_trace(self):
+        """Match serialization traces to the verified skewed schedule and both transport modes."""
+        report = read_json(CASE / "document-trace.json")
+        prior = read_json(CASE / "document-allocations.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        baseline = prior["conditions"]
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], baseline[key])
+        self.assertEqual(data["hosts"], baseline["hosts"]["compiled"])
+        paths = ("document_trace.py", "retirement_allocations.py", "allocations.py", "allocations/Program.cs",
+                 "allocations/Allocations.csproj", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("skew", "cohesive"), ("skew", "compiled")])
+        self.check_trace_operations(data, baseline)
+        for run in data["runs"]:
+            self.assertIn("Document batch", {g["group"] for g in run["operations"]["rebuild"]})
+            for sample in run["samples"]:
+                self.assertEqual(sample["packing"]["Utf8"], run["arm"] == "compiled")
+                self.assertEqual(sample["packing"]["Rows"], sample["roots"])
+
+    def check_trace_operations(self, data, baseline):
+        """Reconcile sampled bytes to the same three publications and twelve cycles."""
         for run in data["runs"]:
             self.assertEqual(run["lost"], 0)
             expected = [s for r in baseline["runs"] if r["shape"] == run["shape"] and r["arm"] == run["arm"]
@@ -615,11 +642,7 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(set(run["operations"]), {"rebuild", "move", "facility", "busy"})
             for phase, groups in run["operations"].items():
                 samples = [s for s in run["samples"] if s["phase"] == phase]
-                self.assertEqual(sum(s["sampled"] for s in samples), sum(g["bytes"] for g in groups))
-                for group in groups:
-                    self.assertGreater(group["ticks"], 0)
-                    for key in ("sites", "types"):
-                        self.assertLessEqual(sum(s["bytes"] for s in group[key]), group["bytes"])
+                self.check_allocation_groups(groups, [s["sampled"] for s in samples])
 
     def test_competing_writers(self):
         """Check stream balance, per-writer sequencing, gate counts and binary provenance."""
@@ -1577,6 +1600,56 @@ class TwelveInputTests(unittest.TestCase):
                         self.assertGreater(sample[key], 0)
                     for key in ("userMs", "kernelMs", "jitMs", "pauseMs", "items"):
                         self.assertGreaterEqual(sample[key], 0)
+
+    def test_document_allocations(self):
+        """Require the published full workload, unchanged traffic and matching serialized lengths."""
+        paths = ("document_allocations.py", "DocumentProbe.cs", "LinuxPhases.cs", "client_costs.py",
+                 "fanout_profile.py", "linux_phases.py", "retirement.py", "linux_spin.py", "store-refresh.json",
+                 "retirement.json", "retirement-allocations.json", "current-overlap.json", "store_refresh.py")
+        for suffix in ("", "-reverse"):
+            prior = read_json(CASE / f"store-refresh{suffix}.json")
+            report = read_json(CASE / f"document-allocations{suffix}.json")
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            baseline = prior["conditions"]
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            for key in ("revision", "reverse", "linuxImageId", "mongoImageId"):
+                self.assertEqual(data[key], baseline[key])
+            for arm, host in data["hosts"].items():
+                original = baseline["hosts"][arm]
+                self.assertEqual(set(host), set(original))
+                changed = {"LoadSearch.dll"}
+                if arm == "compiled":
+                    changed.update({"Cohesive.Relations.dll", "Cohesive.Adapters.Postgres.dll"})
+                self.assertEqual({k for k in host if host[k] != original[k]}, changed)
+            expected = {(r["shape"], r["step"]): r for r in baseline["runs"] if r["arm"] == "compiled"}
+            lengths = {}
+            for row, ref in zip(data["runs"], baseline["runs"], strict=True):
+                for key in ("shape", "step", "arm"):
+                    self.assertEqual(row[key], ref[key])
+                if row["arm"] != "conventional":
+                    ref = expected[row["shape"], row["step"]]
+                for i, (sample, old) in enumerate(zip(row["samples"], ref["samples"], strict=True)):
+                    self.assertEqual(sample["mode"], old["mode"])
+                    self.assertEqual(sample["roots"], old["roots"])
+                    # Current diagnostic IDs 39 and 40 omit the previous generation's insert.
+                    traffic = sorted([{40: 39, 41: 40}.get(k, k), n, r] for k, n, r in self.traffic(old))
+                    self.assertEqual(sample["traffic"], traffic)
+                    pack = sample["packing"]
+                    pages = (old["roots"] + 49) // 50
+                    self.assertEqual((pack["Rows"], pack["Pages"]), (old["roots"], pages))
+                    self.assertEqual(pack["Utf8"], row["arm"] == "compiled")
+                    self.assertTrue(0 < pack["Bytes"] <= sample["allocated"])
+                    self.assertGreater(pack["Payload"], 0)
+                    self.assertEqual(sample["phases"]["json"]["calls"], pages)
+                    self.assertNotIn("fallback", sample["phases"])
+                    # Conventional arrays add two brackets and rows-1 commas per populated page.
+                    length = pack["Payload"]
+                    if row["arm"] == "conventional":
+                        length -= pages + old["roots"]
+                    key = row["shape"], row["step"], i
+                    self.assertEqual(lengths.setdefault(key, length), length)
 
     def test_store_refresh(self):
         """Match published hosts, SQL calls and affected rows across both full schedules."""
