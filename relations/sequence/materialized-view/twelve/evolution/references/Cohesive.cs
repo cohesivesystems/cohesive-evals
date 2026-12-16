@@ -65,8 +65,12 @@ public static class LoadSearch
             Stops: visits.Items,
             Shipments: shipments.Select(s => new Item(s.Id, s.Name)),
             Events: events.Select(e => new Item(e.Id, e.Name)),
+#if REFERENCE
             Notes: notes.Select(n => new Item(n.Id, n.Name)),
             CustomerReference: customer.Row.ExternalReference
+#else
+            Notes: notes.Select(n => new Item(n.Id, n.Name))
+#endif
 #if MANAGERS
             , AccountManagerName: manager.Row.Name
 #endif

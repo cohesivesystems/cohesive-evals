@@ -49,10 +49,10 @@ The frozen observer matched the prior single-observer replay. It missed equivale
 
 Eval revision 0195dea5ff410cc177c16e10a48f1f050a1f0dcd used SDK 97306c7cd680674f2f17464403ce9436995d687d. The prior SDK was 5d2425c6a882ba8bc93de68b6c6be536103d2ef5. Changes included the Cohesive starters, SDK guide and binaries. The conventional packets, assembled scorer programs, model IDs, execution helper, schedule and budgets matched the prior pilot. The SDK effect cannot be separated from its examples and starter changes here.
 
-The [pilot procedure](../README.md) applies with the [updated reference qualification](../../qualified-current.json) and a single frozen primary observer, `observe_reverse_arrays`. The local report collector checked that observer digest for every grade and calibration in place of the prior two-pass merge. The [supplemental observer](methods/sensitivity.py) applies to disposable scorer copies only.
+The [pilot procedure](../README.md) applies with the [updated reference qualification](qualified.json) and a single frozen primary observer, `observe_reverse_arrays`. The local report collector checked that observer digest for every grade and calibration in place of the prior two-pass merge. The [supplemental observer](methods/sensitivity.py) applies to disposable scorer copies only.
 
 GPT gpt-6.2-sol and Claude claude-sonnet-5-5 ran 52 fresh sessions. The limits were 45 minutes and 60,000 charged tokens per turn. 51 completed normally. GPT’s cumulative stage 10 Cohesive turn hit the token limit at 62,378. Its submitted code passed and the full usage is included. All 14 reference calibrations passed in disconnected grading with PostgreSQL, MongoDB and fresh-process readback. No scoring feedback went to authors.
 
 Next, isolate the migration cost by comparing the existing explicit bindings with equivalent unified Input registrations in the stage 7 starter. Keep the SDK and guide fixed. Measure first failure, charged tokens and commands through stage 12. Qualify the new observer against independent positive and negative SQL examples before using it for primary scoring.
 
-[Session table](sessions.csv) · [Manifest](manifest.json) · [Primary grades and usage](results/results.json) · [Diagnostic replay](replay.json) · [Reference qualification](../../qualified-current.json)
+[Session table](sessions.csv) · [Manifest](manifest.json) · [Primary grades and usage](results/results.json) · [Diagnostic replay](replay.json) · [Reference qualification](qualified.json)

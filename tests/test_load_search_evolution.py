@@ -26,7 +26,7 @@ class EvolutionQualificationTests(unittest.TestCase):
     def test_provenance(self):
         """Require the SDK fix, stage sources, scorer, controls and inherited fixtures."""
         self.assertTrue(self.report["passed"])
-        self.assertEqual(self.data["sdk"], "97306c7cd680674f2f17464403ce9436995d687d")
+        self.assertEqual(self.data["sdk"], "32fae869298d3abaa00a52682760744895278397")
         paths = set(HERE.glob("*.py")) | set(HERE.glob("*.cs"))
         paths.update(HERE.glob("*/*.cs"))
         paths.update(HERE.glob("cases/*.cs.txt"))
@@ -34,7 +34,7 @@ class EvolutionQualificationTests(unittest.TestCase):
         paths.update(BASE / name for name in ("LoadSearch.csproj", "qualify.py"))
         paths.update(HERE.parent / name for name in (
             "scorer/Schema.cs", "authors/Holdout.cs.txt", "Contract.cs", "references/Conventional.cs",
-            "references/current/Cohesive.cs", "indexed_sources.py", "compare.py", "qualify.py"))
+            "indexed_sources.py", "compare.py", "qualify.py"))
         self.assertEqual(self.data["inputs"], {str(p.relative_to(BASE)): sha(p) for p in paths})
 
     def test_stage_pairs(self):
@@ -134,8 +134,8 @@ class EvolutionPilotTests(unittest.TestCase):
         replay = read_json(folder / "replay.json")
         self.assertEqual(manifest["schedule"], self.pilot["schedule"])
         self.assertEqual(primary["manifest"], sha(folder / "manifest.json"))
-        self.assertEqual(primary["qualification"], sha(HERE / "qualified-current.json"))
-        conditions = read_json(HERE / "qualified-current.json")["conditions"]
+        self.assertEqual(primary["qualification"], sha(folder / "qualified.json"))
+        conditions = read_json(folder / "qualified.json")["conditions"]
         self.assertEqual(manifest["sdk"], conditions["sdk"])
         self.assertEqual(manifest["probe"], read_json(HERE / "pilot/recheck.json")["probe"])
         self.assertNotEqual(replay["probe"], manifest["probe"])
@@ -175,6 +175,35 @@ class EvolutionPilotTests(unittest.TestCase):
                 else:
                     self.assertIn(score["kind"], ("runtime", "unsupported", "build", "readback"))
         self.assertIsNone(next(diagnostics, None))
+
+    def test_registration_replay(self):
+        """Bind the adapter-only replay to the original controls and unmodified answers."""
+        folder = HERE / "pilot/inline"
+        replay = read_json(folder / "registration-replay.json")
+        manifest = read_json(folder / "manifest.json")
+        self.assertEqual(replay["probe"], manifest["probe"])
+        self.assertEqual(replay["original"], manifest["feeds"]["Cohesive"]["lib/Cohesive.Adapters.Postgres.dll"])
+        self.assertNotEqual(replay["adapter"], replay["original"])
+        cases = read_json(folder / "qualified.json")["conditions"]["cases"]
+        for stage, control in zip(range(8, 15), replay["controls"], strict=True):
+            self.assertEqual(control["name"], f"Cohesive{stage}")
+            self.assertEqual(control["source"], cases[f"cohesive{stage}"]["source"])
+            self.assertTrue(control["kind"] == "passed" and control["reopened"])
+        original = {r["name"]: r for r in read_json(folder / "results/results.json")["runs"]}
+        expected = {e["name"]: e["stage"] for e in manifest["schedule"] if e["arm"] == "Cohesive"}
+        for row in replay["runs"]:
+            stage = expected.pop(row["name"])
+            prior = original[row["name"]]
+            self.assertEqual((row["source"], row["original"]), (prior["source"], prior["kind"]))
+            checks = cases[f"cohesive{stage}"]["passed"]
+            if row["kind"] == "passed":
+                self.assertTrue(row["reopened"])
+                self.assertEqual(row["passed"], len(checks))
+            else:
+                self.assertNotEqual(prior["kind"], "passed")
+                self.assertEqual(row["kind"], "behavior")
+                self.assertEqual(row["failed"], checks[row["passed"]])
+        self.assertFalse(expected)
 
     def test_live_receipts(self):
         """Require a sealed source for every slot and preserve cumulative ancestry at budget stops."""

@@ -30,7 +30,7 @@ Both references pass the [recorded qualification](qualified-current.json) throug
 
 | Stage | Checks per arm | Conventional LOC | Custom SQL LOC | Composed LOC | Derived LOC | Seeded application defect | First failure |
 |---|---:|---:|---:|---:|---:|---|---|
-| 7 | 14 | 221 | 68 | 68 | 68 | Inherited starter | — |
+| 7 | 14 | 221 | 68 | 68 | 70 | Twelve-input starter | — |
 | 8 | 20 | 233 | 73 | 73 | 71 | Ignore reference-only edits | EV-08-2 |
 | 9 | 22 | 247 | 76 | 76 | 74 | Ignore manager changes | EV-09-1 |
 | 10 | 25 | 308 | 204 | 104 | 79 | Treat an empty alias as missing | EV-10-1 |
@@ -39,7 +39,7 @@ Both references pass the [recorded qualification](qualified-current.json) throug
 | 13 | 34 | 356 | 280 | 136 | 85 | Forget the old shipment on reassignment | EV-13-3 |
 | 14 | 38 | 376 | 305 | 161 | 105 | Omit alias delivery to the route view | EV-14-2 |
 
-The three Cohesive columns compare [custom SQL helpers](https://github.com/cohesivesystems/cohesive-evals/tree/2537319d4f3eb00ec939f6fd062dbc474ae6d775/relations/sequence/materialized-view/twelve/evolution), [explicit page composition](https://github.com/cohesivesystems/cohesive-evals/tree/5e219ef9611d5507bc9e524da3017231177cf035/relations/sequence/materialized-view/twelve/evolution), and the [current reference](references/Cohesive.cs). Stage 7 retains the frozen starter. The current reference uses SDK view factories from stage 8.
+The three Cohesive columns compare [custom SQL helpers](https://github.com/cohesivesystems/cohesive-evals/tree/2537319d4f3eb00ec939f6fd062dbc474ae6d775/relations/sequence/materialized-view/twelve/evolution), [explicit page composition](https://github.com/cohesivesystems/cohesive-evals/tree/5e219ef9611d5507bc9e524da3017231177cf035/relations/sequence/materialized-view/twelve/evolution), and the [current reference](references/Cohesive.cs). The current stage 7 starter uses the same view factory and source registrations as stage 8, with the original twelve-input contract. The stage 8 change adds the customer reference. The archived authoring runs keep their original starter and [qualification](pilot/inline/qualified.json).
 
 The [pilot reference](https://github.com/cohesivesystems/cohesive-evals/blob/3a748563fc85d4a03d79d4376d7f2c58c98c24eb/relations/sequence/materialized-view/twelve/evolution/references/Cohesive.cs) used 122 lines at stages 11 and 12, 128 at stage 13 and 151 at stage 14. The [equipment revision](https://github.com/cohesivesystems/cohesive-evals/tree/6fa2f534bef3a39d2e745d650ec0d11de839b1c5/relations/sequence/materialized-view/twelve/evolution) reduced stage 11 to 109 lines and stage 14 to 141. The [text-specific revision](https://github.com/cohesivesystems/cohesive-evals/tree/b3251a2f967d20fb5d25a5fdb1c1f7509e93c21e/relations/sequence/materialized-view/twelve/evolution) used 123 lines at stage 14. The parent-binding revision used 126 lines at stage 14.
 
@@ -59,7 +59,7 @@ and count-free Task signatures. The application calls `LoadSearch.Open` and
 `LoadSearch.OpenRoutes` directly. Both return `IMaterializedView<T>`, which ignores
 unrelated physical input types. The application supplies source names, relationships and document mappings.
 
-From stage 8 onward both views register physical sources with `Input<T>`.
+The main view registers physical sources with `Input<T>` from stage 7. Route search shares those registrations for the sources it needs.
 For example, `.Input<Stop>("stops")` reads by load initially, then adds the
 stage 12 filter without changing the registration. `.Input<Facility>("facilities", db.Lookup)`
 uses the MongoDB serializer for the inferred target identity. The alias input
@@ -84,7 +84,18 @@ The [conventional reference](references/Conventional.cs) includes [Inputs.cs](re
 
 The [performance pin](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json) remains cdf7180b. On that revision the stage 14 SDK worker timed out after 120 seconds during the inherited sibling workload with a deleted optional profile. Both the default and typed runs timed out. Those attempts were unqualified. The [earlier investigation](../authors/repeated/README.md) found that an absent optional target can trigger a Cartesian product.
 
-[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [97306c7c](https://github.com/cohesivesystems/cohesive/commit/97306c7cd680674f2f17464403ce9436995d687d) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
+[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [32fae869](https://github.com/cohesivesystems/cohesive/commit/32fae869298d3abaa00a52682760744895278397) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
+
+The [registration replay](pilot/inline/registration-replay.json) isolates the adapter change on
+the previous pilot. We copied its locked feed and replaced only
+`Cohesive.Adapters.Postgres.dll`. The original sources, observer, scoring programs
+and database images were verified against the original grades. Seven reviewed
+references passed. Of 26 unchanged Cohesive submissions, the same 20 passed
+again and four more passed. Claude’s cumulative stages 10–13 now use the
+registered tables and callback for composite reads. Stage 14 reached the same
+route-name failure as the reviewed-starter attempt (EV-14-1). Both append
+`_route` to the supplied view name. This replay measures compatibility only.
+It leaves the original grades and token costs unchanged.
 
 PostgreSQL compiles the lookup and filter at Open. Each join matches two direct string fields against a unique target pair. The operands come from the root and child or a direct optional target of each. The child filter supports a Boolean column or its negation. These paths use distinct physical source types. The exported projection includes the fallback expression and expects filtered rows correlated by child ID. Same-revision rebuilds support replay. Incompatible revisions require pausing deliveries or retrying after cutover or abort. The qualification uses sequential deliveries outside backfills. There is no new performance measurement in this qualification.
 

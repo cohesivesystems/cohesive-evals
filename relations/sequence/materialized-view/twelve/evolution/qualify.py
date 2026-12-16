@@ -20,20 +20,20 @@ from cohesive_evals.evidence import sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
-SDK = "97306c7cd680674f2f17464403ce9436995d687d"
+SDK = "32fae869298d3abaa00a52682760744895278397"
 FEATURES = ("MANAGERS", "ALIASES", "ASSIGNMENTS", "ACTIVE", "SHIPMENT_NOTES", "ROUTES")
 ARMS = ("Conventional", "Cohesive")
 
 
 def stage_source(path, stage):
     """Select only the requested checkpoint, rejecting unrecognized feature guards."""
-    active = set(FEATURES[:stage - 8])
+    active = {"REFERENCE", *FEATURES[:stage - 8]} if stage >= 8 else set()
     enabled = [True]
     lines = []
     for line in path.read_text().splitlines(keepends=True):
         if line.startswith("#if "):
             flag = line.split()[1]
-            if flag.lstrip("!") not in FEATURES:
+            if flag.lstrip("!") not in ("REFERENCE", *FEATURES):
                 raise ValueError(flag)
             enabled.append(enabled[-1] and ((flag.lstrip("!") in active) != flag.startswith("!")))
         elif line.startswith("#else"):
@@ -55,19 +55,13 @@ def build(folder, adapter, arm, stage, faulty, submission):
     folder.mkdir()
     refs = folder / "references"
     refs.mkdir()
-    if stage == 7:
-        original = TWELVE / "references"
-        if arm == "Cohesive":
-            original = original / "current"
-        source = (original / f"{arm}.cs").read_text()
-        contract = (TWELVE / "Contract.cs").read_text()
+    if stage == 7 and arm == "Conventional":
+        source = (TWELVE / "references/Conventional.cs").read_text()
     else:
+        helper = "Inputs.cs" if arm == "Conventional" else "EntryPoints.cs"
         source = stage_source(HERE / f"references/{arm}.cs", stage)
-        if arm == "Conventional":
-            source += "\n" + stage_source(HERE / "references/Inputs.cs", stage)
-        else:
-            source += "\n" + stage_source(HERE / "references/EntryPoints.cs", stage)
-        contract = stage_source(HERE / "Contract.cs", stage)
+        source += "\n" + stage_source(HERE / "references" / helper, stage)
+    contract = (TWELVE / "Contract.cs").read_text() if stage == 7 else stage_source(HERE / "Contract.cs", stage)
     if submission:
         source = submission.read_text()
     elif faulty:
@@ -93,7 +87,7 @@ def build(folder, adapter, arm, stage, faulty, submission):
     flags = ["REFERENCE", *FEATURES[:stage - 8]] if stage >= 8 else []
     constants = ET.SubElement(project.find("PropertyGroup"), "DefineConstants")
     constants.text = ";".join(["$(DefineConstants)", *flags])
-    if arm == "Cohesive" and stage >= 8:
+    if arm == "Cohesive":
         mongo = adapter.parents[1] / "Cohesive.Adapters.MongoDB/Cohesive.Adapters.MongoDB.csproj"
         ET.SubElement(project.find("ItemGroup"), "ProjectReference", Include=str(mongo))
     project.write(folder / "LoadSearch.csproj")
@@ -173,7 +167,7 @@ def main(output, sdk, stages, arms, controls, submission):
         paths.extend(sorted(HERE.glob("*/*.cs")))
         paths.extend(TWELVE / name for name in (
             "scorer/Schema.cs", "authors/Holdout.cs.txt", "Contract.cs", "references/Conventional.cs",
-            "references/current/Cohesive.cs", "indexed_sources.py", "compare.py", "qualify.py"))
+            "indexed_sources.py", "compare.py", "qualify.py"))
         paths.extend([TWELVE.parent / "LoadSearch.csproj", TWELVE.parent / "qualify.py"])
         session.report(dict(sdk=SDK, mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             inputs={str(p.relative_to(TWELVE.parent)): sha(p) for p in paths}, cases=results))
