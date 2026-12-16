@@ -33,7 +33,7 @@ The CLI was available. Before dispatch, the controller exercised four IDs on eac
 
 The [prior paired screen](https://github.com/cohesivesystems/cohesive-evals/pull/332) supplied a compact answer at the start. Here, authors had to find the command and choose an ID. They could solve these narrow repairs by reading the code. This screen has no separate source-only group, and the two studies used different applications. There is no causal token comparison across them.
 
-A useful next experiment would add a single generic command example next to the existing delivery comment, leaving the task and CLI fixed. Measure both discovery and whether the command replaces a large export read. On a new task, include a question that requires following several declarations across files.
+The [inline follow-up](inline/README.md) adds four contextual examples and repeats all eight sessions with the same task and CLI.
 
 ## Reproduce
 
