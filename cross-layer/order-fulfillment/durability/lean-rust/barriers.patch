@@ -11,7 +11,7 @@
      }
 
 @@ -230,6 +232,11 @@
-         let Action::Workflow(w) = &self.app.ops[self.app.method(&method)?].action else {
+         let Action::Workflow(w) = &self.app.ops[slot].action else {
              return Err("missing durable workflow".into());
          };
 +        // Do not race the unacknowledged commit with the polling worker.
@@ -64,7 +64,7 @@
 +        }
          if !self.remotes.is_empty() && id.is_direct() {
              let claimed = sqlx::query(
-                 "INSERT INTO cohesive.direct_routes(instance,root)
+                 "INSERT INTO cohesive.direct_routes(instance,root,key)
 --- a/rust/src/host/postgres/concurrency.rs
 +++ b/rust/src/host/postgres/concurrency.rs
 @@ -117,6 +117,15 @@

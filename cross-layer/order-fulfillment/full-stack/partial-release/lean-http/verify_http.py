@@ -8,8 +8,10 @@ import sys
 from cohesive_evals.evidence import read_json, sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import run
-import fixture
-from fixture import lifecycle, prepare
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lean-rust"))
+import release as fixture
+from release import lifecycle, prepare
 import qualify
 import check as checkpoint
 import upgrade

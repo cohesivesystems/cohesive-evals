@@ -94,55 +94,6 @@
    .jsonLines "shipping" shippingState ]
 
  abbrev maxUnits := Int32.maxValue.toInt
---- a/lean/Examples/Benchmark.lean
-+++ b/lean/Examples/Benchmark.lean
-@@ -87,13 +87,13 @@
- }
-
- def matching := CatalogQuery.mk "fulfillment/matching" 1 location% matchingPlan
--def submitted := CatalogQuery.mk "fulfillment/submitted" 2 location% submittedPlan
--def details := CatalogQuery.mk "fulfillment/details" 2 location% detailsPlan
-+def submitted := CatalogQuery.mk "fulfillment/submitted" 3 location% submittedPlan
-+def details := CatalogQuery.mk "fulfillment/details" 3 location% detailsPlan
-
- /-- A failed compensation is an execution failure. A confirmed rejection
- only returns OrderRejected once the release has committed. -/
- def fulfill : Workflow Request Outcome :=
--  workflow "fulfillment/submit" 3 fun input => do
-+  workflow "fulfillment/submit" 4 fun input => do
-     require exists orderSummary(input.orderId) else .missing
-     require exists byId(input.orderId) else do
-       require exists stockSummary(input.sku) else .unknown
-@@ -127,13 +127,13 @@
-     .jsonLines "details" details, .jsonLines "fulfill" process,
-     .jsonLines "reservation" byId ]
-
--def service := serviceFor 4 fulfill
-+def service := serviceFor 5 fulfill
-
- /-- Same business steps, with durable acceptance as part of the workflow contract. -/
- def durableFulfill : Workflow Request Outcome :=
--  { fulfill with revision := 4, durability := .required }
-+  { fulfill with revision := 5, durability := .required }
-
--def durableService := serviceFor 6 durableFulfill
-+def durableService := serviceFor 7 durableFulfill
-
- #guard service.checkLinks.isOk
- #guard durableService.checkLinks.isOk
---- a/lean/Examples/DurableFulfillment.lean
-+++ b/lean/Examples/DurableFulfillment.lean
-@@ -16,8 +16,8 @@
- #guard (realize service journalInfra).diagnostics.isEmpty
- #guard (realize durableService localInfra).diagnostics ==
-   [.workflowDurabilityUnavailable ⟨durableFulfill.id, durableFulfill.revision⟩]
--#guard (realize (serviceFor 7 { durableFulfill with revision := 5, recovery := .restartAttempt })
--  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 5⟩]
-+#guard (realize (serviceFor 8 { durableFulfill with revision := 6, recovery := .restartAttempt })
-+  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 6⟩]
- #guard (realize durableService { journalInfra with processes := .postgresJournal "other" }).diagnostics ==
-   [.schedulerUnavailable]
- #guard (realize durableService { journalInfra with admission := localInfra.admission }).diagnostics ==
 --- a/lean/Examples/Offline.lean
 +++ b/lean/Examples/Offline.lean
 @@ -6,7 +6,7 @@
@@ -165,103 +116,6 @@
          rows.push(("order", o.id, body));
      }
      for i in seed.inventory {
---- a/rust/examples/fulfillment/shipping.rs
-+++ b/rust/examples/fulfillment/shipping.rs
-@@ -17,6 +17,10 @@
-     Shipping,
- }
-
-+fn problem(status: Code, code: &str) -> Response {
-+    reply(status, json!({"status":status.as_u16(), "code":code}))
-+}
-+
- async fn apply(host: Host, id: String, method: &str, input: Json, view: View) -> Response {
-     let decision = match host.pg.command(method, &id, input).await {
-         Ok(Some(value)) => value,
-@@ -24,6 +28,17 @@
-         Err(reason) => return failed(reason),
-     };
-     if decision["applied"] != true {
-+        if matches!(method, "ship" | "releaseQuantity") {
-+            let Some(code) = decision["outcome"].as_str() else {
-+                return failed("expected a shipping rejection code".into());
-+            };
-+            let status = if code.ends_with(".InvalidQuantity") {
-+                Code::BAD_REQUEST
-+            } else {
-+                Code::CONFLICT
-+            };
-+            return problem(status, code);
-+        }
-         return reply(Code::CONFLICT, json!({"code":decision["outcome"]}));
-     }
-     let order = &decision["after"];
-@@ -31,6 +46,7 @@
-     if matches!(view, View::Shipping) {
-         body["held"] = order["held"].clone();
-         body["remaining"] = order["remaining"].clone();
-+        body["released"] = order["released"].clone();
-     }
-     reply(Code::OK, body)
- }
-@@ -40,9 +56,10 @@
-     quantity: i32,
- }
-
--async fn ship(
--    State(host): State<Host>,
--    Path(id): Path<String>,
-+async fn quantity_command(
-+    host: Host,
-+    id: String,
-+    method: &str,
-     headers: HeaderMap,
-     body: Bytes,
- ) -> Response {
-@@ -55,15 +72,15 @@
-     if !media.eq_ignore_ascii_case("application/json")
-         && !media.to_ascii_lowercase().ends_with("+json")
-     {
--        return Code::UNSUPPORTED_MEDIA_TYPE.into_response();
-+        return problem(Code::UNSUPPORTED_MEDIA_TYPE, "http.unsupportedMediaType");
-     }
-     let Ok(input) = serde_json::from_slice::<Shipment>(&body) else {
--        return Code::BAD_REQUEST.into_response();
-+        return problem(Code::BAD_REQUEST, "http.invalidJson");
-     };
-     apply(
-         host,
-         id,
--        "ship",
-+        method,
-         json!({"quantity":input.quantity}),
-         View::Shipping,
-     )
-@@ -71,12 +88,18 @@
- }
-
- pub(super) fn routes() -> Router<Host> {
--    let mut router = Router::new()
--        .route(
--            "/orders/{id}/shipping",
--            get(|State(h), Path(id)| point(h, "shipping", id)),
--        )
--        .route("/orders/{id}/ship", post(ship));
-+    let mut router = Router::new().route(
-+        "/orders/{id}/shipping",
-+        get(|State(h), Path(id)| point(h, "shipping", id)),
-+    );
-+    for (path, method) in [("ship", "ship"), ("release-quantity", "releaseQuantity")] {
-+        router = router.route(
-+            &format!("/orders/{{id}}/{path}"),
-+            post(move |State(h), Path(id), headers: HeaderMap, body: Bytes| {
-+                quantity_command(h, id, method, headers, body)
-+            }),
-+        );
-+    }
-     for method in ["submit", "cancel", "pack", "unpack"] {
-         router = router.route(
-             &format!("/orders/{{id}}/{method}"),
 --- a/rust/examples/sequences.rs
 +++ b/rust/examples/sequences.rs
 @@ -17,7 +17,14 @@
@@ -280,3 +134,58 @@
      let id = batch.initial["id"].as_str().ok_or("missing order ID")?;
      let mut traces = Vec::new();
      for sequence in batch.sequences {
+--- a/lean/Examples/Benchmark.lean
++++ b/lean/Examples/Benchmark.lean
+@@ -89,11 +89,11 @@
+
+ def matching := CatalogQuery.mk "fulfillment/matching" 1 location% matchingPlan
+-def submitted := CatalogQuery.mk "fulfillment/submitted" 2 location% submittedPlan
+-def details := CatalogQuery.mk "fulfillment/details" 2 location% detailsPlan
++def submitted := CatalogQuery.mk "fulfillment/submitted" 3 location% submittedPlan
++def details := CatalogQuery.mk "fulfillment/details" 3 location% detailsPlan
+
+ /-- A failed compensation is an execution failure. A confirmed rejection
+ only returns OrderRejected once the release has committed. -/
+ def fulfill : Workflow Request Outcome :=
+-  workflow "fulfillment/submit" 4 fun input => do
++  workflow "fulfillment/submit" 6 fun input => do
+     require exists orderSummary(input.orderId) else .missing
+     require exists byId(input.orderId) else do
+@@ -192,11 +192,11 @@
+   apis := [entityApi, shippingApi, viewApi, workflowApi process, localApi process]
+
+-def service := serviceFor 19 fulfill
++def service := serviceFor 21 fulfill
+
+ /-- Same business steps, with durable acceptance as part of the workflow contract. -/
+ def durableFulfill : Workflow Request Outcome :=
+-  { fulfill with revision := 5, durability := .required }
+-
+-def durableService := serviceFor 20 durableFulfill
++  { fulfill with revision := 7, durability := .required }
++
++def durableService := serviceFor 22 durableFulfill
+
+ #guard service.checkLinks.isOk
+--- a/lean/Examples/Shared/Http.lean
++++ b/lean/Examples/Shared/Http.lean
+@@ -24,3 +24,7 @@
+       shippingCodes shippingState .code,
+     .action "ship" "/orders/{id}/ship" shipOrder .json
+-      shippingCodes shippingState .code ]
++      (respond { shipped => 200, invalid => 400, held => 409, notShippable => 409 })
++      shippingState .problem,
++    .action "releaseQuantity" "/orders/{id}/release-quantity" grant .json
++      (respond { granted => 200, invalid => 400, notHeld => 409, exceeds => 409, notPacked => 409 })
++      shippingState .problem ]
+--- a/lean/Examples/DurableFulfillment.lean
++++ b/lean/Examples/DurableFulfillment.lean
+@@ -26,6 +26,6 @@
+ #guard (realize durableService localInfra).diagnostics ==
+   [.workflowDurabilityUnavailable ⟨durableFulfill.id, durableFulfill.revision⟩]
+-#guard (realize (serviceFor 6 { durableFulfill with revision := 6, recovery := .restartAttempt })
+-  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 6⟩]
++#guard (realize (serviceFor 6 { durableFulfill with revision := 8, recovery := .restartAttempt })
++  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 8⟩]
+ #guard (realize durableService { journalInfra with processes := .postgresJournal "other" }).diagnostics ==
+   [.schedulerUnavailable]

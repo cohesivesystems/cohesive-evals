@@ -10,6 +10,6 @@ def offline : Application where
   partition := "local"
   repository := .atomicReceipts
   entities := [orders]
-  endpoints := orderEndpoints
+  apis := [{ endpoints := orderEndpoints }]
 
 def main : IO Unit := offline.exportVerified
