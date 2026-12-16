@@ -1,5 +1,7 @@
 # Load Search with twelve inputs
 
+The [evolution proposal](evolution/README.md) defines stages 8–14 for independent and cumulative changes to Load Search.
+
 The [blind multi-defect benchmark](authors/blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged. The [Gemini 4 Neon extension](authors/neon/README.md) uses the same 18 cases. The [matched 200K comparison](authors/matched/README.md) pairs both Cohesive layouts on each of six inputs.
 
 The [diagnosis and repair experiment](authors/repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
