@@ -56,10 +56,11 @@ def verify(work, folder, image, report):
         print("tests" if tests else "grade", "passed", flush=True)
 
 
-def atomic(root, output, feed):
+def atomic(root, output, feed, *, prepared=False):
     """Stage clean compact starters and qualify a separate reference copy without author calls."""
     campaign = HERE.parents[1] / "campaigns/atomic-01"
-    manifest = campaign / "dependency-manifest.json"
+    release = campaign.with_name("atomic-02") if prepared else campaign
+    manifest = release / "dependency-manifest.json"
     plan = read_json(CANCELLATION)
     image = plan["images"]["dotnet"]
     report = dict(sdk=read_json(manifest)["sourceRevision"], manifest=sha(manifest),
@@ -82,6 +83,13 @@ def atomic(root, output, feed):
     work = output / "qualification/cohesive-compact/remainder/work"
     shutil.copytree(folder / "fixture", work)
     apply(work, campaign / "remainder.patch")
+    if prepared:
+        prior = read_json(campaign / "results.json")
+        if prior["patch"] != report["patch"]:
+            raise ValueError("Original cancellation reference changed")
+        report["before"] = sizes(work)
+        report["hostPatch"] = sha(release / "host.patch")
+        apply(work, release / "host.patch")
     report["application"] = sizes(work)
     report["source"] = digest(work)
     verify(work, folder, image, report)
@@ -131,8 +139,11 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--atomic-feed", type=Path, help="Use the pinned atomic SDK and a fresh output directory")
+    parser.add_argument("--prepared", action="store_true", help="Compare the typed host against the original atomic reference")
     args = parser.parse_args()
+    if args.prepared and not args.atomic_feed:
+        parser.error("--prepared requires --atomic-feed")
     if args.atomic_feed:
-        atomic(args.root.resolve(), args.output.resolve(), args.atomic_feed.resolve())
+        atomic(args.root.resolve(), args.output.resolve(), args.atomic_feed.resolve(), prepared=args.prepared)
     else:
         replay(args.root.resolve(), args.output)

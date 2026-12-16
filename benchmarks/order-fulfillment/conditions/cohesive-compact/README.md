@@ -1,7 +1,8 @@
 # Compact Cohesive starter
 
-For the Process.Atomic SDK and full cancellation reference, use the
-[atomic qualification](../../campaigns/atomic-01/README.md#replay). It keeps
+For Process.Atomic and the full cancellation reference, use the
+[prepared host](../../campaigns/atomic-02/README.md#replay) or the
+[original binding](../../campaigns/atomic-01/README.md#replay). Each keeps
 the reference code separate from both runnable participant fixtures.
 
 For the historical cancellation study, use the [compact workspace builder](../../tasks/driver/command_inputs.py)
