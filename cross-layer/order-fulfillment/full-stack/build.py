@@ -1,5 +1,6 @@
 """Materialize the pinned lifecycle host at either full-stack checkpoint."""
 import argparse
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -15,7 +16,11 @@ compile_suite = shipping['compile_suite']
 
 def overlay(folder, patch):
     """Apply a versioned source delta; mismatched inputs fail the build."""
-    subprocess.run(['git', 'apply', str(patch)], cwd=folder, check=True)
+    # A fixture under artifacts/ may be inside the evaluator's Git tree.
+    # Otherwise Git interprets diff --git paths relative to that tree and
+    # silently skips every path outside the fixture's subdirectory.
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(folder.resolve().parent))
+    subprocess.run(['git', 'apply', str(patch)], cwd=folder, env=env, check=True)
 
 
 CHECKPOINT_PATCHES = {

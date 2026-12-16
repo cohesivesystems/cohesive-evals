@@ -14,22 +14,23 @@ MODEL = "durable.cohesive"
 OVERLAYS = {"probe": "barriers.patch", "mutant": "mutations.patch"}
 
 
-def verify(folder):
+def verify(folder, fixture=None):
     """Reject stale executables, model, pin or overlay inputs before trusting results."""
     manifest = read_json(folder / "build.json")
-    if manifest["runtime"] != PIN or manifest["hashes"] != hashes(folder):
+    if manifest["runtime"] != PIN or manifest["hashes"] != hashes(folder, fixture):
         raise ValueError("Rebuild the pinned qualification binaries")
     return manifest
 
 
-def hashes(folder):
+def hashes(folder, fixture=None):
     """Bind the setup and all host variants to the same deployment and overlays."""
-    return {f: sha(folder / f) for f in ("production", *OVERLAYS, MODEL, "build.log")} | {
+    extra = fixture.hashes(folder) if fixture else {}
+    return extra | {f: sha(folder / f) for f in ("production", *OVERLAYS, MODEL, "build.log")} | {
         f: sha(HERE / f) for f in (*OVERLAYS.values(), "prepare.py")
     }
 
 
-def prepare(repo, folder):
+def prepare(repo, folder, fixture=None):
     """Export committed sources only and apply each evaluator overlay in a temporary tree."""
     folder.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as temp, (folder / "build.log").open("w") as log:
@@ -46,6 +47,8 @@ def prepare(repo, folder):
             """Retain compiler output separately from business observations."""
             run(*command, cwd=cwd, stdout=log, stderr=log, timeout=900)
 
+        if fixture:
+            fixture.install(source, build)
         build(lean, "lake", "build", "Examples.DurableFulfillment")
         target = rust / "target"
         for variant in ("production", *OVERLAYS):
@@ -58,8 +61,10 @@ def prepare(repo, folder):
                 cli = target / "debug/cohesive"
                 build(lean, cli, "deployment", "Examples/DurableFulfillment.lean", folder / MODEL)
                 manifest["compiler"] = sha(cli)
+                if fixture:
+                    fixture.project(source, folder, cli, build)
         log.flush()
-        dump(folder / "build.json", dict(manifest, hashes=hashes(folder)))
+        dump(folder / "build.json", dict(manifest, hashes=hashes(folder, fixture)))
 
 
 if __name__ == "__main__":
