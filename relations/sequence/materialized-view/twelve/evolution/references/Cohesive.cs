@@ -67,7 +67,7 @@ public sealed class Search : ISearch
         var preferences = loads.Optional<Customer, Preferences>(customer, c => c.Id);
         var profile = loads.Optional<Carrier, Profile>(carrier, c => c.Id);
 #if ALIASES
-        var (stops, names) = Visits(loads, customer);
+        var (stops, sites, aliases) = Visits(loads, customer);
 #else
         var stops = loads.Children<Stop>(s => s.LoadId);
         var facilities = loads.Optional<Stop, Facility>(stops, s => s.FacilityId);
@@ -102,7 +102,7 @@ public sealed class Search : ISearch
             {
                 child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
 #if ALIASES
-                child.Field(i => i.FacilityName, names, n => n.Value);
+                child.Field(i => i.FacilityName, aliases, sites, (a, f) => a.Name ?? f.Name);
 #else
                 child.Field(i => i.FacilityName, facilities, f => f.Name);
 #endif
@@ -139,7 +139,7 @@ public sealed class RouteSearch : Materialized<RouteDocument>
     {
         var loads = RelationQuery.Expression().Rooted<Load>(l => l.Id);
         var customer = loads.Optional<Customer>(l => l.CustomerId);
-        var (stops, names) = Visits(loads, customer);
+        var (stops, sites, aliases) = Visits(loads, customer);
         return loads.Project<RouteDocument>()
             .Identity(d => d.Id)
             .Field(d => d.Reference, loads.Root, l => l.Reference)
@@ -147,7 +147,7 @@ public sealed class RouteSearch : Materialized<RouteDocument>
             .Collection(d => d.Stops, stops, s => s.Id, i => i.Id, child =>
             {
                 child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
-                child.Field(i => i.FacilityName, names, n => n.Value);
+                child.Field(i => i.FacilityName, aliases, sites, (a, f) => a.Name ?? f.Name);
             })
             .BuildRelation(new("RouteSearch"));
     }
@@ -171,18 +171,21 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
             .Input<Facility>("facilities", Mongo<Facility>("facilities"))
             .Input<FacilityAlias>("facility_aliases");
 
-    protected static (RelationQueryExpressionBoundNode<Stop>, RelationQueryExpressionBoundNode<ResolvedText>)
-        Visits(RootedBranch<Load> loads, RelationQueryExpressionBoundNode<Customer> customer)
+    protected static (RootedChildren<Load, Stop>, RelationQueryExpressionBoundNode<Facility>,
+        RelationQueryExpressionBoundNode<FacilityAlias>) Visits(
+        RootedBranch<Load> loads, RelationQueryExpressionBoundNode<Customer> customer)
     {
-        var stops = loads.Children<Stop>(s => s.LoadId);
-        var sites = loads.Optional<Stop, Facility>(stops, s => s.FacilityId);
-        var aliases = new PairText<FacilityAlias>(a => a.CustomerId, a => a.FacilityId, a => a.Name);
 #if ACTIVE
-        var names = loads.ResolveText(stops, s => s.Id, customer, sites, f => f.Name, aliases, exclude: s => s.Cancelled);
+        var stops = loads.Children<Stop>(s => s.LoadId).Where(s => !s.Cancelled);
 #else
-        var names = loads.ResolveText(stops, s => s.Id, customer, sites, f => f.Name, aliases);
+        var stops = loads.Children<Stop>(s => s.LoadId);
 #endif
-        return (stops, names);
+        var sites = stops.Optional<Facility>(s => s.FacilityId);
+        var aliases = loads.Optional<FacilityAlias>()
+            .On(customer, c => c.Id, a => a.CustomerId)
+            .On(sites, f => f.Id, a => a.FacilityId)
+            .For(stops, s => s.Id);
+        return (stops, sites, aliases);
     }
 
     public Task InitializeAsync() => view.InitializeAsync();
