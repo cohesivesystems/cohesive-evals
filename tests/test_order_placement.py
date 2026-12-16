@@ -110,6 +110,8 @@ class PlacementTests(unittest.TestCase):
             "normalized",
             "resolver",
             "engine",
+            "validation",
+            "values",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
@@ -315,11 +317,42 @@ class PlacementTests(unittest.TestCase):
                 sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
             )
 
+    def test_portable_construction(self):
+        """Separate validation-only conversions from repeat reads on the same order."""
+        before, checked, reused = (
+            order_placement.read_json(PROBE / name / "constructors/summary.json")[
+                "counts"
+            ]
+            for name in ("value-control", "validation", "values")
+        )
+        self.assertGreater(before["parameters"], 0)
+        self.assertEqual(checked, {**before, "parameters": 0})
+        self.assertGreater(reused["frameReads"], 0)
+        self.assertLess(reused["frameReads"], checked["frameReads"])
+        self.assertEqual(reused, {**checked, "frameReads": reused["frameReads"]})
+
+    def test_value_counter_integrity(self):
+        """Reject unstable call sites, invalid sizes and accidental substring matches."""
+        sites = {
+            "Engine.ResolveParameter / caller": 1,
+            "Engine.ResolveParameterCopy": 2,
+        }
+        samples = [sites.copy() for _ in range(order_placement.VALUES.count)]
+        rows = {"samples": samples, "bytes": 64}
+        counts = order_placement.value_counts(rows)["counts"]
+        self.assertEqual(counts, {"parameters": 1, "frameReads": 0, "other": 2})
+        for invalid in (0, float("nan"), True):
+            with self.assertRaises(ValueError):
+                order_placement.value_counts(dict(rows, bytes=invalid))
+        samples[-1]["Engine.ResolveParameterCopy"] += 1
+        with self.assertRaises(ValueError):
+            order_placement.value_counts(rows)
+
     def test_engine_setup(self):
         """Isolate the two decision changes from downstream projection and storage."""
         costs = [
             order_placement.read_json(PROBE / name / "costs/summary.json")
-            for name in ("normalized", "resolver", "engine")
+            for name in ("normalized", "resolver", "engine", "validation", "values")
         ]
         for before, after in pairwise(costs):
             self.assertLess(after["decision"], before["decision"])
@@ -344,11 +377,13 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(candidate["frames"], control["frames"])
 
     def test_full_evidence_savings(self):
-        """Compare all trials for the two optimizations after trace deferral."""
+        """Compare all trials for optimizations after trace deferral."""
         for baseline, candidate in (
             ("read-state-control", "read-normalized"),
             ("read-engine-control", "read-engine"),
             ("read-engine-control-repeat", "read-engine-repeat"),
+            ("read-value-control", "read-values"),
+            ("read-value-control-repeat", "read-values-repeat"),
         ):
             with self.subTest(candidate=candidate):
                 before, after = (
@@ -369,6 +404,12 @@ class PlacementTests(unittest.TestCase):
             ("engine-control", "engine-control-repeat"),
             ("read-engine", "read-engine-repeat"),
             ("read-engine-control", "read-engine-control-repeat"),
+            ("engine", "value-control"),
+            ("read-engine", "read-value-control"),
+            ("values", "values-repeat"),
+            ("value-control", "value-control-repeat"),
+            ("read-values", "read-values-repeat"),
+            ("read-value-control", "read-value-control-repeat"),
         ):
             with self.subTest(repeat=repeat):
                 first, second = (

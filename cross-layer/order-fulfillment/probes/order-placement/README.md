@@ -1,6 +1,83 @@
 # Native order placement
 
-At eight independent clients, allocation for the outcome-only workload fell from **55,007 to 52,447 B/order** (4.7%). With full trace access on every attempt, allocation fell from **59,462 to 56,920 B/order** (4.3%). Across the series, outcome allocation fell 83.5% from 317,340 B/order (20.84× C#) to 3.42×. Hand-written Npgsql used 15,321 B/order, leaving 37.1 KB/order.
+At eight independent clients, allocation for the outcome-only workload fell from **52,512 to 51,017 B/order** (2.8%). With full trace access on every attempt, allocation fell from **56,923 to 55,383 B/order** (2.7%). Across the series, outcome allocation fell 83.9% from 317,340 B/order (20.84× C#) to 3.33×. Hand-written Npgsql used 15,334 B/order, leaving 35.7 KB/order.
+
+## Portable values
+
+The [baseline profile](engine/profile/sdk.json.gz) sampled about 3,742 B/order in `Cohesive.Execution.PortableValue`, summed by exact allocation type across all frames. The top factory frame serves many callers. To identify which ones needed a wrapper, we counted successful constructor calls during a single deterministic order, checking each call stack across eight repetitions on macOS arm64 with .NET 10.0.13.
+
+**Parameter checks were the largest source of temporary wrappers.** Four checks occurred in debit expressions and nine in object initializers. The evaluator had already projected the observation. The transition engine wrapped it, validated it and discarded the wrapper. [SDK dbad8f9e](https://github.com/cohesivesystems/cohesive/commit/dbad8f9e80f1be539f2dd1d417b676fffaeb6739) validates concrete parameters, let bindings and match inputs through the same root, contract, constraint, graph and observation checks. Non-concrete states keep their original diagnostics. Retained typed outputs still use portable values.
+
+The debit also reads availability and revision multiple times. [SDK 9d041185](https://github.com/cohesivesystems/cohesive/commit/9d04118504f53889427b64fa51f5266899f235a9) reuses the first original value already recorded for each exact access in one decision. Each occurrence still enters the trace. Candidate writes and fresh commit checks use separate state.
+
+### Allocation attribution
+
+The [counter](Values.cs.in) applies a [constructor hook](values.patch) only to a disposable diagnostic export. Two warmups precede eight checked commits on an isolated PostgreSQL server. The hook groups the first five SDK frames and counts calls, so attribution can depend on JIT inlining. Each run reproduced the same call stacks across its eight orders. With the hook disabled, a separate thread allocation counter measured 4,096 wrappers using an existing contract and observation. Timing runs and EventPipe profiles use the unmodified published commits.
+
+| Per successful order | [Control](value-control/constructors/summary.json) | [Direct validation](validation/constructors/summary.json) | [Both changes](values/constructors/summary.json) |
+|---|---:|---:|---:|
+| Parameter wrappers | 13 | 0 | 0 |
+| Frame read wrappers | 6 | 6 | 2 |
+| Other wrappers | 26 | 26 | 26 |
+| Total wrappers | 45 | 32 | 28 |
+| Wrapper bytes at 80 B each | 3,600 | 2,560 | 2,240 |
+| Four transition decisions, bytes | [11,683](engine/costs/summary.json) | [10,642](validation/costs/summary.json) | [10,227](values/costs/summary.json) |
+
+The [decision counter](Costs.cs.in) repeats each transition 16,384 times outside the database. It measured a **12.5% reduction** across all four decisions. The 17 removed wrappers account for 1,360 of approximately 1,456 B/order saved. The remaining 96 bytes are consistent with skipping four frame resolutions. EventPipe attributed about 143 B/order to compiler-generated closure objects in `TryResolveFrame` before reuse and 46 after. Sampling cannot establish the exact size of this contribution. Projection stayed at 4,488 bytes. The [candidate profile](values/profile/sdk.json.gz) sampled 2,465 B/order in this type. Both EventPipe profiles sampled 16,384 verified orders per arm at eight independent clients. Sampling estimates and synchronous constructor counts are independent and should not be added.
+
+The [candidate](values/trace-reads/summary.json) and [control](engine/trace-reads/summary.json) reproduced the same SHA-256 digest of complete process decision evidence over 128 deterministic placements per revision. First access still allocated 4,472 bytes and repeated access allocated zero.
+
+### Native results
+
+Nine Linux runs checked **248,832 timed placements** in 27 trials. Each ratio is the median of 36 within-round SDK/C# pairs per scenario and run. Lower allocation and latency are better. Higher throughput is better.
+
+**Order outcome.** [Control](value-control/summary.json) → [direct validation](validation/summary.json) → [both changes](values/summary.json).
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 3.42× → 3.36× → 3.33× | 1.17× → 1.18× → 1.12× | 1.27× → 1.19× → 1.12× | 0.86× → 0.84× → 0.90× |
+| 8 / 8 | 3.42× → 3.35× → 3.33× | 1.12× → 1.10× → 1.13× | 1.20× → 1.25× → 1.16× | 0.87× → 0.88× → 0.89× |
+| 8 / 1 | 4.24× → 4.25× → 4.28× | 1.15× → 1.26× → 1.15× | 1.14× → 1.18× → 1.14× | 0.86× → 0.84× → 0.88× |
+
+Combined medians, SDK / C#, with totals for stale retries.
+
+| Clients / SKUs | Bytes/order | Orders/s | p50 ms | p99 ms | Stale retries |
+|---|---:|---:|---:|---:|---:|
+| 1 / 1 | 50,512 / 15,164 | 932 / 1,052 | 0.92 / 0.81 | 2.43 / 2.11 | 0 / 0 |
+| 8 / 8 | 51,017 / 15,334 | 4,432 / 5,101 | 1.68 / 1.46 | 2.83 / 2.31 | 0 / 0 |
+| 8 / 1 | 141,667 / 32,895 | 474 / 460 | 1.97 / 2.12 | 235.77 / 225.71 | 15,246 / 15,261 |
+
+**Full evidence.** [Control](read-value-control/summary.json) → [both changes](read-values/summary.json), accessing `Decision.Evidence` on every attempt including stale retries.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 3.72× → 3.62× | 1.17× → 1.16× | 1.16× → 1.20× | 0.86× → 0.86× |
+| 8 / 8 | 3.71× → 3.62× | 1.08× → 1.14× | 1.15× → 1.20× | 0.91× → 0.86× |
+| 8 / 1 | 4.77× → 4.61× | 1.18× → 1.08× | 1.18× → 1.06× | 0.84× → 0.90× |
+
+### Reverse-order checks
+
+The outcome and full-evidence controls ran first, followed by direct validation alone and both combined workloads. We repeated each workload with both changes first and the control second. Repeats used the original binaries in fresh processes and databases. Both tables still show control → combined.
+
+**Outcome repeat.** [Control](value-control-repeat/summary.json) → [both changes](values-repeat/summary.json). The eight-client independent comparison fell from 52,382 to 50,704 B/order.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 3.43× → 3.33× | 1.14× → 1.25× | 1.21× → 1.16× | 0.87× → 0.83× |
+| 8 / 8 | 3.42× → 3.32× | 1.11× → 1.12× | 1.25× → 1.19× | 0.87× → 0.88× |
+| 8 / 1 | 4.30× → 4.21× | 1.14× → 1.23× | 1.22× → 1.23× | 0.85× → 0.83× |
+
+**Full evidence repeat.** [Control](read-value-control-repeat/summary.json) → [both changes](read-values-repeat/summary.json). The eight-client independent comparison fell from 56,944 to 55,434 B/order.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 3.72× → 3.62× | 1.14× → 1.21× | 1.26× → 1.20× | 0.86× → 0.81× |
+| 8 / 8 | 3.71× → 3.62× | 1.11× → 1.13× | 1.20× → 1.20× | 0.88× → 0.87× |
+| 8 / 1 | 4.72× → 4.67× | 1.14× → 1.14× | 1.17× → 1.18× | 0.86× → 0.88× |
+
+The allocation savings reproduced. At eight independent clients, outcome p99 improved relative to C# in both comparisons (1.20× → 1.16× and 1.25× → 1.19×). Outcome p50 rose slightly in both. With every trace accessed, p50 rose (1.08× → 1.14× and 1.11× → 1.13×) and throughput fell (0.91× → 0.86× and 0.88× → 0.87×). Full-trace p99 rose on the first pass and was flat to two decimals on the repeat. Absolute rates varied substantially between launches. These trials leave a possible full-trace timing cost unresolved.
+
+**Contended inventory.** With eight clients sharing one SKU, the first outcome run went from 137,901 to 141,667 SDK bytes per completed order as stale retries rose from 14,320 to 15,246. In reverse order, allocation fell from 146,580 to 144,339 B/order with 15,808 and 16,152 retries respectively. Dividing total SDK allocation by total attempts (4,608 completions plus stale retries per run) gives 33,919 → 32,914 and 33,222 → 32,551 bytes/attempt. This is a descriptive average across successful and rejected attempts. Only successful orders pay for final readback. Retry mix varies, so the independent-client savings do not guarantee lower allocation per completed order under contention.
 
 ## Transition engine initialization
 
@@ -474,9 +551,9 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,078,272 across all 39 runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,327,104 across all 48 runs.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](engine/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](values/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -491,14 +568,16 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision 62ac614590c3362c19cdc90cdac9dd876191618e \
+  --sdk "$COHESIVE_SDK" --revision 9d04118504f53889427b64fa51f5266899f235a9 \
   --work "$work/native"
 python3.13 -B -m cohesive_evals.order_placement "$probe" --read-evidence \
-  --sdk "$COHESIVE_SDK" --revision 62ac614590c3362c19cdc90cdac9dd876191618e \
+  --sdk "$COHESIVE_SDK" --revision 9d04118504f53889427b64fa51f5266899f235a9 \
   --work "$work/read"
 ```
 
-Use `7b2f657f4bce3adb173e68487de184f00cd37531` for the matching control. Run both commands once per SDK in fresh work directories. For the resolver alone, use `c4dc42cada0a97e4da046476ff6db96a9d79ff54` with the first command and the transition counter. To reproduce the separate allocation profile, transition counter and first-access counter, substitute `--profile`, `--costs` or `--trace-reads` for `--read-evidence`. The archived controls reuse the builds of `normalized` and `read-normalized` with fresh trials via `matrix.capture_trials`.
+Use `62ac614590c3362c19cdc90cdac9dd876191618e` for the matching control. Run both commands once per SDK in fresh work directories. For direct validation alone use `dbad8f9e80f1be539f2dd1d417b676fffaeb6739` with the first command. For the diagnostics substitute `--values`, `--costs`, `--profile` or `--trace-reads` for `--read-evidence` in a new directory. Only the two counters for values and transition costs use the intermediate revision. The archived controls reuse the builds of `engine` and `read-engine`. For each repeat call `matrix.capture_trials` with the same binary and a fresh output directory.
+
+For the earlier engine comparison use `7b2f657f4bce3adb173e68487de184f00cd37531` and `62ac614590c3362c19cdc90cdac9dd876191618e`. For the resolver alone, use `c4dc42cada0a97e4da046476ff6db96a9d79ff54` with the first command and the transition counter. To reproduce the separate allocation profile, transition counter and first-access counter, substitute `--profile`, `--costs` or `--trace-reads` for `--read-evidence`. The archived controls reuse the builds of `normalized` and `read-normalized` with fresh trials via `matrix.capture_trials`.
 
 For the earlier state normalization comparison use `3dad2897f3a3923afc7d1f8239b7fe08e78afe2b` and `7b2f657f4bce3adb173e68487de184f00cd37531`. For the outcome repeat reuse the control build and call `matrix.capture_trials` again with a fresh output directory.
 

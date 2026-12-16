@@ -24,7 +24,7 @@ from cohesive_evals.order_details.load import (
 )
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture
+from cohesive_evals.runtime import capture, run
 
 SCENARIOS = (("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1))
 CHECKS = (
@@ -386,43 +386,60 @@ class CounterProbe:
 
     name: str
     template: str
-    library: str
+    assembly: str
     patch: str | None = None
     count: int = matrix.PROFILE_CALLS
     server_args: tuple[str, ...] | None = None
+    sdk_patch: str | None = None
+
+    @property
+    def binary_key(self):
+        """Keep the existing short metadata keys for satellite assemblies."""
+        return self.assembly.removeprefix("Cohesive.").lower()
 
     def sources(self, probe):
         """Pin all diagnostic sources separately from the timed application."""
         files = [probe / self.template]
-        if self.patch:
-            files.append(probe / self.patch)
+        files.extend(probe / patch for patch in (self.patch, self.sdk_patch) if patch)
         return matrix.sources(probe / "matrix", files)
 
 
-TRANSITION = CounterProbe("transition", "Costs.cs.in", "Transitions")
+TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 LOCKS = CounterProbe(
     "locks",
     "LockReads.cs.in",
-    "Adapters.Postgres",
+    "Cohesive.Adapters.Postgres",
     count=1,
     server_args=("-c", "shared_preload_libraries=pg_stat_statements"),
 )
 TRACE_READS = CounterProbe(
     "trace-reads",
     "TraceReads.cs.in",
-    "Processes",
+    "Cohesive.Processes",
     "trace.patch",
     count=128,
     server_args=(),
 )
 TRACE = CounterProbe(
-    "trace", "TraceCosts.cs.in", "Processes", "trace.patch", server_args=()
+    "trace", "TraceCosts.cs.in", "Cohesive.Processes", "trace.patch", server_args=()
+)
+VALUES = CounterProbe(
+    "values",
+    "Values.cs.in",
+    "Cohesive",
+    count=8,
+    server_args=(),
+    sdk_patch="values.patch",
 )
 
 
 def collect_costs(probe, sdk, work, revision, kind):
     """Run isolated diagnostics, enabling server statistics only for the lock check."""
     export_sdk(sdk, revision, work / "sdk")
+    # Instrument only this disposable diagnostic export. Native timing and allocation
+    # profiles always build the unmodified published revision.
+    if kind.sdk_patch:
+        run("git", "apply", probe / kind.sdk_patch, cwd=work / "sdk")
     source = probe / "matrix"
     staged = work / "source" / source.name
     shutil.copytree(source, staged, ignore=shutil.ignore_patterns("obj", "bin"))
@@ -444,7 +461,7 @@ def collect_costs(probe, sdk, work, revision, kind):
     if "failure" in record:
         raise matrix.WrongResult(record["failure"])
     record.update(sdk=revision, sources=kind.sources(probe), client=sha(client))
-    record[kind.library.lower()] = sha(client.parent / f"Cohesive.{kind.library}.dll")
+    record[kind.binary_key] = sha(client.parent / f"{kind.assembly}.dll")
     folder = work / "results"
     folder.mkdir()
     dump(folder / "counters.json", record)
@@ -475,11 +492,45 @@ def lock_counts(statements):
     return counts
 
 
+def value_counts(rows):
+    """Require reproducible constructor stacks across the checked placements."""
+    if not isinstance(rows, dict) or set(rows) != {"samples", "bytes"}:
+        raise ValueError("Malformed portable value diagnostic")
+    samples = rows.get("samples")
+    size = rows.get("bytes")
+    if (
+        not isinstance(samples, list)
+        or len(samples) != VALUES.count
+        or not isinstance(samples[0], dict)
+        or not samples[0]
+        or type(size) not in (int, float)
+        or not math.isfinite(size)
+        or size <= 0
+        or any(
+            not isinstance(sites, dict)
+            or sites != samples[0]
+            or any(not key or type(n) is not int or n <= 0 for key, n in sites.items())
+            for sites in samples
+        )
+    ):
+        raise ValueError("Invalid or inconsistent portable value counter")
+    counts = {"parameters": 0, "frameReads": 0, "other": 0}
+    for site, n in samples[0].items():
+        frames = site.split(" / ")
+        if "Engine.ResolveParameter" in frames:
+            counts["parameters"] += n
+        elif "Engine.TryResolveFrame" in frames:
+            counts["frameReads"] += n
+        else:
+            counts["other"] += n
+    return {"counts": counts, "total": sum(counts.values()), "bytesPerValue": size}
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
     rows = record["results"]
-    binary = kind.library.lower()
+    binary = kind.binary_key
     if (
         record["sdk"] != revision
         or record["sources"] != kind.sources(probe)
@@ -497,6 +548,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == VALUES:
+        return {**identity, "postgres": record["postgres"], **value_counts(rows)}
     if kind == LOCKS:
         if set(rows) != set(matrix.READERS):
             raise ValueError("Incomplete lock diagnostic")
@@ -598,6 +651,11 @@ RUNS = (
     ("engine", "engine", ("profile",)),
     ("engine-repeat", "engine", ()),
     ("engine-control-repeat", "normalized", ()),
+    ("value-control", "engine", ()),
+    ("validation", "validation", ()),
+    ("values", "values", ("profile",)),
+    ("values-repeat", "values", ()),
+    ("value-control-repeat", "engine", ()),
 )
 
 # Keep this separate from the ordinary outcome-only allocation comparisons.
@@ -610,6 +668,10 @@ EVIDENCE_RUNS = (
     ("read-engine", "engine"),
     ("read-engine-repeat", "engine"),
     ("read-engine-control-repeat", "normalized"),
+    ("read-value-control", "engine"),
+    ("read-values", "values"),
+    ("read-values-repeat", "values"),
+    ("read-value-control-repeat", "engine"),
 )
 
 
@@ -652,13 +714,25 @@ def replay_study(probe):
                 raise ValueError("Stale placement allocation profile")
     for kind, directory, names in (
         (TRANSITION, "costs", ("prepared", "decision")),
-        (TRANSITION, "costs", ("state-control", "normalized", "resolver", "engine")),
+        (
+            TRANSITION,
+            "costs",
+            (
+                "state-control",
+                "normalized",
+                "resolver",
+                "engine",
+                "validation",
+                "values",
+            ),
+        ),
+        (VALUES, "constructors", ("value-control", "validation", "values")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
         (TRACE, "trace-costs", ("trace-control", "deferred")),
         (
             TRACE_READS,
             "trace-reads",
-            ("trace-control", "deferred", "normalized", "engine"),
+            ("trace-control", "deferred", "normalized", "engine", "values"),
         ),
         (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
@@ -688,6 +762,7 @@ def replay_study(probe):
                     costs["version"],
                     costs.get("events"),
                     costs.get("evidence"),
+                    costs.get("bytesPerValue"),
                 )
             )
         if any(control != controls[0] for control in controls[1:]):
@@ -710,6 +785,13 @@ def main():
         action="store_const",
         const=TRANSITION,
         help="Measure synchronous decision and projection costs",
+    )
+    mode.add_argument(
+        "--values",
+        dest="costs",
+        action="store_const",
+        const=VALUES,
+        help="Count PortableValue constructions outside timing on a disposable SDK export",
     )
     mode.add_argument(
         "--trace-costs",
