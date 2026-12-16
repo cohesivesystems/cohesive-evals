@@ -58,6 +58,8 @@ def split(folder, row):
             attempts += 1
             if item["exitCode"] == 0:
                 outcomes.append("ok")
+            elif "same key has already been added" in output:
+                outcomes.append("duplicate-table")
             elif "Enlist=false" in output:
                 outcomes.append("lease")
             elif "CS1061" in output and "RootId" in output:
@@ -82,8 +84,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("live", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--study", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args()
-    results = Path(__file__).with_name("results") / "results.json"
+    results = args.study / "results" / "results.json"
     runs = [split(args.live / r["name"], r) for r in read_json(results)["runs"] if "-12-" in r["name"]]
     if len(runs) != 8:
         raise ValueError("Expected all four stage 12 pairs")

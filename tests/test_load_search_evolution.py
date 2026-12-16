@@ -410,7 +410,40 @@ class EvolutionPilotTests(unittest.TestCase):
 
     def test_stage12_verification_windows(self):
         """Reconcile the separate event analysis with the original stage 12 usage records."""
-        folder = HERE / "pilot/public/structure/matched"
+        self.check_stage12_windows(HERE / "pilot/public/structure/matched")
+
+    def test_stage12_guide_comparison(self):
+        """Only the packet guide changes between corresponding stage 12 trials."""
+        parent = HERE / "pilot/public/structure/matched"
+        folder = parent / "guide"
+        study = read_json(folder / "manifest.json")
+        previous = read_json(parent / "manifest.json")
+        self.assertEqual(study["matched"], sha(parent / "manifest.json"))
+        self.assertEqual(study["schedule"], [r for r in previous["schedule"] if r["stage"] == 12])
+        for key in ("parent", "qualification"):
+            self.assertEqual(study[key], previous[key])
+        packet = read_json(HERE / "pilot/public/manifest.json")["packets"]["Cohesive12"]
+        self.assertNotEqual(study["guide"], packet["work/SDK.md"])
+        results = read_json(folder / "results/results.json")
+        self.assertEqual(results["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(results["images"], read_json(parent / "results/results.json")["images"])
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        prior = {r["name"]: r for r in read_json(parent / "results/results.json")["runs"]}
+        self.assertEqual(len(results["runs"]), 8)
+        for entry, row in zip(study["schedule"], results["runs"], strict=True):
+            arm = entry["arm"]
+            key = f"{arm}12-matched"
+            self.assertEqual(study["controls"][key], previous["controls"][key])
+            self.assertEqual(row["name"], entry["name"])
+            self.assertEqual(row["kind"], "passed")
+            if arm == "Cohesive":
+                self.assertEqual(row["source"], prior[row["name"]]["source"])
+            checks = cases[f"{arm.lower()}12"]["passed"]
+            self.check_author_result(folder, row["name"], row, study["controls"][key], checks)
+        self.check_stage12_windows(folder)
+
+    def check_stage12_windows(self, folder):
+        """Check that each archived phase total covers the entire corresponding session."""
         results = folder / "results/results.json"
         audit = read_json(folder / "verification.json")
         self.assertEqual(audit["results"], sha(results))

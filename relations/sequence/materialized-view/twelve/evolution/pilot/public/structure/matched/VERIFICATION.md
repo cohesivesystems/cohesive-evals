@@ -49,4 +49,4 @@ grep -F 'Too many rows for Stop.' "$work/control.log"
 
 With the staged pilot Python environment, run `python3.13 verification.py "$LIVE" "$OUTPUT"` on the private matched session directory. Only numerical usage and outcome labels are exported.
 
-A future test should change the guide alone, keeping the same SDK binaries and reviewed starters. Compare documentation reads, first-run success, post-build usage and overall correctness. Record whether a preview was attempted so skipping verification cannot be mistaken for easier verification. These observations do not establish how much a guide change would save.
+The [guide-only rerun](guide/README.md) repeated the four stage 12 pairs. All four Cohesive sessions still ran offline checks, with no XML searches and two first-attempt successes. The two cohorts remain separate.

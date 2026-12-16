@@ -7,15 +7,17 @@ from matched import ARMS, STAGES, plan
 HERE = Path(__file__).resolve().parent
 
 
-def pairs(folder):
+def pairs(folder, schedule=None):
     """Require the full schedule, genuine source hashes and reconciled token totals."""
+    if schedule is None:
+        schedule = list(plan())
     path = folder / "manifest.json"
     results = read_json(folder / "results/results.json")
     manifest = read_json(path)
-    if sha(path) != results["manifest"] or manifest["schedule"] != list(plan()):
+    if sha(path) != results["manifest"] or manifest["schedule"] != schedule:
         raise ValueError("Changed experiment schedule")
     blocks = {}
-    for entry, row in zip(plan(), results["runs"], strict=True):
+    for entry, row in zip(schedule, results["runs"], strict=True):
         stage, trial, arm = entry["stage"], entry["trial"], entry["arm"]
         control = manifest["controls"][f"{arm}{stage}-matched"]
         if (entry["name"] != row["name"] or control["source"] != row["initial"]

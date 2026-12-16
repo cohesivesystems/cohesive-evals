@@ -24,6 +24,8 @@ In a [48-session follow-up](structure/page-keys/README.md), passing customer and
 
 In a [fresh comparison with the improved conventional reference](structure/matched/README.md), GPT used 11.7% fewer charged tokens with Cohesive over 12 reviewed-start pairs. Cohesive cost more for cancelled stops (+38.1%) and less for shipment notes (−24.3%) and route summaries (−31.3%). Each task showed the same direction in all four trials. These follow-up sessions are separate from the original pilot totals.
 
+The [stage 12 guide-only rerun](structure/matched/guide/README.md) kept SDK binaries and starters fixed. Cohesive used 41,566 charged tokens versus 49,613 for conventional C# across four fresh pairs. All eight submissions passed. All four Cohesive sessions still ran offline checks.
+
 A [24-session follow-up](structure/infrastructure/FINDINGS.md) tested inherited C# owner lookup, paging and publication while holding the starting readers fixed. Inheriting both helper groups did not reproduce the cumulative saving.
 
 The [starter analysis](STARTERS.md) holds the model and stage fixed across all four conditions. It traces the narrowing gap to repeated conventional rewrites and GPT’s SDK exploration.
