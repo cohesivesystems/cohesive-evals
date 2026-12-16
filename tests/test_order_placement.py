@@ -2,6 +2,7 @@
 
 import shutil
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -89,24 +90,25 @@ class PlacementTests(unittest.TestCase):
             self.assertEqual(
                 report["cases"]["parallel"]["retries"], {"sdk": 0, "csharp": 0}
             )
-        ratios = {
-            name: report["cases"]["parallel"]["bytes"]["trials"]
-            for name, report in reports.items()
-        }
-        for control in ("resumed", "resumed-repeat"):
-            for baseline in ("native", "repeat"):
-                self.assertLess(max(ratios[control]), min(ratios[baseline]) / 2)
-
-        for before, after in (
-            ("resumed", "prepared"),
-            ("prepared", "decision"),
-            ("decision", "interpreter"),
-            ("interpreter", "bindings"),
-            ("bindings", "finalization"),
-        ):
-            for control in (before, before + "-repeat"):
-                if control in ratios:
-                    self.assertLess(max(ratios[after]), min(ratios[control]))
+        # Include every repeat on both sides, even when collection order is reversed.
+        ratios = {}
+        for name, reference, _ in order_placement.RUNS:
+            values = reports[name]["cases"]["parallel"]["bytes"]["trials"]
+            ratios.setdefault(reference, []).extend(values)
+        self.assertLess(max(ratios["resumed"]), min(ratios["native"]) / 2)
+        revisions = (
+            "resumed",
+            "prepared",
+            "decision",
+            "interpreter",
+            "bindings",
+            "finalization",
+            "commands",
+            "repository",
+        )
+        for before, after in pairwise(revisions):
+            with self.subTest(before=before, after=after):
+                self.assertLess(max(ratios[after]), min(ratios[before]))
 
     def test_setup_stage(self):
         """Preserve attribution across helper extraction without matching unrelated frames."""
@@ -123,6 +125,50 @@ class PlacementTests(unittest.TestCase):
             self.assertEqual(stage(engine + method), "finalization")
         self.assertIsNone(stage(engine + "ExecuteTransitionHelper(...)"))
         self.assertIsNone(stage("Other.Engine.CompleteDecision()"))
+
+    def test_repository_stages(self):
+        """Count command objects once across both arms, independent of caller and build number."""
+        stage = order_placement.repository_stage
+        repository = "Cohesive.Adapters.Postgres.PostgresEntityRepository"
+        lock = repository + "+<LockLocalRow>d__72.MoveNext()"
+        for site in (
+            lock,
+            "Npgsql.NpgsqlCommand.Execute()",
+            "ConventionalStore.Commit()",
+        ):
+            self.assertEqual(stage(site, "Npgsql.NpgsqlParameter"), "parameters")
+            self.assertEqual(stage(site, "Npgsql.NpgsqlParameter`1"), "parameters")
+            self.assertEqual(
+                stage(site, "Npgsql.NpgsqlParameterCollection"), "commands"
+            )
+        self.assertEqual(stage(lock, "AsyncStateMachineBox`1"), "rowLock")
+        self.assertEqual(
+            stage(repository + ".ReadSnapshot(...)", "ObservationValue"), "snapshot"
+        )
+        self.assertIsNone(
+            stage(repository + ".ReadSnapshotCopy(...)", "ObservationValue")
+        )
+        self.assertIsNone(
+            stage("Other+<LockLocalRow>d__4.MoveNext()", "AsyncStateMachineBox`1")
+        )
+
+    def test_native_parameter_weights(self):
+        """Verify the provider totals directly against raw parameter ticks for SDK and C#."""
+        for name in ("finalization", "commands", "repository"):
+            folder = PROBE / name / "profile"
+            profiles = order_placement.read_json(folder / "summary.json")["profiles"]
+            for arm, record in read_trials(folder, ("sdk", "csharp")).items():
+                expected = sum(
+                    row["weight"]
+                    for row in record["sites"]
+                    if row["type"] == "Npgsql.NpgsqlParameter"
+                    or row["type"].startswith("Npgsql.NpgsqlParameter`1[")
+                )
+                stages = profiles[arm]["setupBytesByType"]
+                self.assertAlmostEqual(
+                    sum(stages.get("parameters", {}).values()),
+                    expected / record["count"],
+                )
 
     def test_trace_costs(self):
         """Require comparable events and separate the populated control from placement."""

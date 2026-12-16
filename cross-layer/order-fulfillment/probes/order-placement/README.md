@@ -1,6 +1,62 @@
 # Native order placement
 
-With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 70,857 bytes per order** (77.7%). Hand-written Npgsql used 15,326 bytes in the latest run. The median paired allocation ratio went from 20.84× to **4.63×**, leaving a difference of **55,531 bytes per order**.
+With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 61,848 bytes per order** (80.5%). Hand-written Npgsql used 15,339 bytes in the first combined run. The median paired allocation ratio fell from 20.84× to **4.03×**. The remaining difference is about **46.5 KB per order**.
+
+## PostgreSQL repository commands and asynchronous operations
+
+The earlier [SDK profile](finalization/profile/summary.json) charged 3,721 B/order to Npgsql parameter objects and 2,050 B/order to commands and parameter collections. The same classes account for 2,947 and 2,563 bytes in hand-written C#. These are gross costs in both implementations. The net difference in those samples explains only a small part of the overall gap.
+
+[Reuse commands](https://github.com/cohesivesystems/cohesive/commit/aaac941d77a45944c9ddbf05e49bacdbf871b374). Previously the SDK created each read and row-lock command from scratch, and overlapping writers could reuse only one spare per template. The repository now retains at most 16 idle commands per SQL template. Concurrent callers borrow different commands without waiting. Extra commands and failed executions are discarded. A successful read closes its reader before returning the command. Reuse clears all parameter values, detaches borrowed transactions and connections, resets connector-specific preparation and validates new inputs. Data-source reads keep their configured connection reset policy. Row locks still belong to the original transaction. This trades bounded retained memory for less allocation per call.
+
+[Reuse internal asynchronous state](https://github.com/cohesivesystems/cohesive/commit/b610809fc5a108661bb4791266f988a06d61cdad). Local row locking, subject creation and transition application each have a single awaiting caller. They now use the same pooled async builder as the mapped write path. Callers can still await a public task repeatedly. Snapshot construction and validation are unchanged.
+
+| Sampled bytes per placement | [19d0f0ef](finalization/profile/summary.json) | [aaac941d](commands/profile/summary.json) | [b610809f](repository/profile/summary.json) |
+|---|---:|---:|---:|
+| Npgsql parameters, SDK / C# | 3,721 / 2,947 | 0 / 3,104 | 0 / 3,259 |
+| Npgsql command objects, SDK / C# | 2,050 / 2,563 | 0 / 2,440 | 0 / 2,427 |
+| SDK row locking | 859 | 553 | 104 |
+| SDK local creation | 1,314 | 1,314 | 644 |
+| SDK local application | 280 | 547 | 169 |
+| SDK snapshot construction and scalar reads | 1,705 | 1,685 | 1,724 |
+
+Zero means no sampled objects of those types in the warmed interval. First use, failures and excess demand still allocate. In the command-only run, async state-machine boxes accounted for about 1,613 bytes at the three local operations. The final run sampled 293 bytes of pooled state-machine boxes there. Those estimates are noisy. Uninstrumented tests measure the actual change per order.
+
+The [replay](../../../../cohesive_evals/order_placement.py) counts the named provider types regardless of caller, then attributes remaining ticks by nearest recognized repository frame. The command group includes ordinary, data-source and batch command objects and parameter collections. The snapshot group covers scalar reads, snapshot construction and validation at the selected frames. These groups give a separate view of the same EventPipe samples. They cannot be added to the existing full profile totals. Each profile checked 16,384 placements per arm without contention. The control profile is from the earlier run at the same SDK revision. Both new profiles were collected separately after the timed trials.
+
+### Native results on three pinned SDKs
+
+The [fresh control](finalization-repeat/summary.json), [command reuse](commands/summary.json) and [combined revision](repository/summary.json) each used three fresh Linux trials. These added 82,944 checked orders. Arrows compare the three launches in that order. Each value is a median of 36 within-round SDK/C# ratios. Higher throughput is better.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 4.46× → 4.13× → 4.04× | 1.23× → 1.27× → 1.23× | 1.21× → 1.32× → 1.20× | 0.82× → 0.79× → 0.83× |
+| 8 / 8 | 4.60× → 4.10× → 4.03× | 1.19× → 1.19× → 1.19× | 1.20× → 1.19× → 1.27× | 0.84× → 0.84× → 0.83× |
+| 8 / 1 | 6.00× → 5.32× → 5.25× | 1.57× → 1.39× → 1.46× | 1.42× → 1.38× → 1.44× | 0.72× → 0.77× → 0.73× |
+
+With eight clients on eight SKUs, SDK allocation fell from **70,729** to **62,905** and then **61,848 B/order**. Command reuse saved 7,823 B/order and pooling suspended operations saved a further 1,057 B/order, based on the unrounded medians. The combined reduction was **12.6%**. The parameter and command ticks cover only the selected object types, so their sum need not match the total change.
+
+First combined run, Cohesive / C#. Retries are totals.
+
+| Clients / SKUs | Bytes/order | Orders/s | p50 ms | p99 ms | Stale retries |
+|---|---:|---:|---:|---:|---:|
+| 1 / 1 | 61,315 / 15,164 | 1,185 / 1,399 | 0.81 / 0.68 | 1.65 / 1.33 | 0 / 0 |
+| 8 / 8 | 61,848 / 15,339 | 4,502 / 5,439 | 1.66 / 1.38 | 2.67 / 2.20 | 0 / 0 |
+| 8 / 1 | 173,856 / 33,152 | 505 / 705 | 2.02 / 1.41 | 223.16 / 160.96 | 15,991 / 15,162 |
+
+Under contention the p99 order incurred a median 95 retries for the SDK and 87 for C#. The one-SKU scenario includes all retry work.
+
+### Reverse-order check
+
+After the profiles we repeated both new revisions in reverse order because the combined eight-client p99 ratio was higher in the first run. The [combined repeat](repository-repeat/summary.json) and [command-only repeat](commands-repeat/summary.json) added another 55,296 checked placements. The full comparison covers 138,240 timed orders.
+
+| Eight independent clients | Command reuse | Combined |
+|---|---:|---:|
+| First comparison, B/order | 62,905 | 61,848 |
+| Repeat, B/order | 62,898 | 61,858 |
+| First comparison, SDK p99 / C# p99 (ms) | 2.86 / 2.36 | 2.67 / 2.20 |
+| Repeat, SDK p99 / C# p99 (ms) | 2.58 / 2.07 | 2.60 / 2.07 |
+
+For eight independent clients the command-only and combined p99 ratios were 1.19× and 1.27× in the first comparison, then 1.26× and 1.24× in the repeat. Across all 72 paired rounds per revision the median ratios were 1.23× and 1.26×. The direction changed between runs, so a small tail cost remains possible. The allocation reduction repeated. The pooled ratios use the median of the individual within-round ratios across both launches per SDK. The runs were separate, so these data cannot isolate small timing changes from host variability.
 
 ## Expression bindings and decision finalization
 
@@ -187,9 +243,9 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 331,776 across all 12 runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 470,016 across all 17 runs.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](finalization/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](repository/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -204,14 +260,16 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision 19d0f0efe7fcec26d03d06fbb992e6f91aeadbf4 \
+  --sdk "$COHESIVE_SDK" --revision b610809fc5a108661bb4791266f988a06d61cdad \
   --work "$work/native"
 python3.13 -B -m cohesive_evals.order_placement "$probe" --profile \
-  --sdk "$COHESIVE_SDK" --revision 19d0f0efe7fcec26d03d06fbb992e6f91aeadbf4 \
+  --sdk "$COHESIVE_SDK" --revision b610809fc5a108661bb4791266f988a06d61cdad \
   --work "$work/profile"
 ```
 
-For the binding-only run use `a872f1788fabb8cab0ebdf1518904a1ce3686d2d`. For the fresh control use `6ac2eea2e6208f0b26835041032857c37cdaef30`. Repeat the commands with a fresh work directory for each revision.
+Use `aaac941d77a45944c9ddbf05e49bacdbf871b374` for command reuse alone and `19d0f0efe7fcec26d03d06fbb992e6f91aeadbf4` for the fresh control. The first three timing runs were control, commands and combined. Both allocation profiles followed. The two timing repeats ran combined first and commands second. Use a new work directory for every collection.
+
+For the earlier binding-only run use `a872f1788fabb8cab0ebdf1518904a1ce3686d2d`. For its control use `6ac2eea2e6208f0b26835041032857c37cdaef30`. Repeat the commands with a fresh work directory for each revision.
 
 For earlier diagnostics, use the native command with the indicated flag and a separate work directory. The host counters require matching architectures and .NET versions for comparison.
 

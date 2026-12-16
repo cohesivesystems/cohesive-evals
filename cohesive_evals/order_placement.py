@@ -221,6 +221,38 @@ def setup_stage(frame):
     return None
 
 
+REPOSITORY = "Cohesive.Adapters.Postgres.PostgresEntityRepository"
+PROVIDER_OBJECTS = {
+    "Npgsql.NpgsqlParameter": "parameters",
+    "Npgsql.NpgsqlParameter`1": "parameters",
+    "Npgsql.NpgsqlParameterCollection": "commands",
+    "Npgsql.NpgsqlCommand": "commands",
+    "Npgsql.NpgsqlDataSourceCommand": "commands",
+    "Npgsql.NpgsqlBatchCommand": "commands",
+}
+
+
+def repository_stage(frame, type_name):
+    """Count provider objects in either arm before attributing remaining repository work."""
+    if type_name in PROVIDER_OBJECTS:
+        return PROVIDER_OBJECTS[type_name]
+    if not frame.startswith(REPOSITORY):
+        return None
+    method = frame.removeprefix(REPOSITORY)
+    # Ignore compiler-generated state-machine numbers, preserving the operation.
+    if method.startswith("+<LockLocalRow>"):
+        return "rowLock"
+    if method.startswith("+<CreateLocalAsync>"):
+        return "localCreation"
+    if method.startswith("+<ApplyLocalAsync>"):
+        return "localApply"
+    if method.startswith(
+        (".ReadSnapshot(", ".ReadPostgresValue(", ".CreateValidatedReadSnapshot(")
+    ):
+        return "snapshot"
+    return None
+
+
 def profile_summary(folder, probe, revision):
     """Validate marked profiles and report exclusive sampled bytes per placement."""
     records = read_trials(folder, matrix.READERS)
@@ -254,14 +286,13 @@ def profile_summary(folder, probe, revision):
         stages = defaultdict(Counter)
         for site in sites:
             frame = site["site"]
-            # A separate view of the same ticks. The expression helper lives outside
-            # ProcessReferenceInterpreter and was previously visible only under other.
-            stage = setup_stage(frame)
+            # This second view counts each tick once. Include provider objects
+            # regardless of inlining into application or SDK methods.
+            type_name = site["type"].partition("[")[0]
+            if site["type"].endswith("[]"):
+                type_name += "[]"
+            stage = repository_stage(frame, type_name) or setup_stage(frame)
             if stage:
-                # Merge generic arguments while distinguishing backing arrays from objects.
-                type_name = site["type"].partition("[")[0]
-                if site["type"].endswith("[]"):
-                    type_name += "[]"
                 stages[stage][type_name] += site["weight"]
             group = allocation_group(frame)
             groups[group] += site["weight"]
@@ -433,6 +464,11 @@ RUNS = (
     ("interpreter-repeat", "interpreter", ()),
     ("bindings", "bindings", ("profile",)),
     ("finalization", "finalization", ("profile",)),
+    ("finalization-repeat", "finalization", ()),
+    ("commands", "commands", ("profile",)),
+    ("repository", "repository", ("profile",)),
+    ("repository-repeat", "repository", ()),
+    ("commands-repeat", "commands", ()),
 )
 
 
