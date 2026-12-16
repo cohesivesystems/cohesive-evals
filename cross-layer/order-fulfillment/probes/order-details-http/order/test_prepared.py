@@ -1011,6 +1011,7 @@ class ArchivedComparison(unittest.TestCase):
             "transaction": (baseline / "execution", "latency/transaction"),
             "typed-insert": (baseline / "result", "latency/insert"),
             "siblings": (baseline / "result", "siblings/paired"),
+            "sibling-join": (HERE.parent / "siblings/join", "paired"),
         }
         self.assertEqual(set(archives), set(update_tail.MATCHED_STUDIES))
         for study, (root, relative) in archives.items():
