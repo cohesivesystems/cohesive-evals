@@ -2,6 +2,8 @@
 
 [Issue #287](https://github.com/cohesivesystems/cohesive-evals/issues/287) · [Product request](task.md) · [Membership parent](../warehouse-membership/README.md)
 
+[Cross-model SDK adoption rubric and pilot](adoption/README.md)
+
 ## Results
 
 [Conventional](results/conventional/checks.json), [Cohesive CLI](results/cohesive/checks.json) and [Cohesive + MCP](results/cohesive-mcp/checks.json) each passed the nine inherited scenarios and five approval scenarios. Four approvals on two hosts led to one fresh partner commitment. The receipt was recovered after both hosts were killed and both employees lost access, while the directory was unavailable. Each arm retained both audit records after another expiry.

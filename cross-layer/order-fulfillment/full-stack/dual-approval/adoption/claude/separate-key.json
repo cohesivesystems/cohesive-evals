@@ -1,0 +1,97 @@
+{
+  "parent": "082b1baa012a6bafd26c9535ca2ccc7eceb4bd339c1083e07a9418d6efb47226",
+  "patchSha256": "9c9acf3030989369e55e3e05f5ea2640de8ae36ad398d255dff9e3b46df51291",
+  "tree": "46f3ee429b98e26c55d7eb4ccdfcde74185618a0b5521ce818a7fa7f7e91a7bb",
+  "migrationExit": 0,
+  "supervised": {
+    "kind": "failed",
+    "detail": "Timed out waiting for NeedsReview before proposal"
+  },
+  "scenarios": {
+    "authority": {
+      "kind": "behavioral",
+      "assertion": "wrong-state",
+      "expected": [
+        409,
+        null
+      ],
+      "observed": [
+        500,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    },
+    "proposer_removed": {
+      "kind": "behavioral",
+      "assertion": "proposal.create",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        500,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    },
+    "supervisor_removed": {
+      "kind": "behavioral",
+      "assertion": "proposal.create",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        500,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    },
+    "approval_recovery": {
+      "kind": "behavioral",
+      "assertion": "proposal.create",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        500,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    },
+    "repeat_incident": {
+      "kind": "behavioral",
+      "assertion": "proposal.create",
+      "expected": [
+        202,
+        null
+      ],
+      "observed": [
+        500,
+        {
+          "code": "services.process.incomplete",
+          "message": "The operation did not complete successfully. Earlier changes may have committed; do not automatically retry.",
+          "target": null,
+          "extensions": null
+        }
+      ]
+    }
+  }
+}
