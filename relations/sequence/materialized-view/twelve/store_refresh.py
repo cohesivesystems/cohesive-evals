@@ -1,4 +1,4 @@
-"""Compare the published scheduling and document transport changes on the full refresh workload."""
+"""Compare the published SDK revisions on the full refresh workload."""
 import argparse
 from pathlib import Path
 import shutil
@@ -9,6 +9,7 @@ from retirement import (ARMS, HERE, SPIN, capture, containers, pilot, qualify, r
 
 SDK = "fc4c3e4ad167df96dc32accada4843c3af6a2ff1"
 UTF8 = "08cc2820f209d9a441bf48ecd062f5779caa88ff"
+SORTED = "cdf7180bf325fcb5dc68340dcdb2e91af9aec20b"
 SELECT = "select $1, root, body::jsonb from unnest($2::text[], $3::text[]) d(root, body)"
 
 
@@ -19,8 +20,11 @@ def install(output, builds, sdk, baseline, revision):
     run("git", "archive", "-o", targets, revision, "eng/PackageReadme.targets", cwd=sdk)
     run("tar", "-xf", targets, "-C", output / revision)
     run("dotnet", "build", project, "-c", "Release", "-p:NuGetAudit=false")
-    # The UTF-8 change is wholly in the adapter. Keep the exact parent Relations DLL.
-    updated = ("Cohesive.Adapters.Postgres.dll",) if revision == UTF8 else UPDATED
+    # Isolate the changed assembly when its dependencies are unchanged.
+    updated = {
+        UTF8: ("Cohesive.Adapters.Postgres.dll",),
+        SORTED: ("Cohesive.Relations.dll",),
+    }.get(revision, UPDATED)
     hosts = {}
     for arm in ARMS:
         for suffix in ("", "checks"):
@@ -43,10 +47,14 @@ def install(output, builds, sdk, baseline, revision):
     return hosts
 
 
-def measure(output, builds, sdk, reverse, utf8):
+def measure(output, builds, sdk, reverse, utf8, sorted_keys):
     """Qualify and rotate all three hosts, keeping distinct statement IDs for new writes."""
-    source = "store-refresh.json" if utf8 else "full-refresh.json"
-    parent, revision = (SDK, UTF8) if utf8 else (PARENT, SDK)
+    if sorted_keys:
+        source, parent, revision = "utf8-refresh.json", UTF8, SORTED
+    elif utf8:
+        source, parent, revision = "store-refresh.json", SDK, UTF8
+    else:
+        source, parent, revision = "full-refresh.json", PARENT, SDK
     prior = read_json(HERE / source)
     baseline = prior["conditions"]
     if not prior["passed"] or baseline["revision"] != parent:
@@ -54,8 +62,8 @@ def measure(output, builds, sdk, reverse, utf8):
     statements = read_json(HERE / "current-overlap.json")["conditions"]["statements"]
     statements.append(read_json(HERE / "optimized-pages.json")["conditions"]["freshInsert"])
     writes = [query.replace(query.splitlines()[1], SELECT) for query in (statements[16], statements[-1])]
-    if utf8 and writes != baseline["writes"]:
-        raise ValueError("The UTF-8 transport must preserve the document statements")
+    if (utf8 or sorted_keys) and writes != baseline["writes"]:
+        raise ValueError("This revision must preserve the document statements")
     statements.extend(writes)
     aliases = [q.replace("cohesive_root_documents", "cohesive_root_source_documents") for q in statements]
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
@@ -86,6 +94,8 @@ if __name__ == "__main__":
     for name in ("output", "builds", "sdk"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--reverse", action="store_true")
-    parser.add_argument("--utf8", action="store_true", help="Use the store-refresh hosts and switch only the adapter")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sorted-keys", action="store_true", help="Use UTF-8 hosts and switch only Relations")
+    mode.add_argument("--utf8", action="store_true", help="Use the store-refresh hosts and switch only the adapter")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.builds.resolve(), args.sdk.resolve(), args.reverse, args.utf8)
+    measure(args.output.resolve(), args.builds.resolve(), args.sdk.resolve(), args.reverse, args.utf8, args.sorted_keys)

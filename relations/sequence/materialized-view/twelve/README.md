@@ -1,5 +1,7 @@
 # Load Search with twelve inputs
 
+The [SDK baseline for Load Search](#sdk-baseline-for-load-search) pins cdf7180b for subsequent trials. It includes both full comparison schedules and a separate first-publication check.
+
 The [blind multi-defect benchmark](authors/blind/README.md) asks readers to triage four leads, fix confirmed faults and leave clean files unchanged. The [Gemini 4 Neon extension](authors/neon/README.md) uses the same 18 cases. The [matched 200K comparison](authors/matched/README.md) pairs both Cohesive layouts on each of six inputs.
 
 The [diagnosis and repair experiment](authors/repair/README.md) tests whether readers can explain stale documents, repair owner routing and write a regression case that catches the original defect.
@@ -140,6 +142,64 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## SDK baseline for Load Search
+
+Use [cdf7180b](https://github.com/cohesivesystems/cohesive/commit/cdf7180bf325fcb5dc68340dcdb2e91af9aec20b) for the next round of Load Search evaluations. The [baseline manifest](sdk-baseline.json) pins the full SDK revision, its parent, the report digests and measured assemblies. Resolve the SDK by commit for new trials and record any new package hashes. Keep historical trials on their recorded versions. This is an evaluation baseline. Release and merge decisions remain separate.
+
+The decision uses mean allocation within 10% of conventional C# for each build and cycle workload, no material repeatable latency loss versus C#, and unchanged correctness checks. The 10% criterion applies to allocation only. The remaining flat startup cost against the previous SDK is small enough to accept given the repeatable allocation reduction and faster replacements versus C#.
+
+### Full comparison with sorted keys
+
+The SDK copies each distinct key set into the reader's private array and sorts it in ordinal order. The two inputs already have unique keys, so a stable sort adds no ordering guarantee. The [tests](https://github.com/cohesivesystems/cohesive/blob/cdf7180bf325fcb5dc68340dcdb2e91af9aec20b/src/Cohesive.Relations.Tests/RootedPageTests.cs) cover shared keys, reader isolation and ordering with and without stored dependencies.
+
+Means are elapsed ms / client CPU ms / managed MiB. Each distribution has two initial publications, eight replacements and 24 cycles per implementation. Each cycle commits two stop moves and five facility changes separately. Wins compare the candidate with C# in the same schedule and step.
+
+| Distribution | Operation | Conventional C# | Parent 08cc2820 | Sorted cdf7180b | Elapsed vs C# | Wins |
+|---|---|---:|---:|---:|---:|---:|
+| Flat | Initial | 9,200 / 6,639 / 765.7 | 7,246 / 6,248 / 810.7 | 7,471 / 6,328 / 791.3 | −18.8% | 1/2 |
+| Flat | Replacement | 7,756 / 3,980 / 743.2 | 5,806 / 3,295 / 792.5 | 5,494 / 3,170 / 776.0 | −29.2% | 8/8 |
+| Flat | Cycle | 164.04 / 65.31 / 7.49 | 153.14 / 76.68 / 8.18 | 144.90 / 72.86 / 8.02 | −11.7% | 18/24 |
+| Skew | Initial | 7,343 / 5,805 / 758.3 | 7,533 / 6,222 / 804.3 | 7,910 / 6,860 / 787.1 | +7.7% | 0/2 |
+| Skew | Replacement | 7,067 / 3,643 / 734.7 | 5,761 / 3,248 / 788.6 | 5,061 / 2,979 / 772.5 | −28.4% | 8/8 |
+| Skew | Cycle | 340.07 / 165.86 / 35.24 | 259.86 / 162.91 / 38.59 | 259.84 / 160.45 / 37.84 | −23.6% | 24/24 |
+
+Sorting saved 16.5 MiB per flat replacement and 16.1 MiB per skewed replacement compared with the parent. Compared with C#, replacement allocation was 4.4% and 5.1% higher, cycle allocation 7.1% and 7.4% higher. Flat cycles used 11.6% more client CPU than C#. The candidate beat its parent in 9/16 replacements and 25/48 cycles. The evidence for lower allocation is stronger than for a speedup over the parent.
+
+| p95 elapsed ms | Conventional C# | Parent | Sorted |
+|---|---:|---:|---:|
+| Flat cycle | 269.11 | 296.13 | 222.10 |
+| Flat move | 9.60 | 7.32 | 7.26 |
+| Flat busiest rename | 45.28 | 66.11 | 55.05 |
+| Skew cycle | 464.44 | 311.14 | 357.14 |
+| Skew move | 6.07 | 8.83 | 7.79 |
+| Skew busiest rename | 399.22 | 252.73 | 301.85 |
+
+The full schedules had uncontrolled host load. All timings include first use and outliers. Flat moves averaged 4.52 ms vs 4.15 ms for C#. Excluding just the first move per schedule gives 3.00 vs 3.70 ms. There are 48 moves per distribution and only 24 observations per cycle or busiest rename, so individual spikes can move the nearest-rank p95.
+
+### Checking initial publications
+
+The candidate was slower than its parent on all four first builds in the full schedules. To check whether that carries over to fresh starts, the [repeat](first-publication.json) uses all six permutations of the three implementations for each distribution. The [runner](first_publication.py) shortens the timing program to one verified publication per fresh process and database. It samples host CPU availability before each group and retains every observation. Times measure publication through commit, excluding process launch, fixture setup and verification.
+
+| Mean initial ms | Conventional C# | Parent | Sorted | Sorted vs parent | Sorted wins vs C# |
+|---|---:|---:|---:|---:|---:|
+| Flat | 8,210 | 5,747 | 5,950 | +3.5% | 6/6 |
+| Skew | 7,240 | 6,287 | 5,818 | −7.5% | 6/6 |
+
+The skewed initial loss against C# did not repeat. Flat startup remained slower than the parent in five of six repeats, averaging 203 ms more. Skewed startup was faster than the parent in five of six. These small samples support a baseline choice but give limited precision for startup or tail latency.
+
+### Reproduction
+
+The [first](sorted-refresh.json) and [reverse](sorted-refresh-reverse.json) schedules ran Linux workers with default .NET thread-pool settings, 50-root pages, four concurrent Cohesive reads and 100,000 loads per distribution. All three arms passed all 11 checks and failed both negative controls at the intended checks in each schedule. The verifier covered 60 publications and 1,008 commits. Tests compare SQL statement IDs, calls and rows against the previous workload.
+
+Both orders reuse the [first UTF-8 run](#production-utf-8-document-writes) for the conventional and parent hosts. Only Cohesive.Relations.dll changes in the candidate. The two clean builds of that assembly have separate hashes. The archives record all host hashes and image IDs. The commands require the original build directories with matching inputs, including the [retirement](retirement.py) build for the fresh-process check. To inspect the recorded timings without those binaries, run just the summary command from the materialized-view directory.
+
+```sh
+python3.13 twelve/store_refresh.py /tmp/sorted-first /tmp/utf8-first "$sdk" --sorted-keys
+python3.13 twelve/store_refresh.py /tmp/sorted-reverse /tmp/utf8-first "$sdk" --sorted-keys --reverse
+python3.13 twelve/first_publication.py /tmp/first-publication "$retirement_build" /tmp/sorted-first
+python3.13 twelve/store_refresh_summary.py twelve/sorted-refresh.json twelve/sorted-refresh-reverse.json
+```
 
 ## Flat latency under monitored load
 
