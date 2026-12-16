@@ -9,10 +9,11 @@ The three mixed deployments share the application program exported by
 Each runs the unmodified Rust fulfillment host against PostgreSQL 17 and
 the local Azure Cosmos DB Linux preview emulator. No Aspire host runs here.
 
-**Use these results for G0 correctness only.** The mixed profiles explicitly
+**The original three profiles cover G0 correctness only.** They explicitly
 accept host-local queue loss. They cannot enter a benchmark requiring durable
 workflow acceptance. The [interruption observation](evidence/interruption.json)
-records a counterexample.
+records a counterexample. The [durable fixed-scope qualification](#durable-fixed-scope-recovery)
+uses a separate deployment and a newer runtime.
 
 ## What was checked
 
@@ -64,9 +65,73 @@ from five to two and one reserve receipt. The SQL order remained Draft with
 zero reservations. The observer accepts only this specific missing-result
 failure and verifies the state independently. A setup failure, wrong error or
 unexpected recovery stops the run. The control produces a separate observation
-with `qualifiedForDurableExecution: false`. A future recovery construction
-must qualify the full durability protocol under
+with `qualifiedForDurableExecution: false`. The opt-in recovery construction below addresses
 [cohesive#1012](https://github.com/cohesivesystems/cohesive/issues/1012).
+
+## Durable fixed-scope recovery
+
+[Qualification #343](https://github.com/cohesivesystems/cohesive-evals/issues/343)
+pins [SDK 19a92b20](https://github.com/cohesivesystems/cohesive/commit/19a92b20dbfd63fbf91b9f2e7085fb84f45ce830).
+[DurableMixed](https://github.com/cohesivesystems/cohesive/blob/19a92b20dbfd63fbf91b9f2e7085fb84f45ce830/lean/Examples/DurableMixed.lean)
+requires durable acceptance and selects `.postgresWithReceipts database`.
+Compare its [mixed recovery report](evidence/recovery.json) with the
+[PostgreSQL control](evidence/postgres.json) from the same build. The earlier
+host-local deployments and their evidence retain their original pin.
+
+| After Cosmos commits the debit and the host dies before seeing its reply | Mixed | DurableMixed |
+| --- | --- | --- |
+| Initial acknowledgment | 202 | 202 |
+| Original result URL on restart, without resubmission | 404 | 200 ReservedAndSubmitted |
+| Reserve receipts for request A | 1 | 1 |
+| Stock after A | 2 | 2 |
+| Recorded reservations for A | 0 | 1 |
+
+The [driver](recovery.py) runs the unchanged [recovery oracle](../verify.py)
+for all ten schedules. For reserve and compensating release it holds the
+successful conditional replacement reply in the gateway until the production
+process has died. Other crash barriers use the existing PostgreSQL probe.
+The observer joins receipts to the original instance and compiled step while
+execution is parked or settled. Each command must match one physical owner's
+receipt, including the root, key, operation and payload. The compensation
+case restores stock to five and records no reservation. Successful cases
+later include follow-up orders B and C in the final physical totals.
+
+The oracle checks recovery by GET before any duplicate submission for an
+acknowledged request. An uncertain admission can be retried. Further
+checks cover conflicting input, a second restart, the 1,000-identity
+capacity boundary, a foreign inventory installation and unlogged command
+intents. Both deployments run the 52 public checks and three 60-command
+inventory workloads. The six existing mutation tests target PostgreSQL.
+The split run repeats the host-local 404 as a separate negative control.
+
+This qualifies **one active dispatcher and process replacement** on the
+fixed scope. Both stores remain available and retain committed data.
+The [SDK protocol](https://github.com/cohesivesystems/cohesive/blob/19a92b20dbfd63fbf91b9f2e7085fb84f45ce830/rust/RECOVERY.md#recovery-across-independent-authorities)
+requires current reads, conditional writes, stable placement and retained
+receipts. Independent restores, overlapping workers, live Azure durability,
+unbounded retention, SKU and composite recovery, and performance remain
+outside this result. No participant scores change.
+
+### Reproduce the durable run
+
+Use the same tools and Docker images listed below, a checkout containing
+`19a92b20dbfd63fbf91b9f2e7085fb84f45ce830` and fresh output directories.
+
+```sh
+set -e
+export PYTHONPATH="$PWD" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+case_dir=cross-layer/order-fulfillment
+mixed=$case_dir/durability/lean-mixed
+out=$case_dir/artifacts/durable-mixed
+python3.13 -B "$mixed/recovery_build.py" /path/to/cohesive "$out/build"
+python3.13 -B "$mixed/recovery.py" postgres "$out/build" "$out/pg"
+python3.13 -B "$mixed/recovery.py" mixed "$out/build" "$out/mixed"
+python3.13 -B "$mixed/test_recovery.py"
+```
+
+After reviewing both successful runs, refresh `evidence/postgres.json`
+and `evidence/recovery.json` with the respective `report.json` files.
+Rerun the offline tests to compare the retained reports and verifier inputs.
 
 ## Reconciliation with Aspire First
 
@@ -88,7 +153,7 @@ current reads remain explicit constraints. The loopback HTTP client and
 emulator are unsuitable for latency or production capacity comparisons.
 The SKU and composite deployments extend beyond the fixed C# example.
 
-## Reproduce
+## Reproduce the original host-local runs
 
 Use Python 3.13 with assertions enabled, Git, Docker, curl, the pinned Lean
 toolchain via Lake, Rust with Cargo and Z3. From the evals repository root,

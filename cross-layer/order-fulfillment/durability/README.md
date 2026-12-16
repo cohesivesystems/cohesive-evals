@@ -10,6 +10,8 @@ the paired Durable Task comparison below.
 The [PostgreSQL and Cosmos DB qualification](lean-mixed/README.md) covers
 three Lean/Rust placements. Its separate host interruption demonstrates
 why durable inventory receipts alone cannot recover acknowledged workflows.
+The [fixed-scope recovery qualification](lean-mixed/README.md#durable-fixed-scope-recovery)
+adds a durable command journal and compares the two placements under host loss.
 
 ```sh
 python3 durability/build.py
