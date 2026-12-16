@@ -3,7 +3,7 @@
   "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
   "historical": {
     "task": "historical",
-    "sdk": "d590f73968dc823268678bd95944ba800449fecb",
+    "sdk": "f52b20847f92bf9a6228a2360be78e1a0bae2945",
     "kind": "passed",
     "source": {
       "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
@@ -24,29 +24,29 @@
       "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
       "TicketCommands.cs": "5c99f84432619eb68fd0c07833cfd291df37459f77995647d246658cfbd25733"
     },
-    "binary": "e675981916f1f1029a8e122a7e4e04394a9449f8ee5fbeda2ec0e1589b7b7cf0",
+    "binary": "8972c17d9654d5f47c0b49605832ff8ffa46481f263727fa0a01ffaffcd0e355",
     "inputDatabaseSha256": "d20edabf8d31f3333e3bb34fd3b69ee100b4b525ce96429387159003fb7852c8",
     "live": {
       "kind": "passed",
       "windows": [
         {
           "rate": 16,
-          "elapsedSeconds": 6.158,
-          "completed": 79,
-          "reads": 24
+          "elapsedSeconds": 6.253,
+          "completed": 94,
+          "reads": 28
         },
         {
           "rate": 4,
-          "elapsedSeconds": 6.075,
+          "elapsedSeconds": 6.053,
           "completed": 24,
           "reads": 27
         }
       ],
-      "pausedAt": 105,
+      "pausedAt": 120,
       "imported": 1024,
       "liveVisibilitySeconds": [
         0.044,
-        0.049
+        0.043
       ],
       "historyPageRows": 50
     },
@@ -64,11 +64,11 @@
       ],
       "checkpoint": 1024
     },
-    "databaseSha256": "a2508da50f59b36d7d0a16e4946e9d43e31b79d25a0d08ddc6e7abd79e97195d"
+    "databaseSha256": "f5491356c45e6ba5257428b687ce0e4b028b46d2ff0f955ab64eb86225685da0"
   },
   "search-cutover": {
     "task": "search-cutover",
-    "sdk": "d590f73968dc823268678bd95944ba800449fecb",
+    "sdk": "f52b20847f92bf9a6228a2360be78e1a0bae2945",
     "kind": "passed",
     "source": {
       "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
@@ -83,30 +83,36 @@
       "PickList.cs": "ebccf8a479765a6030d44416863bf5b0c95c84f76b0fa4f116cfb3546c64200c",
       "ProcessCompletion.cs": "10037e8457e2643c6ca9f980f01f964e5c57020438d3ced33ac5dda880961b7b",
       "Program.cs": "5f12c9c7042d0daa1e33b9385b4f95e35e0cdcdf1b33ca1713fb882b13054b99",
-      "Publication.cs": "3648b21b4de1d0ba87cc66bfbe088a34273b10322717cc80b388113d2b95d776",
+      "Publication.cs": "6dc210f988195e075c8cd2fd4fe52fc1c31fe09b2495d18129f6b7e11be40869",
       "QuantityLimitInput.cs": "06b4ad1af3f2d80e639349afea16b522710b5e87b3df0e331019375ec72db3c3",
       "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
       "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
       "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
       "TicketCommands.cs": "5c99f84432619eb68fd0c07833cfd291df37459f77995647d246658cfbd25733"
     },
-    "binary": "c811750271421105b7a2f05304c3e2d10d89e983a747fe475f1bd7d8e4ad52d7",
+    "binary": "45019e67c0b174ec1ba1dc8479e5dd29e72bcd1c9a5e40dddfefc26166054919",
     "searchImage": "docker.elastic.co/elasticsearch/elasticsearch@sha256:b21843a4a2efafcb0475ead137ce0a669fca412739694de833a2697f121a87b9",
-    "inputDatabaseSha256": "a2508da50f59b36d7d0a16e4946e9d43e31b79d25a0d08ddc6e7abd79e97195d",
+    "inputDatabaseSha256": "f5491356c45e6ba5257428b687ce0e4b028b46d2ff0f955ab64eb86225685da0",
     "live": {
       "kind": "passed",
-      "activationReadRounds": 3,
-      "stockVisibilitySeconds": 0.12,
-      "movedBothSeconds": 0.235,
+      "activationReadRounds": 2,
+      "stockVisibilitySeconds": 0.079,
+      "movedBothSeconds": 0.163,
       "externalReadDelta": 4
     },
     "fault": {
+      "physicalWriters": [
+        "public.cohesive_orders",
+        "public.picking_assignment",
+        "public.picking_line",
+        "public.picking_stock"
+      ],
       "indirectSeconds": {
-        "line": 0.171,
-        "lineRestored": 0.098,
-        "order": 0.108,
-        "orderRestored": 0.124,
-        "lineAcrossMove": 0.104
+        "line": 0.133,
+        "lineRestored": 0.082,
+        "order": 0.079,
+        "orderRestored": 0.078,
+        "lineAcrossMove": 0.081
       },
       "versions": [
         9,
@@ -123,12 +129,12 @@
       "kind": "behavioral",
       "assertion": "atomic-progress",
       "expected": [
-        104,
-        104,
-        104
+        119,
+        119,
+        119
       ],
       "observed": [
-        104,
+        119,
         0,
         0
       ]
@@ -160,6 +166,10 @@
         0,
         0
       ]
+    },
+    "uncovered": {
+      "kind": "expected-startup-rejection",
+      "expected": "Dependency \"public\".\"picking_sites\" needs 'order_id'. Bind physical watches explicitly."
     }
   }
 }

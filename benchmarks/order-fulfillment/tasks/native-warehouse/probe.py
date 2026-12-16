@@ -54,6 +54,22 @@ def concurrent_move(host, db):
     return elapsed
 
 
+def capture_writers(db, schema):
+    """Check both SDK triggers against the fixture's independently known writer tables."""
+    expected_tables = ["public.cohesive_orders", "public.picking_assignment",
+                       "public.picking_line", "public.picking_stock"]
+    for suffix in ("capture", "truncate"):
+        statement = f"""
+            SELECT string_agg(n.nspname || '.' || c.relname, ',' ORDER BY n.nspname, c.relname)
+            FROM pg_trigger t JOIN pg_class c ON t.tgrelid = c.oid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE t.tgname = '{schema}_{suffix}' AND t.tgenabled IN ('O','A')
+        """
+        observed = scalar(db, statement).split(",")
+        equal("physical-writers-" + suffix, expected_tables, observed)
+    return observed
+
+
 def exercise(host, db):
     """Observe each indirect change externally, then interrupt a real deferred commit on B."""
     # This white-box injection is specific to the pinned SDK's target-derived schema.
@@ -65,6 +81,7 @@ def exercise(host, db):
         equal("start", 202, app(host, "/warehouse-publications", "POST")[0])
         eventually("active", lambda: app(host, "/warehouse-publications"),
                    lambda response: response == (200, {"state": "Active"}))
+        writers = capture_writers(db, schema)
         page = expected("B")
         missing = [r for r in page if r["orderId"] != "P018"]
         equal("fixture-order", 1, len(page) - len(missing))
@@ -98,5 +115,5 @@ def exercise(host, db):
         equal("replayed-replacement", True, after["_version"] > written["_version"])
         check_page(host, "B", [])
         check_page(host, "H", expected("H"))
-    return dict(indirectSeconds=timings, versions=[before, written["_version"], after["_version"]],
+    return dict(physicalWriters=writers, indirectSeconds=timings, versions=[before, written["_version"], after["_version"]],
                 retainedClaims=1, finalClaims=0, sameLogicalDocument=True)
