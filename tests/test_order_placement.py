@@ -29,6 +29,48 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_inline_replicas_separate_spread_from_effect(self):
+        """Flipping duplicate identities must leave the estimate untouched."""
+        row = {
+            key: dict.fromkeys(
+                (
+                    "pooledP99Ms",
+                    "ordersPerSecond",
+                    "bytesPerOrder",
+                    "batchP50Us",
+                    "batchP99Us",
+                ),
+                value,
+            )
+            for key, value in (
+                ("old", 10),
+                ("oldCopy", 30),
+                ("new", 20),
+                ("newCopy", 20),
+            )
+        }
+        swapped = {**row, "old": row["oldCopy"], "oldCopy": row["old"]}
+        result = order_allocations.replica_effects({"first": row})
+        self.assertEqual(result, order_allocations.replica_effects({"first": swapped}))
+        self.assertEqual(result["pooledP99Ms"]["newOverOld"], 1)
+        self.assertEqual(result["pooledP99Ms"]["medianDuplicateSpread"], 1)
+
+    def test_allocation_replay(self):
+        """Verify all saved outcomes, both rotations and the independent integrated rerun."""
+        reports = order_allocations.replay(PROBE)
+        self.assertEqual(sum(row["orders"] for row in reports.values()), 860160)
+        for prefix in ("", "integrated/"):
+            for name in (
+                "handoff",
+                "handoff-repeat",
+                "inline-handoff",
+                "inline-handoff-repeat",
+            ):
+                case = reports[prefix + name]["cases"]["contended"]
+                for arm in ("sdk", "csharp"):
+                    self.assertEqual(case[arm]["retries"]["after"], 0)
+                    self.assertGreater(case[arm]["hints"]["after"], 0)
+
     def test_shared_profile_rejects_wrong_path(self):
         """A matched order count cannot hide extra reads or a changed provider."""
         record = read_trials(PROBE / "allocations/before", ["sdk"])["sdk"]

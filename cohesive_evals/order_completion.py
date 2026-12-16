@@ -318,10 +318,10 @@ LAUNCHES = (*TRIALS, "fourth")
 ROUNDS = 32
 
 
-def warm_layout(index):
+def warm_layout(index, design=WARM):
     """Rotate startup positions and balance predecessor and batch position in blocks of four."""
     arms = (*workers.ARMS, "fourth")
-    treatments = tuple(WARM)
+    treatments = tuple(design)
     roles = {arm: treatments[(i + index) % 4] for i, arm in enumerate(arms)}
     sequence = [
         (n, arms[(n + offset) % 4])
@@ -331,22 +331,28 @@ def warm_layout(index):
     return roles, sequence
 
 
-def warm_inputs(scheduler_inputs, libraries, study=ADAPTER):
+def warm_inputs(scheduler_inputs, libraries, study=ADAPTER, design=WARM):
     """Pin the exact scheduler executable and both previously verified library builds."""
     return {
         **scheduler_inputs,
         "sdk": study.revisions,
-        "environments": {k: setting for k, (_, setting) in WARM.items()},
-        "libraries": {k: libraries[version] for k, (version, _) in WARM.items()},
+        "environments": {k: setting for k, (_, setting) in design.items()},
+        "libraries": {k: libraries[version] for k, (version, _) in design.items()},
     }
 
 
 def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER):
     """Compare both factors within each shared database using all 4,096 orders per worker."""
+    samples = warm_samples(probe, folder, scheduler_inputs, libraries, study, WARM)
+    return {**samples, "ratios": warm_ratios(samples["launches"])}
+
+
+def warm_samples(probe, folder, scheduler_inputs, libraries, study, design):
+    """Validate the four assigned roles, then aggregate each worker independently."""
     inputs = read_json(folder / "inputs.json")
     hashes = {f"{n}.json.gz": sha(folder / f"{n}.json.gz") for n in LAUNCHES}
     if inputs != {
-        **warm_inputs(scheduler_inputs, libraries, study),
+        **warm_inputs(scheduler_inputs, libraries, study, design),
         "trials": hashes,
     } or len(set(hashes.values())) != len(LAUNCHES):
         raise ValueError("Changed warm comparison inputs")
@@ -355,7 +361,7 @@ def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER):
     launches = {}
     for index, name in enumerate(LAUNCHES):
         data = trials[name]
-        roles, sequence = warm_layout(index)
+        roles, sequence = warm_layout(index, design)
         batches = workers.checked_schedule(
             data, roles, sequence, False, inputs, runtime, True, study.digest_field
         )
@@ -363,7 +369,7 @@ def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER):
             raise ValueError("Missing warm handoff")
         launches[name] = {}
         for arm, key in roles.items():
-            if data["ready"][arm]["inline"] != WARM[key][1]:
+            if data["ready"][arm]["inline"] != design[key][1]:
                 raise ValueError("Changed warm worker setting")
             rows = batches[arm]
             launches[name][key] = {
@@ -372,9 +378,8 @@ def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER):
                 "batchP99Us": median(row["p99Us"] for row in rows),
             }
     return {
-        "orders": len(LAUNCHES) * ROUNDS * len(WARM) * matrix.COUNT,
+        "orders": len(LAUNCHES) * ROUNDS * len(design) * matrix.COUNT,
         "launches": launches,
-        "ratios": warm_ratios(launches),
     }
 
 
@@ -422,22 +427,28 @@ def collect_warm(probe, work):
 
 def capture_warm(probe, root, clients, scheduler_inputs, libraries, study=ADAPTER):
     """Cross both pinned libraries with each scheduler, rotating all four worker roles."""
-    folder = root / "results"
-    folder.mkdir(exist_ok=True)
-    manifest = warm_inputs(scheduler_inputs, libraries, study)
-    programs = {k: clients[v] for k, (v, _) in WARM.items()}
-    settings = {k: environment(value) for k, (_, value) in WARM.items()}
-    hashes = {}
-    for index, name in enumerate(LAUNCHES):
-        print("Warm crossover", name, flush=True)
-        data = workers.run_schedule(
-            root / name, programs, *warm_layout(index), False, settings
-        )
-        workers.record_launch(folder, name, data, hashes, manifest)
+    folder = capture_workers(root, clients, scheduler_inputs, libraries, study, WARM)
     dump(
         folder / "summary.json",
         warm_report(probe, folder, scheduler_inputs, libraries, study),
     )
+
+
+def capture_workers(root, clients, scheduler_inputs, libraries, study, design):
+    """Rotate four persistent processes through the common balanced schedule."""
+    folder = root / "results"
+    folder.mkdir(exist_ok=True)
+    manifest = warm_inputs(scheduler_inputs, libraries, study, design)
+    programs = {k: clients[v] for k, (v, _) in design.items()}
+    settings = {k: environment(value) for k, (_, value) in design.items()}
+    hashes = {}
+    for index, name in enumerate(LAUNCHES):
+        print("Warm crossover", name, flush=True)
+        data = workers.run_schedule(
+            root / name, programs, *warm_layout(index, design), False, settings
+        )
+        workers.record_launch(folder, name, data, hashes, manifest)
+    return folder
 
 
 def inline_runs():

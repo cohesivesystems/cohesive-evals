@@ -1,5 +1,97 @@
 # Native order placement
 
+## Shared-stock process allocations
+
+**The process reducer saved about 3.7 KB per shared-stock order.** With eight clients, the integrated SDK now allocates 2.72–2.73× as much as hand-written C#, down from about 3×. Full process and transition evidence matched byte for byte.
+
+### Allocation profile
+
+Eight clients shared one stock row, one admission gate and revision handoff. Each fresh process checked behavior, warmed up twice with 128 orders and then marked 16,384 orders for EventPipe. All four captures made one stock read, accepted 16,383 hints and had zero retries. We counted process allocations between the markers and sampled allocation sites independently. Coverage ranged from 100.4% to 100.8%. These diagnostic timings are excluded from latency comparisons.
+
+| Bytes per order | [e076acd3](allocations/before/summary.json) | [9a7cd9b0](allocations/after/summary.json) |
+|---|---:|---:|
+| SDK counter | 40,917 | 37,286 |
+| Hand-written Npgsql counter | 13,837 | 13,695 |
+| Excess | 27,079 | 23,591 |
+| SDK / C# | 2.96× | 2.72× |
+| Process execution, sampled excess | 14,431 | 10,228 |
+| Transitions, sampled excess | 9,499 | 10,045 |
+| Model, sampled excess | 4,066 | 4,502 |
+| Npgsql, sampled excess | −7,234 | −7,196 |
+
+Each sample belongs to its nearest recognized frame. Subtracting C# by namespace retains negative contributions where C# allocates more. Inlining can move attribution. A second grouping by exact object type found `PortableValue` first at about 2,453 B/order on the baseline. These two views overlap. Sampling weights estimate traffic and are too coarse to infer the exact cost of individual objects.
+
+[SDK 9a7cd9b0](https://github.com/cohesivesystems/cohesive/commit/9a7cd9b0fe85bf15a86c89defbda82d6dd84ac12) skips intermediate active-token copies for sequential nodes that advance or finish before the scheduler resumes. It also avoids empty cleanup scans, reuses immutable direct bindings with matching contracts after evaluation and pools the private asynchronous observer state machines. Contract validation, coordination, fault handling and the published evidence stay in place.
+
+- Direct constructor counters on macOS arm64 found [22](allocations/before-storage/summary.json) → [11](allocations/after-storage/summary.json) token copies plus one original. At 80 bytes each this saved 880 B/order.
+- [28](allocations/before-values/summary.json) → [24](allocations/after-values/summary.json) portable values at 80 bytes each saved another 320 B/order. The SDK still converts subjects and other bindings that need a different contract.
+- Sampled state machine traffic for the two private observer methods fell from about 976 to 26 B/order. These figures describe the combined change. Only the constructor counters give exact object savings.
+- Eight deterministic placements per build retained the same SHA-256 over the four serialized transition evidence records. Across 128 [before](allocations/before-trace-reads/summary.json) and [after](allocations/after-trace-reads/summary.json) process evidence reads, serialized bytes matched, with all six operations. First access allocated 4,472 bytes and repeated access allocated zero.
+
+### Paired process library comparison
+
+[First wave](allocations/warm/summary.json) and [repeat](allocations/repeat/summary.json) each rotate four warm workers through four launch positions on fresh databases. All workers share the same executable, baseline dependencies and stock Npgsql. Only `Cohesive.Processes.dll` and the process-wide socket setting vary. Workers report their assembly digest and setting. After eight warmup batches per worker, 32 batches of 128 orders balance position and predecessor. Pooled p99 uses 4,096 orders per worker per launch. [Combined effects](allocations/combined.json) are medians of all eight within-launch ratios.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Reducer only, default | +1.1% | −1.1% | +1.9% | −0.4% | −9.2% |
+| Reducer only, inline | +2.8% | +2.0% | +3.6% | −2.7% | −8.8% |
+| Inline only, 9a7cd9b0 | −13.5% | −9.7% | −13.0% | +15.2% | +1.8% |
+| Inline only, e076acd3 | −17.3% | −12.8% | −14.7% | +20.3% | +1.4% |
+| 9a7cd9b0 inline vs e076acd3 default | −11.7% | −10.9% | −12.2% | +16.1% | −7.5% |
+
+Changing only the process library saved 9.2% with default scheduling and 8.8% inline. All 16 comparisons used fewer bytes. With the new library, switching from default to inline cut pooled p99 by 13.0% and raised throughput by 15.2%, winning all eight launches on both metrics. The SDK leaves that process-wide option off by default.
+
+With scheduling fixed, pooled p99 rose 1.9% under default scheduling and 3.6% inline. Inline throughput fell 2.7% in each wave. The old default worker’s pooled p99 ranged from 6.6 to 101 ms across launches. We kept all launches, including periods when other Docker workloads were active.
+
+### Inline control with duplicate workers
+
+The [fixed-inline control](allocations/replicas/summary.json) repeated four rotations on fresh databases with two independent copies of each build, all running inline. For each launch we compared the mean of the two new worker metrics against the mean of the two old ones. We report the median ratio across launches. The same-build spread is the median of the larger divided by the smaller metric minus one across eight duplicate pairs.
+
+| Metric | New versus old | Same-build spread |
+|---|---:|---:|
+| Pooled p99 | −5.1% | 11.3% |
+| Throughput | +2.8% | 3.0% |
+| Batch p50 | +1.6% | 4.5% |
+| Batch p99 | +1.9% | 6.9% |
+| Bytes/order | −8.9% | 0.08% |
+
+Throughput increased and allocation fell in all four launches. Pooled p99 improved twice and worsened twice. The apparent inline latency and throughput penalties in the four-way comparison did not repeat consistently. The allocation reduction is clear. These results cannot rule out small latency changes.
+
+### Native outcome checks
+
+The initial six schedules used the exact isolated SDK. Host load varied substantially between runs. The reversed default control was about twice as fast for both clients, so cross-run timings cannot isolate this optimization.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](allocations/handoff/summary.json) | 10.06 | 16.45 | 749 | 37,042 | 8.03 | 12.48 | 942 | 13,620 |
+| [Default, reversed](allocations/handoff-repeat/summary.json) | 5.01 | 7.24 | 1,503 | 37,062 | 4.27 | 6.10 | 1,764 | 13,613 |
+| [Inline](allocations/inline-handoff/summary.json) | 4.28 | 5.76 | 1,796 | 37,787 | 2.91 | 4.86 | 2,549 | 13,859 |
+| [Inline, reversed](allocations/inline-handoff-repeat/summary.json) | 4.30 | 5.85 | 1,799 | 37,790 | 2.93 | 4.94 | 2,513 | 13,859 |
+| [Full trace, default](allocations/read-handoff/summary.json) | 9.04 | 15.74 | 856 | 41,508 | 6.91 | 12.24 | 1,030 | 13,617 |
+| [Two groups, default](allocations/handoff-split/summary.json) | 8.15 | 164.66 | 433 | 47,490 | 6.29 | 128.69 | 577 | 16,553 |
+
+[SDK 6ec823d2](https://github.com/cohesivesystems/cohesive/commit/6ec823d2a960ce13d67016d62769b51cb3ad6488) integrates main at 502f4346. Query reads enter the guarded session before authorization and pass its transaction to the reader. We reran all six schedules on that tip. Each row shows separate medians. Relative comparisons use paired within-round ratios.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](allocations/integrated/handoff/summary.json) | 8.74 | 13.56 | 885 | 37,036 | 7.33 | 11.94 | 974 | 13,625 |
+| [Default, reversed](allocations/integrated/handoff-repeat/summary.json) | 5.00 | 7.35 | 1,468 | 37,052 | 4.30 | 5.83 | 1,769 | 13,617 |
+| [Inline](allocations/integrated/inline-handoff/summary.json) | 4.72 | 7.42 | 1,597 | 37,777 | 3.82 | 6.69 | 1,934 | 13,858 |
+| [Inline, reversed](allocations/integrated/inline-handoff-repeat/summary.json) | 9.36 | 14.03 | 833 | 37,715 | 6.78 | 12.34 | 1,099 | 13,842 |
+| [Full trace, default](allocations/integrated/read-handoff/summary.json) | 12.85 | 19.30 | 590 | 41,508 | 11.81 | 17.23 | 618 | 13,616 |
+| [Two groups, default](allocations/integrated/handoff-split/summary.json) | 5.15 | 100.91 | 810 | 47,508 | 4.26 | 84.19 | 870 | 16,575 |
+
+Across four single-gate runs with normal evidence access, paired p99 was 18.8–22.6% higher than C# and throughput was 13.4–19.8% lower. Against the ordinary SDK gate, revision handoff cut p99 by 9.3–14.6% and increased throughput by 12.0–18.6% with zero retries. Two independent gates recorded 2,384 retries, with p99 up 0.1% and throughput up 9.0% against ordinary gates. Both SDK pins passed forced stale-hint recovery and final row checks.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) verifies 860,160 timed orders across the two six-schedule matrices (663,552), the two four-worker waves (131,072) and the fixed-inline control (65,536). The 65,536 profiled orders, constructor checks, forced conflicts and warmups are separate. See [measurement and replay](#measurement-and-replay) for setup.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe"
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/allocations"
+```
+
 ## Socket submission and completion scheduling
 
 **The largest measured interval was waiting for the PostgreSQL reply. The strongest improvement came from letting the dedicated Linux worker run socket completions inline.** In the longer comparison, the new adapter with inline completions reduced pooled p99 by 17.3%, increased throughput by 22.6% and saved 1.3% of allocations against the previous adapter with default scheduling. Both clients benefit from the runtime setting. The remaining insert gap to C# did not reliably narrow.

@@ -4,6 +4,7 @@ import argparse
 import re
 from collections import Counter
 from pathlib import Path
+from statistics import median
 
 from cohesive_evals import order_completion as completion
 from cohesive_evals import order_handoff as gate
@@ -19,13 +20,66 @@ STUDY = reduction.Comparison(
     "9a7cd9b0fe85bf15a86c89defbda82d6dd84ac12",
     patches=("allocations/worker.patch",),
 )
+INTEGRATED = "6ec823d2a960ce13d67016d62769b51cb3ad6488"
 WAVES = ("warm", "repeat")
 COSTS = (placement.STORAGE, placement.VALUES, placement.TRACE_READS)
 REVISIONS = {"before": STUDY.baseline, "after": STUDY.candidate}
+REPLICAS = {
+    "old": ("baseline", "1"),
+    "new": ("candidate", "1"),
+    "oldCopy": ("baseline", "1"),
+    "newCopy": ("candidate", "1"),
+}
+
+
+def replica_effects(launches):
+    """Compare mean worker metrics per revision and report same-build spread separately."""
+    result = {}
+    for metric in (
+        "pooledP99Ms",
+        "ordersPerSecond",
+        "bytesPerOrder",
+        "batchP50Us",
+        "batchP99Us",
+    ):
+        changes = []
+        spread = []
+        for rows in launches.values():
+            pairs = [
+                (rows[key][metric], rows[key + "Copy"][metric])
+                for key in ("old", "new")
+            ]
+            # Both revisions have two independent workers and equal request counts.
+            changes.append(sum(pairs[1]) / sum(pairs[0]))
+            spread.extend(max(pair) / min(pair) - 1 for pair in pairs)
+        result[metric] = {
+            "newOverOld": median(changes),
+            "byLaunch": changes,
+            "medianDuplicateSpread": median(spread),
+        }
+    return result
+
+
+def replica_report(probe, folder, inputs):
+    """Hold inline scheduling fixed, verifying both copies of each library."""
+    samples = completion.warm_samples(
+        probe, folder, inputs, inputs["libraries"], STUDY, REPLICAS
+    )
+    return {**samples, "effects": replica_effects(samples["launches"])}
+
+
+def collect_replicas(probe, work, clients, manifest):
+    """Run the fixed-inline follow-up using the same staged executables."""
+    root = work / "replicas"
+    root.mkdir()
+    folder = completion.capture_workers(
+        root, clients, manifest, manifest["libraries"], STUDY, REPLICAS
+    )
+    dump(folder / "summary.json", replica_report(probe, folder, manifest))
 
 
 def collect_warm(probe, sdk, work, baseline):
-    """Run two complete rotations with only the process library and socket policy varied."""
+    """Run both waves and retain the staged builds for the fixed-inline control."""
     clients, manifest, _ = reduction.prepare_pair(
         probe, sdk, work / "workers", [baseline, work / "ordinary"], study=STUDY
     )
@@ -35,6 +89,7 @@ def collect_warm(probe, sdk, work, baseline):
         completion.capture_warm(
             probe, root, clients, manifest, manifest["libraries"], STUDY
         )
+    return clients, manifest
 
 
 def traffic_patches(probe):
@@ -141,6 +196,30 @@ def combined(reports):
     }
 
 
+def outcomes(probe, root, revision, provider):
+    """Validate the conflict control, stock provider and all six native schedules."""
+    gate.verify_conflict(probe, root / "force-conflict", revision=revision)
+    reports = {}
+    builds = {}
+    runs = [(run.name, run) for run in gate.RUNS]
+    for name, run in (*runs, *completion.inline_runs()):
+        manifest = read_json(root / name / "inputs.json")
+        expected = list(completion.environment("1")) if name != run.name else []
+        binaries = manifest["binaries"]
+        if (
+            binaries != builds.setdefault(run.trace, binaries)
+            or binaries["Npgsql.dll"] != provider
+            or manifest.get("environment", []) != expected
+        ):
+            raise ValueError("Changed outcome binaries or socket configuration")
+        reports[name] = gate.summarize(probe, root / name, run, revision=revision)
+
+    conflict = read_json(root / "force-conflict/inputs.json")
+    if conflict["binaries"]["Npgsql.dll"] != provider or conflict.get("environment"):
+        raise ValueError("Changed conflict control")
+    return reports, builds[False]
+
+
 def replay(probe):
     """Rebuild diagnostics and outcomes, tying each loaded library to an outcome build."""
     root = probe / "allocations"
@@ -159,25 +238,10 @@ def replay(probe):
         if report != read_json(root / name / "summary.json"):
             raise ValueError(f"Stale diagnostic report {name}")
 
-    gate.verify_conflict(probe, root / "force-conflict", revision=STUDY.candidate)
-    reports = {}
-    builds = {}
-    runs = [(run.name, run) for run in gate.RUNS]
-    for name, run in (*runs, *completion.inline_runs()):
-        manifest = read_json(root / name / "inputs.json")
-        expected = list(completion.environment("1")) if name != run.name else []
-        binaries = manifest["binaries"]
-        if (
-            binaries != builds.setdefault(run.trace, binaries)
-            or binaries["Npgsql.dll"] != provider
-            or manifest.get("environment", []) != expected
-        ):
-            raise ValueError("Changed outcome binaries or socket configuration")
-        reports[name] = gate.summarize(
-            probe, root / name, run, revision=STUDY.candidate
-        )
-
-    originals = {"baseline": control["binaries"], "candidate": builds[False]}
+    reports, candidate = outcomes(probe, root, STUDY.candidate, provider)
+    final, _ = outcomes(probe, root / "integrated", INTEGRATED, provider)
+    reports.update({f"integrated/{name}": report for name, report in final.items()})
+    originals = {"baseline": control["binaries"], "candidate": candidate}
     inputs = reduction.paired_inputs(probe, originals, STUDY)
     driver = read_json(root / WAVES[0] / "inputs.json")["binaries"]["matrix.dll"]
     if control["sdk"] != STUDY.baseline or not re.fullmatch("[0-9a-f]{64}", driver):
@@ -187,6 +251,7 @@ def replay(probe):
         reports[name] = completion.warm_report(
             probe, root / name, inputs, inputs["libraries"], STUDY
         )
+    reports["replicas"] = replica_report(probe, root / "replicas", inputs)
     reduction.verify_trials(root, reports)
     if combined(reports) != read_json(root / "combined.json"):
         raise ValueError("Stale warm comparison")
@@ -221,7 +286,7 @@ def collect(probe, sdk, work):
     build(probe / "matrix", baseline, patch=gate.patches(probe, gate.RUNS[0]))
     gate.collect_timing(probe, sdk, work, STUDY.candidate)
     completion.collect_inline(probe, work, STUDY.candidate)
-    collect_warm(probe, sdk, work, baseline)
+    clients, manifest = collect_warm(probe, sdk, work, baseline)
     dump(
         work / "combined.json",
         combined(
@@ -229,9 +294,15 @@ def collect(probe, sdk, work):
         ),
     )
 
+    integrated = work / "integrated"
+    integrated.mkdir()
+    gate.collect_timing(probe, sdk, integrated, INTEGRATED)
+    completion.collect_inline(probe, integrated, INTEGRATED)
+    collect_replicas(probe, work, clients, manifest)
+
 
 def main():
-    """Replay saved evidence by default or collect both SDKs in a new scratch directory."""
+    """Replay saved evidence by default or collect pinned SDKs in a new scratch directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
