@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [page-size comparison](#larger-pages-for-high-fanout-changes) cut mean SDK latency for a 4,451-root rename by 44% at 400 roots per page. Conventional C# gained more from larger pages.
+
 The [monitored skewed repeat](#skewed-incremental-latency-under-monitored-load) found no repeat of the p95 regression across 104 pairs. The large facility rename dominated slow cycles.
 
 The [full comparison with individual commits](#full-comparison-with-individual-commits) covers 100,000 loads. Cohesive won all eight skewed replacement builds and 22 of 24 flat incremental cycles. Skewed cycle means were close, with longer SDK tails.
@@ -118,6 +120,61 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Larger pages for high-fanout changes
+
+**400 roots is a good starting point for this workload.** Raising the page limit from 50 to 400 reduced the 4,451-root facility rename from 90 pages to 12. Cohesive averaged 184 ms instead of 329 ms, winning all 40 within-round comparisons. Conventional C# improved more, from 349 to 161 ms. At 400 the SDK took 14% longer and allocated 34% more than C# on the rename.
+
+### Latency and cost
+
+Each cell with two numbers gives conventional C# / Cohesive. These are all 40 cycles per size per implementation, including first use and load spikes. The rename is one of the seven separately committed changes in the cycle. Percentiles use nearest rank.
+
+| Roots per page | Pages | Rename mean ms | Rename p95 ms | Cycle mean ms | Cycle p95 ms |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 90 | 349 / 329 | 522 / 476 | 409 / 385 | 628 / 559 |
+| 100 | 45 | 253 / 258 | 362 / 348 | 300 / 307 | 423 / 413 |
+| 200 | 23 | 201 / 222 | 350 / 341 | 246 / 266 | 410 / 402 |
+| 400 | 12 | 161 / 184 | 209 / 245 | 204 / 225 | 263 / 312 |
+| 800 | 6 | 154 / 178 | 200 / 260 | 199 / 225 | 278 / 337 |
+
+Mean costs for the large rename follow. SQL calls count PostgreSQL statement executions. They can share a driver round trip. Client CPU and database execution may overlap.
+
+| Roots per page | SQL calls | Client CPU ms | SQL execution ms | Managed MiB | GC pause ms |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 724 / 995 | 163 / 170 | 133 / 112 | 31.93 / 38.07 | 2.34 / 2.61 |
+| 100 | 364 / 500 | 104 / 124 | 108 / 99 | 26.38 / 32.33 | 1.72 / 2.42 |
+| 200 | 188 / 258 | 75 / 105 | 96 / 94 | 24.27 / 32.12 | 2.34 / 3.03 |
+| 400 | 100 / 137 | 58 / 82 | 89 / 86 | 22.01 / 29.52 | 2.27 / 3.63 |
+| 800 | 52 / 71 | 44 / 73 | 89 / 90 | 20.67 / 28.13 | 2.90 / 4.96 |
+
+Going from 400 to 800 saved the SDK 5.80 ms on the rename and 0.55 ms per cycle. The cycle improved by 7.98 ms in the first batch and slowed by 6.88 ms in the second. The four smaller renames together averaged 49.6, 36.4 and 40.4 ms at 50, 400 and 800. Each single-root move averaged 2.85, 2.56 and 3.17 ms. All smaller changes already fit one page at 200, so higher limits save no more pages there. Total allocation fell as pages grew, but this experiment did not measure peak memory.
+
+### Host load and interpretation
+
+129 of 200 pairs met the [previous CPU headroom criteria](#load-controls-and-reproduction). The low-load subset favors 800 on mean elapsed time. The p95 ordering varies with load and each subset has only 24–28 observations per size.
+
+| Roots per page | Pairs | Rename mean ms | Rename p95 ms | Cycle mean ms | Cycle p95 ms |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 27 | 293 / 275 | 380 / 329 | 344 / 324 | 428 / 379 |
+| 100 | 24 | 220 / 223 | 263 / 267 | 262 / 267 | 313 / 318 |
+| 200 | 25 | 173 / 196 | 211 / 236 | 212 / 235 | 260 / 278 |
+| 400 | 28 | 152 / 174 | 177 / 193 | 191 / 212 | 221 / 236 |
+| 800 | 25 | 137 / 162 | 156 / 185 | 177 / 200 | 211 / 234 |
+
+Restricting comparisons to rounds where **both sizes** met the criteria, 400 beat 50 on the SDK rename in 21/21 rounds by an average 101 ms. Going from 400 to 800 saved 8.4 ms in the matched subset, with 13/19 wins. For an application prioritizing large renames under light load, 800 merits testing. At 400 and 800, the clearest remaining gap against C# is client CPU. The next useful diagnostic is to separate binding, projection and document serialization at those sizes.
+
+### Reproduction and scope
+
+Two fresh mirrored batches each started with five publications of 100,000 skewed loads at 50 roots per page per implementation. Each worker then reused its published store for 20 rounds of five cycles, rotating the size order one position per round and reversing it in the second batch. The two arms used the same size and source changes at each step, alternating the lead in ABBA blocks. All 20 publications and 2,800 individual changes passed document and write-set verification.
+
+The [runner](fanout_pages.py) uses the same SDK 109ba501, default .NET thread pool and four concurrent SDK reads as the monitored repeat. It prebinds each size outside timing. The fixture has two rows per collection per root. Both arms keep provider overflow detection with a source cap of twice the root limit. The SDK dependency cap stays at 24 times the root limit. These ratios are fixture-specific. The trial changes the page and associated safety limits together and leaves the checked-in references and SDK defaults unchanged.
+
+Use the same source build and full refresh output as the monitored repeat. The [summary](fanout_summary.py) reads the [complete archive](fanout-pages.json).
+
+```sh
+python3.13 twelve/fanout_pages.py /tmp/fanout-pages "$retirement_build" /tmp/full-first
+python3.13 twelve/fanout_summary.py
+```
 
 ## Skewed incremental latency under monitored load
 

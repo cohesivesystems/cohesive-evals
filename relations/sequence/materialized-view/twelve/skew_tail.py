@@ -77,7 +77,7 @@ def prepare(output, builds, clients, baseline):
     return hashes
 
 
-def pair(session, client, batch, statements):
+def pair(session, client, batch, statements, cycles=CYCLES):
     """Alternate the leading worker in ABBA blocks and reverse every position in batch two."""
     rows = []
     arms = ARMS if batch == 0 else ARMS[::-1]
@@ -87,7 +87,7 @@ def pair(session, client, batch, statements):
             session.condition = f"skew{batch}{arm}"
             workers[arm] = stack.enter_context(worker(client, session, "27017", session.output / arm,
                                                       session.condition, True))
-        for step in range(BUILDS + CYCLES):
+        for step in range(BUILDS + cycles):
             windows = admit() if step >= BUILDS else []
             start = pressure(client)
             clock = time.monotonic_ns()

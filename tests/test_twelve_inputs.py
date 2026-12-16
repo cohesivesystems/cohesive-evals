@@ -1259,22 +1259,43 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_skew_tail(self):
         """Check both worker orders, measured load and the full-refresh skewed workload."""
+        self.check_skew_schedule("skew-tail.json", 52)
+
+    def test_fanout_pages(self):
+        """Validate each page assignment and the corresponding independent SQL call count."""
+        self.check_skew_schedule("fanout-pages.json", 100, varied=True)
+
+    def check_skew_schedule(self, archive, cycles, varied=False):
+        """Require intact skewed workloads, load observations and matched execution order."""
         prior = read_json(CASE / "full-refresh.json")
-        report = read_json(CASE / "skew-tail.json")
+        report = read_json(CASE / archive)
         self.assertTrue(report["passed"])
         self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
         data = report["conditions"]
         paths = ("skew_tail.py", "client_costs.py", "full-refresh.json", "current-overlap.json",
                  "retirement-allocations.json", "linux_spin.py")
-        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        inputs = {p: sha(CASE / p) for p in paths}
+        if varied:
+            inputs["fanout_pages.py"] = sha(CASE / "fanout_pages.py")
+        else:
+            # Before the worker gained an optional cycle count for the page-size experiment.
+            inputs["skew_tail.py"] = "8b912d8ce710c760f04b3f112d393f91fa008c04208eb35448791c72a3c6c092"
+        self.assertEqual(data["inputs"], inputs)
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], prior["conditions"][key])
         frozen = {(r["arm"], r["step"]): r["samples"] for r in prior["conditions"]["runs"]
                   if r["shape"] == "skew"}
         self.assertEqual(set(data["hosts"]), {"conventional", "compiled"})
-        self.assertEqual(len(data["runs"]), 114)
+        self.assertEqual(len(data["runs"]), 2 * (5 + cycles))
         for i, row in enumerate(data["runs"]):
-            batch, step = divmod(i, 57)
+            batch, step = divmod(i, 5 + cycles)
+            size = 50
+            if varied and step >= 5:
+                order = [50, 100, 200, 400, 800]
+                if batch:
+                    order.reverse()
+                rotation, position = divmod(step - 5, 5)
+                size = order[(rotation + position) % 5]
             self.assertEqual((row["batch"], row["step"]), (batch, step))
             arms = ["conventional", "compiled"]
             if (step % 4 in (1, 2)) != bool(batch):
@@ -1297,8 +1318,15 @@ class TwelveInputTests(unittest.TestCase):
                 for sample, old in zip(result["samples"], expected, strict=True):
                     for key in ("roots", "mode"):
                         self.assertEqual(sample[key], old[key])
-                    self.assertEqual(sample["calls"], sum(c["calls"] for c in old["costs"]))
-                    if step < 17:
+                    if varied:
+                        self.assertEqual(sample["page"], size)
+                    calls = sum(c["calls"] for c in old["costs"])
+                    if size > 50 and old["mode"] != "move":
+                        # One cursor probe after the final page, plus fixed transaction work.
+                        pages = (old["roots"] + size - 1) // size
+                        calls = 8 * pages + 4 if arm == "conventional" else 11 * pages + 5
+                    self.assertEqual(sample["calls"], calls)
+                    if step < 17 and size == 50:
                         self.assertEqual(sample["rows"], sum(c["rows"] for c in old["costs"]))
                     self.assertGreaterEqual(sample["sqlMs"], sample["writeMs"])
                     for key in ("ms", "allocated", "writeMs", "wal"):
