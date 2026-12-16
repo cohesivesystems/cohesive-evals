@@ -332,10 +332,9 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(set(order[arm, stage, 1]), styles)
             self.assertEqual(order[arm, stage, 1], order[arm, stage, 2][::-1])
 
-    def test_conventional_infrastructure(self):
+    def check_conventional_study(self, folder, styles):
         """Bind each helper comparison to the control, donor, grade and reversed repeat."""
         public = HERE / "pilot/public"
-        folder = public / "structure/infrastructure"
         study = read_json(folder / "manifest.json")
         results = read_json(folder / "results/results.json")
         self.assertEqual(study["parent"], sha(public / "manifest.json"))
@@ -345,7 +344,7 @@ class EvolutionPilotTests(unittest.TestCase):
         cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
         order = {}
         sources = set()
-        self.assertEqual(len(study["schedule"]), 24)
+        self.assertEqual(len(study["schedule"]), 6 * len(styles))
         for entry, row in zip(study["schedule"], results["runs"], strict=True):
             stage, style, trial = entry["stage"], entry["style"], entry["trial"]
             name = f"gpt-Conventional-{style}-{stage}-{trial}"
@@ -357,6 +356,8 @@ class EvolutionPilotTests(unittest.TestCase):
             prior = cases[f"conventional{stage-1}"]
             self.assertEqual(control["original"], prior["source"])
             self.assertEqual(control["donor"], sha(public / "results" / f"gpt-Conventional-cumulative-{stage-1}.cs"))
+            if "original" in styles:
+                self.assertEqual(control["source"] == control["donor"], style == "original")
             self.assertEqual(control["scorer"], prior["scorer"])
             self.assertEqual(control["checks"], len(prior["passed"]))
             self.assertTrue(control["reopened"])
@@ -373,12 +374,31 @@ class EvolutionPilotTests(unittest.TestCase):
                 self.assertEqual(row["failed"], checks[row["passed"]])
             else:
                 self.assertIn(row["kind"], ("build", "runtime", "readback", "unsupported"))
-        self.assertEqual(len({c["source"] for c in study["controls"].values()}), 12)
+        self.assertEqual(len({c["source"] for c in study["controls"].values()}), 3 * len(styles))
         self.assertEqual(sources, {p.stem for p in (folder / "results").glob("*.cs")})
         for stage in (10, 12, 14):
-            self.assertCountEqual(order[stage, 1], ("reviewed", "owners", "publication", "both"))
+            self.assertCountEqual(order[stage, 1], styles)
             self.assertEqual(order[stage, 1], order[stage, 2][::-1])
+        return results
 
+    def test_gpt_component_swaps(self):
+        """Verify all component combinations and the exact cumulative baselines."""
+        folder = HERE / "pilot/public/structure/swaps"
+        styles = ("original", "reader", "owners", "publication", "reader_owners",
+                  "reader_publication", "owners_publication", "reader_owners_publication")
+        results = self.check_conventional_study(folder, styles)
+        failures = {r["name"]: r["source"] for r in results["runs"] if r["kind"] == "runtime"}
+        for record in read_json(folder / "array_check.json"):
+            self.assertEqual(record["source"], failures.pop(record["name"]))
+            self.assertNotEqual(record["source"], record["edited"])
+            self.assertEqual((record["kind"], record["passed"], record["reopened"]), ("passed", 25, True))
+        self.assertFalse(failures)
+
+    def test_conventional_infrastructure(self):
+        """Keep the helper study's diagnostic separate from the frozen primary."""
+        folder = HERE / "pilot/public/structure/infrastructure"
+        results = self.check_conventional_study(folder, ("reviewed", "owners", "publication", "both"))
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
         diagnostic = read_json(folder / "pair_replay.json")
         self.assertEqual(diagnostic["controls"], 58)
         self.assertNotEqual(diagnostic["probe"], sha(HERE / "scorer/Probe.cs"))

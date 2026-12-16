@@ -18,6 +18,8 @@ Charged tokens are uncached input plus output. Across the 24 pairs, uncached inp
 
 ### Where the savings came from
 
+In a [48-session component study](structure/swaps/README.md) starting with the complete GPT-authored C# implementation, swapping in the reviewed reader and projection raised charged tokens 28.2% across 24 matched pairs. The difference was largest at stage 14.
+
 A [24-session follow-up](structure/infrastructure/FINDINGS.md) tested inherited C# owner lookup, paging and publication while holding the starting readers fixed. Inheriting both helper groups did not reproduce the cumulative saving.
 
 The [starter analysis](STARTERS.md) holds the model and stage fixed across all four conditions. It traces the narrowing gap to repeated conventional rewrites and GPT’s SDK exploration.
