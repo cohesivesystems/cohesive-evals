@@ -81,6 +81,7 @@ class PlacementTests(unittest.TestCase):
             (order_allocations.UPDATES, 856064),
             (order_allocations.BINARY, 987136),
             (order_allocations.CONVERSION, 1183744),
+            (order_allocations.PORTABLE, 987136),
         ):
             with self.subTest(study=study.folder):
                 reports = order_allocations.replay(PROBE, study)
@@ -152,16 +153,36 @@ class PlacementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "path"):
             order_placement.conversion_costs([*samples[:-1], sample[:-1]])
 
+    def test_portable_value_savings_are_confined_to_transition_returns(self):
+        """Account for each missing wrapper and retain every other constructor stack."""
+        root = PROBE / order_allocations.PORTABLE.folder
+        before, after = (
+            read_json(root / f"{label}-values/counters.json")["results"]
+            for label in ("before", "after")
+        )
+        self.assertEqual(before["bytes"], after["bytes"])
+        for old, new in zip(before["samples"], after["samples"], strict=True):
+            # The fixture returns once each for debit, submit, reserve and enqueue.
+            returns = {
+                site: n
+                for site, n in old.items()
+                if "Engine.ExecuteOutcome" in site.split(" / ")
+            }
+            self.assertEqual(sum(returns.values()), 4)
+            self.assertEqual({k: n for k, n in old.items() if k not in returns}, new)
+
     def test_balanced_positions_split_builds_within_every_launch(self):
         """Rotating startup must still put one copy of each build on each parity."""
-        study = order_allocations.CONVERSION
-        for name in study.balanced_positions:
-            design = study.replica_design(name, "1")
-            for i in range(len(order_completion.LAUNCHES)):
-                roles, _ = order_completion.warm_layout(i, design)
-                versions = [design[role][0] for role in roles.values()]
-                for group in (versions[::2], versions[1::2]):
-                    self.assertCountEqual(group, ["baseline", "candidate"])
+        for study in (order_allocations.CONVERSION, order_allocations.PORTABLE):
+            for name, inline in study.controls:
+                if name not in study.balanced_positions:
+                    continue
+                design = study.replica_design(name, inline)
+                for i in range(len(order_completion.LAUNCHES)):
+                    roles, _ = order_completion.warm_layout(i, design)
+                    versions = [design[role][0] for role in roles.values()]
+                    for group in (versions[::2], versions[1::2]):
+                        self.assertCountEqual(group, ["baseline", "candidate"])
 
     def test_runtime_pairs_require_the_native_libraries_and_alternating_launches(self):
         """Reject a substituted DLL or an unbalanced pair before comparing timings."""

@@ -188,9 +188,39 @@ CONVERSION = BINARY._replace(
     ),
     costs=(*UPDATES.costs, placement.RUNTIME, placement.JSON_CONVERSION),
 )
+# Both copies of a revision should span odd and even startup positions
+# in every fixed-socket launch, including the default socket control.
+SPLIT_CONTROLS = (
+    ("default", "0"),
+    ("inline", "1"),
+    ("default-repeat", "0"),
+    ("inline-repeat", "1"),
+    ("default-confirm", "0"),
+    ("inline-confirm", "1"),
+)
+PORTABLE = CONVERSION._replace(
+    folder="portable-values",
+    control="json-conversion/handoff",
+    pair=VALIDATION.pair._replace(
+        baseline=CONVERSION.pair.candidate,
+        candidate="d212d2f641064a238254ea27ed54b19af52426a6",
+    ),
+    costs=(*UPDATES.costs, placement.RUNTIME, placement.VALUES),
+    controls=SPLIT_CONTROLS,
+    balanced_positions=tuple(name for name, _ in SPLIT_CONTROLS),
+)
 STUDIES = {
     study.folder: study
-    for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES, UPDATES, BINARY, CONVERSION)
+    for study in (
+        PROCESS,
+        FIELDS,
+        VALIDATION,
+        PROPERTIES,
+        UPDATES,
+        BINARY,
+        CONVERSION,
+        PORTABLE,
+    )
 }
 
 

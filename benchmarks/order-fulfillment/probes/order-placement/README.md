@@ -1,5 +1,115 @@
 # Native order placement
 
+## Portable values in transition outcomes
+
+Reusing four immutable transition results saved **320 bytes per order** in the constructor and database-free measurements. The matched native workers saved **318–319 B/order (1.0%)**. The existing handoff gains held in all four standard schedules. The isolated change had no consistent effect on native pooled p99.
+
+### Constructor attribution
+
+The [constructor diagnostic](Values.cs.in) uses a [disposable SDK hook](values.patch) outside timing. After two warmups it checked eight separate placements on each SDK, including the database rows. All eight placements on each build produced identical constructor stacks and counts. A separate loop measured 80 bytes per wrapper using a prebuilt observation and contract.
+
+| Constructors per placement | [3ca63699](portable-values/before-values/counters.json) | [d212d2f6](portable-values/after-values/counters.json) |
+|---|---:|---:|
+| Transition subjects | 4 | 4 |
+| Literal transition outcomes | 4 | 0 |
+| Initial state of created entities | 3 | 3 |
+| Prior values and assignments for two patches | 4 | 4 |
+| Frame reads | 2 | 2 |
+| Point-read keys and results | 4 | 4 |
+| Client, repository and process terminal | 3 | 3 |
+| **Total wrappers** | **24** | **20** |
+| **Total bytes** | **1,920** | **1,600** |
+
+The four transition subjects are derived from the current request. The four successful returns are fixed in the [transition definitions](matrix/SdkStore.cs). Debit returns `Outcome.Placed`, then order creation, reservation and outbox creation each return `true`. The two groups tie for the largest individual constructor site. The returns can share a wrapper without retaining any request data. Every other constructor stack was unchanged.
+
+The [compiled plan](https://github.com/cohesivesystems/cohesive/blob/d212d2f641064a238254ea27ed54b19af52426a6/src/Cohesive.Transitions/Compilation/TransitionCompilation.cs) prepares the result only for constant or typed literal expressions with a known value. The table uses expression identity within the plan, so numerically equal observations of different types stay distinct. This costs a bounded amount of memory per compiled plan. The [interpreter](https://github.com/cohesivesystems/cohesive/blob/d212d2f641064a238254ea27ed54b19af52426a6/src/Cohesive.Transitions/Execution/TransitionReferenceInterpreter.cs) still evaluates the expression, checks capabilities, validates the contract, selects the disposition and records each return. [Regression tests](https://github.com/cohesivesystems/cohesive/blob/d212d2f641064a238254ea27ed54b19af52426a6/src/Cohesive.Tests/ExecutionKernel/TransitionReferenceInterpreterTests.cs) check separate activation evidence and changing input.
+
+### Evidence and independent measurements
+
+The [transition diagnostic](portable-values/before-transition/summary.json) measured 7,682 bytes for the four decisions before and [7,362 after](portable-values/after-transition/summary.json). Projection, construction, typed snapshot, creation validation and frame counters were unchanged. The [transition evidence](portable-values/before-storage/summary.json) and [candidate evidence](portable-values/after-storage/summary.json) produced identical serialized SHA-256 digests across eight deterministic placements per build. All 17 events remained, including four outcome returns. The [full process trace](portable-values/before-trace-reads/summary.json) also matched the [new trace](portable-values/after-trace-reads/summary.json) over 128 orders per SDK, including six completed operations and the terminal event. First access still allocated 4,472 bytes and repeated access zero.
+
+In separate Linux profiles, each SDK and C# worker handled 16,384 orders with eight clients sharing one SKU. Process totals and EventPipe estimates are independent. Sampling coverage was 100.5–100.8%. The constructor diagnostic above gives the exact per-site difference for its fixture.
+
+| B/order | [3ca63699](portable-values/before/summary.json) | [d212d2f6](portable-values/after/summary.json) |
+|---|---:|---:|
+| Cohesive process counter | 31,052 | 30,761 |
+| C# process counter | 13,782 | 13,700 |
+| End-to-end excess | 17,270 | 17,060 |
+| Sampled excess outside Npgsql | 24,196 | 24,163 |
+| Sampled Npgsql difference | −6,877 | −7,065 |
+| Sampled portable values, included above | 1,926 | 1,692 |
+
+The [standalone driver](portable-values/before-runtime/summary.json) went from 18,080 to [17,760 B/order](portable-values/after-runtime/summary.json) without PostgreSQL. Timing in these single launches (34.79 and 24.21 µs) overlapped other diagnostics. For a timing comparison we alternated the order of [12 in-process launch pairs](portable-values/runtime-pairs/summary.json) with the same driver and only the transition library changed. The [raw pairs](portable-values/runtime-pairs/pairs.json) measured 28.69 versus 27.10 µs per order. Median within-pair time fell 6.8%, with 11 of 12 pairs faster. All 12 pairs saved 320 B/order.
+
+### Comparing the two SDK versions
+
+The [first wave](portable-values/warm/summary.json), [repeat](portable-values/repeat/summary.json), [reversed wave](portable-values/reversed/summary.json) and [reversed repeat](portable-values/reversed-repeat/summary.json) used one driver with stock Npgsql and two socket policies. Within each policy the only change was `Cohesive.Transitions.dll`. Each worker reported its loaded library hash. We checked every reused baseline assembly against the [previous native manifest](json-conversion/handoff/inputs.json).
+
+Each of 16 launches rotated four warm workers through 32 timed batches of 128 placements each after eight warmup batches. [Combined results](portable-values/combined.json) show the median within-launch change. Pooled p99 uses all 4,096 placements per worker in a launch. Batch p99 uses the median of the batch percentiles.
+
+| Matched comparison | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| New vs previous, default | −0.9% | −0.9% | −1.8% | +1.1% | −1.0% |
+| New vs previous, inline | +0.5% | −1.5% | +1.2% | +2.1% | −1.0% |
+| Inline vs default, new SDK | −12.5% | −11.0% | −16.1% | +16.9% | +2.4% |
+
+Allocations fell in all 32 comparisons, by a median of 318 B/order on default sockets and 319 inline. Pooled p99 fell in eight of 16 default launches and seven of 16 inline launches. Throughput rose in ten default launches and nine inline. On the new SDK alone, enabling inline completions raised throughput in all 16 launches at an extra 729 B/order. That socket setting is an independent process-wide option.
+
+### Duplicate-worker controls
+
+We used four workers with one socket policy per launch and assigned one copy of each build to each startup parity. We interleaved three waves per socket policy and gave each launch equal weight. Each launch ratio divides the mean of the two new workers by the mean of the two baseline workers. Spread is the larger value divided by the smaller value minus one for identical builds, summarized by the median over both builds and all launches in the row.
+
+| Duplicate workers | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Default](portable-values/default/summary.json) | −11.6% | 11.4% | +6.2% | 4.5% | −1.0% |
+| [Default repeat](portable-values/default-repeat/summary.json) | −3.4% | 13.4% | −0.1% | 2.2% | −1.1% |
+| [Default confirmation](portable-values/default-confirm/summary.json) | −7.3% | 19.4% | +2.8% | 4.0% | −1.0% |
+| All 12 default launches | −3.4% | 12.9% | +1.7% | 3.5% | −1.0% |
+| [Inline](portable-values/inline/summary.json) | +7.7% | 14.0% | −1.2% | 4.6% | −1.0% |
+| [Inline repeat](portable-values/inline-repeat/summary.json) | +2.6% | 9.0% | −0.1% | 5.1% | −1.0% |
+| [Inline confirmation](portable-values/inline-confirm/summary.json) | −1.2% | 12.8% | +4.0% | 2.8% | −1.0% |
+| All 12 inline launches | +3.0% | 11.9% | 0.0% | 4.0% | −1.0% |
+
+The pooled p99 changes were sensitive to worker assignments. In the first eight matched launches the change was −7.0% on default sockets and +4.6% inline. With reversed assignments the changes were +22.4% and −9.4%. In the fixed-socket controls inline p99 rose 3.0%, with six wins in 12 launches and 11.9% median variation between identical builds. The evidence supports the allocation reduction. It leaves small timing changes unresolved.
+
+Disk space was low. Temporary source exports were removed during setup of the full-trace worker and between launches in the default and default confirmation waves. Filesystem activity could have affected timing in those waves. All trials are included.
+
+### Native results against hand-written C#
+
+Each schedule checked 55,296 orders across one client, independent inventory and shared inventory, including both implementations and both gate policies. These are shared-stock medians with revision handoff enabled.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](portable-values/handoff/summary.json) | 4.73 | 7.19 | 1,622 | 30,598 | 3.95 | 6.12 | 1,930 | 13,624 |
+| [Default, reversed](portable-values/handoff-repeat/summary.json) | 5.44 | 8.90 | 1,368 | 30,548 | 4.71 | 7.65 | 1,577 | 13,621 |
+| [Inline](portable-values/inline-handoff/summary.json) | 4.01 | 5.62 | 1,913 | 31,296 | 2.85 | 4.90 | 2,570 | 13,859 |
+| [Inline, reversed](portable-values/inline-handoff-repeat/summary.json) | 4.64 | 6.97 | 1,638 | 31,275 | 3.52 | 5.30 | 2,177 | 13,857 |
+| [Full trace, default](portable-values/read-handoff/summary.json) | 4.79 | 6.67 | 1,601 | 35,045 | 4.08 | 5.92 | 1,852 | 13,623 |
+| [Two groups, default](portable-values/handoff-split/summary.json) | 2.48 | 46.50 | 1,647 | 39,943 | 2.20 | 41.36 | 1,896 | 16,603 |
+
+The comparisons below use medians of within-round ratios. They can differ from ratios of the displayed medians. The first two columns compare handoff with the ordinary gate on **the same SDK revision**. The last three compare the two implementations with handoff enabled.
+
+| Schedule | Handoff p99 vs gate | Handoff orders/s vs gate | SDK p99 vs C# | SDK orders/s vs C# | SDK B/order vs C# |
+|---|---:|---:|---:|---:|---:|
+| Default | −18.8% | +19.0% | +12.4% | −12.4% | 2.25× |
+| Default, reversed | −11.2% | +17.8% | +16.6% | −13.1% | 2.24× |
+| Inline | −18.6% | +20.7% | +14.5% | −22.3% | 2.26× |
+| Inline, reversed | −16.2% | +14.6% | +30.4% | −29.0% | 2.26× |
+| Full trace, default | −18.1% | +17.6% | +11.1% | −16.3% | 2.57× |
+| Two groups, default | −4.5% | +6.5% | +12.8% | −13.3% | 2.41× |
+
+In the four standard schedules, handoff won 107 of 144 p99 comparisons and 116 of 144 throughput comparisons. The SDK allocated 2.24–2.26× as much as C#, down from 2.27–2.28× in the [previous schedules](#observation-json-conversion). With default sockets, p99 remained 12.4–16.6% higher and throughput 12.4–13.1% lower than C#.
+
+No single-group run required a shared-stock retry. With two writer groups the SDK retried 2,304 times. The [forced conflict](portable-values/force-conflict/inputs.json) rejected the stale hint and the fresh retry committed. Reading the complete trace on each request preserved the handoff gains.
+
+The [replay](../../../../cohesive_evals/order_allocations.py) verifies 331,776 schedule orders, 262,144 matched-worker orders and 393,216 duplicate-worker orders, for **987,136 timed native placements**. The 65,536 profiled orders, 393,216 paired in-process placements, warmups, forced conflict and diagnostic counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study portable-values
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study portable-values --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/portable-values"
+```
+
 ## Observation JSON conversion
 
 Reusing the JSON writer and its buffer wrapper saved **672 bytes per order** in four typed decodes. The native comparison measured a **2.1% allocation reduction** with either socket policy. The existing revision handoff continued to improve p99 and throughput. We found no consistent timing change attributable to the writer itself.
