@@ -77,3 +77,21 @@ class GradingTests(TestCase):
             self.assertEqual(set(copies[name]["checks"]), set(evidence["reference"]))
         self.assertEqual(set(copies["2-source-ready"]["initialSetup"]), {"reservation", "inherited"})
         self.assertTrue(all(row["kind"] == "passed" for row in copies["2-cli-explicit"]["checks"].values()))
+
+    def test_partition_replays(self):
+        """Pin each edited copy to its own submitted tree, explicit deltas and the entire panel."""
+        folder = FOLDER / "partitions"
+        evidence = read_json(folder / "results.json")
+        self.assertEqual(evidence["sdk"], read_json(folder / "sdk.json")["revision"])
+        self.assertEqual(evidence["frozenResults"], FROZEN_RESULTS)
+        originals = {r["slot"]: r for r in read_json(FOLDER / "results.json")}
+        self.assertEqual(set(evidence["copies"]), {"1-cli", "2-source"})
+        for slot, copy in evidence["copies"].items():
+            self.assertEqual(copy["original"], originals[slot]["tree"])
+            changes = {slot + ".patch": sha(folder / (slot + ".patch"))}
+            if slot == "1-cli":
+                changes["split.patch"] = sha(DATA / "split.patch")
+            self.assertEqual(copy["changes"], changes)
+            self.assertEqual(set(copy["checks"]), set(originals[slot]["checks"]))
+            self.assertEqual(len(copy["checks"]), 27)
+            self.assertTrue(all(r["kind"] == "passed" for r in copy["checks"].values()))

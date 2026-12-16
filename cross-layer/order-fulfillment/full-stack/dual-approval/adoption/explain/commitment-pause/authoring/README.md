@@ -4,6 +4,8 @@ Repeat [#339](../README.md) with [Cohesive #1017](https://github.com/cohesivesys
 
 The [post-session SDK replay](replay/README.md) preserves these scores. Both required reads compile on #1020. One explicit rejection policy brings the separate 2-cli copy to 27/27.
 
+The [partition initialization replay](partitions/README.md) runs all 27 checks on both required-read copies. Each passed 27/27 after replacing the policy insert with a typed declaration at host startup.
+
 ## What changed since [#339](../README.md)
 
 **All three submissions with code used the new actor-only overload on both literal paths.** One came from the source-only arm. Neither CLI author invoked `cohesive explain` or another CLI command. The second CLI author read installed XML documentation. The new overload's summary was visible in shell output in both CLI sessions. This comparison cannot attribute adoption to CLI execution.

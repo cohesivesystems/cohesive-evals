@@ -1,4 +1,4 @@
-"""Replay frozen #350 application changes on the SDK with composable required reads."""
+"""Replay frozen #350 applications on the pinned required-read and partition SDKs."""
 import argparse
 import fcntl
 from pathlib import Path
@@ -32,8 +32,8 @@ TARGETED = {
 }
 
 
-def stage(original, feed, root):
-    """Verify original inputs, relock once and apply only the submitted code to new trees."""
+def upgraded_starter(original, feed, root, sdk):
+    """Verify frozen inputs and rebuild the offline starter and CLI on a published pin."""
     pins = read_json(FOLDER / "pins.json")
     for folder in (HERE, FOLDER):
         for name, digest in read_json(folder / "pins.json")["hashes"].items():
@@ -46,7 +46,6 @@ def stage(original, feed, root):
         if tool_digest(original / "archived" / slot) != row["tree"]:
             raise ValueError(f"Frozen tree changed in {slot}")
 
-    sdk = read_json(DATA / "sdk.json")
     starter = root / "starter"
     shutil.copytree(original / "starter", starter)
     change_sdk(starter, feed, sdk)
@@ -59,27 +58,40 @@ def stage(original, feed, root):
     for target in (starter, cli):
         shutil.copyfile(feed / "dependency-manifest.json", target / "dependency-manifest.json")
     refresh(starter, cli)
+    return starter
 
-    # The HTTP grader uses source. Never attach the starter's stale snapshot to edited code.
-    for case in (*CASES, "reference", *DEFECTS):
-        if case in CASES:
-            target = root / "copies" / case
-        else:
-            target = root / ("reference" if case == "reference" else f"controls/{case}/app")
-        shutil.copytree(starter, target)
-        (target / "artifacts/development.json").unlink()
-        if case in CASES:
-            slot = case.removesuffix("-explicit")
-            apply(target, FOLDER / "submissions" / (slot + ".patch"))
-            if sources(target) != sources(original / "archived" / slot):
-                raise ValueError(f"Source drift in {slot}")
-            if case != slot:
-                apply(target, DATA / "explicit.patch")
-        else:
-            apply(target, HERE / "reference.patch")
-            if case in DEFECTS:
-                plant(target / PROJECT, DEFECTS[case])
+
+def stage(original, feed, root):
+    """Stage required-read replays and fault controls on their original SDK pin."""
+    starter = upgraded_starter(original, feed, root, read_json(DATA / "sdk.json"))
+
+    for case in CASES:
+        slot = case.removesuffix("-explicit")
+        changes = [DATA / "explicit.patch"] if case != slot else []
+        stage_copy(starter, root / "copies" / case, original / "archived" / slot, changes)
+    for case in ("reference", *DEFECTS):
+        target = root / ("reference" if case == "reference" else f"controls/{case}/app")
+        copy_starter(starter, target)
+        apply(target, HERE / "reference.patch")
+        if case in DEFECTS:
+            plant(target / PROJECT, DEFECTS[case])
     dump(root / "trees.json", {case: tool_digest(root / "copies" / case) for case in CASES})
+
+
+def copy_starter(starter, target):
+    """Copy the application without the stale reader snapshot. HTTP grading uses source."""
+    shutil.copytree(starter, target)
+    (target / "artifacts/development.json").unlink()
+
+
+def stage_copy(starter, target, original, changes):
+    """Reconstruct the archived C# before layering any unscored diagnostic changes."""
+    copy_starter(starter, target)
+    apply(target, FOLDER / "submissions" / (original.name + ".patch"))
+    if sources(target) != sources(original):
+        raise ValueError(f"Source drift in {original.name}")
+    for patch in changes:
+        apply(target, patch)
 
 
 def sources(tree):
@@ -177,11 +189,39 @@ def report(root, previous):
     return evidence
 
 
+def partitions(args):
+    """Replay the two required-read submissions with typed, per-host initial policy rows."""
+    folder = FOLDER / "partitions"
+    sdk = read_json(folder / "sdk.json")
+    root = args.root
+    starter = upgraded_starter(args.original, args.feed, root, sdk)
+    patches = {"1-cli": [DATA / "split.patch", folder / "1-cli.patch"],
+               "2-source": [folder / "2-source.patch"]}
+    evidence = dict(sdk=sdk["revision"], frozenResults=FROZEN_RESULTS, copies={})
+    for slot, changes in patches.items():
+        # Only the CLI copy needs the previous split between 202 and 204 response groups.
+        target = root / "copies" / slot
+        original = args.original / "archived" / slot
+        stage_copy(starter, target, original, changes)
+        digest = tool_digest(target)
+        output = root / "grades" / slot
+        print(slot, digest, flush=True)
+        grade(target, args.archive, args.previous, output, None)
+        if tool_digest(target) != digest:
+            raise ValueError(f"Replay changed during grading in {slot}")
+        evidence["copies"][slot] = dict(
+            original=tool_digest(original), tree=digest,
+            changes={p.name: sha(p) for p in changes},
+            checks=summarize(output, panel(args.previous)))
+    dump(root / "results.json", evidence)
+
+
 def main():
     """Run one isolated replay phase without launching an author or updating frozen grades."""
     parser = argparse.ArgumentParser(description=__doc__)
     cases = (*CASES, *DIAGNOSTICS)
-    parser.add_argument("step", choices=["stage", "reference", "controls", "diagnostics", *cases, "retry-search", "report"])
+    phases = ["partitions", "stage", "reference", "controls", "diagnostics", *cases, "retry-search", "report"]
+    parser.add_argument("step", choices=phases)
     for name in ("root", "original", "feed", "archive", "previous"):
         parser.add_argument(name, type=lambda path: Path(path).resolve())
     args = parser.parse_args()
@@ -194,7 +234,9 @@ def main():
         for case in selected:
             if tool_digest(root / "copies" / case) != trees[case]:
                 raise ValueError(f"Replay changed after staging in {case}")
-    if args.step == "stage":
+    if args.step == "partitions":
+        partitions(args)
+    elif args.step == "stage":
         stage(args.original, args.feed, root)
     elif args.step == "diagnostics":
         diagnostics(root)
