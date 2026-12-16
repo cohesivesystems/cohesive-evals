@@ -1578,6 +1578,55 @@ class TwelveInputTests(unittest.TestCase):
                     for key in ("userMs", "kernelMs", "jitMs", "pauseMs", "items"):
                         self.assertGreaterEqual(sample[key], 0)
 
+    def test_store_refresh(self):
+        """Match published hosts, SQL calls and affected rows across both full schedules."""
+        paths = ("store_refresh.py", "retirement.py", "linux_spin.py", "compiled_pages.py",
+                 "fast_batches.py", "indexed_sources.py", "optimized-pages.json", "full-refresh.json",
+                 "current-overlap.json")
+        select = "select $1, root, body::jsonb from unnest($2::text[], $3::text[]) d(root, body)"
+        insert = 'insert into "public".cohesive_root_documents\n' + select
+        writes = [insert + "\non conflict (scope, root) do update set body=excluded.body", insert]
+        for suffix in ("", "-reverse"):
+            prior = read_json(CASE / f"full-refresh{suffix}.json")
+            report = read_json(CASE / f"store-refresh{suffix}.json")
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            original = prior["conditions"]
+            self.assertEqual(data["revision"], "fc4c3e4ad167df96dc32accada4843c3af6a2ff1")
+            self.assertEqual(data["parent"], original["revision"])
+            self.assertEqual(data["writes"], writes)
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            for key in ("reverse", "linuxImageId", "mongoImageId", "cases"):
+                self.assertEqual(data[key], original[key])
+            names = ("Cohesive.Relations.dll", "Cohesive.Adapters.Postgres.dll")
+            changed = {k: data["hosts"]["compiled"][k] for k in names}
+            for kind in ("", "checks"):
+                control = "conventional" + kind
+                parent = original["hosts"]["compiled" + kind]
+                self.assertEqual(data["hosts"][control], original["hosts"][control])
+                self.assertEqual(data["hosts"]["cohesive" + kind], parent)
+                self.assertEqual(data["hosts"]["compiled" + kind], parent | changed)
+                for name in names:
+                    self.assertNotEqual(changed[name], parent[name])
+            reference = {(r["shape"], r["step"]): r for r in original["runs"] if r["arm"] == "compiled"}
+            for step, old in zip(data["runs"], original["runs"], strict=True):
+                for key in ("shape", "step", "arm"):
+                    self.assertEqual(step[key], old[key])
+                if step["arm"] != "conventional":
+                    old = reference[step["shape"], step["step"]]
+                # Only the candidate's document upsert and fresh insert change SQL.
+                ids = {16: 40, 39: 41} if step["arm"] == "compiled" else {}
+                for sample, previous in zip(step["samples"], old["samples"], strict=True):
+                    for key in ("mode", "roots"):
+                        self.assertEqual(sample[key], previous[key])
+                    expected = sorted((ids.get(i, i), calls, rows) for i, calls, rows in self.traffic(previous))
+                    self.assertEqual(self.traffic(sample), expected)
+                    for key in ("ms", "allocated"):
+                        self.assertGreater(sample[key], 0)
+                    for key in ("userMs", "kernelMs"):
+                        self.assertGreaterEqual(sample[key], 0)
+
     def test_full_refresh(self):
         """Match the original workload with only the direct move lookup removed on the new SDK."""
         paths = ("full_refresh.py", "retirement.py", "linux_spin.py", "compiled_pages.py",

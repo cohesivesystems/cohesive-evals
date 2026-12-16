@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [full comparison with the updated SDK](#full-comparison-after-read-scheduling-and-document-transport-changes) found 22–35% faster replacement rebuilds and 14–26% faster incremental cycles than conventional C# by mean elapsed time. Allocation remained higher.
+
 The [read scheduling and payload trials](#earlier-reads-and-postgresql-payloads) cut high-fanout SDK latency by 14–15% at the cost of roughly 1 MiB per rename.
 
 The [source and persistence profile](#source-acquisition-and-document-persistence) found about 22 ms of JSONB conversion overhead on both sides. Cohesive had less overlap between SQL and MongoDB reads.
@@ -132,6 +134,58 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Full comparison after read scheduling and document transport changes
+
+**Cohesive completed all 16 replacement rebuilds faster than conventional C# and won 42 of 48 incremental cycles.** Compared with the previous SDK, the new revision cut mean replacement time by 21% on flat and 20% on skewed data. Incremental cycles improved by 9% and 16% respectively. Both schedules favored the updated SDK on these means. The changes cost about 28 MiB more per replacement than the previous SDK.
+
+### Committed work at 100,000 loads
+
+Mean elapsed ms / client CPU ms / managed MiB. The final column compares updated SDK elapsed time with conventional C# and counts faster matched observations. Each cycle includes two single-root moves and five facility renames.
+
+| Distribution | Operation | Conventional C# | SDK 109ba501 | SDK fc4c3e4a | Change vs C# and wins |
+|---|---|---:|---:|---:|---:|
+| Flat | Initial | 15,533 / 8,145 / 754.5 | 12,171 / 7,847 / 875.2 | 9,155 / 7,097 / 908.1 | −41.1%, 2/2 |
+| Flat | Replacement | 11,001 / 5,293 / 742.4 | 9,068 / 4,587 / 862.8 | 7,158 / 3,985 / 890.8 | −34.9%, 8/8 |
+| Flat | Cycle | 129.35 / 59.74 / 7.48 | 121.21 / 68.49 / 8.90 | 110.60 / 66.85 / 9.18 | −14.5%, 19/24 |
+| Skew | Initial | 9,436 / 6,965 / 750.9 | 9,173 / 7,004 / 872.5 | 7,214 / 6,348 / 903.7 | −23.5%, 2/2 |
+| Skew | Replacement | 9,724 / 4,845 / 734.7 | 9,488 / 4,741 / 858.4 | 7,626 / 4,193 / 886.5 | −21.6%, 8/8 |
+| Skew | Cycle | 509.60 / 236.91 / 35.23 | 448.91 / 246.81 / 42.08 | 377.06 / 225.78 / 43.47 | −26.0%, 23/24 |
+
+Relative to C#, the new SDK allocated 20–21% more during replacements and 23% more during incremental cycles. Flat cycles also used 12% more client CPU. The skewed 4,451-root rename accounted for 128 of the 133 ms saved per cycle. Its mean fell from 443.91 ms for C# and 373.42 ms for the previous SDK to 315.64 ms.
+
+### Latency spread and first use
+
+Nearest-rank p50 / p95 in milliseconds. Each distribution has 48 moves and 24 observations for each other row, so the cycle and busy-rename p95s are the second slowest observations.
+
+| Distribution | Operation | Conventional C# | SDK 109ba501 | SDK fc4c3e4a |
+|---|---|---:|---:|---:|
+| Flat | Cycle | 123.23 / 169.69 | 112.10 / 180.34 | 104.41 / 173.38 |
+| Flat | Move | 3.00 / 5.62 | 2.73 / 6.95 | 2.53 / 8.93 |
+| Flat | Busy, 200 roots | 22.65 / 31.15 | 22.27 / 33.23 | 18.81 / 39.74 |
+| Skew | Cycle | 479.40 / 724.27 | 403.28 / 695.06 | 397.72 / 535.32 |
+| Skew | Move | 3.17 / 7.72 | 2.77 / 11.16 | 2.93 / 4.80 |
+| Skew | Busy, 4,451 roots | 414.03 / 645.66 | 328.05 / 521.50 | 327.67 / 427.62 |
+
+Flat p95s remain higher than C#. Mean move time was 3.60 vs 3.59 ms on flat data and 3.85 vs 3.57 ms on skewed data for the updated SDK and C# respectively. The slowest move for each arm and distribution was a worker's first. Excluding only the first move per worker gives 2.89 vs 3.34 ms flat and 2.80 vs 3.30 ms skewed.
+
+**Order sensitivity.** Flat initial times went from 8.20 / 7.52 / 5.97 seconds in the first schedule to 22.87 / 16.83 / 12.34 in reverse order, in table order. Skewed cycles averaged 392 / 338 / 304 ms in the first schedule and 627 / 559 / 450 ms in reverse. The size of the advantage is sensitive to run conditions. The large-page [diagnostic](#earlier-reads-and-postgresql-payloads) isolated the changes separately. This comparison measures them together at the original 50-root limit.
+
+All arms passed the 11 checks and detected both seeded defects in each schedule. The verifier checked 60 publications and 1,008 individual changes. SQL call and row counts matched the previous workload for every operation. The new upsert and fresh insert have distinct statement IDs 40 and 41.
+
+### Reproducing the full comparison
+
+The [first schedule](store-refresh.json) and [reverse schedule](store-refresh-reverse.json) use the [original full comparison](#full-comparison-with-individual-commits) with independent Linux workers, default .NET thread-pool settings and 50-root pages. Cohesive allows four concurrent reads. Archive arms are conventional C# (`conventional`), [109ba501](https://github.com/cohesivesystems/cohesive/commit/109ba50181e350c9135420083d9e0d758213bf58) (`cohesive`) and [fc4c3e4a](https://github.com/cohesivesystems/cohesive/commit/fc4c3e4ad167df96dc32accada4843c3af6a2ff1) (`compiled`). The [runner](store_refresh.py) verifies the application binaries against the previous comparison and swaps only the Relations and PostgreSQL assemblies for the candidate.
+
+Each worker publishes 100,000 loads once, replaces the generation four times, then executes 12 cycles. Each cycle moves a stop away and back and renames five facilities, with one commit per change. The timer includes application through commit. Source mutations, SQL statistics collection and verification are separate. Workers rotate positions and reverse order in the second schedule. These runs include first use and all outliers. Host CPU headroom was uncontrolled.
+
+Keep the original `/tmp/full-first` hosts and use an SDK checkout containing both revisions. The [summary](store_refresh_summary.py) accepts either or both new reports as arguments and defaults to the checked-in pair.
+
+```sh
+python3.13 twelve/store_refresh.py /tmp/store-first /tmp/full-first "$sdk"
+python3.13 twelve/store_refresh.py /tmp/store-reverse /tmp/full-first "$sdk" --reverse
+python3.13 twelve/store_refresh_summary.py /tmp/store-first/report.json /tmp/store-reverse/report.json
+```
 
 ## Earlier reads and PostgreSQL payloads
 
