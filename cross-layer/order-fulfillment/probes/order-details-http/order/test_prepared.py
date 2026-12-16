@@ -24,6 +24,7 @@ from cohesive_evals.order_details import (
     profiles,
     rotation,
     scheduler,
+    sibling_indexes,
     tails,
     update_tail,
     writes,
@@ -698,6 +699,38 @@ class ArchivedComparison(unittest.TestCase):
         self.assertTrue(
             set(opening["trials"].values()).isdisjoint(repeated["trials"].values())
         )
+
+    def test_sibling_index_replay(self):
+        """Check the captured lookup plans, index usage and cold layout controls."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "siblings/join"
+        report = sibling_indexes.summarize(root / "layouts", source, root)
+        self.assertEqual(read_json(root / "layouts/summary.json"), report)
+        indexes = ["line_ref", "note_ref"]
+        for layout in ("native", "ordinal", "heap"):
+            self.assertEqual(report[layout]["calls"], 3 * 12 * 24 * 4 * 8)
+            for plans in report[layout]["server"].values():
+                self.assertEqual(
+                    plans["single"]["childIndexes"], [] if layout == "heap" else indexes
+                )
+                self.assertEqual(
+                    plans["primary"]["childIndexes"],
+                    indexes if layout == "ordinal" else [],
+                )
+                self.assertEqual(plans["single"]["scans"], {"lines": 1, "notes": 1})
+        name = "first-native"
+        trial = load.read_trials(root / "layouts", (name,))[name]
+        trial["commands"]["single"] = trial["commands"]["primary"]
+        with self.assertRaisesRegex(ValueError, "Unexpected sibling join"):
+            sibling_indexes.plans(trial, "native")
+
+    def test_rejected_sibling_replay(self):
+        """Keep the materialized-join rejection independently replayable."""
+        root = HERE.parent / "siblings/join/rejected"
+        result = update_tail.summarize(
+            root / "paired", HERE.parent / "matrix", root, study="sibling-join"
+        )
+        self.assertEqual(read_json(root / "paired/summary.json"), result)
 
     def test_sibling_cost_replay(self):
         """Replay the complete four-arm schedules against the uninstrumented matrix."""

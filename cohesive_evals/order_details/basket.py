@@ -44,12 +44,12 @@ def checked_timings(data, trial, definition, *, sdk=SDK):
     yield from verified_schedule(data, trial, sdk, strategies)
 
 
-def verified_schedule(data, trial, sdk, strategies):
+def verified_schedule(data, trial, sdk, strategies, *, count=matrix.COUNT):
     """Require the expected reader identities and preparation order before decoding ticks."""
     setup = tuple(permutations(sdk))[trial]
     if tuple(data["assembly"]) != setup or data["strategies"] != strategies:
         raise ValueError("Changed basket reader")
-    yield from timed_blocks(data, trial, (*sdk, "csharp"))
+    yield from timed_blocks(data, trial, (*sdk, "csharp"), count=count)
 
 
 def measured_blocks(data, trial, readers, *, statistic=median):
@@ -63,7 +63,7 @@ def block_statistics(durations, statistic):
     return {name: statistic(values) / 1000 for name, values in durations.items()}
 
 
-def timed_blocks(data, trial, readers):
+def timed_blocks(data, trial, readers, *, count=matrix.COUNT):
     """Yield validated timings and their matching permutation records in acquisition order."""
     orders = tuple(permutations(readers))
     if (
@@ -71,7 +71,7 @@ def timed_blocks(data, trial, readers):
         or data["version"] != "17.10"
         or data["frequency"] != 1_000_000_000
         or data["warmups"] != 2
-        or data["count"] != matrix.COUNT
+        or data["count"] != count
         or data["rounds"] != matrix.ROUNDS
         or len(data["samples"]) != matrix.ROUNDS * len(orders)
     ):
@@ -94,7 +94,7 @@ def timed_blocks(data, trial, readers):
             ):
                 raise ValueError("Unexpected basket order")
             for name, ticks in sample["ticks"].items():
-                if len(ticks) != matrix.COUNT or any(
+                if len(ticks) != count or any(
                     type(t) is not int or t <= 0 for t in ticks
                 ):
                     raise ValueError("Invalid basket timing")

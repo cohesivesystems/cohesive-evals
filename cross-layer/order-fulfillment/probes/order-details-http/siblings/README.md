@@ -1,6 +1,6 @@
 # Buffered reads with sibling collections
 
-The [current sibling cost profile](cost/README.md) separates PostgreSQL execution, decoding and assembly on the merged typed writer revision. The results below describe the earlier buffered reader.
+The [declared-index study](join/README.md) compares ordinary and C indexes with heap scans on populated tables. The [sibling cost profile](cost/README.md) separates PostgreSQL execution, decoding and assembly on the merged typed writer revision. The results below describe the earlier buffered reader.
 
 The query joins eight order lines to three notes. Both implementations turn 24 rows into the same parent and two independently ordered lists. The [original baseline](../matrix/README.md) used the general assembler for this query. This follow-up isolates two changes in [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686) using the same [typed query and C# control](../matrix/Reads.cs).
 

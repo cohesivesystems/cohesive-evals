@@ -14,6 +14,7 @@ from cohesive_evals.order_details import (
     matrix,
     pagination,
     rotation,
+    sibling_indexes,
     update_tail,
     writes,
 )
@@ -98,6 +99,7 @@ def main():
                 same_statement=True,
             ),
         ),
+        "sibling-indexes": (sibling_indexes.collect, sibling_indexes.summarize),
         "sibling-cost": (
             partial(basket_latency.collect, probes=basket_latency.SIBLING_PROBES),
             partial(basket_latency.summarize, probes=basket_latency.SIBLING_PROBES),
@@ -250,7 +252,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, paired explicit builds for insert-tail, optimistic-tail, transaction-tail, typed-insert-tail or siblings-tail, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat or any write-* control, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, paired explicit builds for insert-tail, optimistic-tail, transaction-tail, typed-insert-tail siblings-tail, sibling-join-tail or sibling-indexes, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat or any write-* control, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"
