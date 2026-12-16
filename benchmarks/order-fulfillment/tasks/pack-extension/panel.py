@@ -10,9 +10,10 @@ from functools import partial
 from pathlib import Path
 
 import transfer as t
+from rollback import sql
+
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.harness.schedule import blocks
-from rollback import sql
 
 HERE = Path(__file__).resolve().parent
 PRIVATE = t.REPO / ".benchmark-runs"
@@ -385,6 +386,14 @@ def evaluate():
             job.result()
 
 
+def phase(grade):
+    """Preserve generic setup errors except for an explicit migration subprocess timeout."""
+    detail = grade.get("detail", "")
+    if grade["kind"] == "setup" and "'--migrate']' timed out after " in detail:
+        return "migration-timeout"
+    return grade["kind"]
+
+
 def summarize(row, control):
     """Reject stale submissions and expose metrics without private code or provider transcripts."""
     run = ROOT / row["id"]
@@ -394,23 +403,42 @@ def summarize(row, control):
     patch = run / "evidence/submission.patch"
     if sha(patch) != saved["patch"] or saved["before"] != control["size"]:
         raise ValueError("Submission or starter changed")
+    evidence = run / "evidence"
+    dispatch = read_json(evidence / "dispatch.json")
+    if (
+        dispatch["authorImage"] != control["control"]["image"]
+        or dispatch["databaseSha256"] != control["control"]["database"]
+        or dispatch["source"] != t.files(ROOT / row["arm"] / "starter")
+        or control["instructions"] not in dispatch["packet"]
+    ):
+        raise ValueError("Unexpected dispatch")
     grade = saved["grade"]
+    if (
+        grade != read_json(evidence / "grade.json")
+        or saved["tests"] != read_json(evidence / "tests.json")["kind"]
+    ):
+        raise ValueError("Grades differ from the replay evidence")
+    changes = patch.read_text().splitlines()
     checks = grade.get("checks", [])
     if grade["kind"] == "passed" and checks != control["checks"]:
         raise ValueError("Missing observations")
     session = read_json(run / "evidence/session.json")
     usage = session["usage"]
     uncached = usage["inputTokens"] - usage["cachedInputTokens"]
+    if saved["gross"] != usage["totalTokens"] or saved["stop"] != session["stop"]:
+        raise ValueError("Inconsistent controller result")
     if saved["charged"] != uncached + usage["outputTokens"]:
         raise ValueError("Inconsistent token charge")
     return {
         "arm": row["arm"],
         "repeat": row["repeat"],
         "stop": saved["stop"],
-        "grade": grade["kind"],
+        "grade": phase(grade),
         "failed": grade.get("assertion", ""),
         "checks": len(checks),
         "tests": saved["tests"],
+        "testPatch": any(line.startswith("+++ b/tests/") for line in changes),
+        "submission": "+++ b/SUBMISSION.md" in changes,
         "charged": saved["charged"],
         "gross": saved["gross"],
         "uncached": uncached,

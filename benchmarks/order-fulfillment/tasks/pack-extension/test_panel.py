@@ -43,3 +43,10 @@ class FrozenPanelTests(unittest.TestCase):
                 None, None, None, panel.tables("alchemy"), [], lambda *_: checks.balance("ready", 7)
             )
         self.assertEqual(error.exception.result["assertion"], "grant-ready-()")
+
+    def test_phase(self):
+        """Only a confirmed timeout of the required entry point changes setup classification."""
+        error = {"kind": "setup", "detail": "Command '['app', '--migrate']' timed out after 60 seconds"}
+        self.assertEqual(panel.phase(error), "migration-timeout")
+        self.assertEqual(panel.phase({"kind": "setup", "detail": "Docker unavailable"}), "setup")
+        self.assertEqual(panel.phase({"kind": "behavioral"}), "behavioral")
