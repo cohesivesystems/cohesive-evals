@@ -42,15 +42,12 @@ public static class LoadSearch
         var extra = loads.Children<EquipmentAssignment>(a => a.LoadId);
         var unit = extra.Optional<Equipment>(a => a.EquipmentId);
         var assignedType = unit.Optional<EquipmentType>(e => e.TypeId);
+        var assigned = extra.ProjectMany(a => a.Id,
+            a => new AssignedUnit(a.Id, a.EquipmentId, assignedType.Row.Name));
 #endif
         var preferences = customer.Optional<Preferences>(c => c.Id);
         var profile = carrier.Optional<Profile>(c => c.Id);
-#if ALIASES
-        var (stops, sites, aliases) = Visits(loads, customer);
-#else
-        var stops = loads.Children<Stop>(s => s.LoadId);
-        var facilities = stops.Optional<Facility>(s => s.FacilityId);
-#endif
+        var visits = Visits(loads, customer);
         var shipments = loads.Children<Shipment>(s => s.LoadId);
         var events = loads.Children<TrackingEvent>(e => e.LoadId);
 #if SHIPMENT_NOTES
@@ -58,41 +55,30 @@ public static class LoadSearch
 #else
         var notes = loads.Children<DispatchNote>(n => n.LoadId);
 #endif
-        return loads.Project<Document>()
-            .Identity(d => d.Id)
-            .Field(d => d.Reference, loads.Root, l => l.Reference)
-            .Field(d => d.CarrierName, carrier, c => c.Name)
-            .Field(d => d.CustomerName, customer, c => c.Name)
-            .Field(d => d.CustomerReference, customer, c => c.ExternalReference)
+        var shipmentItems = shipments.ProjectMany(s => s.Id, s => new Item(s.Id, s.Name));
+        var eventItems = events.ProjectMany(e => e.Id, e => new Item(e.Id, e.Name));
+        var noteItems = notes.ProjectMany(n => n.Id, n => new Item(n.Id, n.Name));
+
+        return loads.Project(l => new Document(
+            Id: l.Id,
+            Reference: l.Reference,
+            CarrierName: carrier.Row.Name,
+            CustomerName: customer.Row.Name,
+            EquipmentType: types.Row.Name,
+            Preferences: preferences.Row.Name,
+            Profile: profile.Row.Name,
+            Stops: visits.Items,
+            Shipments: shipmentItems.Items,
+            Events: eventItems.Items,
+            Notes: noteItems.Items,
+            CustomerReference: customer.Row.ExternalReference
 #if MANAGERS
-            .Field(d => d.AccountManagerName, manager, m => m.Name)
+            , AccountManagerName: manager.Row.Name
 #endif
-            .Field(d => d.EquipmentType, types, t => t.Name)
 #if ASSIGNMENTS
-            .Collection(d => d.AdditionalEquipment, extra, e => e.Id, i => i.AssignmentId, child =>
-            {
-                child.Field(i => i.EquipmentId, extra, e => e.EquipmentId);
-                child.Field(i => i.TypeName, assignedType, t => t.Name);
-            })
+            , AdditionalEquipment: assigned.Items
 #endif
-            .Field(d => d.Preferences, preferences, p => p.Name)
-            .Field(d => d.Profile, profile, p => p.Name)
-            .Collection(d => d.Stops, stops, s => s.Id, i => i.Id, child =>
-            {
-                child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
-#if ALIASES
-                child.Field(i => i.FacilityName, aliases, sites, (a, f) => a.Name ?? f.Name);
-#else
-                child.Field(i => i.FacilityName, facilities, f => f.Name);
-#endif
-            })
-            .Collection(d => d.Shipments, shipments, s => s.Id, i => i.Id,
-                child => child.Field(i => i.Name, shipments, s => s.Name))
-            .Collection(d => d.Events, events, e => e.Id, i => i.Id,
-                child => child.Field(i => i.Name, events, e => e.Name))
-            .Collection(d => d.Notes, notes, n => n.Id, i => i.Id,
-                child => child.Field(i => i.Name, notes, n => n.Name))
-            .BuildRelation(new("WideLoadSearch"));
+        )).BuildRelation(new("WideLoadSearch"));
     }
 
 #if ROUTES
@@ -106,16 +92,8 @@ public static class LoadSearch
     {
         var loads = RelationQuery.Expression().Rooted<Load>(l => l.Id);
         var customer = loads.Optional<Customer>(l => l.CustomerId);
-        var (stops, sites, aliases) = Visits(loads, customer);
-        return loads.Project<RouteDocument>()
-            .Identity(d => d.Id)
-            .Field(d => d.Reference, loads.Root, l => l.Reference)
-            .Field(d => d.CustomerName, customer, c => c.Name)
-            .Collection(d => d.Stops, stops, s => s.Id, i => i.Id, child =>
-            {
-                child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
-                child.Field(i => i.FacilityName, aliases, sites, (a, f) => a.Name ?? f.Name);
-            })
+        var visits = Visits(loads, customer);
+        return loads.Project(l => new RouteDocument(l.Id, l.Reference, customer.Row.Name, visits.Items))
             .BuildRelation(new("RouteSearch"));
     }
 #endif
@@ -132,10 +110,8 @@ public static class LoadSearch
             .Table<Stop>("stops", s => s.LoadId)
             .Bind(db.ById<Facility>("facilities"));
 #endif
-#if ALIASES
 
-    static (RootedChildren<Load, Stop>, RootedBinding<Load, Facility>,
-        RootedBinding<Load, FacilityAlias>) Visits(
+    static RootedCollection<Visit> Visits(
         RootedBranch<Load> loads, RootedBinding<Load, Customer> customer)
     {
 #if ACTIVE
@@ -144,11 +120,15 @@ public static class LoadSearch
         var stops = loads.Children<Stop>(s => s.LoadId);
 #endif
         var sites = stops.Optional<Facility>(s => s.FacilityId);
+#if ALIASES
         var aliases = loads.Optional<FacilityAlias>()
             .On(customer, c => c.Id, a => a.CustomerId)
             .On(sites, f => f.Id, a => a.FacilityId)
             .For(stops, s => s.Id);
-        return (stops, sites, aliases);
-    }
+        return stops.ProjectMany(s => s.Id, s => new Visit(s.Id, s.Sequence, aliases.Row.Name ?? sites.Row.Name))
+#else
+        return stops.ProjectMany(s => s.Id, s => new Visit(s.Id, s.Sequence, sites.Row.Name))
 #endif
+            .OrderBy(v => v.Sequence);
+    }
 }
