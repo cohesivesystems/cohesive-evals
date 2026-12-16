@@ -1,6 +1,7 @@
 """Replay the six Load Search diagnosis tasks with and without a pinned explanation."""
 import argparse
 import asyncio
+import json
 from pathlib import Path
 import random
 from tempfile import TemporaryDirectory
@@ -87,6 +88,38 @@ def grade(args):
                 print(folder.relative_to(args.root), result["kind"], flush=True)
 
 
+def exploration(folder, cell):
+    """Measure continuation use and shell exploration from private transcripts without storing command text."""
+    pages = PANEL / "pages" / f'{cell["trial"]}-{cell["arm"]}'
+    extra = {p.stem: p.read_text().strip() for p in pages.glob("*.json") if p.stem != "0"}
+    seen = set()
+    calls = 0
+    reflection = 0
+    il = 0
+    largest = 0
+    loader_errors = 0
+    with (folder / "events.jsonl").open() as stream:
+        for line in stream:
+            event = json.loads(line)
+            if event.get("method") != "item/completed":
+                continue
+            item = event["params"]["item"]
+            if item["type"] != "commandExecution":
+                continue
+            if "/inspection" in item["command"]:
+                calls += 1
+            # Post hoc text indicators. A mention does not prove a successful local probe.
+            reflection += int("System.Reflection" in item["command"])
+            il += int("GetILAsByteArray" in item["command"])
+            output = item.get("aggregatedOutput") or ""
+            largest = max(largest, len(output.encode()))
+            loader_errors += int('System.Reflection.ReflectionTypeLoadException' in output)
+            seen.update(offset for offset, page in extra.items() if page in output)
+    return {"inspectionCommands": calls, "extraPages": sorted(map(int, seen)),
+            "reflectionCommands": reflection, "ilCommands": il,
+            "largestShellOutputBytes": largest, "reflectionLoadErrors": loader_errors}
+
+
 def collect(args):
     """Reconcile transcripts against the assigned packets and evaluate answers using archived traces."""
     if read_json(args.root / "assignment.json") != schedule():
@@ -105,7 +138,7 @@ def collect(args):
             if row["gradeImages"] != pair["clean"]["images"] or row["binary"] != sha(args.binary):
                 raise ValueError("Changed grader or execution server")
             score_answer(folder, row, pair)
-            row.update(cell, xmlCommands=xml_commands(folder))
+            row.update(cell, xmlCommands=xml_commands(folder), **exploration(folder, cell))
             row["filename"] = str((destination / row["filename"]).relative_to(PANEL))
             rows.append(row)
     dump(PANEL / "results.json", dict(schedule=schedule(), runs=rows))
