@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [monitored flat repeat](#flat-latency-under-monitored-load) found a 0.71 ms cycle difference with CPU headroom and nearly identical move p95s. The [binding and projection investigation](#binding-and-projection-allocations-on-the-utf-8-sdk) saved 16 MiB per replacement by changing key sorting in an isolated trial.
+
 The [production UTF-8 comparison](#production-utf-8-document-writes) saved about 98 MiB per replacement versus the previous SDK. Flat rebuilds were slower than the previous SDK and faster than conventional C#.
 
 The [document serialization profile](#document-serialization-allocations) found that a reusable UTF-8 buffer saves about 98 MiB per 100,000-load rebuild with the same PostgreSQL statements.
@@ -138,6 +140,88 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Flat latency under monitored load
+
+**The earlier flat rebuild regression and 17.98 ms move p95 did not repeat.** On the 177 incremental pairs with CPU headroom, UTF-8 was 0.71 ms slower per seven-commit cycle (+1.2%). The sign changed across batches. Keep UTF-8 for the [measured reduction in allocation](#production-utf-8-document-writes). The repeat does not establish equal latency or explain every spike.
+
+The [first run](utf8-flat.json) and [independent repeat](utf8-flat-repeat.json) compare the string adapter fc4c3e4a (`cohesive`) and UTF-8 adapter 08cc2820 (`compiled`). Each run used two fresh batches with opposite worker orders. All means and nearest-rank percentiles below are milliseconds. Counts are matched pairs. UTF-8 wins count faster elapsed times at the same position.
+
+| Flat workload | Pairs | String mean | UTF-8 mean | String p95 | UTF-8 p95 | UTF-8 wins |
+|---|---:|---:|---:|---:|---:|---:|
+| Replacement, all | 16 | 4,393 | 4,111 | 5,799 | 5,117 | 13 |
+| Replacement, CPU headroom | 14 | 4,235 | 4,013 | 4,884 | 4,796 | 11 |
+| Cycle, all | 208 | 60.70 | 61.08 | 67.05 | 69.77 | 94 |
+| Cycle, CPU headroom | 177 | 59.86 | 60.57 | 65.90 | 67.18 | 82 |
+| Single-root move, all | 416 | 1.646 | 1.689 | 2.318 | 2.345 | 201 |
+| Single-root move, CPU headroom | 354 | 1.613 | 1.645 | 2.318 | 2.313 | 171 |
+
+The four batches' mean UTF-8 cycle differences with headroom were +2.09, −1.81, +2.76 and −0.36 ms. The first batch of each run favored strings and the second favored UTF-8. Batch order coincides with fresh fixtures, database creation order and time on the host. Within batches, both adapters took turns going first. The pooled UTF-8 difference was +0.27 ms when strings led the pair and +1.15 ms when UTF-8 led it. These paired comparisons cannot separate all of those effects.
+
+On qualifying cycles, PostgreSQL execution averaged 30.07 / 30.65 ms for strings / UTF-8, including 13.84 / 14.41 ms in the same document upsert. Client CPU averaged 35.35 / 35.48 ms and GC pauses 0.59 / 0.52 ms. The write difference is close to the total elapsed difference but varies by batch. The clocks overlap and cannot establish causality. Mean allocation fell from 9.26 to 8.18 MiB per cycle and 890.83 to 792.57 MiB per replacement.
+
+**Slow moves.** All four first moves for each adapter recorded over 5 ms of JIT time. Excluding just those first moves, p95 across 412 pairs was 2.302 / 2.313 ms. A later UTF-8 move still took 12.33 ms with 1.53 ms client CPU, 0.22 ms recorded SQL execution and no measured JIT or GC pause. This leaves an unexplained delay. CPU admission cannot isolate scheduling, I/O or network waits.
+
+### Flat repeat design
+
+The [runner](utf8_flat.py) uses 100,000 flat loads, 50-root pages, four concurrent reads and default .NET worker settings. Only the adapter differs between SDK workers. A common executable adds JIT, GC and work item counters. Each worker publishes once, replaces the generation four times and executes 52 cycles. Across four batches the verifier checked 40 publications and 2,912 individual updates. Initial publications warm the workers and remain in the archive.
+
+Before each pair the harness samples macOS CPU idle every 0.5 seconds until it reaches 70% or six seconds elapse. The headroom subset requires at least 70% immediately before the pair and at least 60% during **each** turn, including verification. It excludes both sides together. These are host averages, with no exclusive CPU reservation. The full sample includes every missed threshold. The second run corrected an error label left over from the skewed runner. Both runs launched flat workers.
+
+## Binding and projection allocations on the UTF-8 SDK
+
+**Sorting one private array per request saved 16.5 MiB on flat replacements and 16.1 MiB on skewed replacements.** This is about 2% of total managed allocation. The [trial](binding_bytes.py) ran on disposable copies of [08cc2820](https://github.com/cohesivesystems/cohesive/commit/08cc2820f209d9a441bf48ecd062f5779caa88ff). The published SDK is unchanged. Test this small change for latency before considering a change to ownership or snapshot storage.
+
+### Synchronous allocation by region
+
+Mean MiB per 100,000-load replacement and per 4,451-root facility rename. Counters cover specific synchronous work inside the SDK. They exclude provider reads, document persistence and other client activity.
+
+| Region | Flat replacement | Skewed replacement | Skewed rename |
+|---|---:|---:|---:|
+| Root admission and initial setup | 11.90 | 11.90 | 0.53 |
+| Traversal setup | 5.94 | 5.94 | 0.27 |
+| Batch scheduling outside request preparation | 8.64 | 8.64 | 0.39 |
+| Prepare lookup requests | 71.03 | 73.13 | 3.41 |
+| Admit provider rows | 67.89 | 67.54 | 2.96 |
+| Attach rows to owners | 19.38 | 19.20 | 0.86 |
+| Validate coverage and placement | 0.61 | 0.61 | 0.03 |
+| **Measured binding** | **185.38** | **186.95** | **8.45** |
+| Forward indexes | 22.72 | 21.64 | 0.85 |
+| Child grouping | 17.72 | 17.72 | 0.79 |
+| Root and child construction plus collection arrays | 51.35 | 51.35 | 2.29 |
+| Other projection work | 8.01 | 8.01 | 0.36 |
+| **Measured projection** | **99.79** | **98.71** | **4.28** |
+
+Three observations narrow the next choices.
+
+- [Request preparation](https://github.com/cohesivesystems/cohesive/blob/08cc2820/src/Cohesive.Relations/Authoring/RootedPage.cs#L240) allocates 44.16 / 46.87 MiB creating and filling forward owner maps. Initial dictionary capacity alone accounts for 32.54 / 32.06 MiB. The remaining 26.87 / 26.26 MiB of preparation includes producing the sorted keys. The measured saving below comes from this last region.
+- Scalar projection into validated snapshots accounts for 41.87 / 41.38 MiB across roots and acquired rows. Identity-set capacity costs 8.44 / 8.58 MiB within admission. Owner arrays alone cost 16.89 / 16.72 MiB within attachment. These are nested counters. Preserving snapshot isolation and rejecting duplicate or unrelated rows constrain further changes.
+- [Typed projection](https://github.com/cohesivesystems/cohesive/blob/08cc2820/src/Cohesive.Relations/Authoring/TypedPageProbe.cs#L119) builds 100,000 documents, 800,000 child records and 400,000 collection arrays. The construction counter includes scratch list growth. Most of this output must survive the page. Forward indexes and grouping account for roughly 40 MiB of temporary structures. The [earlier forward-map trial](#what-would-reusing-forward-dictionaries-save) found that wider entries consumed some of the potential saving.
+
+### Sorting private key arrays
+
+The current reader calls `Order(StringComparer.Ordinal).ToArray()` on sets of distinct IDs or dictionary keys. The trial copies the keys once and calls `Array.Sort(keys, StringComparer.Ordinal)`. Distinct ordinal keys remove any dependency on sort stability. Each provider still receives its own array. The original owner dictionaries, key checks, dependency budgets, immutable snapshots and validation remain in place.
+
+| Workload | Total MiB, current → trial | Request preparation MiB, current → trial |
+|---|---:|---:|
+| Flat replacement | 792.55 → 776.06 | 71.03 → 54.59 |
+| Skewed replacement | 788.59 → 772.52 | 73.13 → 57.05 |
+| Flat cycle | 8.175 → 8.019 | 0.762 → 0.606 |
+| Skewed cycle | 38.579 → 37.834 | 3.794 → 3.047 |
+
+The [baseline](binding-bytes.json) and [sorting trial](binding-bytes-sorted.json) each ran three publications and twelve cycles per distribution. The means exclude the initial publication and first cycle. All 12 publications and 336 changes passed verification. The [thread counters](BindingBytes.cs) measure synchronous allocation deltas without crossing provider awaits. EventPipe traces lost no events. Sampled string-array allocation in lookup preparation fell from 17.79 to 7.98 MiB per flat replacement. Sampled bytes are approximate. The table uses process and synchronous allocation counters. The traced runs do not establish a throughput gain.
+
+### Reproducing the two investigations
+
+From materialized-view, reuse the retirement source tree and the first [UTF-8 comparison](#utf-8-comparison-reproduction) host directory. The [summary](utf8_summary.py) reads the four archived reports. To analyze a fresh run, substitute the four output `report.json` files for the respective archives.
+
+```sh
+python3.13 twelve/utf8_flat.py /tmp/flat-a "$retirement_build" /tmp/utf8-first
+python3.13 twelve/utf8_flat.py /tmp/flat-b "$retirement_build" /tmp/utf8-first
+python3.13 twelve/binding_bytes.py /tmp/binding "$retirement_build" /tmp/utf8-first "$sdk"
+python3.13 twelve/binding_bytes.py /tmp/sorted "$retirement_build" /tmp/utf8-first "$sdk" --sort-keys
+python3.13 twelve/utf8_summary.py
+```
 
 ## Production UTF-8 document writes
 

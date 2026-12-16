@@ -77,23 +77,23 @@ def prepare(output, builds, clients, baseline):
     return hashes
 
 
-def pair(session, client, batch, statements, cycles=CYCLES):
+def pair(session, client, batch, statements, cycles=CYCLES, *, shape="skew", variants=ARMS, gate_builds=False):
     """Alternate the leading worker in ABBA blocks and reverse every position in batch two."""
     rows = []
-    arms = ARMS if batch == 0 else ARMS[::-1]
+    arms = variants if batch == 0 else variants[::-1]
     with ExitStack() as stack:
         workers = {}
         for arm in arms:
-            session.condition = f"skew{batch}{arm}"
+            session.condition = f"{shape}{batch}{arm}"
             workers[arm] = stack.enter_context(worker(client, session, "27017", session.output / arm,
                                                       session.condition, True))
         for step in range(BUILDS + cycles):
-            windows = admit() if step >= BUILDS else []
+            windows = admit() if gate_builds or step >= BUILDS else []
             start = pressure(client)
             clock = time.monotonic_ns()
             results = {}
             for arm in arms if step % 4 in (0, 3) else arms[::-1]:
-                session.condition = f"skew{batch}{arm}-{step}"
+                session.condition = f"{shape}{batch}{arm}-{step}"
                 process = workers[arm]
                 before = ticks()
                 print("run", file=process.stdin, flush=True)

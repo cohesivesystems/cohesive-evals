@@ -605,6 +605,57 @@ class TwelveInputTests(unittest.TestCase):
                           ("skew", "compiled"), ("skew", "conventional")])
         self.check_trace_operations(data, baseline)
 
+    def test_binding_bytes(self):
+        """Check synchronous scopes and EventPipe evidence against the published UTF-8 workload."""
+        prior = read_json(CASE / "utf8-refresh.json")
+        baseline = prior["conditions"]
+        paths = ("binding_bytes.py", "BindingBytes.cs", "retirement_allocations.py", "allocations.py",
+                 "allocations/Program.cs", "allocations/Allocations.csproj", "linux_spin.py", "client_costs.py",
+                 "retirement.json", "retirement-allocations.json", "utf8-refresh.json", "indexed_sources.py")
+        for sort, suffix in ((False, ""), (True, "-sorted")):
+            report = read_json(CASE / f"binding-bytes{suffix}.json")
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+            data = report["conditions"]
+            self.assertIs(data["sort"], sort)
+            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            for key in ("revision", "linuxImageId", "mongoImageId"):
+                self.assertEqual(data[key], baseline[key])
+            original = baseline["hosts"]["compiled"]
+            self.assertEqual(set(data["hosts"]), set(original))
+            changed = {name for name, digest in data["hosts"].items() if digest != original[name]}
+            self.assertEqual(changed, {"LoadSearch.dll", "Cohesive.Relations.dll"})
+            self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                             [("flat", "compiled"), ("skew", "compiled")])
+            self.check_trace_operations(data, baseline)
+            for run in data["runs"]:
+                for sample in run["samples"]:
+                    self.check_binding_regions(sample)
+
+    def check_binding_regions(self, sample):
+        """Verify page, branch and record multiplicities and containment of nested counters."""
+        regions = sample["regions"]
+        roots = sample["roots"]
+        pages = (roots + 49) // 50
+        for name in ("roots", "setup", "validation", "grouping", "indexes", "scratch", "projection"):
+            self.assertEqual(regions[name]["calls"], pages)
+        self.assertEqual(regions["ready"]["calls"], 2 * pages)
+        for name in ("prepare", "admission", "identitySet", "attach", "owners"):
+            self.assertEqual(regions[name]["calls"], 11 * pages)
+        for name in ("requests", "capacity"):
+            self.assertEqual(regions[name]["calls"], 7 * pages)
+        self.assertEqual(regions["rootRecords"]["calls"], roots)
+        self.assertEqual(regions["childRecords"]["calls"], 8 * roots)
+        self.assertEqual(regions["arrays"]["calls"], 4 * roots)
+        self.assertGreaterEqual(regions["scalarRows"]["calls"], 9 * roots)
+        for parent, children in (("ready", ["prepare"]), ("prepare", ["requests"]),
+                                 ("requests", ["capacity"]), ("attach", ["owners"]),
+                                 ("admission", ["identitySet"]),
+                                 ("projection", ["rootRecords", "arrays", "childRecords", "indexes", "grouping", "scratch"])):
+            self.assertGreaterEqual(regions[parent]["bytes"], sum(regions[c]["bytes"] for c in children))
+        top = ("roots", "setup", "ready", "admission", "attach", "validation", "projection")
+        self.assertLessEqual(sum(regions[k]["bytes"] for k in top), sample["allocated"])
+
     def test_document_trace(self):
         """Match serialization traces to the verified skewed schedule and both transport modes."""
         report = read_json(CASE / "document-trace.json")
@@ -1534,6 +1585,8 @@ class TwelveInputTests(unittest.TestCase):
                  "retirement-allocations.json", "linux_spin.py")
         inputs = {p: sha(CASE / p) for p in paths}
         if varied:
+            # Before adding the flat SDK pair and build admission option.
+            inputs["skew_tail.py"] = "faea374c4f645a9842a75bb34e4250e20439ab2600ae7f7edce2bbad0c9f2a53"
             inputs["fanout_pages.py"] = sha(CASE / "fanout_pages.py")
         else:
             # Before the worker gained an optional cycle count for the page-size experiment.
@@ -1548,9 +1601,47 @@ class TwelveInputTests(unittest.TestCase):
         self.assertEqual(data["inputs"], inputs)
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], prior["conditions"][key])
+        self.check_monitored_pairs(data, prior, "skew", ("conventional", "compiled"), cycles, varied, metered)
+
+    def test_utf8_flat(self):
+        """Require the published adapter pair, shared counter executable and original flat changes."""
+        for suffix in ("", "-repeat"):
+            self.check_utf8_flat(suffix)
+
+    def check_utf8_flat(self, suffix):
+        """Keep both orders of each independent pair of flat fixtures."""
+        prior = read_json(CASE / "utf8-refresh.json")
+        report = read_json(CASE / f"utf8-flat{suffix}.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        baseline = prior["conditions"]
+        for key in ("revision", "parent", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], baseline[key])
+        paths = ("utf8_flat.py", "skew_tail.py", "client_costs.py", "linux_spin.py", "utf8-refresh.json",
+                 "current-overlap.json", "retirement-allocations.json")
+        inputs = {p: sha(CASE / p) for p in paths}
+        if not suffix:
+            # First run used the old error label after launching each correctly named flat worker.
+            previous = (CASE / "skew_tail.py").read_bytes().replace(
+                b"{shape}{batch}{arm}-{step}", b"skew{batch}{arm}-{step}")
+            inputs["skew_tail.py"] = sha256(previous).hexdigest()
+        self.assertEqual(data["inputs"], inputs)
+        variants = ("cohesive", "compiled")
+        counter = data["hosts"]["compiled"]["LoadSearch.dll"]
+        for arm in variants:
+            self.assertEqual(data["hosts"][arm], baseline["hosts"][arm] | {"LoadSearch.dll": counter})
+        self.check_monitored_pairs(data, prior, "flat", variants, 52)
+        for row in data["runs"]:
+            left, right = row["results"].values()
+            for a, b in zip(left["samples"], right["samples"], strict=True):
+                self.assertEqual((a["calls"], a["rows"]), (b["calls"], b["rows"]))
+
+    def check_monitored_pairs(self, data, prior, shape, variants, cycles, varied=False, metered=False):
+        """Match the verified operation sequence and enforce the paired CPU admission protocol."""
         frozen = {(r["arm"], r["step"]): r["samples"] for r in prior["conditions"]["runs"]
-                  if r["shape"] == "skew"}
-        self.assertEqual(set(data["hosts"]), {"conventional", "compiled"})
+                  if r["shape"] == shape}
+        self.assertEqual(set(data["hosts"]), set(variants))
         self.assertEqual(len(data["runs"]), 2 * (5 + cycles))
         for i, row in enumerate(data["runs"]):
             batch, step = divmod(i, 5 + cycles)
@@ -1564,7 +1655,7 @@ class TwelveInputTests(unittest.TestCase):
                 rotation, position = divmod(step - 5, 5)
                 size = order[(rotation + position) % 5]
             self.assertEqual((row["batch"], row["step"]), (batch, step))
-            arms = ["conventional", "compiled"]
+            arms = list(variants)
             if (step % 4 in (1, 2)) != bool(batch):
                 arms.reverse()
             self.assertEqual(list(row["results"]), arms)
@@ -1572,7 +1663,7 @@ class TwelveInputTests(unittest.TestCase):
             for key in ("cpuUs", "ioUs", "memoryUs"):
                 self.assertGreaterEqual(row[key], 0)
             windows = row["windows"]
-            if step < 5:
+            if step < 5 and shape == "skew":
                 self.assertEqual(windows, [])
             else:
                 self.assertTrue(1 <= len(windows) <= 12)
