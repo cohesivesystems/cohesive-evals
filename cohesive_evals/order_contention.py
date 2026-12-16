@@ -84,12 +84,13 @@ def stage(client, originals, work, revisions=REVISIONS, *, library=LIBRARY):
 
 
 @contextmanager
-def worker(linux, folder, host, arm, profile):
+def worker(linux, folder, host, arm, profile, env=()):
     """Own a bounded interactive worker. Closing stdin stops the warm loop."""
     command = [
         "docker",
         "exec",
         "-i",
+        *(arg for setting in env for arg in ("-e", setting)),
         linux.name,
         "dotnet",
         f"{folder}/matrix.dll",
@@ -125,8 +126,20 @@ def response(proc):
     return data
 
 
-def launch(work, clients, index, duplicate, profile):
+def launch(work, clients, index, duplicate, profile, *, environments=None):
     """Use one fresh shared database per layout and isolate statement instrumentation."""
+    return run_schedule(
+        work,
+        clients,
+        layout(duplicate, clients),
+        schedule(index),
+        profile,
+        environments,
+    )
+
+
+def run_schedule(work, clients, roles, sequence, profile, environments):
+    """Run a fixed permutation of warm clients on a fresh shared database."""
     options = ("-c", "shared_preload_libraries=pg_stat_statements") if profile else ()
     with (
         matrix.runner("direct", []) as linux,
@@ -140,12 +153,15 @@ def launch(work, clients, index, duplicate, profile):
         folders = {key: linux.install(dll, key) for key, dll in clients.items()}
         workers = {}
         ready = {}
-        for arm, key in layout(duplicate, clients).items():
-            proc = stack.enter_context(worker(linux, folders[key], host, arm, profile))
+        for arm, key in roles.items():
+            env = environments[key] if environments else ()
+            proc = stack.enter_context(
+                worker(linux, folders[key], host, arm, profile, env)
+            )
             ready[arm] = response(proc)
             workers[arm] = proc
         rows = []
-        for number, arm in schedule(index):
+        for number, arm in sequence:
             proc = workers[arm]
             proc.stdin.write(f"{number}\n")
             proc.stdin.flush()
@@ -185,18 +201,27 @@ def collect(probe, work, sdk):
     return summarize(result, probe, builds)
 
 
-def capture_launches(work, clients, manifest, result, hashes, specs):
+def capture_launches(
+    work, clients, manifest, result, hashes, specs, *, environments=None
+):
     """Checkpoint each complete launch so subsequent waves retain the first trials."""
     for name, index, duplicate, profile in specs:
         print("Contention", name, flush=True)
-        data = launch(work / name, clients, index, duplicate, profile)
-        target = result / f"{name}.json.gz"
-        target.write_bytes(
-            gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
+        data = launch(
+            work / name, clients, index, duplicate, profile, environments=environments
         )
-        hashes[target.name] = sha(target)
-        dump(result / "inputs.json", {**manifest, "trials": hashes})
+        record_launch(result, name, data, hashes, manifest)
     return result
+
+
+def record_launch(result, name, data, hashes, manifest):
+    """Archive one checked worker launch and checkpoint the updated trial hashes."""
+    target = result / f"{name}.json.gz"
+    target.write_bytes(
+        gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
+    )
+    hashes[target.name] = sha(target)
+    dump(result / "inputs.json", {**manifest, "trials": hashes})
 
 
 def checked_batches(
@@ -212,9 +237,25 @@ def checked_batches(
     digest_field="processes",
 ):
     """Verify actual loaded DLLs, commands and locks, retaining paired measured rows."""
-    if data["postgres"] != runtime["postgres"] or set(data["ready"]) != set(ARMS):
+    return checked_schedule(
+        data,
+        layout(duplicate, revisions),
+        schedule(index),
+        profile,
+        manifest,
+        runtime,
+        coordinated,
+        digest_field,
+    )
+
+
+def checked_schedule(
+    data, roles, sequence, profile, manifest, runtime, coordinated, digest_field
+):
+    """Verify the assigned libraries, runtime, worker order and every batch outcome."""
+    if data["postgres"] != runtime["postgres"] or set(data["ready"]) != set(roles):
         raise ValueError("Unexpected contention runtime")
-    for arm, key in layout(duplicate, revisions).items():
+    for arm, key in roles.items():
         ready = data["ready"][arm]
         if (
             ready["arm"] != arm
@@ -228,8 +269,8 @@ def checked_batches(
             )
         ):
             raise ValueError("Changed contention worker")
-    batches = {arm: [] for arm in ARMS}
-    for row, (number, arm) in zip(data["samples"], schedule(index), strict=True):
+    batches = {arm: [] for arm in roles}
+    for row, (number, arm) in zip(data["samples"], sequence, strict=True):
         if (
             row["round"] != number
             or row["arm"] != arm

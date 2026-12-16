@@ -1,0 +1,8 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -145,4 +145,5 @@
+     {
+         trial, count, rounds, warmups, groups, reversed, frequency = Stopwatch.Frequency,
++        inline = Environment.GetEnvironmentVariable("DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS"),
+         strategies = new { sdk = "BindAtomic", csharp = "Npgsql" },
+         checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },

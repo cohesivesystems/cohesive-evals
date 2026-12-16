@@ -1,5 +1,84 @@
 # Native order placement
 
+## Socket submission and completion scheduling
+
+**The largest measured interval was waiting for the PostgreSQL reply. The strongest improvement came from letting the dedicated Linux worker run socket completions inline.** In the longer comparison, the new adapter with inline completions reduced pooled p99 by 17.3%, increased throughput by 22.6% and saved 1.3% of allocations against the previous adapter with default scheduling. Both clients benefit from the runtime setting. The remaining insert gap to C# did not reliably narrow.
+
+### Which part of the insert changed?
+
+The [previous stock profile](dispatch/final/summary.json) put 13.42 µs of the 25.56 µs gap after task return. On the same SDK, adding [receive clocks](completion/receive-provider.patch) put the largest difference between posting the stream read and resuming Npgsql. This includes outstanding PostgreSQL work, network delivery and scheduling. It does not directly measure kernel arrival or thread pool queue time.
+
+| SDK and socket setting | Stream submission µs | Read wait µs | Reader disposal to caller µs | Total insert gap µs |
+|---|---:|---:|---:|---:|
+| [689b199c default](completion/receive/summary.json) | 3.65 | 14.73 | 0.25 | 24.08 |
+| [689b199c inline](completion/inline/summary.json) | 2.46 | 5.08 | 0.25 | 14.23 |
+| [e076acd3 default](completion/after/summary.json) | 4.85 | 16.34 | 0.53 | 25.65 |
+| [e076acd3 inline](completion/after-inline/summary.json) | 4.33 | 15.43 | 0.33 | 25.26 |
+
+Each number is the median of 36 paired round differences, SDK minus C#, summed over the order, reservation and outbox inserts per order. The columns are selected intervals and need not sum to the total. The total starts immediately before `ExecuteNonQueryAsync` and ends when the caller resumes. Submission clocks the synchronous portion of `WriteAsync`. Read wait starts when `ReadAsync` returns and ends immediately after its await. Dispatch may overlap the reply. We track that race separately. The last interval runs from the end of reader disposal to the caller, including the provider returning its result.
+
+On 689b199c, 6,911 of 6,912 SDK reads were pending when checked. In 6,911 calls the provider and caller resumed on the same managed thread. Thread IDs alone cannot tell us how long work sat in a queue. Reversing launch order on e076acd3, the wait was again the largest interval. Both clients spent less time waiting with inline completions. The initial 9.85 µs reduction in the gap did not replicate. The final gap differed by just 0.39 µs. We cannot attribute the entire receive interval to the thread pool.
+
+The [spacing control](completion/spacing/summary.json) held the C# SQL fixed and spun until 20 or 50 µs after the preceding write. The 50 µs target reproduced the typical spacing of the first SDK profile. It changed C# receive wait by −0.32 µs and total insert time by +2.90 µs, with increases in 17 and 19 of 36 rounds respectively. This was a noisier run and the SDK spacing rose. Pacing alone did not reproduce a consistent receive penalty. The control changes CPU activity and cannot simulate the work of evaluating transitions.
+
+### SDK change under the default scheduler
+
+[SDK e076acd3](https://github.com/cohesivesystems/cohesive/commit/e076acd362b0ebe46c33297692c36cf6985573af) forwards the existing single-consumer `ValueTask` from each atomic point read and transition. The runtime can pool the six suspended participant state machines per order. Each operation still holds the session through authorization and PostgreSQL completion. The reducer still observes each result before the next operation. Cancellation, conflict detection, command cleanup, full execution evidence and rollback remain in place. The SDK leaves process-wide socket settings alone.
+
+| e076acd3 vs 689b199c | Batch p50 | Batch p99 | Batch orders/s | Pooled p99 | B/order |
+|---|---:|---:|---:|---:|---:|
+| First | −0.4% | +2.2% | −1.0% | +8.7% | −3.1% |
+| Repeat | +1.0% | −2.1% | −2.9% | +9.9% | −2.8% |
+| All 12 pairs | +0.7% | −0.8% | −2.2% | +8.7% | −2.9% |
+
+The [first](completion/paired/summary.json) and [repeat](completion/repeat/summary.json) passes exchanged only `Cohesive.Adapters.Postgres.dll` on stock Npgsql. [Combined results](completion/combined.json) weight the 12 launch pairs equally. Each pair rotates the assignment of two identical workers and a third worker on fresh databases. Batch p99 uses 128 orders and pooled p99 uses 768 per worker in a launch. Every pair used fewer bytes on the new adapter. The batch p99 effect reversed direction between passes. Pooled p99 was higher in eight pairs, with a median increase in both passes. Whole-launch throughput was 4.6% lower overall. The same-build median spread was 33–42% on pooled p99. This warranted a longer comparison.
+
+### Isolating the socket setting
+
+The [scheduler comparison](completion/scheduler/summary.json) uses the same executable, SDK and provider in all three workers. It exchanges only `DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS=0` and `=1` across six launch pairs. Each worker reports the setting at startup. Inline completions improved p50 in six pairs and pooled p99 in five. Median batch p50 fell 18.8%, batch p99 fell 28.1%, pooled p99 fell 36.0% and whole-launch throughput rose 25.5%. Allocation increased 0.9%.
+
+[.NET inline completions](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/networking#socket-inline-completions) allow continuations to run on socket event threads. This affects unrelated sockets in the process too. A slow callback can delay other I/O. Keep this setting opt-in for dedicated workers and measure the intended workload before deployment.
+
+### Longer comparison of both changes
+
+Because the short adapter comparisons disagreed on batch and pooled p99, we ran a [four-way follow-up](completion/warm/summary.json). Each launch kept four processes on one database, crossing two SDK revisions with two socket settings. We rotated startup positions across four launches. After eight warmup batches per worker, we measured 32 batches of 128 orders per worker, balancing position and immediate predecessor within blocks of four. Each row below is the median of four within-launch ratios. Pooled p99 covers 4,096 orders per worker per launch.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Adapter only, default | −0.5% | −5.2% | −8.9% | +2.3% | −2.8% |
+| Adapter only, inline | +3.2% | +1.8% | +1.4% | −2.3% | −2.5% |
+| Inline only, e076acd3 | −12.5% | −10.9% | −14.5% | +21.8% | +1.6% |
+| Inline only, 689b199c | −18.9% | −20.3% | −18.0% | +23.2% | +1.3% |
+| e076acd3 inline vs 689b199c default | −14.7% | −18.2% | −17.3% | +22.6% | −1.3% |
+
+With default scheduling, the new adapter had lower pooled p99 in all four longer launches. The 8.7% increase in the shorter comparisons did not reproduce. The allocation saving persisted under both settings. With inline scheduling, adapter-only p99 changed direction across launches. The combination of the new adapter and inline completions beat the previous default on pooled p99, throughput and allocations in all four launches. The runtime setting accounts for most of the latency and throughput gain. Four launches on a shared host cannot establish a small adapter-only latency effect.
+
+### Native order placement on e076acd3
+
+Each outcome run applies the same socket policy to both implementations. Timings include committed readback. All use revision handoff. Reversed runs exchange the order of gate policies. The full trace row reads the serialized evidence. Two independent groups allow stale attempts.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](completion/handoff/summary.json) | 5.76 | 9.63 | 1,243 | 40,805 | 5.41 | 7.87 | 1,393 | 13,622 |
+| [Default, reversed](completion/handoff-repeat/summary.json) | 5.59 | 8.50 | 1,333 | 40,810 | 4.58 | 6.61 | 1,646 | 13,621 |
+| [Inline](completion/inline-handoff/summary.json) | 13.48 | 20.57 | 575 | 41,122 | 9.88 | 15.78 | 788 | 13,776 |
+| [Inline, reversed](completion/inline-handoff-repeat/summary.json) | 6.08 | 9.59 | 1,244 | 41,433 | 4.50 | 7.22 | 1,589 | 13,857 |
+| [Full trace, default](completion/read-handoff/summary.json) | 5.40 | 8.56 | 1,399 | 45,292 | 4.98 | 8.66 | 1,466 | 13,628 |
+| [Two groups, default](completion/handoff-split/summary.json) | 4.04 | 79.88 | 955 | 52,599 | 3.38 | 65.84 | 1,156 | 16,589 |
+
+In paired rounds with the default scheduler the SDK had 16.5%–20.4% higher p50 and 13.3%–26.6% higher p99 than C# and reached 80.7%–87.1% of C# throughput. With inline completions those figures were 27.2%–34.7%, 25.4%–32.0% and 75.1%–75.2%. Ratios use matched rounds and can differ from ratios of the displayed medians. The runs used separate databases at different times. Other containers used about five CPU cores during a spot check in the first inline outcome run. Both implementations slowed down. We retained every trial. Use the crossover for the effect of changing the socket setting.
+
+Handoff cut SDK p99 by 13.5%–23.3% against the ordinary gate with default scheduling. All four outcome runs had zero SDK retries. Independent groups recorded 2,304 SDK retries. [Forced stale-hint recovery](completion/force-conflict/first.json.gz), duplicate creation, rollback and final row checks passed.
+
+[Replay](../../../../cohesive_evals/order_completion.py) covers 503,296 timed orders, including 23,040 instrumented orders, 331,776 native policy comparisons, 55,296 adapter comparisons, 27,648 socket-setting comparisons and 65,536 orders in the longer four-way comparison. Warmups and forced conflict are separate. The diagnostic builds use the [pinned Npgsql source](https://github.com/npgsql/npgsql/tree/d3768398c17877b3a916c3c4d87e8e11698991fc) and [license](dispatch/Npgsql-LICENSE). The initial inline launch setting was recorded from the launch command. The final profiles additionally report the setting inside the process. All end-to-end results use the stock provider. See [measurement and replay](#measurement-and-replay) for setup.
+
+```sh
+probe=cross-layer/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_completion "$probe"
+python3.13 -B -m cohesive_evals.order_completion "$probe" --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/completion"
+```
+
+
 ## Synchronous insert dispatch
 
 **Removing three fixed version parameters saved 2.21 µs of synchronous dispatch across the three inserts in the controlled profile.** The published adapter retained the previous allocation savings. In 12 uninstrumented launch pairs, bytes/order changed by less than 0.1%, batch p99 fell 2.5%, pooled p99 fell 2.7% and p50 rose 0.3%. Batch throughput rose 2.2% and whole-launch throughput rose 0.4%. The differences were within same-build variation. We found no repeatable end-to-end speedup or p99 regression.

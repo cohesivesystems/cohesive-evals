@@ -245,12 +245,22 @@ def direct(probe, folder, builds, *, study=REDUCER):
         or len(set(hashes.values())) != len(names)
     ):
         raise ValueError("Changed crossover inputs")
+    return paired_report(probe, folder, inputs, study)
+
+
+def paired_report(probe, folder, inputs, study, *, expected=None):
+    """Check worker identities and paired outcomes for a verified build or scheduling study."""
+    names = [name for name, *_ in layouts(study)]
     runtime = read_json(probe / "admitted/summary.json")["runtime"]
     trials = read_trials(folder, names)
     pairs = {}
     reports = {}
     for name, index, duplicate, profile_enabled in layouts(study):
         data = trials[name]
+        for field, settings in (expected or {}).items():
+            for arm, role in crossover.layout(duplicate, study.revisions).items():
+                if data["ready"][arm].get(field) != settings[role]:
+                    raise ValueError(f"Wrong worker setting for {field}")
         batches = crossover.checked_batches(
             data,
             index,

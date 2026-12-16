@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals import (
+    order_completion,
     order_contention,
     order_handoff,
     order_insert_dispatch,
@@ -26,6 +27,113 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_socket_boundaries_allow_early_reply(self):
+        """A reply may win the submission race without changing elapsed phase totals."""
+        point = {
+            "Prior": 1,
+            "Setup": 2,
+            "Start": 3,
+            "FlushSetup": 5,
+            "Socket": 9,
+            "Receive": 10,
+            "Posted": 11,
+            "Received": 16,
+            "Result": 20,
+            "Disposed": 22,
+            "Resumed": 26,
+            "Ready": False,
+            "Submitted": 24,
+            "Sender": 3,
+            "Receiver": 4,
+            "Caller": 3,
+            "Calls": 1,
+        }
+        parts = order_completion.durations(point)
+        self.assertEqual(parts["Send"], 4)
+        self.assertEqual(parts["Wait"], 5)
+        self.assertEqual(parts["Resume"], 4)
+        self.assertEqual(sum(parts.values()), 25)
+        self.assertEqual(parts, order_completion.durations({**point, "Submitted": 12}))
+        for key, value in (
+            ("Received", 10),
+            ("Calls", 2),
+            ("Submitted", 27),
+            ("Sender", 0),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_completion.durations({**point, key: value})
+
+    def test_socket_chain_rejects_damaged_evidence(self):
+        """A valid duration alone cannot establish serial execution or cancellation."""
+        row = read_trials(PROBE / "completion/receive", ("first",))["first"]["samples"][
+            0
+        ]
+        span, tick = next(
+            (s, t)
+            for s, t in zip(row["spans"], row["ticks"], strict=True)
+            if s["Variant"] == "sdk"
+        )
+        spec = order_completion.BEFORE
+        result = order_completion.measure(span, tick, spec, "sdk")
+        self.assertEqual(result["Insert"], span["Insert"] / 1000)
+        first, second, third = span["Samples"]
+        for changed in (
+            {"Samples": [first, {**second, "Prior": second["Prior"] - 1}, third]},
+            {"Cancellable": 2},
+            {"Dispatch": span["Dispatch"] + 1},
+        ):
+            with self.assertRaises(ValueError):
+                order_completion.measure({**span, **changed}, tick, spec, "sdk")
+
+    def test_socket_workers_check_the_live_setting(self):
+        """A worker that disagrees with its assigned mode invalidates the launch."""
+        folder = PROBE / "completion/scheduler"
+        manifest = order_placement.read_json(folder / "inputs.json")
+        with self.assertRaisesRegex(ValueError, "Wrong worker setting"):
+            order_reduction.paired_report(
+                PROBE,
+                folder,
+                manifest,
+                order_completion.ADAPTER,
+                expected={"inline": {"baseline": "1", "candidate": "0"}},
+            )
+
+    def test_warm_workers_rotate_roles_and_predecessors(self):
+        """Each treatment must see every startup slot and every other predecessor equally."""
+        slots = Counter()
+        for index in range(4):
+            roles, sequence = order_completion.warm_layout(index)
+            slots.update(roles.items())
+            rows = [roles[arm] for number, arm in sequence if number >= 0]
+            blocks = [rows[i : i + 4] for i in range(0, len(rows), 4)]
+            positions = Counter(
+                (position, label)
+                for block in blocks
+                for position, label in enumerate(block)
+            )
+            adjacent = Counter(edge for block in blocks for edge in pairwise(block))
+            self.assertEqual(len(positions), 16)
+            self.assertEqual(len(adjacent), 12)
+            self.assertEqual(set(positions.values()), {8})
+            self.assertEqual(set(adjacent.values()), {8})
+        self.assertEqual(len(slots), 16)
+        self.assertEqual(set(slots.values()), {1})
+
+    def test_socket_completion_replay(self):
+        """Check all outcomes and separate the same-build scheduler and adapter studies."""
+        reports = order_completion.replay(PROBE)
+        self.assertEqual(sum(r["orders"] for r in reports.values()), 503296)
+        for name in ("receive", "inline", "after", "after-inline", "spacing"):
+            self.assertEqual(
+                sum(c["reads"] for c in reports[name]["completion"].values()),
+                3 * reports[name]["orders"],
+            )
+        self.assertEqual(len(reports["scheduler"]["paired"]["batchP99Us"]["byPair"]), 6)
+        self.assertEqual(
+            reports["inline-handoff"]["cases"]["contended"]["sdk"]["retries"]["after"],
+            0,
+        )
 
     def test_insert_dispatch_schedule(self):
         """Each implementation occupies every position and follows every other one."""

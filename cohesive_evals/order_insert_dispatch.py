@@ -118,7 +118,7 @@ def measurements(span, tick, spec, mode):
     return {k: t / 1000 for k, t in values.items()}
 
 
-def rounds(data, index, spec):
+def rounds(data, index, spec, measure=measurements):
     """Group checked transactions by mode within one round, irrespective of arrival order."""
     placement.check_setup(data, index, 1)
     if data["groups"] != 1 or data["reversed"] is not False:
@@ -133,14 +133,14 @@ def rounds(data, index, spec):
             if span["Revision"] != revision:
                 raise ValueError("Missing or repeated revision")
             mode = spec.mode(index, number, revision)
-            groups[mode].append(measurements(span, tick, spec, mode))
+            groups[mode].append(measure(span, tick, spec, mode))
         yield {
             mode: {key: median(v[key] for v in observations) for key in observations[0]}
             for mode, observations in groups.items()
         }
 
 
-def profile(probe, folder, spec):
+def profile(probe, folder, spec, *, measure=measurements, comparisons=(), check=None):
     """Check source and runtime provenance and compute median within-round differences."""
     client, sdk, provider = spec.inputs(probe)
     trials = matrix.verified_trials(
@@ -158,11 +158,15 @@ def profile(probe, folder, spec):
         or first["runtimes"] != runtime["dotnet"]
     ):
         raise ValueError("Changed SDK or provider")
+    if check:
+        check(inputs, trials)
     samples = [
-        r for i, name in enumerate(TRIALS) for r in rounds(trials[name], i, spec)
+        r
+        for i, name in enumerate(TRIALS)
+        for r in rounds(trials[name], i, spec, measure)
     ]
     keys = samples[0]["sdk"]
-    contrasts = [("sdk", "csharp")]
+    contrasts = [("sdk", "csharp"), *comparisons]
     if "fresh" in spec.modes:
         contrasts += [
             ("fresh", "sdk"),
@@ -236,8 +240,8 @@ def instrument(work, patches, client):
     )
 
 
-def collect_profile(probe, sdk, work, name, spec):
-    """Build a disposable diagnostic and archive its verified raw measurements."""
+def build_profile(probe, sdk, work, name, spec, *, provider_dll=None):
+    """Build the diagnostic once for schedules that must share exact binaries."""
     root = work / name
     root.mkdir()
     export_sdk(sdk, spec.revision, root / "sdk")
@@ -246,13 +250,23 @@ def collect_profile(probe, sdk, work, name, spec):
         # The final SDK needs just the counters, never the experimental command variants.
         exclude = (
             ("--exclude=**/PostgresLocalTransaction.cs",)
-            if name == "final" and patch == patches[0]
+            if "final" in spec.layers and patch == patches[0]
             else ()
         )
         run("git", "apply", *exclude, patch, cwd=root / "sdk")
     dll = build(probe / "matrix", root, patch=driver)
-    if provider:
+    if provider_dll:
+        shutil.copy2(provider_dll, dll.parent / PROVIDER)
+    elif provider:
         instrument(work, provider, dll)
+    return dll
+
+
+def collect_profile(probe, sdk, work, name, spec):
+    """Build a disposable diagnostic and archive its verified raw measurements."""
+    dll = build_profile(probe, sdk, work, name, spec)
+    driver, patches, provider = spec.inputs(probe)
+    root = work / name
     folder = matrix.capture_trials(
         probe / "matrix",
         dll,

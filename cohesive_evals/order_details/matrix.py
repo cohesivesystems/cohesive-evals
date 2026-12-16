@@ -128,7 +128,7 @@ def binaries(client):
     return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
 
 
-def capture_trial(client, work, dump_path, index, *arguments, server_args=()):
+def capture_trial(client, work, dump_path, index, *arguments, server_args=(), env=()):
     """Run one indexed native client against a fresh database and archive checked samples."""
     with (
         runner("direct", []) as linux,
@@ -137,7 +137,14 @@ def capture_trial(client, work, dump_path, index, *arguments, server_args=()):
         ) as database,
     ):
         data = execute(
-            linux, database, client, str(index), str(COUNT), str(ROUNDS), *arguments
+            linux,
+            database,
+            client,
+            str(index),
+            str(COUNT),
+            str(ROUNDS),
+            *arguments,
+            env=env,
         )
         data["postgresImage"] = database.image_id
         data["runtimes"] = capture(
@@ -150,7 +157,7 @@ def capture_trial(client, work, dump_path, index, *arguments, server_args=()):
 
 
 def capture_trials(
-    source, client, work, revision, patches, names, *arguments, server_args=()
+    source, client, work, revision, patches, names, *arguments, server_args=(), env=()
 ):
     """Run one already built matrix binary in fresh processes and databases."""
     result = work / "results"
@@ -162,6 +169,8 @@ def capture_trials(
         "linux": IMAGE,
         "binaries": binaries(client),
     }
+    if env:
+        manifest["environment"] = list(env)
     for index, name in enumerate(names):
         print("Native operations", name, flush=True)
         capture_trial(
@@ -171,6 +180,7 @@ def capture_trials(
             index,
             *arguments,
             server_args=server_args,
+            env=env,
         )
     manifest["trials"] = {
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))
