@@ -1,6 +1,65 @@
 # Native order placement
 
-With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 60,857 bytes per order** (80.8%). Hand-written Npgsql used 15,336 bytes in the first run with locked state reuse. The median paired allocation ratio fell from 20.84× to **3.97×**. The remaining difference is about **45.5 KB per order**.
+At eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced allocation from 317,340 to **58,684 bytes per order** (81.5%) in the original outcome-only workload. Hand-written Npgsql used 15,339 bytes. The median paired allocation ratio fell from 20.84× to **3.83×**, leaving about 43.3 KB/order. The latest change shifts some work to the first read of execution evidence. **Reading the full trace on every attempt costs more than before.**
+
+## Ephemeral trace construction
+
+The [latest control](trace-control/profile/summary.json) identified process event objects as the largest single allocation site. EventPipe attributed 4,828 B/order to `Engine.AddTrace`, including 4,164 for event records and 664 for backing arrays. Finalizing the trace added another 338 in arrays. A [direct constructor counter](trace-control/trace-costs/summary.json) independently measured **32 × 128 = 4,096 bytes** for the records. Those 32 events include 11 node entries, 10 token advances, six operation completions, four branch selections and one terminal event.
+
+[SDK 3dad2897](https://github.com/cohesivesystems/cohesive/commit/3dad2897f3a3923afc7d1f8239b7fe08e78afe2b) records local events in blocks of four and shares the definition, continuation and activation within each ephemeral decision. Sequence comes from append order. Each entry captures token, node, branch, detail, resolved sources and operation occurrence. Interaction or receipt data causes capture of the full record. The first read of `ProcessActivationDecision.Evidence` expands the ordered records once, releases the blocks and shares the result across readers and copies. No host work is replayed. Ordinary reference interpretation and durable checkpointing still construct events eagerly.
+
+| Selected sampled bytes/order | [2b9da91e](trace-control/profile/summary.json) | [3dad2897](deferred/profile/summary.json) |
+|---|---:|---:|
+| Process event records | 4,164 | 0 |
+| Process event arrays | 1,002 | 0 |
+| Compact blocks | 0 | 2,759 |
+| Compact trace holder | 0 | 46 |
+| Transition event records | 2,186 | 2,205 |
+
+These are sampled weights from separate marked Linux runs of 16,384 checked placements per arm on eight independent SKUs. Zero means no sampled allocations of that type. The candidate's blocks include 1,809 bytes attributed to the inlined append in `AddTrace` and 950 in `EphemeralProcessTrace.Append`. The profile replay adds a by-type view to earlier summaries without changing earlier raw files or measurements. This view overlaps the method totals. The candidate profile was collected while separate SDK tests were running. Timing runs were isolated from tests and profiling.
+
+### Complete evidence and cost of first use
+
+The [read diagnostic](TraceReads.cs.in) uses a [diagnostic store](trace.patch) to capture a real successful decision. It verifies the persisted batch, sequence, six completions, terminal event, repeated object identity and identical serialized evidence on every iteration. Four warmups precede 128 measured placements per revision on macOS arm64 with .NET 10.0.13. Only the synchronous getters fall inside the thread allocation counter. Both revisions returned the same SHA-256 digest of the complete serialized evidence for this deterministic order. SDK tests also compare eager and deferred traces, including multiple blocks, concurrent readers, source attribution and protected receipt handling.
+
+| Median bytes per access | [Control](trace-control/trace-reads/summary.json) | [Candidate](deferred/trace-reads/summary.json) |
+|---|---:|---:|
+| First evidence read | 0 | 4,472 |
+| Repeated evidence read | 0 | 0 |
+
+The [candidate constructor counter](deferred/trace-costs/summary.json) still measures 4,096 bytes for manually reconstructing all records. The saving comes from deferring their construction. The first read also builds the immutable result array and evidence object.
+
+### Native comparisons
+
+All four launches together checked **110,592 timed placements** in 12 Linux trials. Each arrow shows control → candidate using the median of 36 within-round SDK/C# ratios per scenario and launch. Lower allocation and latency are better. Higher throughput is better.
+
+**Original workload.** The [control](trace-control/summary.json) and [candidate](deferred/summary.json) both use the unchanged timed client. The caller consumes the order outcome and committed readback. It does not inspect the trace.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 3.98× → 3.84× | 1.13× → 1.17× | 1.20× → 1.14× | 0.86× → 0.87× |
+| 8 / 8 | 3.97× → 3.83× | 1.10× → 1.09× | 1.23× → 1.26× | 0.89× → 0.90× |
+| 8 / 1 | 4.72× → 4.71× | 1.14× → 1.19× | 1.17× → 1.18× | 0.87× → 0.85× |
+
+For eight independent clients, allocation fell from **60,849 to 58,684 B/order**, a saving of **2,165 B/order (3.6%)**. The three candidate trial ratios were 3.825×, 3.827× and 3.829×. No independent order retried. Under contention the SDK retried 15,551 times versus 13,892 for the control, which largely offset the allocation savings per attempt. Independent p99 moved from 1.23× to 1.26×. Trial ratios overlapped. C# throughput also moved from 6,145 to 5,077 orders/s across launches, so we make no latency or throughput improvement claim.
+
+Candidate medians, SDK / C#, with totals for stale retries.
+
+| Clients / SKUs | Bytes/order | Orders/s | p50 ms | p99 ms | Stale retries |
+|---|---:|---:|---:|---:|---:|
+| 1 / 1 | 58,151 / 15,157 | 996 / 1,138 | 0.93 / 0.79 | 2.03 / 1.75 | 0 / 0 |
+| 8 / 8 | 58,684 / 15,339 | 4,624 / 5,077 | 1.59 / 1.49 | 2.78 / 2.28 | 0 / 0 |
+| 8 / 1 | 153,980 / 32,634 | 511 / 617 | 1.84 / 1.63 | 209.96 / 171.81 | 15,551 / 15,008 |
+
+**Every attempt reads evidence.** A [one-line client change](read-evidence.patch) accesses the public evidence after every returned decision, including retries. This forces full expansion without charging serialization. The [candidate](read-deferred/summary.json) ran before the [control](read-control/summary.json). C# is unchanged. These runs measure the cost of the different access pattern and stay separate from the original allocation trend.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 3.98× → 4.13× | 1.14× → 1.15× | 1.18× → 1.13× | 0.87× → 0.86× |
+| 8 / 8 | 3.97× → 4.11× | 1.12× → 1.10× | 1.25× → 1.16× | 0.87× → 0.89× |
+| 8 / 1 | 4.91× → 5.05× | 1.15× → 1.05× | 1.09× → 1.13× | 0.87× → 0.89× |
+
+When every decision was inspected, SDK allocation at eight independent clients rose from **60,860 to 63,122 B/order (+3.7%)**. First access allocated 4,472 bytes in the isolated counter. The two candidate launches differed by 4,438 B/order. A simple linear estimate puts the allocation break-even point near **49%** of independent decisions inspected. That estimate comes from the two endpoints. We did not benchmark a mixed workload, and contention can require multiple attempts per order.
 
 ## Reusing locked inventory
 
@@ -290,9 +349,9 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 580,608 across all 21 runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 691,200 across all 25 runs.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](locked/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](deferred/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -307,14 +366,16 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision 2b9da91e0e27e3f8551da1b01cf10145b00d64e4 \
+  --sdk "$COHESIVE_SDK" --revision 3dad2897f3a3923afc7d1f8239b7fe08e78afe2b \
   --work "$work/native"
-python3.13 -B -m cohesive_evals.order_placement "$probe" --lock-reads \
-  --sdk "$COHESIVE_SDK" --revision 2b9da91e0e27e3f8551da1b01cf10145b00d64e4 \
-  --work "$work/locks"
+python3.13 -B -m cohesive_evals.order_placement "$probe" --read-evidence \
+  --sdk "$COHESIVE_SDK" --revision 3dad2897f3a3923afc7d1f8239b7fe08e78afe2b \
+  --work "$work/read"
 ```
 
-Use `b610809fc5a108661bb4791266f988a06d61cdad` for the matching control. The second command runs a single checked commit per arm from the host against a separate PostgreSQL container. Each timing repeat uses the first command with a new work directory.
+Use `2b9da91e0e27e3f8551da1b01cf10145b00d64e4` for the matching control. Run each command once per SDK in fresh work directories. To reproduce the separate allocation profile, constructor control and first-access counter, substitute `--profile`, `--trace-costs` or `--trace-reads` for `--read-evidence`.
+
+For the earlier locked inventory comparison use `2b9da91e` and replace `--read-evidence` with `--lock-reads` in the second command. Use `b610809fc5a108661bb4791266f988a06d61cdad` for the matching control. The second command runs a single checked commit per arm from the host against a separate PostgreSQL container. Each timing repeat uses the first command with a new work directory.
 
 For the earlier repository comparison, run the timing command and use `--profile` separately on each candidate. Use `aaac941d77a45944c9ddbf05e49bacdbf871b374` for command reuse alone and `19d0f0efe7fcec26d03d06fbb992e6f91aeadbf4` for the fresh control. The first three timing runs were control, commands and combined. Both allocation profiles followed. The two timing repeats ran combined first and commands second. Use a new work directory for every collection.
 

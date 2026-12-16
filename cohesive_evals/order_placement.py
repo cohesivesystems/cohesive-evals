@@ -105,9 +105,9 @@ def batches(data, trial):
                 )
 
 
-def summarize(folder, source):
+def summarize(folder, source, patches=()):
     """Recompute paired costs and throughput from independent, hash-verified trials."""
-    trials = matrix.verified_trials(folder, source, (), TRIALS)
+    trials = matrix.verified_trials(folder, source, patches, TRIALS)
     manifest = read_json(folder / "inputs.json")
     if len(set(manifest["trials"].values())) != len(TRIALS):
         raise ValueError("Repeated placement trial")
@@ -138,9 +138,9 @@ def summarize(folder, source):
     return report
 
 
-def replay(folder, source):
+def replay(folder, source, patches=()):
     """Reject stale summaries even when their compressed observations are intact."""
-    report = summarize(folder, source)
+    report = summarize(folder, source, patches)
     if report != read_json(folder / "summary.json"):
         raise ValueError("Stale placement summary")
     return report
@@ -255,6 +255,25 @@ def repository_stage(frame, type_name):
     return None
 
 
+def is_trace_allocation(frame, type_name):
+    """Separate trace records from arrays and include both inlined and direct block allocation."""
+    namespace = "Cohesive.Processes.Execution."
+    if type_name in (
+        namespace + "ProcessTraceEvent",
+        namespace + "ProcessTraceEvent[]",
+        namespace + "EphemeralProcessTrace",
+    ):
+        return True
+    if type_name == "Block" and frame.startswith(
+        (
+            INTERPRETER + "Engine.AddTrace(",
+            namespace + "EphemeralProcessTrace.Append(",
+        )
+    ):
+        return True
+    return type_name == "Cohesive.Transitions.Execution.TransitionTraceEvent"
+
+
 def profile_summary(folder, probe, revision):
     """Validate marked profiles and report exclusive sampled bytes per placement."""
     records = read_trials(folder, matrix.READERS)
@@ -286,6 +305,7 @@ def profile_summary(folder, probe, revision):
         groups = Counter()
         methods = Counter()
         stages = defaultdict(Counter)
+        trace = Counter()
         for site in sites:
             frame = site["site"]
             # This second view counts each tick once. Include provider objects
@@ -293,6 +313,8 @@ def profile_summary(folder, probe, revision):
             type_name = site["type"].partition("[")[0]
             if site["type"].endswith("[]"):
                 type_name += "[]"
+            if is_trace_allocation(frame, type_name):
+                trace[type_name] += site["weight"]
             stage = repository_stage(frame, type_name) or setup_stage(frame)
             if stage:
                 stages[stage][type_name] += site["weight"]
@@ -310,6 +332,10 @@ def profile_summary(folder, probe, revision):
                 k: v / record["count"] for k, v in sorted(groups.items())
             },
         }
+        if trace:
+            result[arm]["traceBytesByType"] = {
+                key: weight / record["count"] for key, weight in trace.most_common()
+            }
         if stages:
             result[arm]["setupBytesByType"] = {
                 stage: {
@@ -366,6 +392,14 @@ LOCKS = CounterProbe(
     "Adapters.Postgres",
     count=1,
     server_args=("-c", "shared_preload_libraries=pg_stat_statements"),
+)
+TRACE_READS = CounterProbe(
+    "trace-reads",
+    "TraceReads.cs.in",
+    "Processes",
+    "trace.patch",
+    count=128,
+    server_args=(),
 )
 TRACE = CounterProbe(
     "trace", "TraceCosts.cs.in", "Processes", "trace.patch", server_args=()
@@ -454,6 +488,25 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
             raise ValueError("Incomplete lock diagnostic")
         counts = {arm: lock_counts(statements) for arm, statements in rows.items()}
         return {**identity, "postgres": record["postgres"], "reads": counts}
+    if kind == TRACE_READS:
+        if (
+            set(rows) != {"first", "again", "evidence"}
+            or not re.fullmatch("[0-9a-f]{64}", rows["evidence"])
+            or any(
+                len(rows[key]) != kind.count
+                or any(type(n) is not int or n < 0 for n in rows[key])
+                for key in ("first", "again")
+            )
+            or any(rows["again"])
+        ):
+            raise ValueError("Invalid trace read counters")
+        return {
+            **identity,
+            "postgres": record["postgres"],
+            "evidence": rows["evidence"],
+            "first": median(rows["first"]),
+            "again": median(rows["again"]),
+        }
     if kind == TRACE:
         events = rows["events"]
         if (
@@ -521,7 +574,17 @@ RUNS = (
     ("locked", "locked", ()),
     ("locked-repeat", "locked", ()),
     ("repository-control-repeat", "repository", ()),
+    ("trace-control", "locked", ("profile",)),
+    ("deferred", "deferred", ("profile",)),
 )
+
+# Keep this separate from the ordinary outcome-only allocation comparisons.
+EVIDENCE_RUNS = (("read-control", "locked"), ("read-deferred", "deferred"))
+
+
+def evidence_patches(probe):
+    """Force evidence access on every attempt, including a stale or failed one."""
+    return (probe / "read-evidence.patch",)
 
 
 def replay_study(probe):
@@ -534,6 +597,14 @@ def replay_study(probe):
         for name, reference, _ in RUNS
     ):
         raise ValueError("Unmatched order placement revisions or runtimes")
+    for name, reference in EVIDENCE_RUNS:
+        report = replay(probe / name, probe / "matrix", evidence_patches(probe))
+        if (
+            report["sdk"] != revisions[reference]
+            or report["runtime"] != runs[reference]["runtime"]
+        ):
+            raise ValueError("Unmatched evidence reader")
+        runs[name] = report
     files = [
         digest
         for name in runs
@@ -551,6 +622,8 @@ def replay_study(probe):
     for kind, directory, names in (
         (TRANSITION, "costs", ("prepared", "decision")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
+        (TRACE, "trace-costs", ("trace-control", "deferred")),
+        (TRACE_READS, "trace-reads", ("trace-control", "deferred")),
         (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
         controls = []
@@ -573,7 +646,14 @@ def replay_study(probe):
                     else expected,
                 }:
                     raise ValueError("Unexpected placement lock counts")
-            controls.append((costs["runtime"], costs["version"], costs.get("events")))
+            controls.append(
+                (
+                    costs["runtime"],
+                    costs["version"],
+                    costs.get("events"),
+                    costs.get("evidence"),
+                )
+            )
         if controls[0] != controls[1]:
             raise ValueError(f"Unmatched {kind.name} counter controls")
     return runs
@@ -603,6 +683,18 @@ def main():
         help="Measure event construction for a committed placement and an interaction",
     )
     mode.add_argument(
+        "--read-evidence",
+        action="store_true",
+        help="Run native trials with the public trace materialized after every decision",
+    )
+    mode.add_argument(
+        "--trace-reads",
+        dest="costs",
+        action="store_const",
+        const=TRACE_READS,
+        help="Measure first and repeated execution evidence reads after a verified commit",
+    )
+    mode.add_argument(
         "--lock-reads",
         dest="costs",
         action="store_const",
@@ -619,6 +711,7 @@ def main():
     source = probe / "matrix"
     if (
         not args.profile
+        and not args.read_evidence
         and not args.costs
         and args.work is None
         and args.sdk is None
@@ -660,10 +753,11 @@ def main():
             f"Verified {matrix.PROFILE_CALLS:,} profiled placements per arm on {revision}"
         )
     else:
+        patches = evidence_patches(probe) if args.read_evidence else ()
         folder = matrix.collect_trials(
-            source, args.sdk.resolve(), work, args.revision, (), TRIALS
+            source, args.sdk.resolve(), work, args.revision, patches, TRIALS
         )
-        result = summarize(folder, source)
+        result = summarize(folder, source, patches)
         print(f"Verified {result['placements']:,} placements on {result['sdk']}")
     dump(folder / "summary.json", result)
 

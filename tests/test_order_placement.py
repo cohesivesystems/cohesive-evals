@@ -106,6 +106,7 @@ class PlacementTests(unittest.TestCase):
             "commands",
             "repository",
             "locked",
+            "deferred",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
@@ -191,6 +192,66 @@ class PlacementTests(unittest.TestCase):
                     sum(stages.get("parameters", {}).values()),
                     expected / record["count"],
                 )
+
+    def test_trace_storage_attribution(self):
+        """Count only the trace's own blocks whether Append was inlined or not."""
+        belongs = order_placement.is_trace_allocation
+        for site in (
+            "Cohesive.Processes.Execution.EphemeralProcessTrace.Append(value class Entry)",
+            "Cohesive.Processes.Execution.ProcessReferenceInterpreter+Engine.AddTrace(...)",
+        ):
+            self.assertTrue(belongs(site, "Block"))
+            self.assertFalse(belongs(site, "OtherBlock"))
+        self.assertFalse(belongs("Other.Append(value class Entry)", "Block"))
+        name = "Cohesive.Processes.Execution.ProcessTraceEvent"
+        self.assertTrue(belongs("MoveNext()", name))
+        self.assertTrue(belongs("MoveNext()", name + "[]"))
+
+    def test_trace_reads(self):
+        """Check the complete evidence digest and both sides of first access."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "trace-reads" / "summary.json")
+            for name in ("trace-control", "deferred")
+        )
+        self.assertEqual(before["evidence"], after["evidence"])
+        self.assertEqual(before["first"], 0)
+        self.assertGreater(after["first"], 0)
+        self.assertEqual(after["again"], 0)
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(
+                PROBE / "deferred" / "trace-reads", Path(root) / "reads"
+            )
+            path = folder / "counters.json"
+            record = order_placement.read_json(path)
+            record["results"]["again"][-1] = 1
+            order_placement.dump(path, record)
+            with self.assertRaisesRegex(ValueError, "Invalid trace read"):
+                order_placement.cost_summary(
+                    folder, PROBE, after["sdk"], order_placement.TRACE_READS
+                )
+
+    def test_evidence_materialization_control(self):
+        """Pin the full-read client separately and account for the shifted cost."""
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            order_placement.replay(PROBE / "read-deferred", PROBE / "matrix")
+
+        def allocation(name):
+            """Read the median allocated bytes for one independent placement."""
+            report = order_placement.read_json(PROBE / name / "summary.json")
+            return report["cases"]["parallel"]["bytes"]["sdk"]
+
+        # The independent case places once. The shared SKU can expand on every retry.
+        reads = order_placement.read_json(
+            PROBE / "deferred" / "trace-reads" / "summary.json"
+        )
+        self.assertAlmostEqual(
+            allocation("read-control"), allocation("trace-control"), delta=256
+        )
+        self.assertAlmostEqual(
+            allocation("read-deferred") - allocation("deferred"),
+            reads["first"],
+            delta=256,
+        )
 
     def test_trace_costs(self):
         """Require comparable events and separate the populated control from placement."""
