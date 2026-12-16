@@ -2,6 +2,8 @@
 
 **COH-166 · stages 8–14**
 
+[Stage 10 investigation](pilot/STAGE10.md) found that 96.8% of GPT’s extra charged tokens for the composite relationship came after the first successful edited build. Both Cohesive attempts used temporary programs and reflection to check the compiled plan.
+
 The [unified registration rerun](pilot/names/FINDINGS.md) completed 52 sessions. All eight final applications passed after SQL observation corrections. Cohesive used 11.1% fewer charged tokens overall, with opposite results for GPT and Claude.
 
 The [earlier inline projection rerun](pilot/inline/FINDINGS.md) covers 52 fresh sessions. GPT completed both cumulative chains. Claude’s Cohesive chain failed when adding composite lookups. See the separate diagnostic scores for conventional SQL variants.
@@ -25,6 +27,16 @@ Read the [business requirements](requirements.md) and the [acceptance table](obl
 | 14 | Publish a separate route summary per load. | Check consistency and update scope across two outputs with different dependencies. |
 
 Stage 13 changes business ownership on a fresh schema. Stage 14 gives each output its own publication and retry boundary. Neither stage asks for a live schema migration or a distributed transaction.
+
+## SQL observation
+
+The [driver observer](scorer/Probe.cs) records normalized SQL and original arguments. Stage 10 checks the exact multiset of customer and facility pairs in one bounded read. Zipped arrays and JSON recordsets can appear on either side of the join. JSON property names follow the declared record columns. The observer distinguishes reverse lookups from hydration and checks cursor, sort key and limit positions for recognized array scans. It recognizes specific SQL forms. It cannot prove join semantics from the parameter values alone. The fixture independently checks output, overflow and affected roots.
+
+Qualification runs [30 existing](pilot/names/ObserverControls.cs.txt) and [20 additional](scorer/SqlControls.cs.txt) driver controls before the reference cases. Malformed and unrecognized alias inputs are recorded as unsupported observations. Valid arrays containing crossed or duplicated pairs still fail the exact-pair check.
+
+The [isolated replay](pilot/observer-replay.json) reproduced all 104 reviewed outcomes. It used each cohort’s sealed applications, SDK, images and grading program with only the probe and stage 10 pair assertion replaced. The assembled program hashes matched the current qualification for every stage. The unified cohort had 46 passes and the inline cohort had 36. Historical primary grades remain unchanged.
+
+The [regression test](../../../../../tests/test_load_search_evolution.py) reconstructs each score digest using primary grades for stages 8–9 and the [unified](pilot/names/combined.json) or [inline](pilot/inline/replay.json) diagnostic grades for stages 10–14. It includes the session name, source digest, outcome kind, passed prefix length, first failure and fresh-process readback. This checks agreement with previous reviews on known submissions. New SQL forms can still require observation changes.
 
 ## Reference qualification
 

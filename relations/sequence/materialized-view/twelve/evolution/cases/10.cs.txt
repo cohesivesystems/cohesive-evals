@@ -12,12 +12,7 @@
     Stops("A", new Visit("s",1,""), new Visit("t",1,""));
     Stops("B", new Visit("u",2,"East"));
     await Publish();
-    var pairArgs = probe.Queries.Where(q => q.Sql.Contains("from facility_aliases ")).ToArray();
-    Require(pairArgs.Length == 1 && pairArgs[0].Args is [string[] buyers, string[] sites, ..] &&
-        (pairArgs[0].Args.Length == 2 && pairArgs[0].Sql.EndsWith("limit 101") ||
-         pairArgs[0].Args is [_, _, 101] && pairArgs[0].Sql.EndsWith("limit $3")) &&
-        buyers.Length == sites.Length &&
-        buyers.Zip(sites).Order().SequenceEqual([("c","X"),("d","Y")]), "alias pairs");
+    Require(probe.HasAliasPairs(("c", "X"), ("d", "Y")), "alias pairs");
 
     Next("EV-10-2");
     await Sql("""

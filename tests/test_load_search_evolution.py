@@ -1,5 +1,7 @@
 """Validate the paired evolution evidence and its stage boundaries without live databases."""
 import csv
+from hashlib import sha256
+import json
 from pathlib import Path
 import re
 import unittest
@@ -30,7 +32,10 @@ class EvolutionQualificationTests(unittest.TestCase):
         paths = set(HERE.glob("*.py")) | set(HERE.glob("*.cs"))
         paths.update(HERE.glob("*/*.cs"))
         paths.update(HERE.glob("cases/*.cs.txt"))
-        paths.update(HERE / name for name in ("requirements.md", "obligations.md"))
+        self.assertEqual(self.data["observerControls"], 50)
+        paths.update(HERE / name for name in (
+            "requirements.md", "obligations.md", "pilot/names/ObserverControls.cs.txt",
+            "scorer/SqlControls.cs.txt"))
         paths.update(BASE / name for name in ("LoadSearch.csproj", "qualify.py"))
         paths.update(HERE.parent / name for name in (
             "scorer/Schema.cs", "authors/Holdout.cs.txt", "Contract.cs", "references/Conventional.cs",
@@ -210,6 +215,26 @@ class EvolutionPilotTests(unittest.TestCase):
                     self.assertIn(score["kind"], ("runtime", "unsupported", "build", "readback"))
         for records in diagnostics.values():
             self.assertIsNone(next(records, None))
+
+    def test_native_observer_replay(self):
+        """Compare both new replay digests with reviewed grades, including partial failures."""
+        pilot = HERE / "pilot"
+        replay = read_json(pilot / "observer-replay.json")
+        self.assertEqual(replay["probe"], sha(HERE / "scorer/Probe.cs"))
+        self.assertEqual(replay["aliasCase"], sha(HERE / "cases/10.cs.txt"))
+        for cohort, diagnostic in (("names", "combined.json"), ("inline", "replay.json")):
+            folder = pilot / cohort
+            original = read_json(folder / "results/results.json")["runs"]
+            reviewed = read_json(folder / diagnostic)["runs"]
+            # Diagnostic replays only covered stages 10–14. Earlier grades are primary.
+            grades = {r["name"]: r for r in original + reviewed}
+            fields = ("name", "source", "kind", "passed", "failed", "reopened")
+            rows = [{key: grades[name][key] for key in fields} for name in sorted(grades)]
+            evidence = replay["cohorts"][cohort]
+            self.assertEqual(evidence["submissions"], len(rows))
+            self.assertEqual(evidence["passed"], sum(r["kind"] == "passed" for r in rows))
+            digest = sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+            self.assertEqual(evidence["scores"], digest, cohort)
 
     def test_registration_replay(self):
         """Bind the adapter-only replay to the original controls and unmodified answers."""

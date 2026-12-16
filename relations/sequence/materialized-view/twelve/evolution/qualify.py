@@ -47,6 +47,26 @@ def stage_source(path, stage):
     return "".join(lines)
 
 
+def observer_controls(folder):
+    """Exercise the driver callback on synthetic parameters before grading either arm."""
+    folder.mkdir()
+    project = ET.parse(TWELVE.parent / "LoadSearch.csproj")
+    project.find("ItemGroup/Compile").set("Include", "Program.cs;Probe.cs")
+    project.write(folder / "Controls.csproj")
+    shutil.copyfile(HERE / "scorer/Probe.cs", folder / "Probe.cs")
+    # Reuse the frozen 30 controls, now against the native observer and current pair assertion.
+    program = (HERE / "pilot/names/ObserverControls.cs.txt").read_text()
+    assertion = next(line for line in (HERE / "cases/10.cs.txt").read_text().splitlines()
+                     if "Require(probe.HasAliasPairs(" in line)
+    program = program.replace("// Insert the unchanged EV-10-1 pair assertion here.", assertion)
+    extra = (HERE / "scorer/SqlControls.cs.txt").read_text()
+    program = program.replace("Console.WriteLine(", extra + "\nConsole.WriteLine(")
+    (folder / "Program.cs").write_text(program)
+    run("dotnet", "build", "-c", "Release", "-p:NuGetAudit=false", cwd=folder)
+    outcome = capture("dotnet", "bin/Release/net10.0/Controls.dll", cwd=folder)
+    return int(outcome.split()[0])
+
+
 def build(folder, adapter, arm, stage, faulty, submission):
     """Stage one editable source and shared contract. Keep compilation errors separate."""
     target = folder
@@ -151,6 +171,8 @@ def grade(session, port, adapter, arm, stage, faulty, submission):
 def main(output, sdk, stages, arms, controls, submission):
     """Qualify both arms on the pinned revision and retain the executed inputs and results."""
     with verification_run(output, "evolution", pilot.VerdictError) as session, pilot.mongo(session) as (port, image):
+        session.condition = "observer-controls"
+        observed = observer_controls(output / "observer-controls")
         session.condition = "sdk"
         adapter = adapter_project(output, sdk, SDK)
         run("git", "archive", "-o", output / "targets.tar", SDK, "eng/PackageReadme.targets", cwd=sdk)
@@ -163,13 +185,14 @@ def main(output, sdk, stages, arms, controls, submission):
                     results[name] = result
         paths = [HERE / name for name in ("Contract.cs", "SchemaChanges.cs", "qualify.py", "defects.py",
                                           "obligations.md", "requirements.md")]
+        paths.extend([HERE / "pilot/names/ObserverControls.cs.txt", HERE / "scorer/SqlControls.cs.txt"])
         paths.extend(sorted((HERE / "cases").glob("*.cs.txt")))
         paths.extend(sorted(HERE.glob("*/*.cs")))
         paths.extend(TWELVE / name for name in (
             "scorer/Schema.cs", "authors/Holdout.cs.txt", "Contract.cs", "references/Conventional.cs",
             "indexed_sources.py", "compare.py", "qualify.py"))
         paths.extend([TWELVE.parent / "LoadSearch.csproj", TWELVE.parent / "qualify.py"])
-        session.report(dict(sdk=SDK, mongoImageId=image, dotnet=capture("dotnet", "--version"),
+        session.report(dict(sdk=SDK, observerControls=observed, mongoImageId=image, dotnet=capture("dotnet", "--version"),
                             inputs={str(p.relative_to(TWELVE.parent)): sha(p) for p in paths}, cases=results))
 
 
