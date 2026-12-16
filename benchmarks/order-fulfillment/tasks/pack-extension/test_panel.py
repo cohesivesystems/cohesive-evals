@@ -67,3 +67,13 @@ class FrozenPanelTests(unittest.TestCase):
             if name.endswith((".csproj", "packages.lock.json")) or name.startswith("packages/Cohesive."):
                 continue
             self.assertEqual(historical[name], candidate[name], name)
+
+    def test_lookup_pages(self):
+        """Count complete empty lookup pages, excluding truncated responses and unrelated JSON."""
+        from discovery_cost import responses
+
+        output = """{"items":[]}
+{"items":[
+{"items":[],"total":0,"indexedPackages":28}
+"""
+        self.assertEqual([page["total"] for page in responses(output)], [0])

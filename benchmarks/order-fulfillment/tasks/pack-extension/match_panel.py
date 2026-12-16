@@ -1,7 +1,9 @@
-"""Compare SDK #961 to the historical Cohesive slots without relaunching baseline authors."""
+"""Compare bounded query SDK builds to the historical Cohesive slots without relaunching baseline authors."""
 
 import asyncio
 import csv
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,14 +15,21 @@ from sdk_release import upgrade
 
 from cohesive_evals.evidence import dump, read_json, sha
 
-ROOT = panel.PRIVATE / "match-961"
-DEST = panel.HERE.parents[1] / "campaigns/pack-extension-02"
+VARIANT = os.environ.get("PACK_SDK", "match")
+RUN, CAMPAIGN, REVISION = {
+    "match": ("match-961", "pack-extension-02", "0c4efa508575147a028247aa02a975127f32a05a"),
+    "guarded": ("guard-964", "pack-extension-03", "7f516b1b848332b164152c00103531afaa4b11f2"),
+}[VARIANT]
+ROOT = panel.PRIVATE / RUN
+DEST = panel.HERE.parents[1] / "campaigns" / CAMPAIGN
 BASE = read_json(panel.HERE / "freeze.json")
 CONTROL = BASE["arms"]["cohesive"]
 ROWS = [r for r in BASE["schedule"] if r["arm"] == "cohesive"]
 WORK = ROOT / "cohesive/starter"
 CLI = ROOT / "tools/Cohesive.Sdk.Cli"
-MANIFEST = "5e16e172a9e1a1dd057d6919ab9f2b1c2e481bbc81bdb7c539935c31c1c17b16"
+MANIFEST = sha(DEST / "dependency-manifest.json")
+if read_json(DEST / "dependency-manifest.json")["sourceRevision"] != REVISION:
+    raise ValueError("Wrong SDK release")
 
 
 def stage(cli):
@@ -46,7 +55,7 @@ def pins():
             continue
         original = (old / name).read_bytes()
         if name.endswith(".csproj"):
-            original = original.replace(b"689adb2b", b"0c4efa50")
+            original = original.replace(b"689adb2b", REVISION[:8].encode())
         if original != (WORK / name).read_bytes():
             raise ValueError(name)
     actual = [subprocess.check_output(["codex", "--version"], text=True).strip(), panel.t.codex.MODEL]
@@ -64,7 +73,7 @@ def pins():
         raise ValueError("Baseline parity check failed")
     return {
         "baseline": sha(panel.HERE / "freeze.json"),
-        "revision": "0c4efa508575147a028247aa02a975127f32a05a",
+        "revision": REVISION,
         "manifest": MANIFEST,
         "cli": panel.t.digest(CLI),
         "starter": panel.t.digest(WORK),
@@ -79,6 +88,8 @@ def qualify():
     )
     if "ProcessQuery.Match" not in result or "match.IsAmbiguous" not in result:
         raise ValueError(result[:1000])
+    if VARIANT == "guarded" and "if (match.Row.Units < 0)" not in json.loads(result)["guidance"]:
+        raise ValueError("Stale CLI example")
     panel.control("cohesive", root=ROOT)
     DEST.mkdir(parents=True, exist_ok=True)
     dump(DEST / "freeze.json", pins())

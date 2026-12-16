@@ -52,3 +52,7 @@ python3.13 "$task/match_panel.py" report
 ```
 
 The immutable packages were built with packaging/build-packages.py at the pinned revision using version 0.1.0-eval.0c4efa50 and the standard roots plus Cohesive.Transitions.Assurance, Cohesive.Simulation, Cohesive.AI, Cohesive.Integrations, Cohesive.Adapters.AzureStorage and Cohesive.Adapters.DurableTask. A local rebuild can yield different archive hashes. Treat a rebuild as a new freeze.
+
+## Guarded projections and discovery costs
+
+[Evaluation #303](../../campaigns/pack-extension-03/README.md) uses the same follow-up runner and package roots. Set `export PACK_SDK=guarded` for all four steps above. Use SDK revision 7f516b1b, version 0.1.0-eval.7f516b1b, its matching Release CLI and the private directory .benchmark-runs/guard-964. The runner checks the versioned manifest in the campaign, verifies the direct field example in CLI guidance and uses the original database bytes. With both private cohorts available, run `python3.13 "$task/discovery_cost.py"` to regenerate the discovery audit without launching any paid sessions.
