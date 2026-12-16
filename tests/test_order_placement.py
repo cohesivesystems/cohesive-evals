@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from cohesive_evals import (
     order_contention,
     order_handoff,
+    order_inserts,
     order_placement,
     order_reduction,
 )
@@ -24,6 +25,52 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_insert_profile_rejects_missing_work_and_changed_sql(self):
+        """A skipped insert or a result-bearing count control invalidates attribution."""
+        data = read_trials(PROBE / "inserts/profile", ("first",))["first"]
+        rows = {row["mode"]: row for row in data["samples"][:4]}
+        count = rows["count"]
+        with self.assertRaisesRegex(ValueError, "Incomplete insert timing"):
+            order_inserts.intervals(
+                {**count["spans"][0], "Outbox": 0}, count["ticks"][0], "count", False
+            )
+        with self.assertRaisesRegex(ValueError, "insert shape"):
+            order_inserts.statements(rows["drain"]["inserts"], "count")
+        with self.assertRaisesRegex(ValueError, "execution count"):
+            order_inserts.statements(
+                [{**insert, "calls": 1} for insert in count["inserts"]], "count"
+            )
+        count["inserts"][0]["sql"] += " RETURNING 1"
+        with self.assertRaisesRegex(ValueError, "differ beyond"):
+            list(order_inserts.rounds(data, 0, False))
+
+    def test_adjacent_inserts_follow_stock_revision(self):
+        """Arrival order may vary, but each serial position must occur once."""
+        data = read_trials(PROBE / "inserts/adjacent", ("first",))["first"]
+        row = data["samples"][0]
+        expected = list(order_inserts.observations(row, 0, 0, True))
+        for key in ("ticks", "spans", "handed", "stockReads", "retries"):
+            row[key].reverse()
+        self.assertEqual(list(order_inserts.observations(row, 0, 0, True)), expected)
+        row["spans"][0]["Revision"] = row["spans"][1]["Revision"]
+        with self.assertRaises(ValueError):
+            list(order_inserts.observations(row, 0, 0, True))
+
+    def test_atomic_insert_study(self):
+        """Replay all native schedules and keep the adapter comparison uninstrumented."""
+        runs = order_inserts.replay(PROBE)
+        self.assertEqual(sum(run["orders"] for run in runs.values()), 299_520)
+        self.assertNotIn("bytes", runs["adjacent"]["medians"]["scalar"])
+        for name in ("paired", "repeat"):
+            metrics = runs[name]["paired"]
+            self.assertNotIn("batchReducer", metrics)
+            self.assertEqual(len(metrics["batchP99Us"]["byPair"]), 6)
+            self.assertEqual(metrics["attemptsPerOrder"]["candidateOverControl"], 1)
+        for name in ("handoff", "handoff-repeat", "read-handoff"):
+            sdk = runs[name]["cases"]["contended"]["sdk"]
+            self.assertEqual(sdk["retries"]["after"], 0)
+            self.assertGreater(sdk["hints"]["after"], 0)
 
     def test_reducer_intervals(self):
         """Subtract nested work once and reject impossible attempts and counter totals."""

@@ -40,8 +40,8 @@ CHECKS = (
 )
 
 
-def batches(data, trial):
-    """Verify the entire balanced schedule and yield one set of measurements per arm."""
+def check_setup(data, trial, batches_per_round):
+    """Check the common native fixture, runtime clock and expected schedule length."""
     if (
         data["trial"] != trial
         or data["count"] != matrix.COUNT
@@ -50,9 +50,14 @@ def batches(data, trial):
         or data["frequency"] != 1_000_000_000
         or data["strategies"] != {"sdk": "BindAtomic", "csharp": "Npgsql"}
         or tuple(data["checks"]) != CHECKS
-        or len(data["samples"]) != matrix.ROUNDS * len(SCENARIOS) * len(matrix.READERS)
+        or len(data["samples"]) != matrix.ROUNDS * batches_per_round
     ):
         raise ValueError("Unexpected placement setup or incomplete checks")
+
+
+def batches(data, trial):
+    """Verify the entire balanced schedule and yield one set of measurements per arm."""
+    check_setup(data, trial, len(SCENARIOS) * len(matrix.READERS))
     rows = iter(data["samples"])
     for number in range(matrix.ROUNDS):
         arms = ("sdk", "csharp") if (number + trial) % 2 == 0 else ("csharp", "sdk")

@@ -70,15 +70,15 @@ def inputs(probe, builds):
     }
 
 
-def stage(client, originals, work, revisions=REVISIONS):
-    """Use a common driver and control dependency set, changing just Processes.dll."""
+def stage(client, originals, work, revisions=REVISIONS, *, library=LIBRARY):
+    """Use a common driver and control dependency set, changing just the measured library."""
     clients = {}
     for key, original in zip(revisions, originals, strict=True):
         actual = build_output(original / "matrix")
         target = work / key
         shutil.copytree(build_output(originals[0] / "matrix").parent, target)
         shutil.copy2(client, target / client.name)
-        shutil.copy2(actual.parent / LIBRARY, target / LIBRARY)
+        shutil.copy2(actual.parent / library, target / library)
         clients[key] = target / client.name
     return clients
 
@@ -209,6 +209,7 @@ def checked_batches(
     *,
     revisions=REVISIONS,
     coordinated=False,
+    digest_field="processes",
 ):
     """Verify actual loaded DLLs, commands and locks, retaining paired measured rows."""
     if data["postgres"] != runtime["postgres"] or set(data["ready"]) != set(ARMS):
@@ -220,7 +221,7 @@ def checked_batches(
             or ready["profile"] is not profile
             or ready["count"] != matrix.COUNT
             or ready["frequency"] != 1_000_000_000
-            or ready["processes"] != manifest["libraries"][key]
+            or ready[digest_field] != manifest["libraries"][key]
             or not any(
                 line.startswith(f"Microsoft.NETCore.App {ready['runtime']} ")
                 for line in runtime["dotnet"]

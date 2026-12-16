@@ -1,5 +1,73 @@
 # Native order placement
 
+## Atomic PostgreSQL inserts
+
+**Atomic creation now skips three unused result rows per order.** In the direct comparison with dc3ab6e9, allocation fell 0.8% across 12 launch pairs, with fewer bytes in 10 pairs. Batch p99 fell 3.3% and pooled p99 fell 1.1%. P50 moved −0.5% and batch throughput +0.8%. Whole-launch throughput moved −0.7%. The timing differences were smaller than same-build variation. We found no repeatable p99 regression or end-to-end speedup.
+
+### Isolating the cost of a returned row
+
+Orders, reservations and outbox entries use a common atomic creation path. Before this change each insert returned `xmin`, Npgsql read the scalar and the repository built a persisted snapshot. The atomic process only consumed the transition decision. [SDK 780eed89](https://github.com/cohesivesystems/cohesive/commit/780eed89715141b27506ff90932d5bf34db175d0) prepares the same columns and conflict target without `RETURNING` for these creates. One affected row means success, zero means a conflict and any other count is an error. Authorization still sees the complete candidate before any write. Each step still waits for the database before advancing the process. Repository and history writes that need a snapshot still return the concurrency token.
+
+A [four-way diagnostic](inserts/profile/summary.json) on [dc3ab6e9](https://github.com/cohesivesystems/cohesive/commit/dc3ab6e92e236f8831108d7c1db98b1687f9dd62) alternated the following variants in one process and database per trial. Each took every position and followed each other variant once per four-round block. All eight clients shared a single SKU. Timers ran around each Npgsql execution call. The [driver](insert.patch) reset PostgreSQL statement counters after fixture setup and read them before verification. Each batch required exactly 128 calls and 128 inserted rows for each table.
+
+| Diagnostic | Order µs | Reservation µs | Outbox µs | All three µs | PostgreSQL execution µs |
+|---|---:|---:|---:|---:|---:|
+| SDK scalar, return and decode xmin | 50.4 | 50.2 | 54.8 | 164.9 | 28.9 |
+| SDK drain, return xmin and consume the command count | 53.6 | 50.9 | 54.0 | 162.3 | 29.1 |
+| SDK count, omit the returned row | 49.0 | 45.7 | 55.5 | 157.4 | 28.2 |
+| Hand-written C# | 51.1 | 46.7 | 44.6 | 147.7 | 27.3 |
+
+Client columns are medians of batch medians, including the per-order sum of all three calls. The server column summarizes batch means from `pg_stat_statements`. Paired differences use the median within 36 matched rounds. These estimators need not add up. In particular, subtracting the server column from the client column cannot identify network latency.
+
+* In paired batches the outbox had the largest individual gap (13.3 µs), followed by reservations (10.0 µs) and orders (6.9 µs). Total excess was 39.1 µs in client calls and 1.0 µs in recorded server execution.
+* Switching from scalar to drain saved only 0.6 µs across three calls. Dropping the row with the **same nonquery API** saved 5.8 µs in the paired median and won 26/36 rounds. The full scalar-to-count change saved 7.6 µs and 366 B/order. It won 26/36 insert timings and all 36 allocation comparisons.
+
+The [adjacent-order diagnostic](inserts/adjacent/summary.json) changed the transaction variant every order, rotating by committed stock revision. The gate and order readback stayed on the SDK. Each batch contained 32 orders per variant. We measured the synchronous time through the return of each Npgsql task and the remaining elapsed time until its await resumed. Statement statistics were off in this run.
+
+| Median paired difference across 36 rounds | Three calls µs | Through task return µs | After task return µs |
+|---|---:|---:|---:|
+| Scalar minus C# | 36.33 | 10.98 | 24.78 |
+| Drain minus count | 17.06 | 1.52 | 13.02 |
+| Scalar minus count | 13.16 | 0.90 | 11.97 |
+| Count minus C# | 20.84 | 10.06 | 14.17 |
+
+**Most of the measured gap was after task return.** This interval includes database, socket, provider and scheduling time. The profile cannot separate those costs further. The order insert now had the largest difference (18.47 µs), so the ranking by table was unstable. The shared result shape was the consistent target. Omission of the result row beat draining it in 33/36 rounds. Scalar to count saved 13.16 µs in the paired median and improved 31/36 rounds. Draining alone was 2.14 µs slower than scalar. These diagnostic variants do not enter the end-to-end estimates.
+
+### Comparing the adapter revisions
+
+The [first crossover](inserts/paired/summary.json) and [repeat](inserts/repeat/summary.json) used the same uninstrumented driver, changing only `Cohesive.Adapters.Postgres.dll`. The worker reports the loaded adapter digest. As in the [previous comparison](#comparing-sdk-revisions-directly), three warm workers rotate through all six execution orders per launch. Two use identical bits, reversing the duplicated version on a fresh database. The [combined result](inserts/combined.json) weights 12 launch pairs equally. Pooled p99 uses 768 orders per worker per launch. Duplicate spread measures unsigned variation between workers with the same DLL.
+
+| 780eed89 vs dc3ab6e9 | Batch p50 | Batch p99 | Batch orders/s | Pooled p99 | B/order |
+|---|---:|---:|---:|---:|---:|
+| First | −2.0% | −4.0% | +3.7% | −1.1% | −0.8% |
+| Repeat | +0.3% | +0.9% | −0.8% | −0.4% | −0.7% |
+| All 12 pairs | −0.5% | −3.3% | +0.8% | −1.1% | −0.8% |
+
+The repeat reversed the batch timing changes. Batch p99 fell in seven of twelve pairs. Same-build batch p99 spread was 41.2% and 21.4% in the two passes. This experiment cannot exclude small regressions. The allocation direction agreed in both passes and in the separate result-shape diagnostic.
+
+### Native order placement on 780eed89
+
+The two outcome runs reversed policy order. Both implementations use revision handoff here. Each measured order includes committed order readback.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Outcome](inserts/handoff/summary.json) | 5.97 | 10.70 | 1,215 | 41,997 | 4.69 | 6.94 | 1,614 | 13,611 |
+| [Reversed](inserts/handoff-repeat/summary.json) | 6.63 | 10.59 | 1,102 | 41,975 | 5.57 | 8.17 | 1,361 | 13,607 |
+| [Full trace](inserts/read-handoff/summary.json) | 6.64 | 11.40 | 1,076 | 46,459 | 5.90 | 8.91 | 1,255 | 13,617 |
+| [Two groups](inserts/handoff-split/summary.json) | 6.57 | 120.26 | 597 | 53,902 | 5.42 | 106.61 | 707 | 16,582 |
+
+On median within-round ratios in the two outcome runs, SDK p50 was 18.0–19.8% higher than C#, throughput was 81.2–84.3% of C#, p99 was 15.1–24.1% higher and allocation was about 3.09× C#. Absolute times were higher for both implementations than in the prior archive. The crossover above isolates the SDK change under the same conditions.
+
+On **this SDK**, revision handoff still cut p50 by 13.1–14.0% and p99 by 9.8–12.5%, increased throughput by 12.2–16.8% and saved 3.7% of allocations versus the ordinary gate. Both outcome runs reused 4,572 revisions in 4,608 SDK orders without retries. Full trace consumption passed. Two independent groups produced 2,304 SDK retries. The forced conflict verified rejection of a stale hint and a fresh read before retry. All batches checked the committed rows, inventory and tenant isolation.
+
+The [replay](../../../../cohesive_evals/order_inserts.py) covers 299,520 timed orders. The two diagnostics checked 18,432 and 4,608 orders, four policy runs checked 221,184 and the adapter comparisons checked 55,296. Warmups and the [forced external conflict](inserts/force-conflict/first.json.gz) are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=cross-layer/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_inserts "$probe"
+python3.13 -B -m cohesive_evals.order_inserts "$probe" --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/inserts"
+```
+
 ## Shared-SKU process execution
 
 Eight clients share one stock row. Saving time inside the transaction helps the other callers waiting to write it. The largest measured SDK cost above hand-written C# was **25.4 µs per order in the process interpreter** outside the six PostgreSQL participant calls. Removing per-operation closures, pooling private asynchronous suspensions and copying ordered bindings directly into immutable snapshots saved about **4.1 KB per order**. The latency and throughput effects were smaller than the variation between duplicate workers.

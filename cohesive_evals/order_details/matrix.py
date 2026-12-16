@@ -87,7 +87,15 @@ def collect(source, sdk, work, *, revision="HEAD", patches=()):
 
 
 def collect_trials(
-    source, sdk, work, revision, patches, names, *arguments, sdk_patches=()
+    source,
+    sdk,
+    work,
+    revision,
+    patches,
+    names,
+    *arguments,
+    sdk_patches=(),
+    server_args=(),
 ):
     """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
@@ -103,7 +111,16 @@ def collect_trials(
         run("git", "apply", sdk_patch, cwd=work / "sdk")
     client = build(source, work, patch=patches)
     inputs = (*patches, *sdk_patches)
-    return capture_trials(source, client, work, revision, inputs, names, *arguments)
+    return capture_trials(
+        source,
+        client,
+        work,
+        revision,
+        inputs,
+        names,
+        *arguments,
+        server_args=server_args,
+    )
 
 
 def binaries(client):
@@ -111,11 +128,13 @@ def binaries(client):
     return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
 
 
-def capture_trial(client, work, dump_path, index, *arguments):
+def capture_trial(client, work, dump_path, index, *arguments, server_args=()):
     """Run one indexed native client against a fresh database and archive checked samples."""
     with (
         runner("direct", []) as linux,
-        verification_run(work, "order-matrix", WrongResult) as database,
+        verification_run(
+            work, "order-matrix", WrongResult, server_args=server_args
+        ) as database,
     ):
         data = execute(
             linux, database, client, str(index), str(COUNT), str(ROUNDS), *arguments
@@ -130,7 +149,9 @@ def capture_trial(client, work, dump_path, index, *arguments):
         )
 
 
-def capture_trials(source, client, work, revision, patches, names, *arguments):
+def capture_trials(
+    source, client, work, revision, patches, names, *arguments, server_args=()
+):
     """Run one already built matrix binary in fresh processes and databases."""
     result = work / "results"
     result.mkdir()
@@ -144,7 +165,12 @@ def capture_trials(source, client, work, revision, patches, names, *arguments):
     for index, name in enumerate(names):
         print("Native operations", name, flush=True)
         capture_trial(
-            client, work / name, result / f"{name}.json.gz", index, *arguments
+            client,
+            work / name,
+            result / f"{name}.json.gz",
+            index,
+            *arguments,
+            server_args=server_args,
         )
     manifest["trials"] = {
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))

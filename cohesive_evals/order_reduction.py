@@ -4,6 +4,7 @@ import argparse
 import re
 from pathlib import Path
 from statistics import median
+from typing import NamedTuple
 
 from cohesive_evals import order_contention as crossover
 from cohesive_evals import order_handoff as gate
@@ -14,7 +15,6 @@ from cohesive_evals.order_details.load import build, read_trials
 from cohesive_evals.paired import TRIALS
 
 REVISION = "dc3ab6e92e236f8831108d7c1db98b1687f9dd62"
-BUILDS = {"baseline": gate.REVISION, "candidate": REVISION}
 PROFILES = {
     "profile": ("spans", gate.REVISION),
     "deep": ("nested", gate.REVISION),
@@ -133,63 +133,85 @@ def profile(probe, folder, spec):
     }
 
 
-def layouts():
+class Comparison(NamedTuple):
+    """Identify both revisions, the one exchanged library and the worker reporting its hash."""
+
+    baseline: str
+    candidate: str
+    library: str = crossover.LIBRARY
+    digest_field: str = "processes"
+    patches: tuple[str, ...] = ()
+    timed: bool = False
+
+    @property
+    def revisions(self):
+        """Map the fixed control and candidate roles to pinned source commits."""
+        return {"baseline": self.baseline, "candidate": self.candidate}
+
+
+REDUCER = Comparison(gate.REVISION, REVISION)
+TRACED = REDUCER._replace(patches=("reducer-timed.patch",), timed=True)
+
+
+def layouts(study):
     """Alternate the duplicated library and cross over all six worker schedules."""
-    for name, index, duplicate in basket_variability.launches(tuple(BUILDS)):
+    for name, index, duplicate in basket_variability.launches(tuple(study.revisions)):
         yield name, index, duplicate, False
 
 
-def driver_patches(probe, timed):
+def driver_patches(probe, study):
     """Keep interval tracing separate from uninstrumented end-to-end comparisons."""
     patches = (probe / "contention.patch", probe / "reducer.patch")
-    return (*patches, probe / "reducer-timed.patch") if timed else patches
+    return (*patches, *(probe / name for name in study.patches))
 
 
-def paired_inputs(probe, builds, timed):
-    """Bind the matched worker to the exact two native process libraries."""
-    patches = driver_patches(probe, timed)
-    if timed:
+def paired_inputs(probe, builds, study):
+    """Bind the matched worker to the exact two native libraries."""
+    patches = driver_patches(probe, study)
+    if study.timed:
         patches += (probe / "nested-sdk.patch",)
     return {
         "sources": matrix.sources(probe / "matrix", patches),
-        "sdk": BUILDS,
-        "libraries": {key: build[crossover.LIBRARY] for key, build in builds.items()},
+        "sdk": study.revisions,
+        "libraries": {key: build[study.library] for key, build in builds.items()},
         "linux": matrix.IMAGE,
         "postgres": matrix.POSTGRES,
     }
 
 
-def collect_pairs(probe, sdk, work, originals, *, timed=False):
-    """Replace just Processes.dll on top of one common control build and driver."""
+def collect_pairs(probe, sdk, work, originals, *, study=REDUCER):
+    """Replace one library on top of one common control build and driver."""
     work.mkdir()
     driver = work / "driver"
     driver.mkdir()
-    export_sdk(sdk, gate.REVISION, driver / "sdk")
-    if timed:
+    export_sdk(sdk, study.baseline, driver / "sdk")
+    if study.timed:
         matrix.run("git", "apply", probe / "nested-sdk.patch", cwd=driver / "sdk")
     dll = build(
         probe / "matrix",
         driver,
-        patch=driver_patches(probe, timed),
+        patch=driver_patches(probe, study),
     )
-    clients = crossover.stage(dll, originals, work, BUILDS)
+    clients = crossover.stage(
+        dll, originals, work, study.revisions, library=study.library
+    )
     builds = {
         key: matrix.binaries(matrix.build_output(root / "matrix"))
-        for key, root in zip(BUILDS, originals, strict=True)
+        for key, root in zip(study.revisions, originals, strict=True)
     }
-    manifest = paired_inputs(probe, builds, timed)
+    manifest = paired_inputs(probe, builds, study)
     manifest["binaries"] = matrix.binaries(clients["baseline"])
     for key, client in clients.items():
         if matrix.binaries(client) != {
             **manifest["binaries"],
-            crossover.LIBRARY: manifest["libraries"][key],
+            study.library: manifest["libraries"][key],
         }:
             raise ValueError("Unexpected worker dependencies")
-    capture_pairs(probe, work, clients, manifest, builds, timed=timed)
-    if not timed:
+    capture_pairs(probe, work, clients, manifest, builds, study=study)
+    if not study.timed:
         repeat = work.parent / "repeat"
         repeat.mkdir()
-        capture_pairs(probe, repeat, clients, manifest, builds, timed=False)
+        capture_pairs(probe, repeat, clients, manifest, builds, study=study)
         dump(
             work.parent / "combined.json",
             combined(
@@ -199,20 +221,20 @@ def collect_pairs(probe, sdk, work, originals, *, timed=False):
         )
 
 
-def capture_pairs(probe, work, clients, manifest, builds, *, timed):
+def capture_pairs(probe, work, clients, manifest, builds, *, study):
     """Launch fresh worker trios and databases without rebuilding the measured binaries."""
     folder = work / "results"
     folder.mkdir()
-    crossover.capture_launches(work, clients, manifest, folder, {}, layouts())
-    dump(folder / "summary.json", direct(probe, folder, builds, timed=timed))
+    crossover.capture_launches(work, clients, manifest, folder, {}, layouts(study))
+    dump(folder / "summary.json", direct(probe, folder, builds, study=study))
 
 
-def direct(probe, folder, builds, *, timed=False):
+def direct(probe, folder, builds, *, study=REDUCER):
     """Check loaded assemblies, schedules and revision sources before paired estimation."""
     inputs = read_json(folder / "inputs.json")
-    names = [name for name, *_ in layouts()]
+    names = [name for name, *_ in layouts(study)]
     hashes = {name + ".json.gz": sha(folder / (name + ".json.gz")) for name in names}
-    expected = paired_inputs(probe, builds, timed)
+    expected = paired_inputs(probe, builds, study)
     binary = inputs["binaries"]
     if (
         inputs != {**expected, "binaries": binary, "trials": hashes}
@@ -222,12 +244,12 @@ def direct(probe, folder, builds, *, timed=False):
         or len(set(expected["libraries"].values())) != 2
         or len(set(hashes.values())) != len(names)
     ):
-        raise ValueError("Changed reducer crossover inputs")
+        raise ValueError("Changed crossover inputs")
     runtime = read_json(probe / "admitted/summary.json")["runtime"]
     trials = read_trials(folder, names)
     pairs = {}
     reports = {}
-    for name, index, duplicate, profile_enabled in layouts():
+    for name, index, duplicate, profile_enabled in layouts(study):
         data = trials[name]
         batches = crossover.checked_batches(
             data,
@@ -236,13 +258,14 @@ def direct(probe, folder, builds, *, timed=False):
             profile_enabled,
             inputs,
             runtime,
-            revisions=BUILDS,
+            revisions=study.revisions,
             coordinated=True,
+            digest_field=study.digest_field,
         )
         for row in data["samples"]:
             if not gate.handoffs(row, 1)[0]:
                 raise ValueError("Expected queued revisions")
-            if timed and row["round"] >= 0:
+            if study.timed and row["round"] >= 0:
                 records = [
                     components(span, tick, True, True)
                     for span, tick in zip(row["spans"], row["ticks"], strict=True)
@@ -254,7 +277,7 @@ def direct(probe, folder, builds, *, timed=False):
             batches,
             duplicate,
             baseline="baseline",
-            batch_metrics=(*METRICS, *INTERVALS) if timed else METRICS,
+            batch_metrics=(*METRICS, *INTERVALS) if study.timed else METRICS,
         )
         pairs.setdefault(index, []).append(reports[name])
     return {
@@ -306,57 +329,68 @@ def collect(probe, sdk, work):
         dump(folder / "summary.json", profile(probe, folder, PROFILES[name]))
     collect_pairs(probe, sdk, work / "paired", [baseline, work / "ordinary"])
     collect_pairs(
-        probe, sdk, work / "intervals", [work / "deep", work / "after"], timed=True
+        probe, sdk, work / "intervals", [work / "deep", work / "after"], study=TRACED
     )
 
 
-def replay(probe):
-    """Recompute timing, attribution, and isolated comparisons with shared provenance."""
-    root = probe / "reducer"
-    gate.verify_conflict(probe, root / "force-conflict", revision=REVISION)
+def replay_comparison(probe, root, study, baseline):
+    """Verify the native policies and compare one exchanged library across both passes."""
+    gate.verify_conflict(probe, root / "force-conflict", revision=study.candidate)
     reports = {}
     builds = {}
-    hashes = set()
     for run in gate.RUNS:
         folder = root / run.name
-        reports[run.name] = gate.summarize(probe, folder, run, revision=REVISION)
+        reports[run.name] = gate.summarize(probe, folder, run, revision=study.candidate)
         binaries = read_json(folder / "inputs.json")["binaries"]
         if binaries != builds.setdefault(run.trace, binaries):
             raise ValueError("Changed timing builds")
-    for name, spec in PROFILES.items():
-        reports[name] = profile(probe, root / name, spec)
-    ordinary = {
-        "baseline": read_json(probe / "handoff/inputs.json")["binaries"],
-        "candidate": builds[False],
-    }
+    control = read_json(baseline / "inputs.json")
+    if control["sdk"] != study.baseline:
+        raise ValueError("Changed baseline revision")
+    ordinary = {"baseline": control["binaries"], "candidate": builds[False]}
     for name in ("paired", "repeat"):
-        reports[name] = direct(probe, root / name, ordinary)
+        reports[name] = direct(probe, root / name, ordinary, study=study)
     if (
         read_json(root / "paired/inputs.json")["binaries"]
         != read_json(root / "repeat/inputs.json")["binaries"]
     ):
         raise ValueError("Worker changed between uninstrumented comparisons")
-    reports["intervals"] = direct(
-        probe,
-        root / "intervals",
-        {
-            key: read_json(root / name / "inputs.json")["binaries"]
-            for key, name in zip(BUILDS, ("deep", "after"), strict=True)
-        },
-        timed=True,
-    )
+    return reports
+
+
+def verify_reports(root, reports):
+    """Reject stale summaries and accidental reuse of trials across a study."""
+    hashes = set()
     for name, result in reports.items():
         folder = root / name
         if result != read_json(folder / "summary.json"):
-            raise ValueError(f"Stale reducer report {name}")
+            raise ValueError(f"Stale placement report {name}")
         for digest in read_json(folder / "inputs.json")["trials"].values():
             if digest in hashes:
-                raise ValueError("Duplicate reducer trial")
+                raise ValueError("Duplicate placement trial")
             hashes.add(digest)
     if combined(reports["paired"], reports["repeat"]) != read_json(
         root / "combined.json"
     ):
         raise ValueError("Stale combined comparison")
+
+
+def replay(probe):
+    """Recompute timing, attribution, and isolated comparisons with shared provenance."""
+    root = probe / "reducer"
+    reports = replay_comparison(probe, root, REDUCER, probe / "handoff")
+    for name, spec in PROFILES.items():
+        reports[name] = profile(probe, root / name, spec)
+    reports["intervals"] = direct(
+        probe,
+        root / "intervals",
+        {
+            key: read_json(root / name / "inputs.json")["binaries"]
+            for key, name in zip(TRACED.revisions, ("deep", "after"), strict=True)
+        },
+        study=TRACED,
+    )
+    verify_reports(root, reports)
     return reports
 
 
