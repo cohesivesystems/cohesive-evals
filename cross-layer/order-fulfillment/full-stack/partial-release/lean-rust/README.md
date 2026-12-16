@@ -21,7 +21,7 @@ adds the field, revises the model and binds HTTP and offline commands.
 The entity invariant bounds the allowance between zero and the remaining
 quantity, requires an unheld order to have no allowance and equates zero
 remaining with Shipped. Lean checks the exported transitions before Rust
-runs them. Rejections retain the original state. The example adapter maps
+runs them. Rejections retain the original state. The Lean API maps
 invalid quantities to 400 and business conflicts to 409.
 
 ## Offline migration
@@ -35,7 +35,11 @@ benchmark database, then start the new host using its own deployment file.
 psql -X -v ON_ERROR_STOP=1 -f migrate.sql
 ```
 
-The script checks the prior pin, pending journal entries and order shape.
+Both hosts use storage format 3. The migration changes the application on
+that format. Upgrading the earlier format 2 database is outside this check.
+The script checks the prior pin, pending journal entries, order shape and
+the order route. The verifier inspects the actual order, inventory and
+reservation routes and requires all three to survive the upgrade.
 It initializes each allowance to zero, increments each order's storage
 version once and changes the deployment pin in the same transaction.
 It preserves the original fulfillment ledger, receipts and unrelated rows.
@@ -49,7 +53,7 @@ support rolling upgrades or arbitrary model changes.
 | Check | Result |
 |---|---|
 | [Shared driver](../../driver/grade_release.py) | All 33 assertions passed on the carried order. The second migration ran after shipping one of two authorized units. |
-| [Upgrade and restart](evidence/upgrade.json) | Both hosts rejected the opposite pin. Retrying the original completed request preserved its receipt and stock. A pending request blocked migration and completed on the old dispatcher. Foreign pins and mixed row shapes failed without changes. |
+| [Upgrade and restart](evidence/upgrade.json) | Both hosts rejected the opposite pin. Retrying the original completed request preserved its receipt and stock. A pending request blocked migration and completed on the old dispatcher. Foreign pins, incorrect order routes and mixed row shapes failed without changes. |
 | [Bounded oracle](../../driver/release_oracle.py) | All 468 outgoing edges across 26 reachable three-unit states matched by HTTP status and persisted state. Each edge ran on a separate order reached through a clean prefix. |
 | Inherited lifecycle | 130 offline paths, 450 command observations, 20 public route checks and a restart while unpacked with a grant. |
 | [Inventory facts](evidence/invariants.json) | Three 60-command traces matched both existing v1 reference baselines. |
@@ -58,7 +62,7 @@ support rolling upgrades or arbitrary model changes.
 ## Reproduction
 
 Follow the [checkpoint prerequisites](../../checkpoint/lean-rust/README.md).
-Use a local Cohesive checkout containing commit `3d5afafe5582ffc6651ad9ed829ccf6328e1a45f`.
+Use a local Cohesive checkout containing commit `9e391323bb6d3462145fe2eff553fdd58f137d74`.
 From the evals root use fresh output directories and Python with assertions enabled.
 
 ```sh

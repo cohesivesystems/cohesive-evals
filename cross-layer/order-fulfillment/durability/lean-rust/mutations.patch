@@ -9,7 +9,7 @@
 +                .bind(instance).execute(&self.pool).await.map_err(database)?;
 +        }
          let row: Option<(Option<String>, bool)> =
-             sqlx::query_as("SELECT outcome, failed FROM cohesive.invocations WHERE instance=$1")
+             sqlx::query_as("SELECT outcome, failed FROM cohesive.invocations WHERE instance=$1 AND ($2::text IS NULL OR workflow=$2)")
                  .bind(instance)
 @@ -203,6 +207,8 @@
                  .await
@@ -23,9 +23,9 @@
 --- a/rust/src/host/postgres/concurrency.rs
 +++ b/rust/src/host/postgres/concurrency.rs
 @@ -94,7 +94,13 @@
-             Some(tx) => tx,
-             None => self.pool.begin().await.map_err(database)?,
+             None => self.db.pool.begin().await.map_err(database)?,
          };
+         let route = self.db.route(req.root, req.key);
 -        let fenced = match (change.version, change.write()) {
 +        let mutant = std::env::var("EVAL_MUTANT").unwrap_or_default();
 +        let write = match (mutant.as_str(), req.operation) {
@@ -35,30 +35,28 @@
 +        };
 +        let fenced = match (change.version, write) {
              (Some(version), Some(body)) => sqlx::query(
-                 "UPDATE cohesive.entities SET body=$3,version=version+1 WHERE root=$1 AND key=$2 AND version=$4")
-                 .bind(req.root).bind(req.key).bind(body).bind(version)
+                 "UPDATE cohesive.entities SET body=$3,version=version+1 WHERE root=$1 AND key=$2 AND version=$4 AND route=$5")
+                 .bind(req.root).bind(req.key).bind(body).bind(version).bind(&route)
 @@ -116,6 +122,12 @@
              tx.rollback().await.map_err(database)?;
              return Ok(false);
          }
 +        if mutant == "duplicate-reservation" && req.operation == "fulfillment/record" {
-+            sqlx::query("INSERT INTO cohesive.entities(root,key,body)
-+                SELECT root,key||'-extra',jsonb_set(body,'{id}',to_jsonb(key||'-extra'))
++            sqlx::query("INSERT INTO cohesive.entities(root,key,route,body)
++                SELECT root,key||'-extra',$3,jsonb_set(body,'{id}',to_jsonb(key||'-extra'))
 +                FROM cohesive.entities WHERE root=$1 AND key=$2")
-+                .bind(req.root).bind(req.key).execute(&mut *tx).await.map_err(database)?;
++                .bind(req.root).bind(req.key).bind(self.db.route(req.root, &format!("{}-extra", req.key))).execute(&mut *tx).await.map_err(database)?;
 +        }
          tx.commit().await.map_err(database)?;
          if change.write().is_some() {
              match req.operation {
---- a/rust/examples/fulfillment/queue.rs
-+++ b/rust/examples/fulfillment/queue.rs
-@@ -70,6 +70,9 @@
+--- a/rust/src/host/postgres/admission.rs
++++ b/rust/src/host/postgres/admission.rs
+@@ -87,4 +87,7 @@
          let wake = notify.clone();
-         let worker = pg.clone();
-         tokio::spawn(async move {
+         let worker = tokio::spawn(async move {
 +            if std::env::var("EVAL_MUTANT").as_deref() == Ok("resume-only-on-post") {
 +                wake.notified().await;
 +            }
-             loop {
-                 match worker.dispatch_pending().await {
-                     Ok(true) => continue,
+             while let Some(pg) = weak.upgrade() {
+                 let next = pg.dispatch_pending().await;

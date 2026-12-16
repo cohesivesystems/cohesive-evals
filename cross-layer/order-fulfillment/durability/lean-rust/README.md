@@ -1,9 +1,14 @@
 # Standalone Lean/Rust durability qualification
 
 This is a maintainer check for [#302](https://github.com/cohesivesystems/cohesive-evals/issues/302).
-The [Lean application](https://github.com/cohesivesystems/cohesive/blob/3d5afafe5582ffc6651ad9ed829ccf6328e1a45f/lean/Examples/DurableFulfillment.lean)
+The [Lean application](https://github.com/cohesivesystems/cohesive/blob/9e391323bb6d3462145fe2eff553fdd58f137d74/lean/Examples/DurableFulfillment.lean)
 requires durable acceptance. Its deployment selects the PostgreSQL journal and a
-1,000-identity ledger. The Rust HTTP example runs one dispatcher per database.
+1,000-identity ledger. The generic Rust HTTP host runs one dispatcher per database.
+The [requalification](https://github.com/cohesivesystems/cohesive-evals/issues/333)
+uses the same SDK commit for G0, shipping, partial release and fresh HTTP.
+Orders follow the local scope. Stock routes by SKU and reservations by
+the ordered components `line`, scope and reservation ID. These are logical
+routes on one PostgreSQL coordinator. This run does not exercise Cosmos DB.
 
 The [report](report.json) covers host loss with PostgreSQL available. One
 application process owns the HTTP interface and the worker. Its replacement
@@ -17,8 +22,8 @@ no agent runs, cost or performance scores.
 
 Use Python 3.13, Git, Docker with the image below available, Rust and Cargo,
 the pinned Lean toolchain via Lake, and Z3 on PATH. The Cohesive repository
-must contain commit `3d5afafe5582ffc6651ad9ed829ccf6328e1a45f` from
-[cohesive#968](https://github.com/cohesivesystems/cohesive/pull/968).
+must contain commit `9e391323bb6d3462145fe2eff553fdd58f137d74` from
+[cohesive#1011](https://github.com/cohesivesystems/cohesive/pull/1011).
 Use fresh output directories and leave Python assertions enabled.
 
 ```sh
@@ -44,6 +49,19 @@ and grader inputs. Build and grader identities are checked at both ends of the
 campaign. Paths, logs, platform and compiler versions can affect hashes across
 builds. Keep the full local output for inspection. Only the successful
 `lean-run/report.json` is copied here.
+
+## Refresh the complete reference
+
+Run this qualification and the [shipping checkpoint](../../full-stack/checkpoint/lean-rust/README.md)
+first. After both pass, retain this report, the checkpoint build manifest,
+baseline row, shipping and recovery reports, and inventory results. The
+[upgrade](../../full-stack/partial-release/lean-rust/README.md) checks those
+inputs before evaluating the next application. Reuse its release build
+for the [fresh HTTP run](../../full-stack/partial-release/lean-http/README.md).
+The [evidence tests](../../full-stack/partial-release/lean-http/test_evidence.py)
+compare the four reports with each other and the public trace digests from
+the previous SDK. These checks require the retained reports from one run
+of the full sequence.
 
 ## Reading the evidence
 

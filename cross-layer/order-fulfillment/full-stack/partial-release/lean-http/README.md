@@ -1,10 +1,10 @@
 # Shipping with a declared HTTP API
 
-[Http.lean](Http.lean) extends the [partial-release application](../lean-rust/README.md)
-with eight routes. The [pinned SDK](https://github.com/cohesivesystems/cohesive/tree/63a812b365f0948f492720e2ae33820d909e4b5d)
-already supplies order creation, order and stock reads, and submission.
-[http.patch](http.patch) adds the shipping declarations to that application,
-revises its targets and maps the additional cancelled outcome on submit.
+The [checkpoint](../../checkpoint/lean-rust/Http.lean) declares seven shipping
+routes. The [partial-release patch](../lean-rust/release.patch) adds the
+eighth and revises shipment outcomes. The same
+[pinned SDK](https://github.com/cohesivesystems/cohesive/tree/9e391323bb6d3462145fe2eff553fdd58f137d74)
+also interprets workflow admission, polling and the order and availability views.
 
 ```lean
 .action "hold" "/orders/{id}/hold" changeHold (.fixed row{ held := true })
@@ -18,9 +18,9 @@ Hold and release supply opposite values to one typed command. Ship and
 release-quantity take their input from JSON. On success the declared query
 projects the committed snapshot. The Rust host needs no shipping paths,
 quantity DTO, outcome suffix tests or hand-built order responses. The
-[builder](fixture.py) excludes the previous HTTP adapter from both patches
-and checks that the SDK entry point stays byte-identical. Seed loading and
-the offline command driver still use the existing Rust fixture changes.
+[builder](../../../durability/lean-rust/prepare.py) checks that the Rust
+entry point stays byte-identical. The application still extends the Rust
+seed loader and supplies an offline command driver.
 
 ## What is qualified
 
@@ -36,27 +36,20 @@ returns a structured 422 at `/quantity` where the old Rust decoder returned
 
 The [recovery run](evidence/recovery.json) exercises the same deployment
 with the existing durability verifier. [The evidence comparison](test_evidence.py)
-checks both reports against the prior fixture, including the complete G0
-observation digest, [inventory results](evidence/invariants.json), interruption
-points, capacity and deliberately broken controls.
-
-The first public suite accepted a 404 for the offline-only seed path.
-Full observation comparison caught a JSON body where both reference
-adapters returned an empty response. The pinned SDK preserves the empty
-404 and the original comparison remains intact.
-
-This development check uses fresh PostgreSQL databases. It leaves the
-[original migration](../lean-rust/migrate.sql) and its two exact application
-pins unchanged. It makes no claim about upgrading a live store to this
-new pin or about a new evolution score. The queue and composite read views
-remain host adapters. Changing the shared preparation script invalidates
-cached builds, so rebuild before rerunning an older fixture.
+compares fresh and upgraded installations of the same build. It checks
+the G0 and bounded trace digests from the
+[earlier qualification](https://github.com/cohesivesystems/cohesive-evals/tree/92e0ec311e83f97c2ea2411868a419b68d73a4f5/cross-layer/order-fulfillment/full-stack/partial-release/lean-http),
+[inventory results](evidence/invariants.json), interruption points, capacity
+and deliberately broken controls. The [companion run](../lean-rust/README.md)
+covers the offline migration and development score. This check starts with
+fresh PostgreSQL databases.
 
 ## Reproduce
 
 Use the [qualification prerequisites](../../../durability/lean-rust/README.md)
-and a Cohesive checkout containing `63a812b365f0948f492720e2ae33820d909e4b5d`.
-From the evals root, choose fresh build and run directories.
+and a Cohesive checkout containing `9e391323bb6d3462145fe2eff553fdd58f137d74`.
+From the evals root, reuse the companion release build for evidence collection.
+For an independent run, choose fresh build and run directories.
 
 ```sh
 export PYTHONPATH="$PWD" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
@@ -64,7 +57,7 @@ case_dir=cross-layer/order-fulfillment
 api=$case_dir/full-stack/partial-release/lean-http
 build=$case_dir/artifacts/http-final
 run=$case_dir/artifacts/http-verified
-python3.13 -B "$api/fixture.py" /path/to/cohesive "$build"
+python3.13 -B "$api/../lean-rust/release.py" /path/to/cohesive "$build"
 python3.13 -B "$api/verify_http.py" "$build" "$run"
 python3.13 -B "$api/test_evidence.py"
 ```
@@ -73,4 +66,5 @@ The last command checks the committed reports. To refresh them after a
 successful run, copy `shipping/report.json`, `recovery/report.json` and
 `recovery/regression/invariants.json` from the run directory into
 `evidence/` as `shipping.json`, `recovery.json` and `invariants.json`,
-then run the comparison again. Keep the full logs and executables local.
+then run the comparison again with the same release build as the upgrade.
+Keep the full logs and executables local.

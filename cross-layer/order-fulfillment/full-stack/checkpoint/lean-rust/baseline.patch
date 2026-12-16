@@ -94,63 +94,6 @@
 
  abbrev maxUnits := Int32.maxValue.toInt
 
---- a/lean/Examples/Benchmark.lean
-+++ b/lean/Examples/Benchmark.lean
-@@ -87,13 +87,13 @@
- }
-
- def matching := CatalogQuery.mk "fulfillment/matching" 1 location% matchingPlan
--def submitted := CatalogQuery.mk "fulfillment/submitted" 1 location% submittedPlan
--def details := CatalogQuery.mk "fulfillment/details" 1 location% detailsPlan
-+def submitted := CatalogQuery.mk "fulfillment/submitted" 2 location% submittedPlan
-+def details := CatalogQuery.mk "fulfillment/details" 2 location% detailsPlan
-
- /-- A failed compensation is an execution failure. A confirmed rejection
- only returns OrderRejected once the release has committed. -/
- def fulfill : Workflow Request Outcome :=
--  workflow "fulfillment/submit" 2 fun input => do
-+  workflow "fulfillment/submit" 3 fun input => do
-     require exists orderSummary(input.orderId) else .missing
-     require exists byId(input.orderId) else do
-       require exists stockSummary(input.sku) else .unknown
-@@ -122,19 +122,18 @@
-   entities := [orders, inventory, reservations]
-   queries := [matching, submitted, details]
-   workflows := [process]
--  endpoints := [
--    .jsonLines "draft" draft, .jsonLines "order" orderSummary,
--    .jsonLines "submit" submit, .jsonLines "stock" stockSummary,
-+  endpoints := orderEndpoints ++ [
-+    .jsonLines "stock" stockSummary,
-     .jsonLines "details" details, .jsonLines "fulfill" process,
-     .jsonLines "reservation" byId ]
-
--def service := serviceFor 3 fulfill
-+def service := serviceFor 4 fulfill
-
- /-- Same business steps, with durable acceptance as part of the workflow contract. -/
- def durableFulfill : Workflow Request Outcome :=
--  { fulfill with revision := 3, durability := .required }
-+  { fulfill with revision := 4, durability := .required }
-
--def durableService := serviceFor 5 durableFulfill
-+def durableService := serviceFor 6 durableFulfill
-
- #guard service.checkLinks.isOk
- #guard durableService.checkLinks.isOk
---- a/lean/Examples/DurableFulfillment.lean
-+++ b/lean/Examples/DurableFulfillment.lean
-@@ -16,8 +16,8 @@
- #guard (realize service journalInfra).diagnostics.isEmpty
- #guard (realize durableService localInfra).diagnostics ==
-   [.workflowDurabilityUnavailable ⟨durableFulfill.id, durableFulfill.revision⟩]
--#guard (realize (serviceFor 6 { durableFulfill with revision := 4, recovery := .restartAttempt })
--  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 4⟩]
-+#guard (realize (serviceFor 7 { durableFulfill with revision := 5, recovery := .restartAttempt })
-+  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 5⟩]
- #guard (realize durableService { journalInfra with processes := .postgresJournal "other" }).diagnostics ==
-   [.schedulerUnavailable]
- #guard (realize durableService { journalInfra with admission := localInfra.admission }).diagnostics ==
 --- a/rust/examples/fulfillment/seed.rs
 +++ b/rust/examples/fulfillment/seed.rs
 @@ -15,6 +15,7 @@
@@ -175,39 +118,64 @@
          rows.push(("order", o.id, body));
      }
      for i in seed.inventory {
---- a/rust/examples/fulfillment/main.rs
-+++ b/rust/examples/fulfillment/main.rs
-@@ -2,6 +2,7 @@
- //! Examples.Benchmark, queue identity and JSON projections to this host.
- mod queue;
- mod seed;
-+mod shipping;
- mod views;
+--- a/lean/Examples/Benchmark.lean
++++ b/lean/Examples/Benchmark.lean
+@@ -1,4 +1,5 @@
+ import Examples.Shared.StockEvents
+ import Examples.Availability
++import Examples.Shared.Http
+ import Cohesive.Realization
+ /-! Order fulfillment in a fixed local scope. The application owns the admission
+@@ -88,11 +89,11 @@
 
- use axum::{
-@@ -47,16 +48,6 @@
- async fn draft(State(h): State<Host>) -> Response {
-     match h.pg.create("draft").await {
-         Ok(id) => reply(Code::CREATED, json!({"id":id})),
--        Err(e) => failed(e),
--    }
--}
--async fn submit(State(h): State<Host>, Path(id): Path<String>) -> Response {
--    match h.pg.command("submit", &id, json!({})).await {
--        Ok(None) => Code::NOT_FOUND.into_response(),
--        Ok(Some(d)) if d["applied"] == true => {
--            reply(Code::OK, json!({"id":id,"status":d["after"]["status"]}))
--        }
--        Ok(Some(d)) => reply(Code::CONFLICT, json!({"code":d["outcome"]})),
-         Err(e) => failed(e),
-     }
- }
-@@ -139,7 +130,7 @@
-             "/inventory/{sku}",
-             get(|State(h), Path(id)| point(h, "stock", id)),
-         )
--        .route("/orders/{id}/submit", post(submit))
-+        .merge(shipping::routes())
-         .route("/fulfillment", post(admit))
-         .route(
-             "/fulfillment/results/{id}",
+ def matching := CatalogQuery.mk "fulfillment/matching" 1 location% matchingPlan
+-def submitted := CatalogQuery.mk "fulfillment/submitted" 1 location% submittedPlan
+-def details := CatalogQuery.mk "fulfillment/details" 1 location% detailsPlan
++def submitted := CatalogQuery.mk "fulfillment/submitted" 2 location% submittedPlan
++def details := CatalogQuery.mk "fulfillment/details" 2 location% detailsPlan
+
+ /-- A failed compensation is an execution failure. A confirmed rejection
+ only returns OrderRejected once the release has committed. -/
+ def fulfill : Workflow Request Outcome :=
+-  workflow "fulfillment/submit" 2 fun input => do
++  workflow "fulfillment/submit" 4 fun input => do
+     require exists orderSummary(input.orderId) else .missing
+     require exists byId(input.orderId) else do
+@@ -122,5 +123,5 @@
+     .get "stock" "/inventory/{id}" stockSummary,
+     .action "submit" "/orders/{id}/submit" submit (.fixed ())
+-      (respond { submitted => 200, notDraft => 409 }) orderSummary .code ]
++      (respond { submitted => 200, notDraft => 409, cancelled => 409 }) orderSummary .code ]
+
+ /-- Shared public fields. Missing inventory fails the projection. -/
+@@ -189,13 +190,13 @@
+   queries := [matching, submitted, details]
+   workflows := [process]
+-  apis := [entityApi, viewApi, workflowApi process, localApi process]
+-
+-def service := serviceFor 17 fulfill
++  apis := [entityApi, shippingApi, viewApi, workflowApi process, localApi process]
++
++def service := serviceFor 19 fulfill
+
+ /-- Same business steps, with durable acceptance as part of the workflow contract. -/
+ def durableFulfill : Workflow Request Outcome :=
+-  { fulfill with revision := 3, durability := .required }
+-
+-def durableService := serviceFor 18 durableFulfill
++  { fulfill with revision := 5, durability := .required }
++
++def durableService := serviceFor 20 durableFulfill
+
+ #guard service.checkLinks.isOk
+--- a/lean/Examples/DurableFulfillment.lean
++++ b/lean/Examples/DurableFulfillment.lean
+@@ -26,6 +26,6 @@
+ #guard (realize durableService localInfra).diagnostics ==
+   [.workflowDurabilityUnavailable ⟨durableFulfill.id, durableFulfill.revision⟩]
+-#guard (realize (serviceFor 6 { durableFulfill with revision := 4, recovery := .restartAttempt })
+-  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 4⟩]
++#guard (realize (serviceFor 6 { durableFulfill with revision := 6, recovery := .restartAttempt })
++  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 6⟩]
+ #guard (realize durableService { journalInfra with processes := .postgresJournal "other" }).diagnostics ==
+   [.schedulerUnavailable]
