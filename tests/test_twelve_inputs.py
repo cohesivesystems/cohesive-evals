@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1] / "relations/sequence/materialized-vi
 CASE = ROOT / "twelve"
 CHECKS = list(import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS)
 HISTORY = read_json(CASE / "history.json")
+# Runner in af2e1e4d before adding the adapter-only UTF-8 comparison.
+ORIGINAL_STORE_REFRESH = "85642295850bbe716de1ee4e91673744595cdc0aca687896b7c3fa2e160eedd2"
 # Runner in f8bea68 before support for the optimized SDK generation insert.
 ORIGINAL_CLIENT_COSTS = "19509fced12e254dd4730b6bc08edd71bc89835200b3b085b4f54792da21b00c"
 
@@ -1606,6 +1608,8 @@ class TwelveInputTests(unittest.TestCase):
         paths = ("document_allocations.py", "DocumentProbe.cs", "LinuxPhases.cs", "client_costs.py",
                  "fanout_profile.py", "linux_phases.py", "retirement.py", "linux_spin.py", "store-refresh.json",
                  "retirement.json", "retirement-allocations.json", "current-overlap.json", "store_refresh.py")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["store_refresh.py"] = ORIGINAL_STORE_REFRESH
         for suffix in ("", "-reverse"):
             prior = read_json(CASE / f"store-refresh{suffix}.json")
             report = read_json(CASE / f"document-allocations{suffix}.json")
@@ -1613,7 +1617,7 @@ class TwelveInputTests(unittest.TestCase):
             self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
             data = report["conditions"]
             baseline = prior["conditions"]
-            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["inputs"], inputs)
             for key in ("revision", "reverse", "linuxImageId", "mongoImageId"):
                 self.assertEqual(data[key], baseline[key])
             for arm, host in data["hosts"].items():
@@ -1653,31 +1657,48 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_store_refresh(self):
         """Match published hosts, SQL calls and affected rows across both full schedules."""
+        self.check_store_refresh("full-refresh", "store-refresh", "fc4c3e4ad167df96dc32accada4843c3af6a2ff1")
+
+    def test_utf8_refresh(self):
+        """Require identical SQL and hosts except for the production UTF-8 PostgreSQL adapter."""
+        self.check_store_refresh("store-refresh", "utf8-refresh", "08cc2820f209d9a441bf48ecd062f5779caa88ff")
+
+    def check_store_refresh(self, source, target, revision):
+        """Compare both rotations with the preceding SDK's corresponding operations."""
+        adapter_only = target == "utf8-refresh"
         paths = ("store_refresh.py", "retirement.py", "linux_spin.py", "compiled_pages.py",
-                 "fast_batches.py", "indexed_sources.py", "optimized-pages.json", "full-refresh.json",
+                 "fast_batches.py", "indexed_sources.py", "optimized-pages.json", f"{source}.json",
                  "current-overlap.json")
+        inputs = {p: sha(CASE / p) for p in paths}
+        if not adapter_only:
+            inputs["store_refresh.py"] = ORIGINAL_STORE_REFRESH
         select = "select $1, root, body::jsonb from unnest($2::text[], $3::text[]) d(root, body)"
         insert = 'insert into "public".cohesive_root_documents\n' + select
         writes = [insert + "\non conflict (scope, root) do update set body=excluded.body", insert]
+        # Both orders copy the exact hosts from the first build. Only the schedule
+        # and measured workload come from the corresponding forward/reverse report.
+        hosts = read_json(CASE / f"{source}.json")["conditions"]["hosts"]
         for suffix in ("", "-reverse"):
-            prior = read_json(CASE / f"full-refresh{suffix}.json")
-            report = read_json(CASE / f"store-refresh{suffix}.json")
+            prior = read_json(CASE / f"{source}{suffix}.json")
+            report = read_json(CASE / f"{target}{suffix}.json")
             self.assertTrue(report["passed"])
             self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
             data = report["conditions"]
             original = prior["conditions"]
-            self.assertEqual(data["revision"], "fc4c3e4ad167df96dc32accada4843c3af6a2ff1")
+            self.assertEqual(data["revision"], revision)
             self.assertEqual(data["parent"], original["revision"])
             self.assertEqual(data["writes"], writes)
-            self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+            self.assertEqual(data["inputs"], inputs)
             for key in ("reverse", "linuxImageId", "mongoImageId", "cases"):
                 self.assertEqual(data[key], original[key])
-            names = ("Cohesive.Relations.dll", "Cohesive.Adapters.Postgres.dll")
+            names = ["Cohesive.Adapters.Postgres.dll"]
+            if not adapter_only:
+                names.append("Cohesive.Relations.dll")
             changed = {k: data["hosts"]["compiled"][k] for k in names}
             for kind in ("", "checks"):
                 control = "conventional" + kind
-                parent = original["hosts"]["compiled" + kind]
-                self.assertEqual(data["hosts"][control], original["hosts"][control])
+                parent = hosts["compiled" + kind]
+                self.assertEqual(data["hosts"][control], hosts[control])
                 self.assertEqual(data["hosts"]["cohesive" + kind], parent)
                 self.assertEqual(data["hosts"]["compiled" + kind], parent | changed)
                 for name in names:
@@ -1688,8 +1709,8 @@ class TwelveInputTests(unittest.TestCase):
                     self.assertEqual(step[key], old[key])
                 if step["arm"] != "conventional":
                     old = reference[step["shape"], step["step"]]
-                # Only the candidate's document upsert and fresh insert change SQL.
-                ids = {16: 40, 39: 41} if step["arm"] == "compiled" else {}
+                # The array transport changed SQL once. UTF-8 keeps the same statement IDs.
+                ids = {16: 40, 39: 41} if not adapter_only and step["arm"] == "compiled" else {}
                 for sample, previous in zip(step["samples"], old["samples"], strict=True):
                     for key in ("mode", "roots"):
                         self.assertEqual(sample[key], previous[key])

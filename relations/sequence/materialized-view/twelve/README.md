@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [production UTF-8 comparison](#production-utf-8-document-writes) saved about 98 MiB per replacement versus the previous SDK. Flat rebuilds were slower than the previous SDK and faster than conventional C#.
+
 The [document serialization profile](#document-serialization-allocations) found that a reusable UTF-8 buffer saves about 98 MiB per 100,000-load rebuild with the same PostgreSQL statements.
 
 The [full comparison with the updated SDK](#full-comparison-after-read-scheduling-and-document-transport-changes) found 22–35% faster replacement rebuilds and 14–26% faster incremental cycles than conventional C# by mean elapsed time. Allocation remained higher.
@@ -136,6 +138,56 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Production UTF-8 document writes
+
+**The updated SDK saved about 98 MiB per replacement and 11% of managed allocation per incremental cycle versus the previous SDK.** It still allocated 6.8–7.3% more than conventional C# for replacements and 9.4–9.5% more for cycles. Mean elapsed time beat C# on all six workloads. Compared with the previous SDK, UTF-8 took 4.4% longer on flat replacements and 5.8% longer on flat cycles. Treat this as a memory optimization.
+
+[SDK 08cc2820](https://github.com/cohesivesystems/cohesive/commit/08cc2820f209d9a441bf48ecd062f5779caa88ff) sends nullable UTF-8 slices in a PostgreSQL text array. Each view retains at most one idle buffer of up to 128 KiB. The write owns the buffer until batch execution succeeds. Failed and cancelled writes discard it. Other client encodings retain the string path. The [allocation experiment](#document-serialization-allocations) used a sequential prototype. This comparison runs the published implementation without allocation probes.
+
+### Rebuilds and incremental updates
+
+Mean elapsed ms / client CPU ms / managed MiB for 100,000 loads. The last column compares UTF-8 elapsed time with conventional C# and counts faster matched observations. A cycle contains seven separately committed changes.
+
+| Distribution | Operation | Conventional C# | SDK fc4c3e4a | SDK 08cc2820 | Change vs C# and wins |
+|---|---|---:|---:|---:|---:|
+| Flat | Initial | 8,959 / 6,600 / 761.1 | 8,392 / 6,146 / 908.9 | 6,665 / 5,814 / 808.3 | −25.6%, 2/2 |
+| Flat | Replacement | 8,074 / 4,145 / 742.3 | 5,819 / 3,215 / 890.8 | 6,075 / 3,300 / 792.5 | −24.8%, 8/8 |
+| Flat | Cycle | 111.28 / 51.26 / 7.48 | 89.20 / 54.71 / 9.18 | 94.38 / 55.43 / 8.18 | −15.2%, 21/24 |
+| Skew | Initial | 7,326 / 5,970 / 758.3 | 6,372 / 5,739 / 906.3 | 6,151 / 5,556 / 807.7 | −16.0%, 2/2 |
+| Skew | Replacement | 7,117 / 3,655 / 734.6 | 5,057 / 2,890 / 886.5 | 5,122 / 2,978 / 788.6 | −28.0%, 7/8 |
+| Skew | Cycle | 296.14 / 146.43 / 35.23 | 240.12 / 148.90 / 43.47 | 236.96 / 149.31 / 38.59 | −20.0%, 24/24 |
+
+The new SDK won 15/16 replacement pairs and 45/48 cycles against C#, and 6/16 replacements and 20/48 cycles against the previous SDK. Skewed replacements took 1.3% longer than the previous SDK. Skewed cycles averaged 1.3% less elapsed time but won only 9/24 pairs. The clearest improvement over the previous SDK is allocation. In both schedules the new SDK allocated about 792.5 MiB per flat replacement and 788.5–788.6 MiB per skewed replacement.
+
+### Latency and run conditions
+
+Nearest-rank p50 / p95 milliseconds. Each distribution has 48 single-root moves and 24 cycles. Cycle and busy-rename p95s are the second slowest observation in each group.
+
+| Distribution | Operation | Conventional C# | SDK fc4c3e4a | SDK 08cc2820 |
+|---|---|---:|---:|---:|
+| Flat | Cycle | 84.08 / 207.00 | 72.52 / 176.96 | 78.48 / 206.55 |
+| Flat | Move | 2.23 / 5.72 | 1.79 / 7.25 | 1.87 / 17.98 |
+| Flat | Busy, 200 roots | 16.54 / 35.87 | 14.06 / 31.73 | 13.38 / 37.45 |
+| Skew | Cycle | 283.88 / 355.96 | 230.54 / 292.04 | 228.65 / 270.15 |
+| Skew | Move | 1.90 / 3.49 | 1.54 / 3.21 | 1.56 / 3.95 |
+| Skew | Busy, 4,451 roots | 243.93 / 267.17 | 195.49 / 241.41 | 194.08 / 214.83 |
+
+The three slowest UTF-8 flat moves (29.25, 22.91 and 17.98 ms) all occurred in the first schedule. One was the worker's first move. The other two used under 3 ms of client CPU each and under 0.6 ms of measured SQL execution each. The available counters cannot assign the remaining time to a specific cause. The reverse schedule's slowest UTF-8 flat move was 7.00 ms.
+
+Flat cycle means in table order were 148.62 / 115.84 / 126.43 ms in the first schedule and 73.95 / 62.56 / 62.33 ms in reverse. UTF-8 flat replacement time increased versus the parent in both orders (+5.1% and +2.9%). Host CPU headroom was uncontrolled. Both schedules retain all observations, including first use. With two initial builds per arm and distribution, the initial means are especially sensitive to conditions.
+
+### UTF-8 comparison reproduction
+
+The [first schedule](utf8-refresh.json) and [reverse schedule](utf8-refresh-reverse.json) repeat the [full workload](#full-comparison-after-read-scheduling-and-document-transport-changes) with default .NET thread-pool settings, 50-root pages and four concurrent SDK reads. Both use the first store-refresh build's application hosts. The arms are conventional C# (`conventional`), fc4c3e4a (`cohesive`) and 08cc2820 (`compiled`). Only the PostgreSQL adapter DLL differs between SDK arms. The [runner](store_refresh.py) checks host hashes, images and thread-pool settings. All arms passed the 11 checks and detected both seeded defects in both orders. Verification covered 60 publications and 1,008 changes. Statement IDs, call counts and affected rows matched the prior workload.
+
+Retain `/tmp/store-first` from the [previous comparison](#reproducing-the-full-comparison). Run the [summary](store_refresh_summary.py) with either report for one schedule or both reports together.
+
+```sh
+python3.13 twelve/store_refresh.py /tmp/utf8-first /tmp/store-first "$sdk" --utf8
+python3.13 twelve/store_refresh.py /tmp/utf8-reverse /tmp/store-first "$sdk" --utf8 --reverse
+python3.13 twelve/store_refresh_summary.py /tmp/utf8-first/report.json /tmp/utf8-reverse/report.json
+```
 
 ## Document serialization allocations
 
