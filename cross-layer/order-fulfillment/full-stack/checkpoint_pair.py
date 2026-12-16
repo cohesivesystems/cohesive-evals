@@ -10,7 +10,8 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from verify import Mismatch, expect, serve, shipping, state
+from checkpoint.lifecycle_checks import Mismatch, after_restart, before_restart, expect, lifecycle_routes
+from verify import serve, shipping, state
 from build import HOST_DLL, LIFECYCLE, ROOT, build, compile_suite, overlay
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
@@ -29,19 +30,6 @@ def model_references(folder):
         return json.loads(result)
 
 
-def lifecycle_routes(api, packing):
-    """Compare each route's status and body with the independent packed lifecycle table."""
-    checks = []
-    for state, commands in packing['TABLE'].items():
-        for command in commands:
-            order = f'packed-{state}-{command}'
-            expected, _ = packing['decision'](order, state, command)
-            expect(f'{state}-{command}', api.request('POST', f'/orders/{order}/{command}'), expected, checks)
-    for command in packing['TABLE']['Draft']:
-        expect(f'missing-{command}', api.request_bytes('POST', f'/orders/missing/{command}'), (404, b''), checks)
-    return checks
-
-
 def qualify_host(folder, arm, pg, output, seed, oracle, packing=None):
     """Exercise one canonical host under its run label and return the independent gate counts."""
     pg.condition = arm
@@ -58,14 +46,9 @@ def qualify_host(folder, arm, pg, output, seed, oracle, packing=None):
     run('dotnet', str(folder / HOST_DLL), '--seed', str(seed), env=dict(env, FULFILLMENT_SETUP='1'))
     with serve(folder, output, env) as api:
         route_checks = lifecycle_routes(api, packing) if packing else []
-        expect('pack', shipping(api, 'pack'), (200, dict(id='legacy', status='Packed')), checks)
-        expect('hold', shipping(api, 'hold'), (200, state(3, True)), checks)
-        expect('ship-held', shipping(api, 'ship', 1), (409, dict(code='NotShippable')), checks)
+        before_restart(api, checks)
     with serve(folder, output, env) as api:
-        expect('restart-held', shipping(api), (200, state(3, True)), checks)
-        expect('release', shipping(api, 'release'), (200, state(3, False)), checks)
-        expect('ship-one', shipping(api, 'ship', 1), (200, state(2, False)), checks)
-        expect('ship-final-two', shipping(api, 'ship', 2), (200, state(0, False, status='Shipped')), checks)
+        after_restart(api, checks)
     invariant_dir = output / f'{arm}-invariants'
     subprocess.run([sys.executable, str(ROOT.parent/'verification/verify.py'), '--condition', folder.name,
                     '--suite', 'invariants', '--fixtures', str(folder.parent), '--output', str(invariant_dir)], check=True)
@@ -101,6 +84,7 @@ def qualify(output, *, replay=None):
                baseline['invariantSequences'], checks=[])
         # Hash the files that drive the independent gates so a rewind can verify its oracle.
         graders = [LIFECYCLE/'grade.py', ROOT/'verify.py', ROOT/'checkpoint_pair.py',
+                   ROOT/'checkpoint/lifecycle_checks.py',
                    ROOT.parent/'verification/verify.py', ROOT.parent/'verification/invariants.py']
         if packing:
             graders.extend([ROOT.parent / 'evolution/packed/packing_checks.py',

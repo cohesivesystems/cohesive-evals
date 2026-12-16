@@ -217,6 +217,7 @@ class Scenario(ExitStack):
             reference = ROOT / "pilot" / condition / "evidence/observations.json"
             capacity.expect(observations, read_json(reference), condition + " public equivalence")
         reports = invariants.exercise(suite.Client, client.url, self.facts, self.folder)
+        dump(self.folder / "invariants.json", reports)
         return dict(checks=len(observations), observations=sha(evidence),
                     workloads=[dict(seed=r["seed"], commands=r["commands"]) for r in reports])
 
@@ -250,12 +251,12 @@ def verifier_inputs():
     return {str(path.relative_to(repo)): sha(path) for path in paths}
 
 
-def qualify(build, output):
+def qualify(build, output, fixture=None):
     """Require passing positive controls before running any deliberately broken host."""
     if not __debug__:
         raise RuntimeError("The reference assertions require an unoptimized Python interpreter")
     with verification_run(output, "lean-recovery", capacity.RequirementFailure) as db:
-        manifest = verify(build)
+        manifest = verify(build, fixture)
         inputs = verifier_inputs()
         cases = []
         try:
@@ -287,7 +288,7 @@ def qualify(build, output):
             raise
         except AssertionError as error:
             raise capacity.RequirementFailure(db.condition, str(error)) from error
-        if manifest != verify(build) or inputs != verifier_inputs():
+        if manifest != verify(build, fixture) or inputs != verifier_inputs():
             raise ValueError("Build changed during qualification")
         db.report(dict(build=manifest, verifier=inputs, recovery=cases, mutations=mutations,
                        regression=regression, capacity=admissions))
