@@ -12,7 +12,7 @@ CONTRASTS = {
 }
 
 
-def load(folder, styles=STYLES):
+def load(folder, styles=STYLES, stages=(10, 12, 14)):
     """Reject incomplete or mismatched grades before comparing effort across starters."""
     manifest = read_json(folder / "manifest.json")
     grades = read_json(folder / "results/results.json")
@@ -31,7 +31,7 @@ def load(folder, styles=STYLES):
         if style in block:
             raise ValueError(f"Duplicate trial for {name}")
         block[style] = dict(row, edits=row["added"] + row["removed"])
-    if (set(blocks) != {(s, t) for s in (10, 12, 14) for t in (1, 2)}
+    if (set(blocks) != {(s, t) for s in stages for t in (1, 2)}
             or any(set(b) != set(styles) for b in blocks.values())):
         raise ValueError("Incomplete experiment")
     return blocks

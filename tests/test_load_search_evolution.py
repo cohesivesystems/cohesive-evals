@@ -332,7 +332,7 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(set(order[arm, stage, 1]), styles)
             self.assertEqual(order[arm, stage, 1], order[arm, stage, 2][::-1])
 
-    def check_conventional_study(self, folder, styles):
+    def check_conventional_study(self, folder, styles, stages=(10, 12, 14), *, reverse_block=True):
         """Bind each helper comparison to the control, donor, grade and reversed repeat."""
         public = HERE / "pilot/public"
         study = read_json(folder / "manifest.json")
@@ -344,7 +344,7 @@ class EvolutionPilotTests(unittest.TestCase):
         cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
         order = {}
         sources = set()
-        self.assertEqual(len(study["schedule"]), 6 * len(styles))
+        self.assertEqual(len(study["schedule"]), 2 * len(stages) * len(styles))
         for entry, row in zip(study["schedule"], results["runs"], strict=True):
             stage, style, trial = entry["stage"], entry["style"], entry["trial"]
             name = f"gpt-Conventional-{style}-{stage}-{trial}"
@@ -374,12 +374,23 @@ class EvolutionPilotTests(unittest.TestCase):
                 self.assertEqual(row["failed"], checks[row["passed"]])
             else:
                 self.assertIn(row["kind"], ("build", "runtime", "readback", "unsupported"))
-        self.assertEqual(len({c["source"] for c in study["controls"].values()}), 3 * len(styles))
+        self.assertEqual(len({c["source"] for c in study["controls"].values()}), len(stages) * len(styles))
         self.assertEqual(sources, {p.stem for p in (folder / "results").glob("*.cs")})
-        for stage in (10, 12, 14):
+        for stage in stages:
             self.assertCountEqual(order[stage, 1], styles)
-            self.assertEqual(order[stage, 1], order[stage, 2][::-1])
+            self.assertCountEqual(order[stage, 2], styles)
+            if reverse_block:
+                self.assertEqual(order[stage, 1], order[stage, 2][::-1])
         return results
+
+    def test_page_key_results(self):
+        """Verify all three readers against the same scheduled controls and target checks."""
+        folder = HERE / "pilot/public/structure/page-keys"
+        settings = ("base", "owners", "publication", "owners_publication")
+        styles = [f"{reader}_{setting}" for reader in ("gpt", "reviewed", "keys") for setting in settings]
+        # The control test checks repeat order within each triple instead of the whole stage.
+        results = self.check_conventional_study(folder, styles, stages=(12, 14), reverse_block=False)
+        self.check_pair_replay(folder, results)
 
     def test_page_key_controls(self):
         """Bind every matched triple to its component parent and prior-stage grade."""
@@ -436,6 +447,10 @@ class EvolutionPilotTests(unittest.TestCase):
         """Keep the helper study's diagnostic separate from the frozen primary."""
         folder = HERE / "pilot/public/structure/infrastructure"
         results = self.check_conventional_study(folder, ("reviewed", "owners", "publication", "both"))
+        self.check_pair_replay(folder, results)
+
+    def check_pair_replay(self, folder, results):
+        """Match each diagnostic to its original unsupported stage 12 submission."""
         cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
         diagnostic = read_json(folder / "pair_replay.json")
         self.assertEqual(diagnostic["controls"], 58)

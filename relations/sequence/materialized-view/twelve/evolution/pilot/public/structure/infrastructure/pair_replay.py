@@ -16,24 +16,24 @@ QUERY = ('select distinct p."FacilityId" from jsonb_to_recordset($1::jsonb) as p
 NAME = "gpt-Conventional-both-12-2"
 
 
-def observe(work):
+def observe(work, query=QUERY):
     """Accept only the exact projection on one or two complete customer and facility images."""
     path = work / "Probe.cs"
     source = path.read_text()
     marker = "        // A key array can drive an owner search."
     if source.count(marker) != 1:
         raise ValueError("Changed probe")
-    # DISTINCT over input images bounds the result even when many loads match.
+    # Each allowed query returns at most one row per input image.
     code = r'''
         if (Regex.Replace(sql.Trim(), @"\s+", " ") == """QUERY""" &&
             values is [string change] && TryPairs(change, "CustomerId", "FacilityId", out var images)
             && images.Length is 1 or 2)
             return;
-'''.replace("QUERY", QUERY)
+'''.replace("QUERY", query)
     path.write_text(source.replace(marker, code + marker))
 
 
-def controls(matrix):
+def controls(matrix, query=QUERY, projection="distinct "):
     """Run all native controls plus acceptance and rejection cases for this exact SQL."""
     extra = '''
 const string lookup = """QUERY""";
@@ -49,16 +49,16 @@ foreach (var value in new[] {"[]","bad","[{}]",two[..^1] + "," + single[1..]})
     Observe(lookup, value);
     Check(probe.Unknown.Count == 1, "invalid images");
 }
-Observe(lookup.Replace("distinct ", ""), single);
+Observe(lookup.Replace("""PROJECTION""", ""), single);
 Check(probe.Unknown.Count == 1, "unexpected projection");
 Observe(lookup.Replace("not s.cancelled", "true"), single);
 Check(probe.Unknown.Count == 1, "missing filter");
-'''.replace("QUERY", QUERY)
+'''.replace("QUERY", query).replace("PROJECTION", projection)
     with TemporaryDirectory() as temp:
         work = Path(temp)
         for name in ("Program.cs", "Probe.cs", "Controls.csproj"):
             shutil.copyfile(matrix / "observer-controls" / name, work / name)
-        observe(work)
+        observe(work, query)
         program = work / "Program.cs"
         program.write_text(program.read_text().replace("Console.WriteLine(", extra + "Console.WriteLine("))
         output = capture("dotnet", "run", "-c", "Release", "-p:NuGetAudit=false", cwd=work)
@@ -67,22 +67,22 @@ Check(probe.Unknown.Count == 1, "missing filter");
         return sha(work / "Probe.cs")
 
 
-def replay(base, matrix):
+def replay(base, matrix, name=NAME, query=QUERY, projection="distinct "):
     """Replay the single unsupported query without altering its application or primary grade."""
-    entry = next(r for r in read_json(base / "manifest.json")["schedule"] if r["name"] == NAME)
-    prior = read_json(base / "grades" / NAME / "grade.json")
+    entry = next(r for r in read_json(base / "manifest.json")["schedule"] if r["name"] == name)
+    prior = read_json(base / "grades" / name / "grade.json")
     if prior["kind"] != "unsupported":
         raise ValueError("Expected unsupported observation")
-    digest = controls(matrix)
-    target = base / "diagnostic" / digest / NAME
+    digest = controls(matrix, query, projection)
+    target = base / "diagnostic" / digest / name
     if not (target / "grade.json").exists():
-        evaluate(base / "locked", matrix, base / "live", entry, target, False, observe)
+        evaluate(base / "locked", matrix, base / "live", entry, target, False, lambda work: observe(work, query))
     current = read_json(target / "grade.json")
     if current["diagnosticProbe"] != digest or any(
         current[k] != prior[k] for k in ("name", "source", "scorer", "images", "calibration")
     ):
         raise ValueError("Changed replay inputs")
-    row = dict(name=NAME, source=current["source"], **result(current, entry["stage"], NAME))
+    row = dict(name=name, source=current["source"], **result(current, entry["stage"], name))
     dump(base / "pair_replay.json", dict(probe=digest, controls=58, runs=[row]))
 
 
