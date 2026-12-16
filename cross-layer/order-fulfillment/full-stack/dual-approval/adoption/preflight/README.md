@@ -19,24 +19,42 @@ The original [submissions and grades](../README.md) stand. These are development
 | Service binding and worker construction during startup | Independent checks for both service groups and both keyed workers. Duplicate delivery targets now identify both operations and the column. |
 | Owned-schema validation and delivery checks at worker startup | Catalog validation of the bound entity mappings and worker columns before starting workers. Extra application columns are allowed for ordinary mappings. |
 
-The host checks seven things. It validates entity persistence once, maps two APIs, resolves two delivery workers and checks each worker's storage. Catalog validation reports the first mismatch per step. External read tables, delivery coverage, credential behavior and runtime business rules require separate checks. MCP still checks the exported workspace only.
+The host checks seven things. It validates entity persistence once, maps two APIs, resolves two delivery workers and checks each worker's storage. Catalog validation reports the first mismatch per step. External read tables, credential behavior and runtime business rules require separate checks. MCP still checks the exported workspace only.
 
-## Holdout after SDK freeze
+## Where coverage comes from
 
-Four of five compiling mutations surfaced. A sixth mutation failed compilation. Both clean controls stayed green.
+The [host patch](host.patch) uses the same checks for both submissions. It declares the service types and worker keys it expects so missing registrations stay visible. The SDK owns lookup, worker schema prerequisites, reporting and disposal.
 
-| Single mutation on the twice-repaired copy | Observation |
-|---|---|
-| Remove the partner service registration | Failed at `partner-api`. The exception message was generic. |
-| Narrow a mapped text field | Named `proposed_by`, expected text and actual varchar(64) |
-| Remove a scheduling column | Only the payment worker schema failed, naming `next_attempt` |
-| Shorten a retry lease below the request timeout | Named both timing settings and the minimum lease |
-| Remove one recovery route | **Missed.** The remaining routes still form a valid worker. |
-| Bind a provider with an incompatible input type | Compiler CS0411 at the binding. Application checks skipped. |
+```csharp
+if (await app.RunPreflightAsync(args, plan => plan
+    .Validate<PostgresPersistenceRegistration>("persistence", (db, ct) => db.ValidateMappingsAsync(ct))
+    .Service<PartnerApi>("partner-api")
+    .Service<PaymentApi>("payment-api")
+    .Workers<PostgresDeliveryWorker>([PartnerDelivery.ClientName, PaymentDelivery.ClientName],
+        (worker, ct) => worker.ValidateSchemaAsync(ct))))
+    return;
+```
 
-The checker needs an independent declaration of which effects require delivery to detect omissions. A list derived solely from registered routes has the same blind spot.
+Each worker in this application owns one complete integration. We add `routes.RequireAll(inventory)` and `routes.RequireAll(processor)` alongside the normal bindings. These declarations use the model's request contracts, independent of the handlers the author happened to register. The earlier checker saw two valid routes after the recovery handler was removed. The model still declared three requests.
 
-These are developer-authored controls chosen after freezing [21f0bc3a](https://github.com/cohesivesystems/cohesive/commit/21f0bc3a491b4e7159d83506cc0ee8a24741d843). The first attempt to exercise delivery failed during the harness build. We retained it as the compiler control, ran the CLI on it and added the lease and omission cases. No SDK changes followed. The panel is exploratory and now known. Keep fresh cases for later comparisons.
+The comparison is per worker and checks identity, revision and fingerprint. It cannot see an obligation removed from both the integration and its bindings. Split integrations need a separate statement of which worker owns each request.
+
+## Regression against the original holdout
+
+[First run](https://github.com/cohesivesystems/cohesive-evals/blob/81b57c17644568ae81ccf1e170ff4557a4369f92/cross-layer/order-fulfillment/full-stack/dual-approval/adoption/preflight/evidence.json) · [Replay](evidence.json)
+
+| One mutation on the twice-repaired copy | SDK `21f0bc3a` | SDK `766895ad` with coverage declared |
+|---|---|---|
+| Remove one recovery route | Missed | `delivery.missingHandler` names `partner-inventory/requests/recover@1` |
+| Remove partner service registration | Generic exception at `partner-api` | `services.missingRegistration` names `PartnerApi` |
+| Narrow mapped text | Named `proposed_by` and both types | Same |
+| Remove the retry column | Named payment `next_attempt` | Same |
+| Shorten retry lease | Named timeout and lease | Same |
+| Bind incompatible provider input | CS0411 at the binding | Same |
+
+All five compiling mutations triggered the expected checks, up from four. The sixth failed compilation and skipped host checks on both runs. Neither clean control raised an error.
+
+The six patches were created after freezing the first SDK. They are known regression cases for this replay. The SDK and host wiring changed together, so this does not measure unguided adoption or generalization to fresh defects.
 
 ## Reproduce
 
@@ -44,10 +62,10 @@ Follow [Regrade without provider access](../REPRODUCE.md#regrade-without-provide
 
 ```sh
 export PYTHONPATH="$PWD:$PWD/$f/driver:$PWD/$f/mcp:$PWD/$u:$PYTHONPATH"
-gh release download eval-preflight-21f0bc3a -R cohesivesystems/cohesive -D "$scratch/preflight-feed"
+gh release download eval-preflight-766895ad -R cohesivesystems/cohesive -D "$scratch/preflight-feed"
 python3.13 "$m/preflight/qualify.py" "$scratch" "$scratch/preflight-feed" \
   "$scratch/base/stage/evidence/cohesive/database.dump" "$scratch/report.json"
 python3.13 -m unittest discover -s "$u" -p test_preflight.py
 ```
 
-Add `--private DIRECTORY` to the qualification command for the six custodian-held [digest-pinned patches](holdouts.json). The scorer checks locations, dependencies and controls. An accepted planted defect is recorded as `missed`. A harness failure, wrong diagnostic or false alarm aborts qualification.
+Add `--private DIRECTORY` to the qualification command for the six custodian-held [digest-pinned patches](holdouts.json). The scorer checks locations, dependencies and controls. An accepted planted defect is recorded as `missed` and fails qualification. A harness failure, wrong diagnostic or false alarm aborts qualification.

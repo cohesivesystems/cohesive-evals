@@ -1,6 +1,6 @@
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -62,4 +62,34 @@
+@@ -62,4 +62,23 @@
  HostSetup.Configure(builder.Services, site);
  var app = builder.Build();
 +// Fixture installation is a separate process. Run the submitted DDL even when
@@ -14,24 +14,13 @@
 +    return;
 +}
 +
-+if (args is [Cohesive.Cli.ApplicationPreflight.Argument])
-+{
-+    var checks = new Cohesive.Cli.ApplicationPreflight()
-+        .Add("persistence", ct => app.Services.GetRequiredService<PostgresPersistenceRegistration>()
-+            .ValidateMappingsAsync(ct))
-+        .Add("partner-api", async _ => { await app.MapServicesAsync<PartnerApi>(); })
-+        .Add("payment-api", async _ => { await app.MapServicesAsync<PaymentApi>(); });
-+
-+    foreach (var key in new[] { PartnerDelivery.ClientName, PaymentDelivery.ClientName })
-+    {
-+        PostgresDeliveryWorker Worker() => app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(key);
-+        checks.Add(key, ct => { Worker(); return Task.CompletedTask; })
-+            .Add(key + ".schema", ct => Worker().ValidateSchemaAsync(ct), requires: key);
-+    }
-+    Environment.ExitCode = await checks.RunAsync();
-+    await app.DisposeAsync();
++if (await app.RunPreflightAsync(args, plan => plan
++    .Validate<PostgresPersistenceRegistration>("persistence", (db, ct) => db.ValidateMappingsAsync(ct))
++    .Service<PartnerApi>("partner-api")
++    .Service<PaymentApi>("payment-api")
++    .Workers<PostgresDeliveryWorker>([PartnerDelivery.ClientName, PaymentDelivery.ClientName],
++        (worker, ct) => worker.ValidateSchemaAsync(ct))))
 +    return;
-+}
 +
  var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
  var seedFile = builder.Configuration["seed"];
@@ -58,3 +47,26 @@
 +<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><CohesiveCheck>true</CohesiveCheck><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
  <PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
  <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.1a401cce]" />
+--- a/src/Fulfillment.Application/PartnerDelivery.cs
++++ b/src/Fulfillment.Application/PartnerDelivery.cs
+@@ -48,2 +48,3 @@
+             {
++                routes.RequireAll(inventory);
+                 routes.Bind(reserve, reserveProvider);
+--- a/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
++++ b/src/Fulfillment.Application/PaymentAuthorizationWorker.cs
+@@ -17,3 +17,4 @@
+     {
+-        var request = new PaymentProcessor().Authorize;
++        var processor = new PaymentProcessor();
++        var request = processor.Authorize;
+         var effect = domain.PaymentAuthorizations.DecisionEffect(request,
+@@ -26,3 +27,7 @@
+         return storage.DeliverFrom(domain.PaymentAuthorizations, FulfillmentStoragePolicy.LocalPartition,
+-            logger, routes => routes.Bind(effect, provider, Project),
++            logger, routes =>
++            {
++                routes.RequireAll(processor);
++                routes.Bind(effect, provider, Project);
++            },
+             new() { Parallelism = 16, RetryAfter = TimeSpan.FromMilliseconds(1250) },

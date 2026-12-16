@@ -22,6 +22,7 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(sha(qualify.HERE / "host.patch"), self.report["host"])
         self.assertEqual(set(qualify.BASE) | set(qualify.HOLDOUTS), set(self.rows))
         self.assertEqual(self.report["assessment"], qualify.assess(self.rows))
+        self.assertNotIn("missed", self.report["assessment"].values())
         public = {case: self.rows[case] for case in qualify.BASE}
         self.assertEqual({"claude": "detected", "key-only": "detected", "mapped": "clean", "gpt": "clean"},
                          qualify.assess(public))
@@ -32,6 +33,15 @@ class PreflightTests(unittest.TestCase):
             with self.subTest(change=change):
                 rows = copy.deepcopy(self.rows)
                 rows["type"]["issues"][0].update(change)
+                with self.assertRaises(ValueError):
+                    qualify.assess(rows)
+
+    def test_registration_diagnostics_must_name_the_missing_declaration(self):
+        """The correct step alone cannot identify an omitted route or service."""
+        for case in ("omission", "service"):
+            with self.subTest(case=case):
+                rows = copy.deepcopy(self.rows)
+                rows[case]["issues"][0]["message"] = "Registration failed"
                 with self.assertRaises(ValueError):
                     qualify.assess(rows)
 

@@ -1,7 +1,7 @@
 {
-  "sdk": "21f0bc3a491b4e7159d83506cc0ee8a24741d843",
-  "manifest": "74ea5da0027f135cc14c82b975059e0c6f124057edb7fc311193772e109d8adb",
-  "host": "d11c948ecb2ee0772f9a606b6dc1612e2da558289d95f136922b459f4074d503",
+  "sdk": "766895ad72ea104adca47046d48f9ef5c3520344",
+  "manifest": "e3d44c4129e021f9c76699a76ea060f2c5c30c19e3146e25472dd4dbfc8c8648",
+  "host": "6ef0bf261e35da24061e5c869d620f48a816b687078ce365c4d69164c4622d77",
   "database": "12060083ad6b6a9d206972d95566e53c28e6be8cda74fcd2fa2d0337e5a12d55",
   "holdouts": {
     "service": "68ff51c0b7d9979654a34300c41e01a820c08445b9766c8d692078a43f447851",
@@ -105,8 +105,8 @@
         {
           "name": "partner-api",
           "status": "failed",
-          "code": "InvalidOperationException",
-          "message": "Check the host configuration and dependency availability."
+          "code": "services.missingRegistration",
+          "message": "Register PartnerApi before building the host."
         }
       ]
     },
@@ -153,7 +153,7 @@
     "build": {
       "exit": 1,
       "code": "check.build",
-      "message": "/tmp/work/src/Fulfillment.Application/PartnerDelivery.cs(51,24): error CS0411: The type arguments for method 'PostgresDeliveryRoutes<PartnerReservation>.Bind<TInput, TResult, TFailure, TDisposition, TOutcome>(EntityDecisionEffect<PartnerReservation, TInput, TResult, TDisposition, TOutcome>, IdempotentJsonRequest<TInput, ProviderDecision<TResult, TFailure>>, Func<ProviderDecision<TResult, TFailure>, TDisposition>)' cannot be inferred from the usage. Try specifying the type arguments explicitly. [/tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj]",
+      "message": "/tmp/work/src/Fulfillment.Application/PartnerDelivery.cs(52,24): error CS0411: The type arguments for method 'PostgresDeliveryRoutes<PartnerReservation>.Bind<TInput, TResult, TFailure, TDisposition, TOutcome>(EntityDecisionEffect<PartnerReservation, TInput, TResult, TDisposition, TOutcome>, IdempotentJsonRequest<TInput, ProviderDecision<TResult, TFailure>>, Func<ProviderDecision<TResult, TFailure>, TDisposition>)' cannot be inferred from the usage. Try specifying the type arguments explicitly. [/tmp/work/src/Fulfillment.Application/Fulfillment.Application.csproj]",
       "checks": "skipped"
     },
     "lease": {
@@ -182,18 +182,29 @@
       ]
     },
     "omission": {
-      "exit": 0,
+      "exit": 1,
       "build": "passed",
       "passed": [
         "persistence",
         "partner-api",
         "payment-api",
-        "partner-inventory",
-        "partner-inventory.schema",
         "payment-processor",
         "payment-processor.schema"
       ],
-      "issues": []
+      "issues": [
+        {
+          "name": "partner-inventory",
+          "status": "failed",
+          "code": "delivery.missingHandler",
+          "message": "Missing delivery handlers for partner-inventory/requests/recover@1. Bind each required request to its matching provider."
+        },
+        {
+          "name": "partner-inventory.schema",
+          "status": "skipped",
+          "code": "check.prerequisite",
+          "message": "Requires 'partner-inventory'."
+        }
+      ]
     }
   },
   "assessment": {
@@ -206,6 +217,6 @@
     "schedule": "detected",
     "build": "build",
     "lease": "detected",
-    "omission": "missed"
+    "omission": "detected"
   }
 }

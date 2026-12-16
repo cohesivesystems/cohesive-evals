@@ -16,8 +16,8 @@ from warehouse_replay import apply
 HERE = Path(__file__).resolve().parent
 PANEL = HERE.parent
 PINS = read_json(PANEL / "pins/common.json")
-MANIFEST = "74ea5da0027f135cc14c82b975059e0c6f124057edb7fc311193772e109d8adb"
-TOOLS = "07f70abd13871982e4baa573ea8427aca775b979490ccb1ea9f3fd8370b02f17"
+MANIFEST = "e3d44c4129e021f9c76699a76ea060f2c5c30c19e3146e25472dd4dbfc8c8648"
+TOOLS = "71b6aa194802f71dc847f21f31d1feab7056ed59bd5a52cd71353239c63b6705"
 
 
 BASE = ("claude", "key-only", "mapped", "gpt")
@@ -90,11 +90,11 @@ TARGETS = {
     "key-only": [VERSION],
     "mapped": [],
     "gpt": [],
-    "service": [("partner-api", "InvalidOperationException")],
+    "service": [("partner-api", "services.missingRegistration", "PartnerApi")],
     "type": [("persistence", COLUMN, "cohesive_partner_recoveries", "proposed_by", "text", "character varying(64)")],
     "schedule": [("payment-processor.schema", COLUMN, "cohesive_payment_authorizations", "next_attempt")],
     "lease": [("partner-inventory", "ArgumentOutOfRangeException", "RequestTimeout", "RetryAfter")],
-    "omission": [("partner-inventory", None, "recover")],
+    "omission": [("partner-inventory", "delivery.missingHandler", "partner-inventory/requests/recover@1")],
 }
 
 
@@ -123,7 +123,7 @@ def assess(rows):
             continue
         for name, code, *parts in TARGETS[case]:
             failure = issues.pop(name, {})
-            if (failure.get("status") != "failed" or (code and failure["code"] != code)
+            if (failure.get("status") != "failed" or failure["code"] != code
                     or not all(part in failure["message"] for part in parts)):
                 raise ValueError(f"{case}: wrong diagnostic for {name}")
             if name == "partner-inventory":
@@ -161,6 +161,8 @@ def main():
     report["assessment"] = assess(rows)
     dump(args.output, report)
     print(report["assessment"])
+    if "missed" in report["assessment"].values():
+        raise SystemExit("Preflight missed a required regression. See the saved assessment.")
 
 
 if __name__ == "__main__":
