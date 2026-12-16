@@ -1265,7 +1265,32 @@ class TwelveInputTests(unittest.TestCase):
         """Validate each page assignment and the corresponding independent SQL call count."""
         self.check_skew_schedule("fanout-pages.json", 100, varied=True)
 
-    def check_skew_schedule(self, archive, cycles, varied=False):
+    def test_fanout_profile(self):
+        """Require every high-fanout profile to preserve the original workload and phase coverage."""
+        self.check_skew_schedule("fanout-profile.json", 40, varied=True, metered=True)
+
+    def check_fanout_phases(self, sample, arm, size):
+        """Check page coverage, direct execution and the continuous wall clock."""
+        pages = (sample["roots"] + size - 1) // size
+        phases = sample["phases"]
+        self.assertNotIn("fallback", phases)
+        for phase in ("projection", "json"):
+            self.assertEqual(phases[phase]["calls"], pages)
+        if arm == "compiled":
+            for phase in ("roots", "validate", "identities"):
+                self.assertEqual(phases[phase]["calls"], pages)
+            for phase in ("admit", "attach"):
+                self.assertEqual(phases[phase]["calls"], 11 * pages)
+            self.assertGreaterEqual(phases["requests"]["calls"], pages)
+        for phase in phases.values():
+            self.assertGreater(phase["calls"], 0)
+            for key in ("ms", "cpuMs", "bytes"):
+                self.assertGreaterEqual(phase[key], 0)
+        # The outer stopwatch starts just after the meter and stops just before it.
+        measured = sum(p["ms"] for p in phases.values())
+        self.assertAlmostEqual(measured, sample["ms"], delta=max(1, sample["ms"] * 0.02))
+
+    def check_skew_schedule(self, archive, cycles, varied=False, metered=False):
         """Require intact skewed workloads, load observations and matched execution order."""
         prior = read_json(CASE / "full-refresh.json")
         report = read_json(CASE / archive)
@@ -1280,6 +1305,10 @@ class TwelveInputTests(unittest.TestCase):
         else:
             # Before the worker gained an optional cycle count for the page-size experiment.
             inputs["skew_tail.py"] = "8b912d8ce710c760f04b3f112d393f91fa008c04208eb35448791c72a3c6c092"
+        if metered:
+            for name in ("fanout_profile.py", "fanout-pages.json", "linux_phases.py", "LinuxPhases.cs",
+                         "indexed_sources.py", "retirement.json"):
+                inputs[name] = sha(CASE / name)
         self.assertEqual(data["inputs"], inputs)
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], prior["conditions"][key])
@@ -1290,7 +1319,9 @@ class TwelveInputTests(unittest.TestCase):
         for i, row in enumerate(data["runs"]):
             batch, step = divmod(i, 5 + cycles)
             size = 50
-            if varied and step >= 5:
+            if metered and step >= 5:
+                size = (400, 800)[(step - 5 + batch) % 2]
+            elif varied and step >= 5:
                 order = [50, 100, 200, 400, 800]
                 if batch:
                     order.reverse()
@@ -1318,6 +1349,8 @@ class TwelveInputTests(unittest.TestCase):
                 for sample, old in zip(result["samples"], expected, strict=True):
                     for key in ("roots", "mode"):
                         self.assertEqual(sample[key], old[key])
+                    if metered:
+                        self.check_fanout_phases(sample, arm, size)
                     if varied:
                         self.assertEqual(sample["page"], size)
                     calls = sum(c["calls"] for c in old["costs"])

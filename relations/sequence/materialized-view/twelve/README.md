@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [400/800-root profile](#where-high-fanout-refreshes-spend-client-cpu) locates about 28 ms of extra SDK CPU in input handling and projection per large rename. JSON adds less than 0.6 ms.
+
 The [page-size comparison](#larger-pages-for-high-fanout-changes) cut mean SDK latency for a 4,451-root rename by 44% at 400 roots per page. Conventional C# gained more from larger pages.
 
 The [monitored skewed repeat](#skewed-incremental-latency-under-monitored-load) found no repeat of the p95 regression across 104 pairs. The large facility rename dominated slow cycles.
@@ -121,6 +123,51 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Where high-fanout refreshes spend client CPU
+
+**Input handling and projection explain most of the difference.** For a facility rename affecting 4,451 loads, these steps together cost Cohesive an extra 28.3 ms of process CPU at 400 roots per page and 27.9 ms at 800. They also account for about 6.8 MiB of the 7.4–7.5 MiB allocation gap. JSON adds only 0.14 and 0.55 ms of CPU respectively. Doubling the page limit halves the number of pages from 12 to 6, but much of the extra work still scales with the rows.
+
+### Phase measurements
+
+Means over 40 renames per size and implementation. Each cell shows conventional C# / Cohesive. Allocations are approximate managed MiB. The last row includes reverse routing, transaction control, document identity checks, command setup and writes as applicable.
+
+| Phase | CPU ms at 400 | CPU ms at 800 | MiB at 400 | MiB at 800 |
+|---|---:|---:|---:|---:|
+| Source reads and input binding | 39.87 / 60.67 | 30.57 / 50.52 | 14.17 / 19.41 | 12.61 / 17.86 |
+| Projection | 2.05 / 9.53 | 1.79 / 9.76 | 2.12 / 3.72 | 2.12 / 3.63 |
+| Document JSON | 4.52 / 4.66 | 4.25 / 4.79 | 5.11 / 5.42 | 5.23 / 5.57 |
+| Entire rename | 57.04 / 85.98 | 44.74 / 75.69 | 21.76 / 29.26 | 20.29 / 27.73 |
+
+The two implementations organize input work differently. Conventional C# joins some inputs in PostgreSQL and builds several lookups while reading. Its projection starts at stop grouping. The SDK separately prepares requests, admits immutable snapshots, matches rows to owners and then performs grouping and typed projection. **The closest comparable boundary is through completed DTOs.** At 400, elapsed time to read, bind and project totaled 62.2 / 81.1 ms. At 800 it totaled 52.7 / 71.4 ms. Projection alone includes different tasks in each implementation.
+
+### Inside Cohesive binding
+
+These costs are included in the first row above. The measured SDK source calls outside this breakdown used another 46.81 and 37.77 ms of CPU respectively. The provider clock spans concurrent reads through their join, so it includes driver work and overlaps I/O.
+
+| Binding step | CPU ms at 400 | CPU ms at 800 | MiB at 400 | MiB at 800 |
+|---|---:|---:|---:|---:|
+| Admit roots and set up page | 1.08 | 0.85 | 0.61 | 0.60 |
+| Prepare lookup keys and owners, schedule requests | 4.69 | 4.74 | 3.64 | 3.50 |
+| Admit related rows to snapshots | 5.79 | 5.12 | 3.30 | 3.29 |
+| Match related rows to owners | 2.27 | 2.03 | 0.70 | 0.67 |
+| Final coverage and placement check | 0.03 | 0.02 | <0.01 | <0.01 |
+| Total binding | 13.85 | 12.76 | 8.25 | 8.06 |
+
+Request preparation and related-row admission together account for 84% of binding allocations. A useful next experiment is to isolate the owner sets and sorted key arrays in [request preparation](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive.Relations/Authoring/RootedPage.cs#L219-L274) for high-sharing inputs. Any change must preserve distinct-owner accounting, overflow detection and snapshot validation. The phase measurements do not identify individual allocation sites. A separate projection probe could split [grouping](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive.Relations/Authoring/IndependentCollections.cs#L123-L144) from [typed construction and ordering](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive.Relations/Authoring/TypedPageProbe.cs#L120-L158).
+
+### Controls and reproduction
+
+The [runner](fanout_profile.py) uses disposable instrumented copies of 109ba501 and the prior trial's verified reference sources. Two mirrored batches each ran five 50-root publications per worker followed by 40 seven-change cycles alternating 400 and 800. Both the size order and the initial worker reverse in batch two. Default .NET worker settings and four concurrent SDK reads remain fixed. All 20 publications and 1,120 updates passed the document and write-set checks. The archive tests check page counts, all 11 input admissions and attachments per SDK page, direct projection without fallback, and one JSON serialization per page.
+
+The [low-load filter](#load-controls-and-reproduction) retained 27 pairs at 400 and 25 at 800. The extra CPU through projection remained 27.8 and 26.2 ms. Across both batches separately the difference ranged from 25.7 to 30.8 ms. The [unmetered comparison](#larger-pages-for-high-fanout-changes) remains the latency benchmark. The profiler adds boundaries and materializes the conventional deferred document sequence into an array before serialization. SDK JSON includes enumeration of the root/body envelope. Process clocks include background activity, and allocation deltas use the approximate process counter, which can shift bytes between adjacent phases. Timers exclude source mutation and independent verification.
+
+Run from materialized-view with the original retirement source build, first full refresh output and SDK checkout containing 109ba501. The [summary](fanout_profile_summary.py) reads the [archived profile](fanout-profile.json).
+
+```sh
+python3.13 twelve/fanout_profile.py /tmp/fanout-profile "$retirement_build" /tmp/full-first "$sdk"
+python3.13 twelve/fanout_profile_summary.py
+```
+
 ## Larger pages for high-fanout changes
 
 **400 roots is a good starting point for this workload.** Raising the page limit from 50 to 400 reduced the 4,451-root facility rename from 90 pages to 12. Cohesive averaged 184 ms instead of 329 ms, winning all 40 within-round comparisons. Conventional C# improved more, from 349 to 161 ms. At 400 the SDK took 14% longer and allocated 34% more than C# on the rename.
@@ -161,7 +208,7 @@ Going from 400 to 800 saved the SDK 5.80 ms on the rename and 0.55 ms per cycle.
 | 400 | 28 | 152 / 174 | 177 / 193 | 191 / 212 | 221 / 236 |
 | 800 | 25 | 137 / 162 | 156 / 185 | 177 / 200 | 211 / 234 |
 
-Restricting comparisons to rounds where **both sizes** met the criteria, 400 beat 50 on the SDK rename in 21/21 rounds by an average 101 ms. Going from 400 to 800 saved 8.4 ms in the matched subset, with 13/19 wins. For an application prioritizing large renames under light load, 800 merits testing. At 400 and 800, the clearest remaining gap against C# is client CPU. The next useful diagnostic is to separate binding, projection and document serialization at those sizes.
+Restricting comparisons to rounds where **both sizes** met the criteria, 400 beat 50 on the SDK rename in 21/21 rounds by an average 101 ms. Going from 400 to 800 saved 8.4 ms in the matched subset, with 13/19 wins. For an application prioritizing large renames under light load, 800 merits testing. At 400 and 800, the clearest remaining gap against C# is client CPU. The [phase profile](#where-high-fanout-refreshes-spend-client-cpu) separates binding, projection and document serialization at both sizes.
 
 ### Reproduction and scope
 
