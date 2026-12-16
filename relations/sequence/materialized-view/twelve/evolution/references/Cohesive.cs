@@ -7,7 +7,7 @@ using Npgsql;
 
 public static class LoadSearch
 {
-    static readonly RootedRelation<Document> Plan = Build();
+    public static RootedRelation<Document> Plan { get; } = Build();
 
     public static IMaterializedView<Document> Open(
         NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)
@@ -82,7 +82,7 @@ public static class LoadSearch
     }
 
 #if ROUTES
-    static readonly RootedRelation<RouteDocument> RoutePlan = BuildRoutes();
+    public static RootedRelation<RouteDocument> RoutePlan { get; } = BuildRoutes();
 
     public static IMaterializedView<RouteDocument> OpenRoutes(
         NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)

@@ -16,6 +16,21 @@ Does maintaining a working application become cheaper as its relationships chang
 
 Read the [business requirements](requirements.md) and the [acceptance table](obligations.md) together. The labels in the table are stable case IDs. They do not prescribe tests or SDK features.
 
+## Using the compiled relation
+
+The [current starter](references/Cohesive.cs) exposes the same compiled objects used by the database views. With a page of loads and typed sample tables, call the public read-only property directly.
+
+```csharp
+var page = await LoadSearch.Plan.PreviewAsync(loads, samples, limits);
+var documents = page.Rows;
+var requests = page.Lookups;
+var affected = page.AffectedRoots(before, after);
+```
+
+At stage 14, use `LoadSearch.RoutePlan` with the route inputs only. The [standalone consumer](pilot/public/Preview.cs.txt) checks both views from a separate assembly. Preview covers the supplied page. The database scorer still checks persistence, paging and recovery. Public plan access is a convenience for the starter and adds no scoring requirement. The eight preview sessions above used the previous private field.
+
+The [broader comparison](pilot/public/README.md) prepares both arms for stages 8–14 with the native observer and the same offline guide and SDK feed used in the stage 10 rerun.
+
 ## Approved changes
 
 | Stage | Behavior | Why it matters |
@@ -100,7 +115,7 @@ The [conventional reference](references/Conventional.cs) includes [Inputs.cs](re
 
 The [performance pin](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json) remains cdf7180b. On that revision the stage 14 SDK worker timed out after 120 seconds during the inherited sibling workload with a deleted optional profile. Both the default and typed runs timed out. Those attempts were unqualified. The [earlier investigation](../authors/repeated/README.md) found that an absent optional target can trigger a Cartesian product.
 
-[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [32fae869](https://github.com/cohesivesystems/cohesive/commit/32fae869298d3abaa00a52682760744895278397) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
+[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The public starter pins [a11db86d](https://github.com/cohesivesystems/cohesive/commit/a11db86d17c73beb7da4b30c508e8a08abdb6379) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
 
 The [registration replay](pilot/inline/registration-replay.json) isolates the adapter change on
 the previous pilot. We copied its locked feed and replaced only

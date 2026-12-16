@@ -28,7 +28,7 @@ class EvolutionQualificationTests(unittest.TestCase):
     def test_provenance(self):
         """Require the SDK fix, stage sources, scorer, controls and inherited fixtures."""
         self.assertTrue(self.report["passed"])
-        self.assertEqual(self.data["sdk"], "32fae869298d3abaa00a52682760744895278397")
+        self.assertEqual(self.data["sdk"], "a11db86d17c73beb7da4b30c508e8a08abdb6379")
         paths = set(HERE.glob("*.py")) | set(HERE.glob("*.cs"))
         paths.update(HERE.glob("*/*.cs"))
         paths.update(HERE.glob("cases/*.cs.txt"))
@@ -139,7 +139,7 @@ class EvolutionPilotTests(unittest.TestCase):
     def test_route_names_rerun(self):
         """Verify the author packets, including the naming clarification limited to stage 14."""
         folder = HERE / "pilot/names"
-        self.check_cohort(folder, HERE / "qualified-current.json", {
+        self.check_cohort(folder, folder / "qualified.json", {
             "diagnostic": "replay.json", "quoted": "quoted-pairs.json", "combined": "combined.json"})
         prior = read_json(HERE / "pilot/inline/manifest.json")
         current = read_json(folder / "manifest.json")
@@ -161,11 +161,7 @@ class EvolutionPilotTests(unittest.TestCase):
         primary = read_json(folder / "results/results.json")
         self.assertEqual(manifest["schedule"], self.pilot["schedule"])
         self.assertEqual(primary["manifest"], sha(folder / "manifest.json"))
-        if folder.name == "names":
-            # The frozen build predates the two Markdown edits. Requalification reproduced every case.
-            self.assertEqual(primary["qualification"], "8d7fcc6a4196b897070e4e770e5d2882e4f3f6d8a8f134a9aac6e721fa25f38c")
-        else:
-            self.assertEqual(primary["qualification"], sha(qualification))
+        self.assertEqual(primary["qualification"], sha(qualification))
         conditions = read_json(qualification)["conditions"]
         self.assertEqual(manifest["sdk"], conditions["sdk"])
         self.assertEqual(manifest["probe"], read_json(HERE / "pilot/recheck.json")["probe"])
@@ -216,6 +212,17 @@ class EvolutionPilotTests(unittest.TestCase):
         for records in diagnostics.values():
             self.assertIsNone(next(records, None))
 
+    def test_public_plan_qualification(self):
+        """Preserve conventional sources and every historical reference verdict."""
+        previous = read_json(HERE / "pilot/names/qualified.json")["conditions"]["cases"]
+        current = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        self.assertEqual(previous.keys(), current.keys())
+        for key, case in current.items():
+            # The earlier observer used a different pair assertion from stage 10 on.
+            old = previous[key]
+            self.assertEqual(case["source"] != old["source"], key.startswith("cohesive"), key)
+            self.assertEqual(case, dict(old, source=case["source"], scorer=case["scorer"]), key)
+
     def test_offline_preview_stage10(self):
         """Check rerun ancestry, the pinned observer, and exact prefix and usage accounting."""
         prior = HERE / "pilot/names"
@@ -229,9 +236,11 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(report["prior"], sha(prior / "manifest.json"))
         self.assertEqual(report["probe"], sha(HERE / "scorer/Probe.cs"))
         self.assertEqual(conditions["observerControls"], 50)
-        previous = read_json(HERE / "qualified-current.json")["conditions"]
+        # Preview used the pre-public starter with the newly qualified native scorer.
+        previous = read_json(prior / "qualified.json")["conditions"]["cases"]
+        current = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
         self.assertEqual(conditions["cases"], {
-            k: v for k, v in previous["cases"].items() if "10" in k})
+            k: dict(v, scorer=current[k]["scorer"]) for k, v in previous.items() if "10" in k})
         original = read_json(prior / "results/results.json")["runs"]
         old = [row for row in original if row["name"].endswith("-10")]
         self.assertEqual(len(report["runs"]), 8)
