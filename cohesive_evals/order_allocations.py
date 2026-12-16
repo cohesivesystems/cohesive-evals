@@ -3,6 +3,7 @@
 import argparse
 import re
 from collections import Counter
+from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 from typing import NamedTuple
@@ -33,6 +34,14 @@ def duplicates(inline):
     }
 
 
+class Detail(Enum):
+    """Retain the original profile format for each published study."""
+
+    SUMMARY = auto()
+    STATE = auto()
+    PROVIDER = auto()
+
+
 class Study(NamedTuple):
     """Bind a published comparison to its control build and independent diagnostics."""
 
@@ -40,7 +49,7 @@ class Study(NamedTuple):
     control: str
     pair: reduction.Comparison
     costs: tuple[placement.CounterProbe, ...]
-    state_sites: bool = False
+    detail: Detail = Detail.SUMMARY
     integrated: str | None = None
     controls: tuple[tuple[str, str], ...] = (("replicas", "1"),)
     baseline_only: tuple[placement.CounterProbe, ...] = ()
@@ -99,7 +108,7 @@ FIELDS = Study(
         placement.STORAGE,
         placement.TRACE_READS,
     ),
-    state_sites=True,
+    detail=Detail.STATE,
     controls=(("replicas", "1"), ("replicas-default", "0")),
 )
 VALIDATION = Study(
@@ -113,7 +122,7 @@ VALIDATION = Study(
         patches=(*PROCESS.pair.patches, "validation-buffers/transitions.patch"),
     ),
     (placement.TRANSITION, placement.STORAGE, placement.TRACE_READS),
-    state_sites=True,
+    detail=Detail.STATE,
     controls=FIELDS.controls,
     baseline_only=(placement.VALIDATION_ARRAYS,),
 )
@@ -139,8 +148,21 @@ UPDATES = VALIDATION._replace(
     reversed_waves=PROPERTIES.reversed_waves,
     controls=PROPERTIES.controls,
 )
+BINARY = UPDATES._replace(
+    folder="binary-capabilities",
+    control="transition-updates/handoff",
+    pair=FIELDS.pair._replace(
+        baseline=UPDATES.pair.candidate,
+        candidate="47733634325e4bf1ce75a890f4a9db174af5f215",
+    ),
+    detail=Detail.PROVIDER,
+    controls=(*UPDATES.controls, ("inline-repeat", "1"), ("inline-confirm", "1")),
+    costs=(*UPDATES.costs, placement.BINARY_OPERATORS, placement.RUNTIME),
+    baseline_only=(),
+)
 STUDIES = {
-    study.folder: study for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES, UPDATES)
+    study.folder: study
+    for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES, UPDATES, BINARY)
 }
 
 
@@ -250,7 +272,7 @@ def checked_profile(record, arm, revision, sources, provider):
     }
 
 
-def profile(probe, folder, revision, provider, *, state_sites=False):
+def profile(probe, folder, revision, provider, *, detail=Detail.SUMMARY):
     """Subtract the matched C# allocation samples by nearest frame namespace and by type."""
     sources = matrix.sources(probe / "matrix", traffic_patches(probe))
     records = read_trials(folder, matrix.READERS)
@@ -261,6 +283,7 @@ def profile(probe, folder, revision, provider, *, state_sites=False):
         raise ValueError("Mismatched allocation binaries")
     result = {}
     groups = Counter()
+    writers = Counter()
     methods = Counter()
     types = Counter()
     for arm, record in records.items():
@@ -276,8 +299,10 @@ def profile(probe, folder, revision, provider, *, state_sites=False):
                 else frame.partition(".")[0]
             )
             groups[namespace] += weight
+            if site["type"] == "System.Text.Json.Utf8JsonWriter":
+                writers[frame] += weight
             types[site["type"]] += weight
-            if state_sites and frame.startswith(
+            if detail != Detail.SUMMARY and frame.startswith(
                 ("Cohesive.Model.", "Cohesive.Transitions.")
             ):
                 methods[frame.partition("(")[0]] += weight
@@ -300,7 +325,16 @@ def profile(probe, folder, revision, provider, *, state_sites=False):
         },
     }
 
-    if state_sites:
+    if detail == Detail.PROVIDER:
+        # Subtract like-for-like sampled frames, never subtract a sampled provider
+        # estimate from the exact end-to-end process counter.
+        result["sampledExcessOutsideNpgsql"] = (
+            sum(groups.values()) - groups["Npgsql"]
+        ) / matrix.PROFILE_CALLS
+        result["sampledWriterSites"] = {
+            frame: size / matrix.PROFILE_CALLS for frame, size in writers.most_common()
+        }
+    if detail != Detail.SUMMARY:
         # These are overlapping views. Never sum object-type and method estimates.
         result["stateMethods"] = {
             name: n / matrix.PROFILE_CALLS for name, n in methods.most_common()
@@ -389,7 +423,7 @@ def replay(probe, study=PROCESS):
             root / label,
             revision,
             provider,
-            state_sites=study.state_sites,
+            detail=study.detail,
         )
         for kind in study.counters(label):
             name = f"{label}-{kind.name}"
@@ -450,7 +484,7 @@ def collect(probe, sdk, work, study=PROCESS):
                 folder,
                 revision,
                 provider,
-                state_sites=study.state_sites,
+                detail=study.detail,
             ),
         )
         for kind in study.counters(label):

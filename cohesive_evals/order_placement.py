@@ -484,6 +484,17 @@ PROJECTION_TRAFFIC = CounterProbe(
     sdk_patch="clr-properties/traffic-sdk.patch",
 )
 TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
+RUNTIME = CounterProbe(
+    "runtime", "binary-capabilities/Runtime.cs.in", "Cohesive.Processes"
+)
+BINARY_OPERATORS = CounterProbe(
+    "operators",
+    "binary-capabilities/Operators.cs.in",
+    "Cohesive",
+    count=8,
+    server_args=(),
+    sdk_patch="binary-capabilities/operators.patch",
+)
 UPDATE_TRAFFIC = CounterProbe(
     "updates",
     TRANSITION.template,
@@ -739,6 +750,83 @@ def projection_traffic(rows, count):
     }
 
 
+def runtime_costs(rows):
+    """Check complete inline placements and report median per-order batch costs."""
+    if (
+        not isinstance(rows, dict)
+        or set(rows) != {"operations", "batch", "bytes", "ticks", "frequency"}
+        or rows["operations"] != 6
+        or rows["batch"] != 1024
+        or type(rows["frequency"]) is not int
+        or rows["frequency"] <= 0
+        or any(
+            not isinstance(items, list)
+            or len(items) * rows["batch"] != RUNTIME.count
+            or any(type(n) is not int or n <= 0 for n in items)
+            for items in (rows["bytes"], rows["ticks"])
+        )
+    ):
+        raise ValueError("Incomplete in-process runtime counters")
+    return {
+        "bytesPerOrder": median(rows["bytes"]) / rows["batch"],
+        "microsecondsPerOrder": median(rows["ticks"])
+        * 1e6
+        / rows["frequency"]
+        / rows["batch"],
+    }
+
+
+def binary_costs(rows):
+    """Weight per-operator allocation by the verified successful placement path."""
+    if not isinstance(rows, dict) or set(rows) != {"samples", "costs"}:
+        raise ValueError("Malformed binary capability measurements")
+    samples, costs = rows["samples"], rows["costs"]
+    # Process branches and the inventory debit both perform capability checks.
+    calls = {"Eq": 4, "Ne": 1, "And": 1, "Gt": 1, "Ge": 1, "Sub": 1, "Add": 1}
+    if (
+        not isinstance(samples, list)
+        or len(samples) != BINARY_OPERATORS.count
+        or any(
+            sample != calls or any(type(n) is not int for n in sample.values())
+            for sample in samples
+        )
+    ):
+        raise ValueError("Unexpected binary capability calls")
+    known = {
+        "Eq",
+        "Ne",
+        "Gt",
+        "Ge",
+        "Lt",
+        "Le",
+        "And",
+        "Or",
+        "Add",
+        "Sub",
+        "Mul",
+        "Div",
+    }
+    if not isinstance(costs, dict) or set(costs) != known:
+        raise ValueError("Incomplete binary operator coverage")
+    for op, row in costs.items():
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"id", "lookup", "wrap"}
+            or row["id"] != f"expr.operator.binary.{op.lower()}"
+            or any(
+                type(n) not in (int, float) or not math.isfinite(n) or n < 0
+                for n in (row["lookup"], row["wrap"])
+            )
+        ):
+            raise ValueError(f"Invalid binary capability measurement for {op}")
+    # Wrapping a prebuilt name is an overlapping control, never add it to lookup.
+    return {
+        "calls": sum(calls.values()),
+        "bytesPerOrder": sum(n * costs[op]["lookup"] for op, n in calls.items()),
+        "prebuiltBytesPerOrder": sum(n * costs[op]["wrap"] for op, n in calls.items()),
+    }
+
+
 def update_traffic(rows, count):
     """Validate the two inventory sets and partition nested counters into disjoint costs."""
     if not isinstance(rows, dict) or set(rows) != {
@@ -806,6 +894,10 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == RUNTIME:
+        return {**identity, **runtime_costs(rows)}
+    if kind == BINARY_OPERATORS:
+        return {**identity, "postgres": record["postgres"], **binary_costs(rows)}
     if kind == UPDATE_TRAFFIC:
         return {**identity, **update_traffic(rows, kind.count)}
     if kind == PROJECTION_TRAFFIC:
@@ -1204,6 +1296,13 @@ def main():
         action="store_const",
         const=BLOCKS,
         help="Measure deferred trace storage separately from evidence expansion",
+    )
+    mode.add_argument(
+        "--runtime",
+        dest="costs",
+        action="store_const",
+        const=RUNTIME,
+        help="Measure the placement process and transition decisions without a database",
     )
     mode.add_argument(
         "--storage",

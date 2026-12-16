@@ -1,5 +1,124 @@
 # Native order placement
 
+## Binary operator capability lookup
+
+The [SDK change](https://github.com/cohesivesystems/cohesive/commit/47733634325e4bf1ce75a890f4a9db174af5f215) eliminated **720 bytes per successful order** in the in-process benchmark. Native workers saved **717–719 B/order (2.2%)**. Default throughput and pooled p99 held steady in duplicate controls. Inline throughput may have a small cost. Revision handoff retained both gains against the ordinary SDK gate.
+
+### What allocates
+
+The [order placement fixture](matrix/SdkStore.cs) checks for missing stock and existing orders, debits inventory, then creates an order, a reservation and an outbox entry. In a disposable build, a [counter](binary-capabilities/operators.patch) recorded the same ten checks on every one of eight successful orders per revision. Equality accounted for four. Inequality, conjunction, greater than, greater than or equal, subtraction and addition accounted for one each.
+
+The [diagnostic](binary-capabilities/Operators.cs.in) then disabled the counter and measured each of the 12 declared binary operators over 16,384 calls after 1,024 warmups on macOS arm64, .NET 10.0.13. It kept the identifier string alive without boxing the capability. Constructing the same validated value from an existing name was a separate control.
+
+| Allocation | [e1a339d4](binary-capabilities/before-operators/counters.json) | [47733634](binary-capabilities/after-operators/counters.json) |
+|---|---:|---:|
+| Lookup, each known operator | 72 B | 0 B |
+| Validate and wrap an existing string | 0 B | 0 B |
+| Ten lookups per successful order | 720 B | 0 B |
+| [Inventory decision](binary-capabilities/before-transition/counters.json) | 3,905 B | [3,473 B](binary-capabilities/after-transition/counters.json) |
+| All four decisions | 8,114 B | 7,682 B |
+| All four state projections | 1,840 B | 1,840 B |
+
+[SDK 47733634](https://github.com/cohesivesystems/cohesive/commit/47733634325e4bf1ce75a890f4a9db174af5f215) lets the compiler concatenate the constant prefix and each known suffix. The evaluator still checks permissions on every operation. An undefined operator still includes its signed number in the diagnostic ID, formatted with invariant culture. Six of the ten checks occur in the debit decision, accounting for the 432-byte decrease there. The other four occur in process control flow. These measurements overlap.
+
+### Where the end-to-end gap comes from
+
+Separate Linux EventPipe profiles measured 16,384 shared-stock placements per implementation and revision. The first three rows are process allocation counters. The remaining rows are signed estimates from allocation samples attributed to the nearest frame. Samples covered 100.4–100.8% of counted bytes. Add only rows from the same measurement method.
+
+| Bytes per order | [e1a339d4](binary-capabilities/before/summary.json) | [47733634](binary-capabilities/after/summary.json) |
+|---|---:|---:|
+| Cohesive | 32,491 | 31,665 |
+| Hand-written C# | 13,669 | 13,767 |
+| End-to-end excess | 18,822 | 17,898 |
+| Sampled excess outside Npgsql | 25,999 | 25,288 |
+| Sampled excess in Npgsql | −7,143 | −7,339 |
+| Total sampled excess | 18,855 | 17,950 |
+
+The [C# store](matrix/ConventionalStore.cs) creates commands inside the transaction. The [SDK](https://github.com/cohesivesystems/cohesive/blob/47733634325e4bf1ce75a890f4a9db174af5f215/src/adapters/Cohesive.Adapters.Postgres/PostgresEntityCommand.cs) reuses commands for a fixed template. Provider savings narrow the observed gap. The outside-Npgsql subtotal still includes adapters, application and framework work. It cannot isolate the interpreter or attribute the entire provider difference to command reuse. The fresh baseline attributed 982 sampled bytes to strings in `ForBinary`, versus 872 in the [previous profile](transition-updates/after/summary.json). No such samples remained. The direct call counts and matched workers give a better estimate of the actual saving.
+
+The [new profile](binary-capabilities/after/summary.json) also found about 514 bytes of `Utf8JsonWriter` objects per order. Nearest frames were [point reads](https://github.com/cohesivesystems/cohesive/blob/47733634325e4bf1ce75a890f4a9db174af5f215/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs) (221 B), [terminal output](https://github.com/cohesivesystems/cohesive/blob/47733634325e4bf1ce75a890f4a9db174af5f215/src/Cohesive.Api.Execution/Services/HostedProcessExecution.cs) (156 B) and [independent observation conversion](https://github.com/cohesivesystems/cohesive/blob/47733634325e4bf1ce75a890f4a9db174af5f215/src/Cohesive/Model/ObservationValue.cs) (137 B). Even with scalar SQL columns, the SDK writes JSON to a pooled buffer when converting an observation to its CLR type. These samples are included in the totals above.
+
+The serialized transition evidence matched for eight deterministic placements ([before](binary-capabilities/before-storage/summary.json), [after](binary-capabilities/after-storage/summary.json)). The complete process trace matched over 128 orders ([before](binary-capabilities/before-trace-reads/summary.json), [after](binary-capabilities/after-trace-reads/summary.json)). First access allocated 4,472 bytes and repeated access allocated zero.
+
+### Database-free process and transition benchmark
+
+The [in-process driver](binary-capabilities/Runtime.cs.in) uses the generated `Place` model, the ephemeral executor and all four real transition decisions. A fixture host returns prebuilt stock and order-miss observations through synchronously completed `ValueTask`s. It checks operation order, subjects, applied outcomes and the terminal result. The driver rejects suspension so the allocation counter stays on one thread.
+
+The measured path starts with prepared input, includes terminal output decoding and leaves the full process trace unexpanded. It excludes SQL, storage projection, authentication, contention and actual publication. The first inspected placement checks all six operations in the trace and completion records. After four warmup batches, each revision ran 16 batches of 1,024 orders. Results are per-order medians of batch means.
+
+| .NET 10.0.13, macOS arm64 | [e1a339d4](binary-capabilities/before-runtime/summary.json) | [47733634](binary-capabilities/after-runtime/summary.json) |
+|---|---:|---:|
+| Allocated bytes | 18,968 | 18,248 |
+| Elapsed µs | 26.92 | 27.01 |
+
+This independently reproduces the **720-byte reduction (3.8%)**. Each revision used one process. The small elapsed-time difference is inconclusive. For development, rerun this diagnostic on a local SDK commit before paying for the native comparison. The team can use the native schedules to validate changes that affect the database or concurrency and to qualify performance claims.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+work=$(mktemp -d)/runtime
+python3.13 -B -m cohesive_evals.order_placement "$probe" --runtime --sdk "$COHESIVE_SDK" --revision HEAD --work "$work"
+cat "$work/results/summary.json"
+```
+
+### Matched workers
+
+The [first wave](binary-capabilities/warm/summary.json), [repeat](binary-capabilities/repeat/summary.json), [reversed wave](binary-capabilities/reversed/summary.json) and [reversed repeat](binary-capabilities/reversed-repeat/summary.json) used one driver and stock Npgsql. We varied only `Cohesive.dll` and the process-wide socket setting. Workers [reported the loaded library hash](state-fields/model.patch). Each launch rotated four workers through eight warmup batches and 32 measured batches of 128 orders. Reversed waves exchanged the library assignments within each socket setting. [Combined results](binary-capabilities/combined.json) give each launch equal weight. Batch p99 uses the median of each worker’s batch percentiles. Pooled p99 uses all 4,096 placements per worker per launch.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Lookup only, default | +0.5% | +3.4% | −5.1% | −0.5% | −2.2% |
+| Lookup only, inline | +0.2% | +1.9% | +6.4% | −1.9% | −2.2% |
+| Inline only, 47733634 | −17.3% | −14.6% | −12.2% | +16.1% | +2.3% |
+| Inline only, e1a339d4 | −15.8% | −10.5% | −18.0% | +18.3% | +2.3% |
+| 47733634 inline vs e1a339d4 default | −16.7% | −8.6% | −9.8% | +19.4% | +0.0% |
+
+Allocation fell in all 32 comparisons. Median savings were **717 B/order on default sockets and 719 inline**, close to the 720-byte prediction. Default pooled p99 improved in 11 of 16 launches, but median batch p99 rose 3.4%. Inline pooled p99 worsened in 11 of 16 launches. The first eight launches put it 7.0% higher and the eight after worker reversal put it 6.4% higher. Throughput increased in eight default and seven inline comparisons.
+
+On the new SDK, enabling inline completions improved throughput in 15 launches and pooled p99 in 11. The socket setting applies process-wide and costs about 730 B/order. It remains opt-in.
+
+### Fixed socket controls
+
+We repeated the comparison with two copies of each build, all four workers on the same socket setting. Each launch contributed one ratio of the new workers’ mean to the old workers’ mean. The table shows medians across launches. Spread is the median larger-to-smaller ratio minus one within each pair of identical builds. Each aggregate row uses 12 launch ratios and 24 same-build pairs. We added two inline repeats after observing higher inline pooled p99 in the mixed schedule and in the first fixed-socket run.
+
+| Duplicate control | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Default](binary-capabilities/replicas-default/summary.json) | +6.6% | 6.9% | −0.3% | 3.1% | −2.2% |
+| [Default repeat](binary-capabilities/default-repeat/summary.json) | −7.0% | 12.8% | +1.2% | 2.7% | −2.2% |
+| [Default confirmation](binary-capabilities/default-confirm/summary.json) | +2.8% | 14.8% | −0.7% | 3.7% | −2.3% |
+| All 12 default launches | −0.5% | 12.7% | +0.1% | 3.2% | −2.2% |
+| [Inline](binary-capabilities/replicas/summary.json) | +5.0% | 9.5% | −2.8% | 2.8% | −2.2% |
+| [Inline repeat](binary-capabilities/inline-repeat/summary.json) | +1.8% | 14.9% | −2.1% | 4.7% | −2.2% |
+| [Inline confirmation](binary-capabilities/inline-confirm/summary.json) | +0.1% | 22.3% | −0.1% | 5.8% | −2.2% |
+| All 12 inline launches | +0.6% | 13.5% | −2.1% | 4.3% | −2.2% |
+
+Allocation decreased in every control launch. On default sockets the changes in pooled p99 and throughput were small compared with the typical spread between identical workers. Inline pooled p99 moved from +5.0% in the first control to +1.8% and +0.1% in the repeats. The larger p99 increase in the mixed schedule did not reproduce at that magnitude. Inline throughput was lower in eight of 12 control launches. Both the mixed and fixed comparisons suggest a possible cost near 2%. Same-build spread describes variation and cannot establish equivalence.
+
+### Native results against C#
+
+Each schedule checked 55,296 orders across one client, independent stock and shared stock, both implementations and both gate policies. The table gives shared-stock medians with handoff enabled. Percentages use the median of within-round ratios, so dividing the displayed medians can give a different result.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](binary-capabilities/handoff/summary.json) | 5.29 | 8.39 | 1,407 | 31,564 | 4.66 | 6.43 | 1,639 | 13,616 |
+| [Default, reversed](binary-capabilities/handoff-repeat/summary.json) | 4.65 | 6.57 | 1,659 | 31,576 | 3.55 | 5.63 | 2,109 | 13,623 |
+| [Inline](binary-capabilities/inline-handoff/summary.json) | 6.48 | 10.74 | 1,146 | 32,291 | 4.49 | 8.13 | 1,516 | 13,859 |
+| [Inline, reversed](binary-capabilities/inline-handoff-repeat/summary.json) | 4.47 | 6.89 | 1,703 | 32,289 | 3.50 | 6.00 | 2,113 | 13,859 |
+| [Full trace, default](binary-capabilities/read-handoff/summary.json) | 4.50 | 6.52 | 1,708 | 36,054 | 3.50 | 5.51 | 2,139 | 13,625 |
+| [Two groups, default](binary-capabilities/handoff-split/summary.json) | 2.59 | 51.39 | 1,504 | 41,268 | 2.33 | 44.95 | 1,769 | 16,597 |
+
+For eight clients sharing one stock row, allocation fell from 2.37–2.38× C# in the preceding study to **2.32× on default sockets and 2.33× inline**. On default sockets the SDK had 10.2–21.4% higher p99 and 13.4–15.2% lower throughput than C#. Inline, the corresponding gaps were 17.9–42.3% and 17.1–24.4%. These gaps widened on some schedules. The matched library comparisons above control for run-to-run changes better than comparing C# ratios across studies.
+
+Against the ordinary SDK gate on 47733634, revision handoff reduced p99 by **12.3–27.6%** and increased throughput by **14.2–21.7%** across the four standard runs. Reading the full process trace also retained both gains (−20.1% p99, +22.3% throughput). These five single-group runs had no shared-stock retries. Two independent groups saw 2,304 SDK retries, 1.4% lower p99 and 6.3% more throughput with handoff. The two-group p99 effect changed sign from the preceding study. The [forced stale hint](binary-capabilities/force-conflict/inputs.json) was rejected and the fresh retry committed.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) checks 331,776 native schedule orders, 262,144 matched-worker orders and 393,216 duplicate-worker orders. The 65,536 profiled orders, forced conflict, warmups and allocation counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study binary-capabilities
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study binary-capabilities --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/binary-capabilities"
+```
+
+
 ## Transition update execution
 
 Reusing pending changes saved **about 385 bytes per order** across 32 paired comparisons. Shared-SKU allocation fell from 2.40–2.41× C# in the preceding study to **2.37–2.38×**. Timing controls showed no consistent regression. The single-group p99 and throughput gains from revision handoff persisted. Two writer groups still showed a p99 penalty.

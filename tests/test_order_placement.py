@@ -79,6 +79,7 @@ class PlacementTests(unittest.TestCase):
             (order_allocations.VALIDATION, 593920),
             (order_allocations.PROPERTIES, 856064),
             (order_allocations.UPDATES, 856064),
+            (order_allocations.BINARY, 987136),
         ):
             with self.subTest(study=study.folder):
                 reports = order_allocations.replay(PROBE, study)
@@ -91,6 +92,72 @@ class PlacementTests(unittest.TestCase):
                         self.assertTrue(
                             all(row["attemptsPerOrder"] == 1 for row in launch.values())
                         )
+
+    def test_provider_breakdown_keeps_signed_samples_separate_from_exact_totals(self):
+        """Reconstruct both overlapping views directly from weighted samples."""
+        for label in ("before", "after"):
+            folder = PROBE / "binary-capabilities" / label
+            summary = read_json(folder / "summary.json")
+            outside = writers = 0
+            for arm, record in read_trials(folder, ("sdk", "csharp")).items():
+                sign = 1 if arm == "sdk" else -1
+                for sample in record["sites"]:
+                    size = sign * sample["weight"] / record["count"]
+                    if not sample["site"].startswith("Npgsql."):
+                        outside += size
+                    if sample["type"] == "System.Text.Json.Utf8JsonWriter":
+                        writers += size
+            self.assertEqual(outside, summary["sampledExcessOutsideNpgsql"])
+            self.assertEqual(writers, sum(summary["sampledWriterSites"].values()))
+
+    def test_runtime_costs_check_work_and_convert_ticks(self):
+        """Reject a missing batch or skipped operation before computing unit costs."""
+        rows = {
+            "operations": 6,
+            "batch": 1024,
+            "bytes": [4096] * 16,
+            "ticks": [2048] * 16,
+            "frequency": 1000000,
+        }
+        self.assertEqual(
+            order_placement.runtime_costs(rows),
+            {"bytesPerOrder": 4, "microsecondsPerOrder": 2},
+        )
+        for change in (
+            {"operations": 5},
+            {"bytes": [4096]},
+            {"ticks": [0] * 16},
+            {"frequency": 0},
+        ):
+            with self.assertRaisesRegex(ValueError, "runtime"):
+                order_placement.runtime_costs({**rows, **change})
+
+    def test_binary_costs_weight_only_observed_operators(self):
+        """Use unequal prices to catch unweighted sums and double counting."""
+        record = read_json(PROBE / "binary-capabilities/before-operators/counters.json")
+        rows = record["results"]
+        for op, cost in rows["costs"].items():
+            cost.update(lookup={"Eq": 5, "Ne": 2, "Div": 99}.get(op, 0), wrap=0)
+        rows["costs"]["Eq"]["wrap"] = 1
+        result = order_placement.binary_costs(rows)
+        self.assertEqual(result["bytesPerOrder"], 22)
+        self.assertEqual(result["prebuiltBytesPerOrder"], 4)
+
+    def test_binary_costs_reject_changed_paths_and_identifiers(self):
+        """A missing check or renamed operator must invalidate the comparison."""
+        record = read_json(PROBE / "binary-capabilities/after-operators/counters.json")
+        rows = record["results"]
+        for change in (
+            {"id": "expr.operator.binary.ne"},
+            {"lookup": -1},
+            {"wrap": False},
+        ):
+            costs = {**rows["costs"], "Eq": {**rows["costs"]["Eq"], **change}}
+            with self.assertRaisesRegex(ValueError, "Eq"):
+                order_placement.binary_costs({**rows, "costs": costs})
+        rows["samples"][-1]["Eq"] -= 1
+        with self.assertRaisesRegex(ValueError, "calls"):
+            order_placement.binary_costs(rows)
 
     def test_update_intervals_do_not_double_count_reads(self):
         """A byte inside a nested original read must be removed from the parent interval."""
