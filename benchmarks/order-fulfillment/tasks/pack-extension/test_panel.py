@@ -89,6 +89,24 @@ class FrozenPanelTests(unittest.TestCase):
         self.assertEqual(plan["starter"], plan["control"]["control"]["starter"])
         self.assertEqual(len(plan["control"]["checks"]), 38)
 
+    def test_discovery_cohorts(self):
+        """Keep both generations of the same five IDs and avoid adding historical rows to paired runs."""
+        import discovery_cost
+        import match_panel
+
+        destination, roots = discovery_cost.cohorts()
+        if match_panel.CURRENT:
+            self.assertEqual(destination, match_panel.DEST)
+            self.assertEqual(roots, [panel.ROOT, match_panel.ROOT])
+            slots = [r for r in panel.schedule() if r["arm"] == "cohesive"]
+            self.assertEqual(match_panel.ROWS, slots)
+        elif match_panel.PAIRED:
+            self.assertEqual(destination, match_panel.DEST)
+            self.assertEqual(roots, [match_panel.ROOT])
+        else:
+            self.assertEqual(destination, discovery_cost.DEST)
+            self.assertEqual([root.name for root in roots], ["match-961", "guard-964"])
+
     def test_lookup_pages(self):
         """Count complete empty lookup pages, excluding truncated responses and unrelated JSON."""
         from discovery_cost import responses

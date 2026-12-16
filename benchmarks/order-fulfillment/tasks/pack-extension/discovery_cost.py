@@ -2,7 +2,6 @@
 
 import json
 import re
-import sys
 from collections import Counter
 
 import match_panel
@@ -97,14 +96,19 @@ def inspect_session(root, row):
     return {"cohort": row.get("discovery", root.name), "repeat": row["repeat"], **{k: counts[k] for k in keys}}
 
 
+def cohorts():
+    """Return the report directory and private session roots for the selected comparison."""
+    if match_panel.CURRENT:
+        # The current five slots share the original Cohesive IDs. Retain the root in every row.
+        return match_panel.DEST, [panel.ROOT, match_panel.ROOT]
+    if match_panel.PAIRED:
+        return match_panel.DEST, [match_panel.ROOT]
+    return DEST, [panel.PRIVATE / name for name in ("match-961", "guard-964")]
+
+
 if __name__ == "__main__":
-    if match_panel.PAIRED or match_panel.CURRENT:
-        transcripts.write_csv(
-            match_panel.DEST / "discovery.csv",
-            [inspect_session(match_panel.ROOT, row) for row in match_panel.ROWS],
-        )
-        sys.exit(0)
-    roots = [panel.PRIVATE / name for name in ("match-961", "guard-964")]
+    destination, roots = cohorts()
     transcripts.write_csv(
-        DEST / "discovery.csv", [inspect_session(root, row) for root in roots for row in match_panel.ROWS]
+        destination / "discovery.csv",
+        [inspect_session(root, row) for root in roots for row in match_panel.ROWS],
     )
