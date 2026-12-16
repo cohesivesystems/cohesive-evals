@@ -18,11 +18,7 @@ public sealed class Search : ISearch
 #if ALIASES
         : base(sql, db, size)
     {
-#if SHIPMENT_NOTES
-        var tables = Tables(AddDetails)
-#else
         var tables = Tables()
-#endif
 #else
     {
         Func<IReadOnlyList<string>, int, CancellationToken, Task<T[]>> Mongo<T>(string collection)
@@ -45,30 +41,13 @@ public sealed class Search : ISearch
 #if ASSIGNMENTS
             .Table<EquipmentAssignment>("equipment_assignments")
 #endif
-#if !SHIPMENT_NOTES
-            .Table<Shipment>("shipments", s => s.LoadId)
-#endif
+            .Table<Shipment>("shipments")
             .Table<TrackingEvent>("tracking_events", e => e.LoadId)
-#if !SHIPMENT_NOTES
-            .Table<DispatchNote>("dispatch_notes", n => n.LoadId)
-#endif
+            .Table<DispatchNote>("dispatch_notes")
             .Bind(Mongo<Preferences>("preferences"))
             .Bind(Mongo<Profile>("profiles"));
         view = tables.Open(name, Plan, d => d.Id, operators);
     }
-
-#if SHIPMENT_NOTES
-    static void AddDetails(RootedInputs<Load> inputs, PostgresRootedTables<Load> tables)
-    {
-        tables.Input<Shipment>("shipments").Input<DispatchNote>("dispatch_notes");
-        var shipments = inputs.Many<Shipment>(s => s.LoadId);
-        var notes = inputs.Many<DispatchNote>(n => n.ShipmentId);
-        inputs.Supply(shipments);
-        inputs.Supply(inputs.Root
-            .Children(shipments, l => l.Id, (_, s) => s)
-            .Children(notes, s => s.Id, (s, n) => new NoteRow(n.Id, s.LoadId, n.Name)));
-    }
-#endif
 
     static RootedRelation<Document> Build()
     {
@@ -88,7 +67,7 @@ public sealed class Search : ISearch
         var preferences = loads.Optional<Customer, Preferences>(customer, c => c.Id);
         var profile = loads.Optional<Carrier, Profile>(carrier, c => c.Id);
 #if ALIASES
-        var stops = loads.Children<VisitRow>(s => s.LoadId);
+        var (stops, names) = Visits(loads, customer);
 #else
         var stops = loads.Children<Stop>(s => s.LoadId);
         var facilities = loads.Optional<Stop, Facility>(stops, s => s.FacilityId);
@@ -96,7 +75,7 @@ public sealed class Search : ISearch
         var shipments = loads.Children<Shipment>(s => s.LoadId);
         var events = loads.Children<TrackingEvent>(e => e.LoadId);
 #if SHIPMENT_NOTES
-        var notes = loads.Children<NoteRow>(n => n.LoadId);
+        var notes = loads.Children<Shipment, DispatchNote>(shipments, n => n.ShipmentId);
 #else
         var notes = loads.Children<DispatchNote>(n => n.LoadId);
 #endif
@@ -123,7 +102,7 @@ public sealed class Search : ISearch
             {
                 child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
 #if ALIASES
-                child.Field(i => i.FacilityName, stops, s => s.FacilityName);
+                child.Field(i => i.FacilityName, names, n => n.Value);
 #else
                 child.Field(i => i.FacilityName, facilities, f => f.Name);
 #endif
@@ -160,7 +139,7 @@ public sealed class RouteSearch : Materialized<RouteDocument>
     {
         var loads = RelationQuery.Expression().Rooted<Load>(l => l.Id);
         var customer = loads.Optional<Customer>(l => l.CustomerId);
-        var stops = loads.Children<VisitRow>(s => s.LoadId);
+        var (stops, names) = Visits(loads, customer);
         return loads.Project<RouteDocument>()
             .Identity(d => d.Id)
             .Field(d => d.Reference, loads.Root, l => l.Reference)
@@ -168,7 +147,7 @@ public sealed class RouteSearch : Materialized<RouteDocument>
             .Collection(d => d.Stops, stops, s => s.Id, i => i.Id, child =>
             {
                 child.Field(i => i.Sequence, stops, s => s.Sequence).OrderBy(i => i.Sequence);
-                child.Field(i => i.FacilityName, stops, s => s.FacilityName);
+                child.Field(i => i.FacilityName, names, n => n.Value);
             })
             .BuildRelation(new("RouteSearch"));
     }
@@ -176,12 +155,6 @@ public sealed class RouteSearch : Materialized<RouteDocument>
 #endif
 
 #if ALIASES
-sealed record VisitRow(string Id, string LoadId, int Sequence, string? FacilityName);
-
-#if SHIPMENT_NOTES
-sealed record NoteRow(string Id, string LoadId, string Name);
-#endif
-
 public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDatabase db, int size) where TDocument : class
 {
     protected PostgresRootedView<Load, TDocument> view = null!;
@@ -189,9 +162,8 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
         => async (ids, take, ct) => (await db.GetCollection<T>(collection)
             .Find(Builders<T>.Filter.In("_id", ids)).Limit(take).ToListAsync(ct)).ToArray();
 
-    protected PostgresRootedTables<Load> Tables(Action<RootedInputs<Load>, PostgresRootedTables<Load>>? configure = null)
-    {
-        var tables = PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
+    protected PostgresRootedTables<Load> Tables() =>
+        PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
                 new(Roots: size, SourceRows: 100, Dependencies: 32 * Math.Max(size, 100), ConcurrentReads: 4))
             .GroupDependenciesByRoot().UseSourceLookups()
             .Input<Customer>("customers")
@@ -199,25 +171,18 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
             .Input<Facility>("facilities", Mongo<Facility>("facilities"))
             .Input<FacilityAlias>("facility_aliases");
 
-        var inputs = new RootedInputs<Load>("visits-v1");
-        var customers = inputs.One<Customer>(c => c.Id);
+    protected static (RelationQueryExpressionBoundNode<Stop>, RelationQueryExpressionBoundNode<ResolvedText>)
+        Visits(RootedBranch<Load> loads, RelationQueryExpressionBoundNode<Customer> customer)
+    {
+        var stops = loads.Children<Stop>(s => s.LoadId);
+        var sites = loads.Optional<Stop, Facility>(stops, s => s.FacilityId);
+        var aliases = new PairText<FacilityAlias>(a => a.CustomerId, a => a.FacilityId, a => a.Name);
 #if ACTIVE
-        var stops = inputs.Many<Stop>(s => s.LoadId, exclude: s => s.Cancelled);
+        var names = loads.ResolveText(stops, s => s.Id, customer, sites, f => f.Name, aliases, exclude: s => s.Cancelled);
 #else
-        var stops = inputs.Many<Stop>(s => s.LoadId);
+        var names = loads.ResolveText(stops, s => s.Id, customer, sites, f => f.Name, aliases);
 #endif
-        var sites = inputs.One<Facility>(f => f.Id);
-        var aliases = inputs.Pair<FacilityAlias>(a => a.CustomerId, a => a.FacilityId);
-        var visits = inputs.Root
-            .Optional(customers, l => l.CustomerId, (l, c) => new { l.Id, Buyer = c?.Id })
-            .Children(stops, x => x.Id, (x, s) => new { x.Buyer, Stop = s })
-            .Optional(sites, x => x.Stop.FacilityId, (x, f) => new { x.Buyer, x.Stop, Site = f })
-            .Optional(aliases, x => (x.Buyer, x.Site?.Id), (x, alias) =>
-                new VisitRow(x.Stop.Id, x.Stop.LoadId, x.Stop.Sequence, alias?.Name ?? x.Site?.Name));
-        inputs.Supply(customers);
-        inputs.Supply(visits);
-        configure?.Invoke(inputs, tables);
-        return tables.Derive(inputs);
+        return (stops, names);
     }
 
     public Task InitializeAsync() => view.InitializeAsync();

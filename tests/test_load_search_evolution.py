@@ -19,13 +19,13 @@ class EvolutionQualificationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Read the committed qualification independently of the launcher's import path."""
-        cls.report = read_json(HERE / "qualified-equipment.json")
+        cls.report = read_json(HERE / "qualified-current.json")
         cls.data = cls.report["conditions"]
 
     def test_provenance(self):
         """Require the SDK fix, stage sources, scorer, controls and inherited fixtures."""
         self.assertTrue(self.report["passed"])
-        self.assertEqual(self.data["sdk"], "a4e9e1664a1709677f0da172b38d82f52b8c28b8")
+        self.assertEqual(self.data["sdk"], "aff2a7a6f7d28847cf0c28178e7912ce97d51776")
         paths = set(HERE.glob("*.py")) | set(HERE.glob("*.cs"))
         paths.update(HERE.glob("*/*.cs"))
         paths.update(HERE.glob("cases/*.cs.txt"))

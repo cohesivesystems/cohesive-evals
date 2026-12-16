@@ -21,20 +21,22 @@ def seed(source, stage, arm):
             new = old + "\n        if (before is Customer a && after is Customer b && a.Name == b.Name) return;"
         else:
             new = old + "\n        if (typeof(T) == typeof(AccountManager)) return;"
-    elif arm == "Cohesive" and stage == 10:
-        old, new = "alias?.Name ??", '(alias?.Name == "" ? null : alias?.Name) ??'
-    elif arm == "Cohesive" and stage == 11:
+    elif arm == "Cohesive" and stage in (10, 11):
+        # Both collections are assembled in the SDK. Corrupt the public readback
+        # without modifying the SDK, storage, or scorer.
         old = "public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);"
+        mutation = (
+            'Stops = d.Stops.Select(s => s.FacilityName == "" ? s with { FacilityName = null } : s).ToArray()'
+            if stage == 10 else
+            "AdditionalEquipment = d.AdditionalEquipment.DistinctBy(a => a.EquipmentId).ToArray()"
+        )
         new = """public async Task<TDocument?> GetAsync(string id)
     {
         var row = await view.GetAsync(id);
         if (row is Document d)
-            return (TDocument)(object)(d with
-            {
-                AdditionalEquipment = d.AdditionalEquipment.DistinctBy(a => a.EquipmentId).ToArray()
-            });
+            return (TDocument)(object)(d with { MUTATION });
         return row;
-    }"""
+    }""".replace("MUTATION", mutation)
     elif arm == "Cohesive" and stage == 12:
         old = "return view.ApplyAsync(before, after);"
         new = "if (after is Stop { Cancelled: true }) return Task.CompletedTask;\n        " + old

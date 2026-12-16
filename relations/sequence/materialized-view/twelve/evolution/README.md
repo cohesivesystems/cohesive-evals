@@ -24,27 +24,27 @@ Stage 13 changes business ownership on a fresh schema. Stage 14 gives each outpu
 
 ## Reference qualification
 
-Both references pass the [recorded qualification](qualified-equipment.json) through stage 14. Each cell below counts application code lines in the selected C# file using [cloc 2.08](../authors/size.py), including all application helpers. Checks accumulate by stage. Each defect was compiled separately into each arm and first failed at the listed obligation.
+Both references pass the [recorded qualification](qualified-current.json) through stage 14. Each cell below counts application code lines in the selected C# file using [cloc 2.08](../authors/size.py), including all application helpers. Checks accumulate by stage. Each defect was compiled separately into each arm and first failed at the listed obligation.
 
 | Stage | Checks per arm | Conventional LOC | Custom SQL LOC | Composed LOC | Derived LOC | Seeded application defect | First failure |
 |---|---:|---:|---:|---:|---:|---|---|
 | 7 | 14 | 221 | 68 | 68 | 68 | Inherited starter | — |
 | 8 | 20 | 233 | 73 | 73 | 73 | Ignore reference-only edits | EV-08-2 |
 | 9 | 22 | 247 | 76 | 76 | 76 | Ignore manager changes | EV-09-1 |
-| 10 | 25 | 308 | 204 | 104 | 100 | Treat an empty alias as missing | EV-10-1 |
-| 11 | 28 | 348 | 270 | 130 | 109 | Deduplicate assignments by equipment | EV-11-1 |
-| 12 | 31 | 349 | 271 | 130 | 109 | Skip cancellation | EV-12-2 |
-| 13 | 34 | 356 | 280 | 136 | 118 | Forget the old shipment on reassignment | EV-13-3 |
-| 14 | 38 | 376 | 305 | 161 | 141 | Omit alias delivery to the route view | EV-14-2 |
+| 10 | 25 | 308 | 204 | 104 | 91 | Treat an empty alias as missing | EV-10-1 |
+| 11 | 28 | 348 | 270 | 130 | 100 | Deduplicate assignments by equipment | EV-11-1 |
+| 12 | 31 | 349 | 271 | 130 | 100 | Skip cancellation | EV-12-2 |
+| 13 | 34 | 356 | 280 | 136 | 100 | Forget the old shipment on reassignment | EV-13-3 |
+| 14 | 38 | 376 | 305 | 161 | 123 | Omit alias delivery to the route view | EV-14-2 |
 
 The three Cohesive columns compare [custom SQL helpers](https://github.com/cohesivesystems/cohesive-evals/tree/2537319d4f3eb00ec939f6fd062dbc474ae6d775/relations/sequence/materialized-view/twelve/evolution), [explicit page composition](https://github.com/cohesivesystems/cohesive-evals/tree/5e219ef9611d5507bc9e524da3017231177cf035/relations/sequence/materialized-view/twelve/evolution), and the [current reference](references/Cohesive.cs). The versions diverge at stage 10.
 
-The [pilot reference](https://github.com/cohesivesystems/cohesive-evals/blob/3a748563fc85d4a03d79d4376d7f2c58c98c24eb/relations/sequence/materialized-view/twelve/evolution/references/Cohesive.cs) used 122 lines at stages 11 and 12, 128 at stage 13 and 151 at stage 14. The current reference removes the separate equipment input graph and the `PrimaryUnit` and `ExtraUnit` records. Visits and shipment notes still use `RootedInputs<Load>` with two intermediate records. Provider locations, the MongoDB reader, alias precedence and document projections remain in the application.
+The [pilot reference](https://github.com/cohesivesystems/cohesive-evals/blob/3a748563fc85d4a03d79d4376d7f2c58c98c24eb/relations/sequence/materialized-view/twelve/evolution/references/Cohesive.cs) used 122 lines at stages 11 and 12, 128 at stage 13 and 151 at stage 14. The [equipment revision](https://github.com/cohesivesystems/cohesive-evals/tree/6fa2f534bef3a39d2e745d650ec0d11de839b1c5/relations/sequence/materialized-view/twelve/evolution) reduced stage 11 to 109 lines and stage 14 to 141. The current reference also removes `VisitRow`, `NoteRow` and the remaining application-authored `RootedInputs` graph. The application supplies provider locations, a MongoDB reader, relationships and document mappings.
 
-- Stage 10 traverses customer, stops and facilities. The alias lookup requires both customer and facility IDs and preserves an empty alias.
+- Stage 10 uses `ResolveText` with the customer and facility bindings. A matching alias wins even when empty. Missing targets suppress the pair request. Both views use the same visit declaration. The Cohesive negative control converts empty names to null at public readback because the SDK now resolves the fallback.
 - Stage 11 declares the primary and assigned equipment paths directly on the document relation. The three equipment tables infer their lookup columns from the relation. The SDK retains reverse memberships for shared targets, including unresolved keys, so a change reaches the union of both paths. Even though primary equipment appears first, the plan waits for assignments and issues one bounded lookup per source. Assignment IDs preserve repeated equipment. The Cohesive negative control now collapses duplicates at public readback because the application no longer assembles the page collection itself.
 - Stage 12 excludes cancelled stops before counting rows and evaluates cancellation on both change images.
-- Stage 13 follows shipments to notes while retaining the load owner. Stage 14 shares the visit paths across views and consults bound input types to filter unrelated deliveries.
+- Stage 13 changes the notes relationship to `loads.Children<Shipment, DispatchNote>(shipments, n => n.ShipmentId)`. The SDK retains load ownership for moves and empty shipments. The document collection mapping stays unchanged. Stage 14 shares the visit paths across views and consults bound input types to filter unrelated deliveries.
 
 The [conventional reference](references/Conventional.cs) includes [Inputs.cs](references/Inputs.cs) from stage 8 onward. Its SQL joins for assignment and customer keys are bounded relationship reads. The observer counts full root hydration separately. Only the original Cohesive version with custom SQL included Inputs.cs from stage 10 onward. The counts include application helpers and exclude SDK code. These hand-written examples cannot establish authoring effort or a minimum implementation size.
 
@@ -52,9 +52,9 @@ The [conventional reference](references/Conventional.cs) includes [Inputs.cs](re
 
 The [performance pin](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json) remains cdf7180b. On that revision the stage 14 SDK worker timed out after 120 seconds during the inherited sibling workload with a deleted optional profile. Both the default and typed runs timed out. Those attempts were unqualified. The [earlier investigation](../authors/repeated/README.md) found that an absent optional target can trigger a Cartesian product.
 
-[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [a4e9e166](https://github.com/cohesivesystems/cohesive/commit/a4e9e1664a1709677f0da172b38d82f52b8c28b8) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
+[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [aff2a7a6](https://github.com/cohesivesystems/cohesive/commit/aff2a7a6f7d28847cf0c28178e7912ce97d51776) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
 
-The remaining `RootedInputs` graph schedules reads serially in dependency order. It supports acyclic paths with one physical source per CLR type. Selectors are local C# functions and need an explicit version change when their meaning changes. Same-revision rebuilds support replay. Incompatible revisions require pausing deliveries or retrying after cutover or abort. The qualification uses sequential deliveries outside backfills. There is no new performance measurement in this qualification.
+PostgreSQL compiles the contextual text lookup from the typed relation at Open. It supports one override per relation with direct properties, distinct source types and string identities. The exported projection alone expects resolved text. Same-revision rebuilds support replay. Incompatible revisions require pausing deliveries or retrying after cutover or abort. The qualification uses sequential deliveries outside backfills. There is no new performance measurement in this qualification.
 
 ### What the scorer observes
 
@@ -97,4 +97,4 @@ For a first pilot, use one attempt per model, arm, stage and comparison. Share t
 
 ## Pilot evidence
 
-The original [pilot qualification](qualified.json) pins SDK 5d2425c6. Its inputs and grades remain frozen. No author sessions were rerun for the equipment change. The [frozen input manifest](pilot/manifest.json) covers 14 packets. Both offline freezes produced identical hashes. After authorization, all 52 author sessions ran with the pinned settings. See the [results and limitations](pilot/FINDINGS.md) and [reproduction guide](pilot/README.md). A new SDK or qualified observer starts a separate cohort.
+The original [pilot qualification](qualified.json) pins SDK 5d2425c6. Its inputs and grades remain frozen. No author sessions were rerun for these reference changes. The [frozen input manifest](pilot/manifest.json) covers 14 packets. Both offline freezes produced identical hashes. After authorization, all 52 author sessions ran with the pinned settings. See the [results and limitations](pilot/FINDINGS.md) and [reproduction guide](pilot/README.md). A new SDK or qualified observer starts a separate cohort.
