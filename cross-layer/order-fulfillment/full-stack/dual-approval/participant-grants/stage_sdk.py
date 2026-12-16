@@ -50,7 +50,7 @@ def tools(previous, root, feed, sdk):
         shutil.copy(feed / "dependency-manifest.json", target)
 
 
-def prepare(previous, root, feed):
+def prepare(previous, root, feed, *, restaged=False):
     """Check the original task, each author's parent and the provider archives before sealing."""
     sdk = read_json(BASE / "replay/sdk.json")
     baseline = read_json(BASE / "pins/sources.json")
@@ -61,7 +61,7 @@ def prepare(previous, root, feed):
     shutil.copy(task, stage)
     sources = {}
     for arm in ARMS:
-        pin = baseline[arm]
+        pin = baseline[arm].copy()
         source = previous / "inputs" / arm / "work"
         if tool_digest(source) != pin["tree"] or sha(task) != pin["task"]:
             raise ValueError(f"Wrong parent or task for {arm}")
@@ -73,12 +73,20 @@ def prepare(previous, root, feed):
         metadata = read_json(checkpoint)
         if metadata["authorImage"] != pin["image"] or metadata["source"] != files(source):
             raise ValueError(f"Wrong author checkpoint for {arm}")
+        # A local pg_dump of the same fixture has different physical bytes. Only a
+        # reconstruction can use it, and both arms must still receive the same dump.
+        if restaged:
+            pin["database"] = metadata["databaseSha256"]
+        if metadata["databaseSha256"] != pin["database"]:
+            raise ValueError(f"Database metadata mismatch for {arm}")
         for name, key in (("database.dump", "database"), ("provider-ledger.json", "provider"),
                           ("payment-ledger.json", "payment"), ("search.tar.gz", "search")):
             checked(archive / name, pin[key])
         metadata["source"] = change_sdk(target, feed, sdk)
         dump(checkpoint, metadata)
         sources[arm] = dict(pin, tree=tool_digest(target))
+    if len({row["database"] for row in sources.values()}) != 1:
+        raise ValueError("Both authors must start with identical database bytes")
     tools(previous, root, feed, sdk)
     dump(root / "sources.json", sources)
 
@@ -88,5 +96,6 @@ if __name__ == "__main__":
     parser.add_argument("previous", type=Path)
     parser.add_argument("root", type=Path)
     parser.add_argument("feed", type=Path)
+    parser.add_argument("--restaged", action="store_true", help="Replay with a freshly dumped membership fixture")
     args = parser.parse_args()
-    prepare(args.previous.resolve(), args.root.resolve(), args.feed.resolve())
+    prepare(args.previous.resolve(), args.root.resolve(), args.feed.resolve(), restaged=args.restaged)

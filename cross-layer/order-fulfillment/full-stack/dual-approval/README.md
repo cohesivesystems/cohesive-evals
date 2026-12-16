@@ -22,6 +22,8 @@ Both removal races showed a blocked grant check followed by denial. Regranting a
 
 Most of the difference in charged tokens came from positive input growth. CLI alone read package XML and README files. Both native authors inspected substantial application and storage code. Neither trajectory isolates a tool effect.
 
+[Fresh sessions on the upgraded SDK](participant-grants/README.md) compare API adoption and token use with these original runs.
+
 ## Post-session replay on [SDK c5b1280a](https://github.com/cohesivesystems/cohesive/pull/953)
 
 Both replays replace `PartnerRecoveryStore` and the custom routes with [one service binding](replay/service.patch) and [two atomic Processes](replay/PartnerRecovery.cs). The application declares the incident, its mapping, prior-decision rules and the transition that queues a fresh request. It still chooses the key and defines the provider interaction. Each author's existing delivery and receipt code runs unchanged.

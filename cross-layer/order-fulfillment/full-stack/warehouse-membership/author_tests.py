@@ -10,21 +10,24 @@ from warehouse_search import warehouse_search
 
 def partner_tests(host, work, *, supervised=False):
     """Run the submitted suite with its documented database isolation and migration settings."""
-    names = ("verify-partner-membership.py", "verify-partner-access.py")
-    if supervised:
-        names = ("verify-supervised-recovery.py",)
-    suites = [name for name in names if (work / "tests" / name).is_file()]
+    # The regression scripts require specific clone names and derive the index from them.
+    approval = {
+        "verify-supervised-recovery.py": "orders_supervisor_regression",
+        "verify-partner-recovery-approval.py": "orders_approval_verify",
+        "verify-partner-approval.py": "orders_dual_recovery_verify",
+    }
+    membership = {
+        "verify-partner-membership.py": None,
+        "verify-partner-access.py": "orders_partner_access_verify",
+    }
+    candidates = approval if supervised else membership
+    suites = [name for name in candidates if (work / "tests" / name).is_file()]
     if len(suites) != 1:
         raise ValueError(f"Expected one partner suite, found {suites}")
     suite = suites[0]
+    clone = candidates[suite]
     env = []
-    clones = {
-        "verify-partner-access.py": "orders_partner_access_verify",
-        "verify-supervised-recovery.py": "orders_supervisor_regression",
-    }
-    if suite in clones:
-        # Use the exact disposable database and index documented by the author.
-        clone = clones[suite]
+    if clone:
         command(host, "createdb", "--template", POSTGRES_ENV["PGDATABASE"], clone)
         env = ["env", f"PGDATABASE={clone}", f"ConnectionStrings__Orders={CONNECTION};Database={clone}",
                f"WarehousePublication__Index={clone.replace('_', '-')}-pick-pages"]
