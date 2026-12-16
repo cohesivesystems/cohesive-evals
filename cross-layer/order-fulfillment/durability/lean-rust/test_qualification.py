@@ -31,6 +31,21 @@ class QualificationTests(TestCase):
                             prepare.verify(root)
                         (root / name).write_text(name)
 
+    def test_fixture_cannot_reuse_a_build_from_another_pin(self):
+        """An SDK override must match even when every executable and overlay hash agrees."""
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            fixture = Mock(PIN="a" * 40)
+            with patch.object(prepare, "hashes", return_value={"host": "same"}):
+                dump(root / "build.json", dict(runtime=prepare.PIN, hashes={"host": "same"}))
+                prepare.verify(root)
+                with self.assertRaises(ValueError):
+                    prepare.verify(root, fixture)
+                dump(root / "build.json", dict(runtime=fixture.PIN, hashes={"host": "same"}))
+                prepare.verify(root, fixture)
+                with self.assertRaises(ValueError):
+                    prepare.verify(root)
+
     def test_wrong_failure_is_never_a_detection(self):
         """An unrelated assertion or a startup deadline must propagate unchanged."""
         case = Scenario(Mock(output=Path(".")), Path("."), "control")
