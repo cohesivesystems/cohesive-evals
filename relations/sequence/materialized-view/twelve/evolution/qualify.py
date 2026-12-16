@@ -20,7 +20,7 @@ from cohesive_evals.evidence import sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
-SDK = "e678fb7315a19e3a52f555ed45c51ad382ab18bb"
+SDK = "f0767926ad162261afad0e9f9606cd7603660c42"
 FEATURES = ("MANAGERS", "ALIASES", "ASSIGNMENTS", "ACTIVE", "SHIPMENT_NOTES", "ROUTES")
 ARMS = ("Conventional", "Cohesive")
 

@@ -55,27 +55,27 @@ public sealed class Search : ISearch
         var carrier = loads.Optional<Carrier>(l => l.CarrierId);
         var customer = loads.Optional<Customer>(l => l.CustomerId);
 #if MANAGERS
-        var manager = loads.Optional<Customer, AccountManager>(customer, c => c.ManagerId);
+        var manager = customer.Optional<AccountManager>(c => c.ManagerId);
 #endif
         var equipment = loads.Optional<Equipment>(l => l.EquipmentId);
-        var types = loads.Optional<Equipment, EquipmentType>(equipment, e => e.TypeId);
+        var types = equipment.Optional<EquipmentType>(e => e.TypeId);
 #if ASSIGNMENTS
         var extra = loads.Children<EquipmentAssignment>(a => a.LoadId);
-        var unit = loads.Optional<EquipmentAssignment, Equipment>(extra, a => a.EquipmentId);
-        var assignedType = loads.Optional<Equipment, EquipmentType>(unit, e => e.TypeId);
+        var unit = extra.Optional<Equipment>(a => a.EquipmentId);
+        var assignedType = unit.Optional<EquipmentType>(e => e.TypeId);
 #endif
-        var preferences = loads.Optional<Customer, Preferences>(customer, c => c.Id);
-        var profile = loads.Optional<Carrier, Profile>(carrier, c => c.Id);
+        var preferences = customer.Optional<Preferences>(c => c.Id);
+        var profile = carrier.Optional<Profile>(c => c.Id);
 #if ALIASES
         var (stops, sites, aliases) = Visits(loads, customer);
 #else
         var stops = loads.Children<Stop>(s => s.LoadId);
-        var facilities = loads.Optional<Stop, Facility>(stops, s => s.FacilityId);
+        var facilities = stops.Optional<Facility>(s => s.FacilityId);
 #endif
         var shipments = loads.Children<Shipment>(s => s.LoadId);
         var events = loads.Children<TrackingEvent>(e => e.LoadId);
 #if SHIPMENT_NOTES
-        var notes = loads.Children<Shipment, DispatchNote>(shipments, n => n.ShipmentId);
+        var notes = shipments.Children<DispatchNote>(n => n.ShipmentId);
 #else
         var notes = loads.Children<DispatchNote>(n => n.LoadId);
 #endif
@@ -171,9 +171,9 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
             .Input<Facility>("facilities", Mongo<Facility>("facilities"))
             .Input<FacilityAlias>("facility_aliases");
 
-    protected static (RootedChildren<Load, Stop>, RelationQueryExpressionBoundNode<Facility>,
-        RelationQueryExpressionBoundNode<FacilityAlias>) Visits(
-        RootedBranch<Load> loads, RelationQueryExpressionBoundNode<Customer> customer)
+    protected static (RootedChildren<Load, Stop>, RootedBinding<Load, Facility>,
+        RootedBinding<Load, FacilityAlias>) Visits(
+        RootedBranch<Load> loads, RootedBinding<Load, Customer> customer)
     {
 #if ACTIVE
         var stops = loads.Children<Stop>(s => s.LoadId).Where(s => !s.Cancelled);
