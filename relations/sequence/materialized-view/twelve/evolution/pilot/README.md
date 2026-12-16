@@ -40,3 +40,29 @@ The grader takes the assembled scoring program from the hash-checked qualificati
 The first diagnostic replays every submission from stage 10 onward. It recognizes exact JSON alias records, an alternating array for reverse pagination and a standalone assignment statement ending in `LIMIT 101`. A second pass handles residual unknowns with an array, cursor and bounded outer limit. It recognizes the cursor on either the selected owner or its projected root alias. Earlier exploratory replays exposed the missing outer query form. Both diagnostics change only the temporary observer. The same documents, key sets, overflow limits and driver evidence are required. These are post hoc checks, with separate records and observer hashes. An observer improvement can reveal a later failure.
 
 The report replays controller usage, verifies the prompt and every input digest, checks each handoff and compares submission and scorer hashes across replays. In the archived rows, `passed` counts the observed prefix of the ordered qualification schedule. Use the first `passed` entries of the corresponding clean qualification to recover the names. A null count means no graded prefix was returned. The absence of a named failure alone does not imply success.
+
+## Single-observer replay and stage 11 SDK comparison
+
+Use the frozen campaign, qualification directory and Python environment above. Build
+[the SDK at 1c0e8354](https://github.com/cohesivesystems/cohesive/commit/1c0e83541c9d3032f81105275d8c9f0c0938d148)
+in Release mode. Set `SDK_BIN` to the adapter's `bin/Release/net10.0` directory.
+
+```sh
+python3.13 evolution/pilot/recheck.py "$baseRun" "$QUALIFICATION" "$out/recheck" --sdk "$SDK_BIN"
+```
+
+Omit `--sdk` for the observer check alone. The runner lifts the command callback
+into a method on the same class and supplies synthetic Npgsql parameters locally.
+It reuses the frozen EV-10 pair assertion. These 18 controls test classification,
+bounds and exact parameter pairs. They cannot establish arbitrary SQL semantics.
+The unmodified callback then runs against real databases in the disconnected
+grader for all 14 references and all 52 answers. A single observer digest must
+reproduce each archived diagnostic outcome, including the first failure and
+readback status. Use a fresh output directory for a new experiment.
+
+For the SDK check only, the runner copies the offline feed and substitutes the
+Relations and PostgreSQL adapter assemblies. The reference must pass first.
+Each original answer and each repair runs separately. The final budget check
+changes only the dependency allowance in the identity-repaired copy. The
+[comparison record](recheck.json) contains assembly and source digests.
+Local builds can have different assembly hashes. No model requests are made.

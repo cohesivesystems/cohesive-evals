@@ -2,7 +2,7 @@
 
 **Both models passed the final Cohesive change from a reviewed starter. Neither finished with a working Cohesive application when extending its own previous submissions.** The first break in both Cohesive chains was facility aliases at stage 10. At stage 11 all four Cohesive attempts hit runtime errors while adding equipment assignments.
 
-The original scorer also rejected valid conventional SQL shapes. Treat the cross-arm comparison as exploratory until the observer changes have been qualified on fresh inputs.
+The original scorer also rejected valid conventional SQL shapes. Treat the cross-arm comparison as exploratory because the diagnostic rules were informed by submitted answers. The follow-up below checks those rules on fresh commands.
 
 ## What ran
 
@@ -46,6 +46,27 @@ Across all attempts, Cohesive used 103,031 output tokens versus 138,673 conventi
 
 Failures repeated along a chain are correlated. Later runtime errors can mask earlier bugs. The independent passes at stages 12–14 used reviewed starters and do not demonstrate repairs to cumulative submissions. There was one attempt per cell and no grader feedback.
 
-## Recommended next experiment
+## Follow-up on the scorer and stage 11
 
-First qualify the broader SQL observer with positive cases and underbounded or wrong-key controls. Then focus SDK work on stage 11. Make the distinction between a shared physical lookup and a projected subset explicit, diagnose identity and provider registration at construction, and show a complete example with two paths to one source. Test that change in a new cohort with the stage 10 starting point held fixed. Keep this pilot intact.
+All 18 [observer controls](ObserverControls.cs.txt) passed. These include reordered and crossed
+JSON pairs, assignment overflow limits, two array reverse cursors, explicit C collation
+and missing or incorrect bounds. The same observer passed all 14 clean references
+and reproduced all 52 diagnostic outcomes, including failure positions and readbacks.
+That leaves 19 conventional and 14 Cohesive passes, each out of 26. This checks the
+observed SQL forms. A fresh cohort is still needed for a prospective comparison.
+
+[SDK 1c0e8354](https://github.com/cohesivesystems/cohesive/pull/979) passed the stage 11
+reference. All four unchanged submissions still failed. The [isolated replay](recheck.json)
+then tested these application edits on disposable copies.
+
+| Stage 11 source | What the new SDK revealed | Repair and outcome |
+|---|---|---|
+| GPT, both starters | Equipment rows from a shared read exceeded the primary traversal's keys | Use `page.BindLookup` for the equipment and type dictionaries. Both passed. |
+| Claude, reviewed starter | Late registrations now work. Open identified two missing traversal outputs. | Supply a primary path through the shared equipment and type sources and project its label. Passed. |
+| Claude, prior submission | Open named the missing identity on ExtraUnitRow. | Naming the assignment identity Id exposed a separate dependency overflow. Raising the 1,200 limit to the reference allowance of `32 * Math.Max(size, 100)` then passed. |
+
+Each passing copy cleared all 28 checks and fresh-process readback. These manual
+repairs demonstrate feasibility. They do not change the pilot grades or measure
+whether a model can discover the APIs. The next experiment should start each stage 11
+session from the same reviewed stage 10 code within its arm, with the observer fixed
+in advance and any guide change tracked separately.

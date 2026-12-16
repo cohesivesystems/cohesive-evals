@@ -167,3 +167,47 @@ class EvolutionPilotTests(unittest.TestCase):
                     self.assertIsNone(result["failed"])
         self.assertEqual(len(submissions), 52)
         self.assertEqual({len(values) for values in probes.values()}, {1})
+
+    def test_single_observer_and_sdk_replay(self):
+        """Keep all sealed scores separate from SDK experiments and application repairs."""
+        pilot = HERE / "pilot"
+        replay = read_json(pilot / "recheck.json")
+        archive = read_json(pilot / "results/results.json")
+        self.assertEqual(replay["archive"], sha(pilot / "results/results.json"))
+        self.assertEqual(replay["controls"], sha(pilot / "ObserverControls.cs.txt"))
+        self.assertEqual(replay["runner"], sha(pilot / "recheck.py"))
+        self.assertEqual(replay["matchedAnswers"], len(archive["runs"]))
+        self.assertEqual(replay["matchedReferences"], len(self.pilot["packets"]))
+        self.assertEqual({replay["probe"]}, {row["arrays"]["probe"] for row in archive["runs"] if "arrays" in row})
+        originals = {row["name"]: row["source"] for row in archive["runs"]
+                     if row["name"].endswith("-11") and "-Cohesive-" in row["name"]}
+        records = {(r["name"], r["mode"]): r for r in replay["comparisons"]}
+        expected = {(name, mode) for name in originals for mode in ("unchanged", "adapted")}
+        expected.update({("reference", "reference"), ("claude-Cohesive-cumulative-11", "budget")})
+        self.assertEqual(set(records), expected)
+        self.assertEqual(len(records), len(replay["comparisons"]))
+        case = self.qualified["cases"]["cohesive11"]
+        self.assertEqual(records["reference", "reference"]["source"], case["source"])
+        for name, source in originals.items():
+            self.assertEqual(records[name, "unchanged"]["source"], source)
+            self.assertEqual(records[name, "unchanged"]["kind"], "runtime")
+            self.assertNotEqual(records[name, "adapted"]["source"], source)
+        for row in records.values():
+            if row["kind"] == "passed":
+                self.assertEqual(row["passed"], len(case["passed"]))
+                self.assertTrue(row["reopened"])
+            else:
+                self.assertIn(row["kind"], ("runtime", "behavior"))
+        cumulative = "claude-Cohesive-cumulative-11"
+        self.assertEqual(records[cumulative, "adapted"]["kind"], "runtime")
+        self.assertEqual(records[cumulative, "budget"]["kind"], "passed")
+        self.assertNotEqual(records[cumulative, "budget"]["source"], records[cumulative, "adapted"]["source"])
+        for name in originals.keys() - {cumulative}:
+            self.assertEqual(records[name, "adapted"]["kind"], "passed")
+        self.assertEqual(records["reference", "reference"]["kind"], "passed")
+        for arm, passes in (("Conventional", 19), ("Cohesive", 14)):
+            outcomes = [row.get("arrays", row.get("replay", row))["kind"] for row in archive["runs"]
+                        if row["name"].split("-")[1] == arm]
+            self.assertEqual(len(outcomes), 26)
+            self.assertNotIn("unsupported", outcomes)
+            self.assertEqual(outcomes.count("passed"), passes)
