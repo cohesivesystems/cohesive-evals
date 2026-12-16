@@ -25,7 +25,7 @@ class EvolutionQualificationTests(unittest.TestCase):
     def test_provenance(self):
         """Require the SDK fix, stage sources, scorer, controls and inherited fixtures."""
         self.assertTrue(self.report["passed"])
-        self.assertEqual(self.data["sdk"], "5f52a8217c8c56e6b352ec0f11c302432a537683")
+        self.assertEqual(self.data["sdk"], "8944062bcdc3d1a26c58f715113ee14846af3854")
         paths = set(HERE.glob("*.py")) | set(HERE.glob("*.cs"))
         paths.update(HERE.glob("*/*.cs"))
         paths.update(HERE.glob("cases/*.cs.txt"))

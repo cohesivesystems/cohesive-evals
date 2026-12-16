@@ -20,7 +20,7 @@ from cohesive_evals.evidence import sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
-SDK = "5f52a8217c8c56e6b352ec0f11c302432a537683"
+SDK = "8944062bcdc3d1a26c58f715113ee14846af3854"
 FEATURES = ("MANAGERS", "ALIASES", "ASSIGNMENTS", "ACTIVE", "SHIPMENT_NOTES", "ROUTES")
 ARMS = ("Conventional", "Cohesive")
 
@@ -63,7 +63,7 @@ def build(folder, adapter, arm, stage, faulty, submission):
         contract = (TWELVE / "Contract.cs").read_text()
     else:
         source = stage_source(HERE / f"references/{arm}.cs", stage)
-        if arm == "Conventional" or stage >= 10:
+        if arm == "Conventional":
             source += "\n" + stage_source(HERE / "references/Inputs.cs", stage)
         contract = stage_source(HERE / "Contract.cs", stage)
     if submission:

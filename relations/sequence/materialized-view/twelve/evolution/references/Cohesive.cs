@@ -36,42 +36,21 @@ public sealed class Search : ISearch
 #if MANAGERS
             .Table<AccountManager>("account_managers", m => m.Id)
 #endif
-#if ASSIGNMENTS
-            .Bind<PrimaryUnit>(async (ids, _, _) => (await EquipmentFor(ids, true)).Primary)
-            .Bind<ExtraUnit>(async (ids, _, _) => (await EquipmentFor(ids, false)).Extra)
-#else
+#if !ASSIGNMENTS
             .Table<Equipment>("equipment", e => e.Id)
             .Table<EquipmentType>("equipment_types", t => t.Id)
 #endif
+#if !SHIPMENT_NOTES
             .Table<Shipment>("shipments", s => s.LoadId)
+#endif
             .Table<TrackingEvent>("tracking_events", e => e.LoadId)
-#if SHIPMENT_NOTES
-            .Bind<NoteRow>((ids, _, _) => Notes(ids))
-#else
+#if !SHIPMENT_NOTES
             .Table<DispatchNote>("dispatch_notes", n => n.LoadId)
 #endif
             .Bind(Mongo<Preferences>("preferences"))
             .Bind(Mongo<Profile>("profiles"));
         view = tables.Open(name, Plan, d => d.Id, operators);
     }
-
-#if ASSIGNMENTS
-    // Both bindings request the entire root page. Serial reads let the second
-    // consume the first's bounded result in either order. Never reuse across pages.
-    (string[] Keys, bool Primary, EquipmentPage Data)? pending;
-    async Task<EquipmentPage> EquipmentFor(IReadOnlyList<string> keys, bool primary)
-    {
-        var previous = pending;
-        pending = null;
-        if (previous is { } first && first.Primary != primary && first.Keys.SequenceEqual(keys))
-            return first.Data;
-        var result = await Units(keys);
-        pending = (keys.ToArray(), primary, result);
-        return result;
-    }
-
-    protected override void ClearPage() => pending = null;
-#endif
 
     static RootedRelation<Document> Build()
     {
@@ -181,48 +160,110 @@ public sealed class RouteSearch : Materialized<RouteDocument>
 #endif
 
 #if ALIASES
-public abstract class Materialized<TDocument>(NpgsqlConnection connection, IMongoDatabase database, int pageSize)
-    : Inputs(connection, database, pageSize) where TDocument : class
+sealed record VisitRow(string Id, string LoadId, int Sequence, string? FacilityName);
+
+#if ASSIGNMENTS
+sealed record PrimaryUnit(string Id, string? TypeName);
+sealed record ExtraUnit(string Id, string LoadId, string EquipmentId, string? TypeName);
+#if SHIPMENT_NOTES
+sealed record NoteRow(string Id, string LoadId, string Name);
+#endif
+#endif
+
+public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDatabase db, int size) where TDocument : class
 {
     protected PostgresRootedView<Load, TDocument> view = null!;
     protected Func<IReadOnlyList<string>, int, CancellationToken, Task<T[]>> Mongo<T>(string collection)
         => async (ids, take, ct) => (await db.GetCollection<T>(collection)
             .Find(Builders<T>.Filter.In("_id", ids)).Limit(take).ToListAsync(ct)).ToArray();
 
-    protected PostgresRootedTables<Load> Tables() =>
-        PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
-            new(Roots: size, SourceRows: 100, Dependencies: 16 * Math.Max(size, 100)))
-            .Table<Customer>("customers", c => c.Id)
-            .Bind<VisitRow>((ids, _, _) => Visits(ids))
-            .GroupDependenciesByRoot().UseSourceLookups();
-
-    protected virtual void ClearPage() { }
-    public Task InitializeAsync() => view.InitializeAsync();
-    public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);
-    public async Task BackfillAsync()
+    protected PostgresRootedTables<Load> Tables()
     {
-        ClearPage();
-        await view.BackfillAsync();
+        var tables = PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
+                new(Roots: size, SourceRows: 100, Dependencies: 32 * Math.Max(size, 100), ConcurrentReads: 4))
+            .GroupDependenciesByRoot().UseSourceLookups();
+#if ACTIVE
+        var inputs = tables.Compose("active-stops");
+        var stops = inputs.Table<Stop>("stops", s => s.LoadId, exclude: s => s.Cancelled);
+#else
+        var inputs = tables.Compose("all-stops");
+        var stops = inputs.Table<Stop>("stops", s => s.LoadId);
+#endif
+        var customers = inputs.Table<Customer>("customers", c => c.Id);
+        var sites = inputs.External<Facility>("facilities", f => f.Id, Mongo<Facility>("facilities"));
+        var aliases = inputs.Pairs<FacilityAlias>("facility_aliases", a => a.CustomerId, a => a.FacilityId);
+#if ASSIGNMENTS
+        var details = typeof(TDocument) == typeof(Document) ? Details(inputs) : null;
+#endif
+        inputs.Read(async page =>
+        {
+            var clients = await page.Lookup(customers, l => [l.CustomerId]);
+            page.Bind(clients.Values);
+            var visits = await page.Children(stops, l => [l.Id]);
+            var places = await page.Lookup(sites, l => visits[l.Id].Select(s => s.FacilityId));
+            var labels = await page.Lookup(aliases, l => l.CustomerId is { } c && clients.ContainsKey(c)
+                ? visits[l.Id].Where(s => places.ContainsKey(s.FacilityId)).Select(s => (c, s.FacilityId))
+                : Enumerable.Empty<(string, string)>());
+
+            string? Name(Load load, Stop stop)
+            {
+                var alias = load.CustomerId is { } c ? labels.GetValueOrDefault((c, stop.FacilityId))?.Name : null;
+                return alias ?? places.GetValueOrDefault(stop.FacilityId)?.Name;
+            }
+            page.Bind(page.Roots.SelectMany(l => visits[l.Id].Select(s =>
+                new VisitRow(s.Id, l.Id, s.Sequence, Name(l, s)))));
+#if ASSIGNMENTS
+            if (details != null) await details(page);
+#endif
+        });
+        return tables;
     }
 
-    public async Task ApplyAsync<T>(T? before, T? after) where T : class
+#if ASSIGNMENTS
+    static Func<PostgresRootPage<Load>, Task> Details(PostgresRootedTables<Load>.PagePlan inputs)
     {
-        // A filtered delivery may have zero owners. Check publication even
-        // when no SDK Apply call follows. Empty IDs cannot be load keys.
-        await view.GetAsync(string.Empty);
+        var assignments = inputs.Table<EquipmentAssignment>("equipment_assignments", a => a.LoadId);
+        var equipment = inputs.Table<Equipment>("equipment", e => e.Id);
+        var types = inputs.Table<EquipmentType>("equipment_types", t => t.Id);
+#if SHIPMENT_NOTES
+        var shipments = inputs.Table<Shipment>("shipments", s => s.LoadId);
+        var notes = inputs.Table<DispatchNote>("dispatch_notes", n => n.ShipmentId);
+#endif
+        return async page =>
+        {
+            var links = await page.Children(assignments, l => [l.Id]);
+            IEnumerable<string?> Keys(Load l) => links[l.Id].Select(a => a.EquipmentId).Append(l.EquipmentId);
+            var units = await page.Lookup(equipment, Keys);
+            var kinds = await page.Lookup(types, l => Keys(l).OfType<string>()
+                .Select(id => units.GetValueOrDefault(id)?.TypeId));
+            string? Name(string? id) => id != null && units.TryGetValue(id, out var unit)
+                ? kinds.GetValueOrDefault(unit.TypeId)?.Name : null;
+            page.Bind(page.Roots.Select(l => new PrimaryUnit(l.Id, Name(l.EquipmentId))));
+            page.Bind(links.SelectMany(g => g).Select(a =>
+                new ExtraUnit(a.Id, a.LoadId, a.EquipmentId, Name(a.EquipmentId))));
+#if SHIPMENT_NOTES
+            var shipped = await page.Children(shipments, l => [l.Id]);
+            var memos = await page.Children(notes, l => shipped[l.Id].Select(s => s.Id));
+            var rows = shipped.SelectMany(g => g);
+            page.Bind(rows);
+            page.Bind(rows.SelectMany(s => memos[s.Id].Select(n => new NoteRow(n.Id, s.LoadId, n.Name))));
+#endif
+        };
+    }
+#endif
+
+    public Task InitializeAsync() => view.InitializeAsync();
+    public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);
+    public Task BackfillAsync() => view.BackfillAsync();
+
+    public Task ApplyAsync<T>(T? before, T? after) where T : class
+    {
 #if ROUTES
         if (typeof(TDocument) == typeof(RouteDocument) &&
             (after ?? before) is not (Load or Customer or Stop or Facility or FacilityAlias))
-            return;
+            return Task.CompletedTask;
 #endif
-        ClearPage();
-        await using var tx = await sql.BeginTransactionAsync();
-        // Root notifications carry only identity. The SDK rereads the current rows.
-        Task Refresh(string[] ids) => view.ApplyBatchInTransactionAsync<Load>(tx,
-            ids.Select(id => ((Load?)null, (Load?)new Load(id, id, null, null, null))).ToArray());
-        if (!await RefreshDerived(before, after, Refresh))
-            await view.ApplyInTransactionAsync(tx, before, after);
-        await tx.CommitAsync();
+        return view.ApplyAsync(before, after);
     }
 }
 #endif

@@ -71,12 +71,19 @@ sealed class Probe : IDisposable
                 ReverseLimits.Add(count);
                 return;
             }
-            // The equipment binder reads link keys and the stops binder reads
-            // customer keys. Neither is a second hydration of the root page.
+            if (text.StartsWith("select ") && text.Contains("from cohesive_root_dependencies "))
+            {
+                if (values is [Guid, string, int take, string[], string] && text.EndsWith("limit $3"))
+                    ReverseLimits.Add(take);
+                else
+                    Unknown.Add(text);
+                return;
+            }
             if (text.Contains("from equipment_assignments ") && values.FirstOrDefault() is string[] owners)
             {
                 AssignmentPages.Add(owners);
-                if (!text.Contains("load_id=any($1)") || !text.Contains("limit 101"))
+                if (!text.Contains("load_id=any($1)") ||
+                    !(text.Contains("limit 101)") || (text.EndsWith("limit $2") && values is [string[], 101])))
                     Unknown.Add(text);
                 return;
             }
