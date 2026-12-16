@@ -1,14 +1,14 @@
 # Evolving Load Search
 
-**Draft for review · COH-166 · stages 8–14**
+**Reference qualification · COH-166 · stages 8–14**
 
 Does maintaining a working application become cheaper as its relationships change? Measure the effort to deliver each correct change and how often earlier behavior breaks. The [earlier study](../authors/LOC.md) found shorter Cohesive submissions. The [reader experiment](../authors/readers/README.md) saw every edit pass. Neither establishes what happens after several changes to the same code.
 
-Review the [business requirements](requirements.md) and the [acceptance table](obligations.md) together. The labels in the table are stable case IDs. They do not prescribe tests or SDK features.
+Read the [business requirements](requirements.md) and the [acceptance table](obligations.md) together. The labels in the table are stable case IDs. They do not prescribe tests or SDK features.
 
-## Decisions to review
+## Approved changes
 
-| Stage | Proposed behavior | Why it matters |
+| Stage | Behavior | Why it matters |
 |---|---|---|
 | 8 | Show a nullable customer reference exactly as stored. | Establish a small change with no new relationship. |
 | 9 | Show the customer's account manager. | Add a shared, optional lookup reached through another entity. |
@@ -18,11 +18,56 @@ Review the [business requirements](requirements.md) and the [acceptance table](o
 | 13 | Make dispatch notes follow their shipment. | The owner can change without a note event. |
 | 14 | Publish a separate route summary per load. | Check consistency and update scope across two outputs with different dependencies. |
 
-Stage 13 changes business ownership on a fresh schema. Stage 14 gives each output its own publication and retry boundary. Neither stage asks for a live schema migration or a distributed transaction. These are proposed scope decisions.
+Stage 13 changes business ownership on a fresh schema. Stage 14 gives each output its own publication and retry boundary. Neither stage asks for a live schema migration or a distributed transaction.
+
+## Reference qualification
+
+Both references pass the [recorded qualification](qualified.json) through stage 14. Each cell below counts application code lines in the selected C# file using [cloc 2.08](../authors/size.py), including all application helpers. Checks accumulate by stage. Each defect was compiled separately into each arm and first failed at the listed obligation.
+
+| Stage | Checks per arm | Conventional LOC | Cohesive LOC | Seeded application defect | First failure |
+|---|---:|---:|---:|---|---|
+| 7 | 14 | 221 | 68 | Inherited starter | — |
+| 8 | 20 | 233 | 73 | Ignore reference-only edits | EV-08-2 |
+| 9 | 22 | 247 | 76 | Ignore manager changes | EV-09-1 |
+| 10 | 25 | 308 | 204 | Treat an empty alias as missing | EV-10-1 |
+| 11 | 28 | 348 | 270 | Deduplicate assignments by equipment | EV-11-1 |
+| 12 | 31 | 349 | 271 | Skip cancellation | EV-12-2 |
+| 13 | 34 | 356 | 280 | Forget the old shipment on reassignment | EV-13-3 |
+| 14 | 38 | 376 | 305 | Omit alias delivery to the route view | EV-14-2 |
+
+**The biggest change in the Cohesive reference comes at stage 10.** Stage 9 adds a table binding, a traversal and a field. Stage 10 needs an exact customer/facility pair and a MongoDB existence check. The [Cohesive reference](references/Cohesive.cs) uses a custom visit reader and routes affected load IDs through a single SDK transaction. Stage 11 shares a bounded equipment result across the primary and additional projections. Stage 13 joins shipment-owned notes before projection. The SDK still manages publication, recovery and the other relationships. Custom SQL bindings on the live session run serially from stage 10 onward.
+
+The [conventional reference](references/Conventional.cs) manages its own keyset scans, transactions, reverse queries and publication. [Inputs.cs](references/Inputs.cs) is application code included in the conventional file from stage 8 and the Cohesive file from stage 10. The assignment query joins primary link keys from loads and the stop query joins customer keys. These are bounded relationship reads. The observer counts full root hydration separately. Review both the helper and the arm when assessing complexity. These are hand-written reference sizes. They cannot establish agent effort or a minimum implementation size.
+
+### SDK revision
+
+The [performance pin](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json) remains cdf7180b. On that revision the stage 14 SDK worker timed out after 120 seconds during the inherited sibling workload with a deleted optional profile. Both the default and typed runs timed out. Those attempts were unqualified. The [earlier investigation](../authors/repeated/README.md) found that an absent optional target can trigger a Cartesian product.
+
+[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. All stage 7–14 SDK results here use [5f52a821](https://github.com/cohesivesystems/cohesive/commit/5f52a8217c8c56e6b352ec0f11c302432a537683), with typed pages enabled and normal fallback allowed. There is no new performance measurement in this qualification.
+
+### What the scorer observes
+
+- The host supplies the [contract](Contract.cs), [schema extensions](SchemaChanges.cs) and isolated real databases. The [scorer](scorer/Program.cs) runs the original eleven checks, the [three holdouts](../authors/Holdout.cs.txt) and the applicable [evolution cases](cases). Stage 13 associates existing fixture notes with shipment 1 and creates a temporary shipment for the overflow case.
+- Literal expected documents and owner sets come from fixture changes. The grader compares the public reads and persisted JSON, observes committed writes with a trigger and records SQL and MongoDB requests at the [driver boundary](scorer/Probe.cs). A separate [readback process](scorer/Reopen.cs) reopens the clean publication after moving the original SQL tables out of the public schema and selecting an empty MongoDB database.
+- The scorer knows the two storage layouts and recognizes specific driver query patterns. It is independent of application projection logic. A different storage layout or query strategy may need observer qualification before grading. The harness is for trusted local code. It provides no sandbox for arbitrary submissions.
+- The first mismatch stops the ordered schedule. The report keeps passed, failed and unexecuted IDs. A [seeded defect](defects.py) must fail exactly where expected. Injected database errors check storage recovery separately. Build errors, unsupported observations and runner failures receive no defect-detection credit.
+
+### Reproduce
+
+Use the materialized-view/twelve directory with Python 3.13, .NET 10, Docker, the database images identified in the report and a local SDK repository containing the qualification commit. The [runner](qualify.py) extracts the SDK from Git. Each output directory must be new.
+
+```sh
+python3.13 evolution/qualify.py /tmp/evolution-all "$sdk"
+python3.13 evolution/qualify.py /tmp/evolution-one "$sdk" --stages 14 --arms Cohesive --clean-only
+python3.13 evolution/qualify.py /tmp/evolution-edit "$sdk" --stages 10 --arms Conventional --submission /path/to/Search.cs
+```
+
+The complete runnable application sources are under each output's `<arm><stage>/references/` directory. To reproduce the code counts, run cloc with `--by-file --skip-uniqueness` on those clean files only. The report records SHA-256 digests of the selected application, contract and assembled scoring program. Each arm and its mutant must use the same contract and scoring program.
+
 
 ## Pilot design
 
-Compare conventional C# and Cohesive C# with GPT and Claude. Pin Cohesive to [cdf7180b](https://github.com/cohesivesystems/cohesive/commit/cdf7180bf325fcb5dc68340dcdb2e91af9aec20b) from the [baseline manifest](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json). Requalify both stage 7 starters and each later reference against the same obligations. Record package hashes. If an SDK capability is missing, document the unsupported case and resolve it before freezing inputs. Changing the SDK starts a new cohort.
+Compare conventional C# and Cohesive C# with GPT and Claude. Use the [qualified SDK revision](#sdk-revision) for the evolution campaign. Record package hashes. If an SDK capability is missing, document the unsupported case and resolve it before freezing inputs. Changing the SDK starts a new cohort.
 
 Run two separate comparisons. Each new session sees the cumulative requirements through its current stage, the updated public contract and schema, and one editable Search.cs. Keep future stages, grading cases and historical answers private. Use the same tool permissions, budget and feedback rules within each model. Record model versions and all supplied material, including any SDK guide, before launch.
 
@@ -41,4 +86,4 @@ For a first pilot, use one attempt per model, arm, stage and comparison. Share t
 
 ## Review boundary
 
-This proposal covers semantics and measurement. After review, build the shared contracts, both references and the independent scorer. Before authoring runs, qualify each stage with clean references and deliberate defects, agree on the model and budget settings, and review what will be shared externally.
+The references and scorer are qualified locally. No model sessions have run for this sequence. Before authoring runs, review the SDK revision, freeze the packages and prompts, agree on model and budget settings, and confirm what will be shared externally.

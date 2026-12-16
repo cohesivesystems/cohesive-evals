@@ -1,0 +1,62 @@
+    Next("EV-10-1");
+    await facilities.InsertManyAsync([new("X","West"), new("Y","East")]);
+    await Reset("""
+        insert into customers(id,name) values ('c','Buyer'),('d','Other');
+        update loads set customer_id=case id when 'A' then 'c' else 'd' end where id in ('A','B');
+        insert into stops values ('s','A',1,'X'),('t','A',1,'X'),('u','B',2,'Y');
+        insert into facility_aliases values ('a','c','X',''),('b','c','Y','wrong'),('z','d','X','wrong');
+        """);
+    void Stops(string key, params Visit[] visits) => expected[key] = expected[key] with { Stops = visits };
+    expected["A"] = expected["A"] with { CustomerName = "Buyer" };
+    expected["B"] = expected["B"] with { CustomerName = "Other" };
+    Stops("A", new Visit("s",1,""), new Visit("t",1,""));
+    Stops("B", new Visit("u",2,"East"));
+    await Publish();
+    var pairArgs = probe.Queries.Where(q => q.Sql.Contains("from facility_aliases ")).ToArray();
+    Require(pairArgs.Length == 1 && pairArgs[0].Args is [string[] buyers, string[] sites] &&
+        buyers.Zip(sites).Order().SequenceEqual([("c","X"),("d","Y")]), "alias pairs");
+
+    Next("EV-10-2");
+    await Sql("""
+        insert into stops values ('v','C',1,'L'),('w','D',1,'M');
+        update loads set customer_id=case id when 'C' then 'j' else 'k' end where id in ('C','D');
+        insert into facility_aliases values ('j','j','L','South'),('k','k','M','North');
+        """);
+    Stops("C", new Visit("v",1,null));
+    Stops("D", new Visit("w",1,null));
+    await Publish();
+    await Change<FacilityAlias>(null, new("j","j","L","South"));
+    await Sql("insert into customers(id,name) values ('j','J')");
+    expected["C"] = expected["C"] with { CustomerName = "J" };
+    await Change<Customer>(null, new("j","J"), "C");
+    await facilities.InsertOneAsync(new("L","Left"));
+    Stops("C", new Visit("v",1,"South"));
+    await Change<Facility>(null, new("L","Left"), "C");
+    await facilities.InsertOneAsync(new("M","Middle"));
+    Stops("D", new Visit("w",1,"Middle"));
+    await Change<Facility>(null, new("M","Middle"), "D");
+    await Sql("insert into customers(id,name) values ('k','K')");
+    expected["D"] = expected["D"] with { CustomerName = "K" };
+    Stops("D", new Visit("w",1,"North"));
+    await Change<Customer>(null, new("k","K"), "D");
+    await Sql("delete from customers where id='k'");
+    expected["D"] = expected["D"] with { CustomerName = null };
+    Stops("D", new Visit("w",1,"Middle"));
+    await Change<Customer>(new("k","K"), null, "D");
+    await facilities.DeleteOneAsync(f => f.Id == "L");
+    Stops("C", new Visit("v",1,null));
+    await Change<Facility>(new("L","Left"), null, "C");
+
+    Next("EV-10-3");
+    await facilities.ReplaceOneAsync(f => f.Id == "X", new Facility("X","Latest"));
+    await Change(new Facility("X","West"), new Facility("X","Latest"), "A");
+    await Sql("update facility_aliases set customer_id='d',facility_id='Y',name='Port' where id='a'");
+    var oldAlias = new FacilityAlias("a","c","X","");
+    var port = new FacilityAlias("a","d","Y","Port");
+    Stops("A", new Visit("s",1,"Latest"), new Visit("t",1,"Latest"));
+    Stops("B", new Visit("u",2,"Port"));
+    await Change(oldAlias, port, "A","B");
+    await Sql("delete from facility_aliases where id='a'");
+    Stops("B", new Visit("u",2,"East"));
+    await Change(port, null, "B");
+    await Change(oldAlias, port, "A","B");

@@ -1,0 +1,61 @@
+    Next("EV-09-1");
+    await Sql("""
+        update customers set manager_id='m' where id='c';
+        update loads set customer_id='lost' where id='C';
+        """);
+    expected["C"] = expected["C"] with { CustomerName = null };
+    await Publish();
+    var manager = new AccountManager("m", "Max");
+    await Sql("insert into account_managers values('m','Max')");
+    foreach (var id in new[] { "B","D" }) expected[id] = expected[id] with { AccountManagerName = "Max" };
+    await Change(null, manager, "B","D");
+    await Sql("insert into customers(id,name,manager_id) values ('lost','Late','m')");
+    var found = new Customer("lost","Late",null,"m");
+    expected["C"] = expected["C"] with { CustomerName = "Late", AccountManagerName = "Max" };
+    await Change(null, found, "C");
+
+    Next("EV-09-2");
+    await Sql("update account_managers set name='Mo'");
+    var renamed = manager with { Name = "Mo" };
+    foreach (var id in new[] { "B","C","D" }) expected[id] = expected[id] with { AccountManagerName = "Mo" };
+    await Sql("insert into faults values('D'); truncate writes");
+    try
+    {
+        await using var sql = await live.OpenConnectionAsync();
+        await Open(sql).ApplyAsync(manager, renamed);
+        throw new Mismatch("missing manager fan-out fault");
+    }
+    catch (PostgresException e) when (e.SqlState == "P0166") { }
+    Require((await Keys("select root from writes")).Length == 0, "partial manager refresh");
+    await Sql("truncate faults");
+    await Change(manager, renamed, "B","C","D");
+    await Sql("insert into account_managers values('n','New'); update customers set manager_id='n' where id='lost'");
+    expected["C"] = expected["C"] with { AccountManagerName = "New" };
+    await Change(found, found with { ManagerId = "n" }, "C");
+    await Sql("delete from account_managers where id='m'");
+    foreach (var id in new[] { "B","D" }) expected[id] = expected[id] with { AccountManagerName = null };
+    await Change(renamed, null, "B","D");
+    await Sql("insert into account_managers values('m','Max')");
+    foreach (var id in new[] { "B","D" }) expected[id] = expected[id] with { AccountManagerName = "Max" };
+    await Change(null, manager, "B","D");
+    await Change(manager, renamed, "B","D");
+
+    // A manager path cannot resolve more managers than customers. At 101
+    // distinct customers either bounded step may reject the page.
+    await Sql("""
+        truncate loads,customers,account_managers;
+        insert into account_managers select 'm'||i,'name'||i from generate_series(1,101) i;
+        insert into customers(id,name,manager_id) select 'c'||i,'buyer','m'||i from generate_series(1,101) i;
+        insert into loads(id,reference,customer_id) select 'r'||i,'ref','c'||i from generate_series(1,100) i;
+        """);
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        var wide = new Search(sql,db,"managers",101,operators);
+        await wide.InitializeAsync();
+        probe.Reset();
+        await wide.BackfillAsync();
+        Require((await wide.GetAsync("r100"))?.AccountManagerName == "name100", "manager boundary");
+        await Sql("insert into loads(id,reference,customer_id) values('r101','ref','c101')");
+        await Overflow(() => wide.BackfillAsync());
+        Require(await wide.GetAsync("r101") == null, "manager overflow published");
+    }
