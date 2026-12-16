@@ -52,8 +52,16 @@ The current stage 14 total includes 93 lines for the two view factories and 16 f
 [the scorer entry points](references/EntryPoints.cs). These adapt the fixed constructors
 and count-free Task signatures. The application calls `LoadSearch.Open` and
 `LoadSearch.OpenRoutes` directly. Both return `IMaterializedView<T>`, which ignores
-unrelated physical input types. The SDK provides bounded MongoDB reads via `db.ById<T>`.
-The application supplies source names, relationships and document mappings.
+unrelated physical input types. The application supplies source names, relationships and document mappings.
+
+From stage 8 onward both views register physical sources with `Input<T>`.
+For example, `.Input<Stop>("stops")` reads by load initially, then adds the
+stage 12 filter without changing the registration. `.Input<Facility>("facilities", db.Lookup)`
+uses the MongoDB serializer for the inferred target identity. The alias input
+uses both join columns. At stage 13 only the relation changes to read notes by
+shipment. The root paging key also comes from the relation. The selector in
+`Open` identifies the output document. The stage 14 line count is unchanged
+from the [typed projection revision](https://github.com/cohesivesystems/cohesive-evals/tree/8946cf949cc2b621caf258f9ecc41480dc3c8525/relations/sequence/materialized-view/twelve/evolution).
 
 `ForIndexedSources` keeps the grouped layout, indexed reverse lookups, 100 source rows
 and four concurrent reads. Its default dependency budget is 32 times the larger of
@@ -72,7 +80,7 @@ The [conventional reference](references/Conventional.cs) includes [Inputs.cs](re
 
 The [performance pin](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json) remains cdf7180b. On that revision the stage 14 SDK worker timed out after 120 seconds during the inherited sibling workload with a deleted optional profile. Both the default and typed runs timed out. Those attempts were unqualified. The [earlier investigation](../authors/repeated/README.md) found that an absent optional target can trigger a Cartesian product.
 
-[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [46184e56](https://github.com/cohesivesystems/cohesive/commit/46184e56786a03cef4f73b1571472a95c428c120) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
+[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [75ea61b9](https://github.com/cohesivesystems/cohesive/commit/75ea61b97bb90ffa001430c7769d0042e557dfe3) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
 
 PostgreSQL compiles the lookup and filter at Open. Each join matches two direct string fields against a unique target pair. The operands come from the root and child or a direct optional target of each. The child filter supports a Boolean column or its negation. These paths use distinct physical source types. The exported projection includes the fallback expression and expects filtered rows correlated by child ID. Same-revision rebuilds support replay. Incompatible revisions require pausing deliveries or retrying after cutover or abort. The qualification uses sequential deliveries outside backfills. There is no new performance measurement in this qualification.
 

@@ -12,20 +12,20 @@ public static class LoadSearch
     public static IMaterializedView<Document> Open(
         NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)
         => Tables(sql, db, size)
-            .Table<Carrier>("carriers", c => c.Id)
+            .Input<Carrier>("carriers")
 #if MANAGERS
-            .Table<AccountManager>("account_managers", m => m.Id)
+            .Input<AccountManager>("account_managers")
 #endif
-            .Table<Equipment>("equipment")
-            .Table<EquipmentType>("equipment_types")
+            .Input<Equipment>("equipment")
+            .Input<EquipmentType>("equipment_types")
 #if ASSIGNMENTS
-            .Table<EquipmentAssignment>("equipment_assignments")
+            .Input<EquipmentAssignment>("equipment_assignments")
 #endif
-            .Table<Shipment>("shipments")
-            .Table<TrackingEvent>("tracking_events", e => e.LoadId)
-            .Table<DispatchNote>("dispatch_notes")
-            .Bind(db.ById<Preferences>("preferences"))
-            .Bind(db.ById<Profile>("profiles"))
+            .Input<Shipment>("shipments")
+            .Input<TrackingEvent>("tracking_events")
+            .Input<DispatchNote>("dispatch_notes")
+            .Input<Preferences>("preferences", db.Lookup)
+            .Input<Profile>("profiles", db.Lookup)
             .Open(name, Plan, d => d.Id, operators);
 
     static RootedRelation<Document> Build()
@@ -99,17 +99,13 @@ public static class LoadSearch
 #endif
 
     static PostgresRootedTables<Load> Tables(NpgsqlConnection sql, IMongoDatabase db, int size) =>
-        PostgresRootedView.ForIndexedSources<Load>(sql, "loads", l => l.Id, size)
-#if ALIASES
+        PostgresRootedView.ForIndexedSources<Load>(sql, "loads", size)
             .Input<Customer>("customers")
             .Input<Stop>("stops")
-            .Input<Facility>("facilities", db.ById<Facility>("facilities"))
-            .Input<FacilityAlias>("facility_aliases");
-#else
-            .Table<Customer>("customers", c => c.Id)
-            .Table<Stop>("stops", s => s.LoadId)
-            .Bind(db.ById<Facility>("facilities"));
+#if ALIASES
+            .Input<FacilityAlias>("facility_aliases")
 #endif
+            .Input<Facility>("facilities", db.Lookup);
 
     static RootedCollection<Visit> Visits(
         RootedBranch<Load> loads, RootedBinding<Load, Customer> customer)
