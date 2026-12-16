@@ -8,7 +8,8 @@ def extended(work):
     probe = work/'Probe.cs'
     text = probe.read_text()
     marker = '            // Normalize JSON records'
-    assert text.count(marker)==1
+    if text.count(marker) != 1:
+        raise ValueError("Unexpected alias observer")
     alias = '''
             // A bounded existence check over at most the two changed alias images.
             if (text.StartsWith("select p.customer_id,p.facility_id from unnest($1::text[], $2::text[]) p(customer_id,facility_id) ") &&

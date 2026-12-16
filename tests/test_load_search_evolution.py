@@ -1,4 +1,5 @@
 """Validate the paired evolution evidence and its stage boundaries without live databases."""
+import csv
 from pathlib import Path
 import re
 import unittest
@@ -141,20 +142,29 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(len(replay["controls"]), 10)
         self.assertTrue(all(r["kind"] == "passed" and r["reopened"] for r in replay["controls"]))
         submitted = {}
+        with (folder / "sessions.csv").open(newline="") as stream:
+            summary = list(csv.DictReader(stream))
         diagnostics = iter(replay["runs"])
-        for entry, row in zip(manifest["schedule"], primary["runs"], strict=True):
+        for entry, row, line in zip(manifest["schedule"], primary["runs"], summary, strict=True):
             name, stage, arm = entry["name"], entry["stage"], entry["arm"]
             self.assertEqual(name, row["name"])
             submitted[name] = sha(folder / "results" / (name + ".cs"))
             self.assertEqual(submitted[name], row["source"])
             starter = manifest["packets"][arm + str(stage)]["work/Search.cs"]
             self.assertEqual(starter, conditions["cases"][arm.lower() + str(stage - 1)]["source"])
-            self.assertEqual(row["initial"], submitted.get(entry["previous"], starter))
+            expected = submitted[entry["previous"]] if entry["previous"] else starter
+            self.assertEqual(row["initial"], expected)
             self.assertEqual(row["charged"], row["uncached"] + row["output"])
             checks = conditions["cases"][arm.lower() + str(stage)]["passed"]
             scores = [row]
             if stage >= 10:
                 scores.append(next(diagnostics))
+            self.assertEqual(line["name"], name)
+            self.assertEqual(line["primary"], row["kind"])
+            self.assertEqual(line["diagnostic"], scores[-1]["kind"])
+            self.assertEqual(line["check"], row["failed"] or "")
+            self.assertEqual(line["diagnosticCheck"], scores[-1]["failed"] or "")
+            self.assertEqual(int(line["charged"]), row["charged"])
             for score in scores:
                 self.assertEqual((score["name"], score["source"]), (name, row["source"]))
                 if score["kind"] == "passed":
