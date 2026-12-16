@@ -18,6 +18,8 @@ Charged tokens are uncached input plus output. Across the 24 pairs, uncached inp
 
 ### Where the savings came from
 
+A [24-session follow-up](structure/infrastructure/FINDINGS.md) tested inherited C# owner lookup, paging and publication while holding the starting readers fixed. Inheriting both helper groups did not reproduce the cumulative saving.
+
 The [starter analysis](STARTERS.md) holds the model and stage fixed across all four conditions. It traces the narrowing gap to repeated conventional rewrites and GPT’s SDK exploration.
 
 | Starter | Matched pairs | Conventional | Cohesive | Change |

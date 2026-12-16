@@ -14,15 +14,16 @@ def lines(text):
 def changed(starter, submission):
     """Count unique starter lines absent anywhere in the answer, excluding ambiguous duplicates."""
     apply = "    public async Task ApplyAsync"
-    if "    public async Task InitializeAsync" in starter:
+    if "    async Task<List<T>> ReadRelated" in starter:
         regions = {
             "publication": section(starter, "    public async Task InitializeAsync", "    async Task<string[]> Keys")
                            + section(starter, "    public async Task BackfillAsync", apply),
             "owners": section(starter, apply, "    async Task<List<T>> ReadRelated"),
         }
     else:
+        setup = "    public async Task InitializeAsync" if "    public async Task InitializeAsync" in starter else "    public Task InitializeAsync"
         regions = {
-            "publication": section(starter, "    public Task InitializeAsync", apply),
+            "publication": section(starter, setup, apply),
             "owners": section(starter, apply, "    async Task Replace("),
         }
     if "    protected async Task<bool> RefreshDerived" in starter:
@@ -63,3 +64,13 @@ if __name__ == "__main__":
         if sha(initial) != row["initial"] or sha(answer) != row["source"]:
             raise ValueError("Changed cumulative source")
         print(stage, "own", changed(initial.read_text(), answer.read_text()))
+
+    study = Path(__file__).resolve().parent
+    grades = study / "results/results.json"
+    for row in read_json(grades)["runs"]:
+        _, arm, style, stage, trial = row["name"].split("-")
+        initial = args.rebuilt / f"{arm}{stage}-{style}.cs"
+        answer = study / "results" / (row["name"] + ".cs")
+        if sha(initial) != row["initial"] or sha(answer) != row["source"]:
+            raise ValueError("Changed helper study source")
+        print(stage, trial, style, changed(initial.read_text(), answer.read_text()))

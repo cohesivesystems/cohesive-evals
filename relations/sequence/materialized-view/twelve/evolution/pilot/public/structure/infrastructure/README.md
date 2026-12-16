@@ -1,8 +1,10 @@
 # Conventional Load Search helper study
 
-**The clearest reuse signal is in owner lookup at stage 14.** Both separate-reader trials rewrote much of the reverse lookup code while adding the route view. The cumulative submission retained almost all of it. The original stage 12 reader also had a conflict with the written paging instructions. These observations motivated a controlled comparison. They cannot establish how many tokens each helper costs.
+**The [24-session controlled study](FINDINGS.md) found no overall token saving from inheriting both helper groups.** The earlier analysis below explains why we tested them.
 
 ## Earlier evidence
+
+The clearest historical reuse signal was in owner lookup at stage 14. Both separate-reader trials rewrote much of the reverse lookup code while adding the route view. The cumulative submission retained almost all of it. The original stage 12 reader also had a conflict with the written paging instructions. These observations motivated a controlled comparison. They cannot establish how many tokens each helper costs.
 
 The [separate-reader experiment](../README.md) used the same keyed carrier and customer reads for both repeats at each stage. GPT changed the two-query publication read to a single join in five of the six submissions. The [cumulative implementation](../../results/gpt-Conventional-shared-8.cs) already had the join at stage 8. A single statement avoids a cutover between resolving the published generation and fetching the document. The archived sessions do not measure concurrent cutover.
 
@@ -31,7 +33,7 @@ Each stage starts from the preceding qualified reference with the [separate read
 
 The owner variant includes the inherited dispatch, predicates and key encoding. It tests those choices together. Publication includes the joined document read, command disposal, and the Execute helper for checkpoints and cutover. All variants keep the generic store, source reads, projection, save logic and shared Keys helper. The generator verifies byte equality of those forward blocks across the four starters at each stage.
 
-Before authoring, each of the twelve starters passed the previous stage's isolated PostgreSQL and MongoDB suite and fresh-process readback. The stage 9, 11 and 13 suites have 22, 28 and 34 checks. The [manifest](manifest.json) binds each control to the original, donor, scorer and generated source. Its schedule describes 24 planned fresh GPT sessions, two per condition. Each trial groups all four variants of a stage and the second reverses their launch order. It contains no author grades.
+Before authoring, each of the twelve starters passed the previous stage's isolated PostgreSQL and MongoDB suite and fresh-process readback. The stage 9, 11 and 13 suites have 22, 28 and 34 checks. The [manifest](manifest.json) binds each control to the original, donor, scorer and generated source. Its schedule describes 24 fresh GPT sessions, two per condition. Each trial groups all four variants of a stage and the second reverses their launch order. It contains no author grades.
 
 For analysis, compare each inherited factor with its reviewed counterpart within the same stage, repeat and setting of the other factor. Report charged tokens, uncached input, output, changed lines and correctness separately. Retain failed attempts and unsupported observations. Examine the combined condition for interaction and keep stage 10 visible as a low-contrast comparison.
 
