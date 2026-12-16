@@ -20,7 +20,22 @@ Both removal races showed a blocked grant check followed by denial. Regranting a
 - Both native authors added a receipt transition, bound another request effect to the existing delivery worker and used Assurance with Simulation to exercise receipt handling. Both also implemented a bespoke `PartnerRecoveryStore`, ASP.NET routes, membership queries, row locks and updates to delivery metadata and observation versions.
 - The CLI author added a live supervised recovery suite. The MCP author added offline receipt checks without a new end-to-end approval suite. MCP made two successful lookups, for `PostgresMembershipDirectory` and `PostgresLocalTransaction`.
 
-Most of the difference in charged tokens came from positive input growth. CLI alone read package XML and README files. Both native authors inspected substantial application and storage code. Neither trajectory isolates a tool effect. A useful next SDK probe is whether a service can bind the caller and a second actor read from persisted state, check both grants inside one transaction and admit a delivery without writing storage metadata by hand.
+Most of the difference in charged tokens came from positive input growth. CLI alone read package XML and README files. Both native authors inspected substantial application and storage code. Neither trajectory isolates a tool effect.
+
+## Post-session replay on [SDK c5b1280a](https://github.com/cohesivesystems/cohesive/pull/953)
+
+Both replays replace `PartnerRecoveryStore` and the custom routes with [one service binding](replay/service.patch) and [two atomic Processes](replay/PartnerRecovery.cs). The application declares the incident, its mapping, prior-decision rules and the transition that queues a fresh request. It still chooses the key and defines the provider interaction. Each author's existing delivery and receipt code runs unchanged.
+
+`PostAs` gets the caller from the authenticated context. The caller needs current access even on retries. On the first approval, `ParticipantGrant.On` takes the proposer from the locked incident. PostgreSQL holds both grants through the transaction that records approval and makes delivery eligible. A retry by the original supervisor returns before that transition.
+
+| Change from the frozen submission | C# added | C# removed | Net |
+|---|---:|---:|---:|
+| [CLI](replay/cohesive.patch) | 119 | 218 | −99 |
+| [MCP](replay/cohesive-mcp.patch) | 120 | 213 | −93 |
+
+Both copies [passed all 14 independent scenarios and their five submitted suites](replay/checks.json). Each matched its original observations, including the two blocked grant reads, one fresh partner commitment after four approvals and both retained audits. [Removing the participant grant](replay/missing-grant.patch) alone let a removed proposer through. The [grader observed 202 instead of 403](replay/missing-grant.json).
+
+Counts include application C# only. The replay starts at the membership checkpoint, before any approval history exists. The authors had no access to the new APIs during their sessions, so this measures what can be removed by hand. It supplies no new adoption or token measurements.
 
 [Reproduction and test commands](REPRODUCE.md). Changes use the patch counts for `src/` and `tests/` separately, excluding submission notes. Both budget stops retain their last usage notification. The author controller saved all three final checkpoints.
 

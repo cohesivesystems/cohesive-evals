@@ -47,3 +47,33 @@ for scenario in authority proposer_removed; do
     "$root/control-$scenario.json" "$scenario" --conventional || cat "$root/control-$scenario.json"
 done
 ```
+
+## Post-session SDK replay
+
+Use the frozen `$root` from above. The [development SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-participant-grants-c5b1280a) includes the package and tool hashes. The replay checks those hashes against [the pins](replay/sdk.json), upgrades both projects in each copy, and verifies the resulting trees. It uses the same pre-approval database snapshots. It does not migrate existing approval records from the two experimental schemas.
+
+```sh
+scratch=$(mktemp -d)
+gh release download eval-participant-grants-c5b1280a -R cohesivesystems/cohesive -D "$scratch/feed"
+copy="$scratch/replay"
+python3.13 "$u/replay_approval.py" "$root" "$scratch/feed" "$copy"
+for arm in cohesive cohesive-mcp; do
+  python3.13 "$u/verify_approval.py" "$copy/submitted/$arm" \
+    "$copy/stage/evidence/$arm" "$copy/grades/$arm"
+  python3.13 "$v/author_tests.py" "$copy" "$arm" --suite offline
+  python3.13 "$v/author_tests.py" "$copy" "$arm"
+done
+python3.13 "$v/author_tests.py" "$copy" cohesive --suite supervised
+```
+
+For the negative control, remove only the participant grant on a third copy. Expect a named behavioral failure at `approval.already-removed` with 202 instead of 403. Check the saved result against [the expected failure](replay/missing-grant.json).
+
+```sh
+cp -R "$copy/submitted/cohesive" "$scratch/control"
+git -C "$scratch/control" apply --no-index "$PWD/$u/replay/missing-grant.patch"
+if python3.13 "$u/verify_approval.py" "$scratch/control" \
+    "$copy/stage/evidence/cohesive" "$scratch/control.json" proposer_removed; then
+  exit 1
+fi
+cmp "$scratch/control.json" "$u/replay/missing-grant.json"
+```

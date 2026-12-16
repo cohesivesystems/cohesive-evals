@@ -98,3 +98,23 @@ class ApprovalTests(unittest.TestCase):
                 self.assertEqual(1, recovery["commits"])
                 self.assertTrue(recovery["recoveredDuringOutage"])
                 self.assertEqual(2, results["repeat_incident"]["retainedAudits"])
+
+    def test_replay_evidence(self):
+        """Require both SDK replays to preserve the full independent grade and the negative control to fail."""
+        replay = HERE / "replay"
+        pins = read_json(replay / "sdk.json")
+        results = read_json(replay / "checks.json")
+        self.assertEqual({"cohesive", "cohesive-mcp"}, set(results))
+        for arm, record in results.items():
+            with self.subTest(arm=arm):
+                frozen = HERE / "results" / arm / "checks.json"
+                self.assertEqual(sha(frozen), record["checksSha256"])
+                self.assertEqual(pins["trees"][arm], record["tree"])
+                self.assertEqual(len(SCENARIOS), record["passed"])
+                self.assertEqual(read_json(frozen)["scenarios"]["approval_recovery"], record["approval"])
+                suites = ["offline", "membership"]
+                if arm == "cohesive":
+                    suites.append("supervised")
+                self.assertEqual(suites, record["authorSuites"])
+        self.assertEqual(read_json(HERE / "controls/results.json")["proposer_removed"],
+                         read_json(replay / "missing-grant.json"))
