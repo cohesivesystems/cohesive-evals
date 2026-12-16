@@ -7,6 +7,7 @@ from unittest.mock import Mock
 from author_session import tool_digest
 from cohesive_evals.evidence import dump, read_json, sha
 from dispatch import settings
+from submission import publish_source
 from verify_membership import SCENARIOS, WrongObservation, evaluate
 
 HERE = Path(__file__).resolve().parent
@@ -14,6 +15,24 @@ HERE = Path(__file__).resolve().parent
 
 class MembershipTests(unittest.TestCase):
     """Keep authorization outcomes separate from race barriers, test setup and source provenance."""
+
+    def test_repeat_cannot_replace_existing_observation(self):
+        """An export targeting an earlier result must leave the original source and metadata intact."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            arm = "cohesive-mcp"
+            frozen = root / "frozen" / arm
+            frozen.mkdir(parents=True)
+            patch = frozen / "submission.patch"
+            patch.write_text("repeat")
+            dump(frozen / "public.json", {"hashes": {"submission.patch": sha(patch)}})
+            original = root / "earlier"
+            original.mkdir()
+            (original / "submission.patch").write_text("original")
+            before = tool_digest(original)
+            with self.assertRaises(FileExistsError):
+                publish_source(root, arm, original)
+            self.assertEqual(before, tool_digest(original))
 
     def test_mcp_exporter_drift_stops_dispatch(self):
         """Reject an unsealed or changed development project before the MCP author starts."""
@@ -55,9 +74,10 @@ class MembershipTests(unittest.TestCase):
 
     def test_recorded_submissions(self):
         """Verify retained dispatch and source hashes, token accounting and complete case coverage."""
-        for arm in ("conventional", "cohesive", "cohesive-mcp"):
-            with self.subTest(arm=arm):
-                folder = HERE / "results" / arm
+        for name in ("conventional", "cohesive", "cohesive-mcp", "exporter/fresh"):
+            with self.subTest(session=name):
+                arm = "cohesive-mcp" if name == "exporter/fresh" else name
+                folder = HERE / "results" / name
                 report = read_json(folder / "public.json")
                 pins = read_json(HERE / "pins" / (arm + ".json"))
                 self.assertEqual(pins["dispatchSha256"][arm], report["hashes"]["dispatch.json"])
@@ -71,3 +91,19 @@ class MembershipTests(unittest.TestCase):
                 for scenario in checks["scenarios"].values():
                     self.assertEqual("passed", scenario["kind"])
                 self.assertEqual(403, checks["scenarios"]["read_race"]["subsequent"])
+
+    def test_exporter_repeat_matches_dispatch_and_trace_evidence(self):
+        """Tie the observed MCP calls and pre-edit charges to each session's private trace digest."""
+        fresh = HERE / "results/exporter/fresh"
+        comparison = read_json(fresh / "comparison.json")
+        control = read_json(fresh.parent / "report.json")
+        self.assertEqual(control["exporter"], read_json(fresh / "public.json")["exporterSha256"])
+        self.assertEqual(control["services"]["starter"]["operations"], read_json(fresh / "service.json")["operations"])
+        for key, path in (("original", HERE / "results/cohesive-mcp"), ("repeat", fresh)):
+            report = read_json(path / "public.json")
+            row = comparison[key]
+            self.assertEqual(report["hashes"]["events.jsonl.gz"], row["traceSha256"])
+            self.assertEqual(sum(report["calls"].values()), row["mcpCalls"])
+            before = row["usageBeforeEditEvent"]
+            self.assertEqual(before["inputGrowth"] + before["output"], before["charged"])
+            self.assertEqual(before["charged"] + row["remainingCharge"], report["budget"]["charged"])

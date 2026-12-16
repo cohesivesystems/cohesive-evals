@@ -59,18 +59,26 @@ def capture(root, arm, source_only):
                 if not {"bin", "obj", "__pycache__"}.intersection(Path(p).parts)}
     if files(target) != expected:
         raise ValueError("Reconstructed submission does not match frozen application files")
-    dump(folder / "public.json", dict(metrics(folder), authorCheckpoint=not source_only))
+    report = dict(metrics(folder), authorCheckpoint=not source_only)
+    pins = read_json(root / f"{arm}.json")
+    if report["hashes"]["dispatch.json"] != pins["dispatchSha256"][arm]:
+        raise ValueError("Captured dispatch does not match the sealed session")
+    if "exporterSha256" in pins:
+        if tool_digest(root / "template/Development") != pins["exporterSha256"]:
+            raise ValueError("Development project changed after dispatch")
+        report["exporterSha256"] = pins["exporterSha256"]
+    dump(folder / "public.json", report)
 
 
-def publish_source(root, arm):
+def publish_source(root, arm, evidence):
     """Export reviewable diffs without private events. Only blank diff context markers are normalized."""
     frozen = root / "frozen" / arm
-    evidence = HERE / "results" / arm
-    evidence.mkdir(parents=True, exist_ok=True)
     report = read_json(frozen / "public.json")
     patch = frozen / "submission.patch"
     if sha(patch) != report["hashes"]["submission.patch"]:
         raise ValueError("Private patch changed after freezing")
+    # Repetitions share the starter and arm name. Never replace an earlier observation.
+    evidence.mkdir(parents=True, exist_ok=False)
     public = evidence / "submission.patch"
     public.write_bytes(b"".join(b"\n" if line == b" \n" else line
                                 for line in patch.read_bytes().splitlines(keepends=True)))
@@ -82,14 +90,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("arm", choices=("cohesive", "cohesive-mcp", "conventional"))
+    parser.add_argument("--evidence", type=Path, help="Separate results directory for replay or export of a repeat")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", action="store_true")
     mode.add_argument("--export-source", action="store_true")
     mode.add_argument("--source-only", action="store_true",
                         help="After author exit, retain code and usage if the final service snapshot failed.")
     args = parser.parse_args()
+    if args.evidence and not (args.replay or args.export_source):
+        parser.error("--evidence requires --replay or --export-source")
+    evidence = args.evidence or HERE / "results" / args.arm
     if args.replay:
-        evidence = HERE / "results" / args.arm
         patch = evidence / "submission.patch"
         report = read_json(evidence / "public.json")
         if sha(patch) != report["replaySha256"]:
@@ -97,6 +108,6 @@ if __name__ == "__main__":
         if tool_digest(reconstruct(args.root, args.arm, patch)) != report["submittedTree"]:
             raise ValueError("Source differs from the frozen author tree")
     elif args.export_source:
-        publish_source(args.root, args.arm)
+        publish_source(args.root, args.arm, evidence)
     else:
         capture(args.root, args.arm, args.source_only)

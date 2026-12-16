@@ -1,11 +1,29 @@
-"""Run the three submitted membership test suites separately from independent grading."""
+"""Run the submitted membership test suites separately from independent grading."""
 import argparse
 from pathlib import Path
 
-from author_database import POSTGRES_ENV, carried_database
+from author_database import CONNECTION, POSTGRES_ENV, carried_database
 from cohesive_evals.evidence import read_json
 from grade_release import DLL, command, compiled_host
 from warehouse_search import warehouse_search
+
+
+def partner_tests(host, work):
+    """Run the submitted suite with its documented database isolation and migration settings."""
+    names = ("verify-partner-membership.py", "verify-partner-access.py")
+    suites = [name for name in names if (work / "tests" / name).is_file()]
+    if len(suites) != 1:
+        raise ValueError(f"Expected one partner membership suite, found {suites}")
+    suite = suites[0]
+    env = []
+    if suite == "verify-partner-access.py":
+        # The repeat refuses to edit staffing data unless this specific clone is selected.
+        clone = "orders_partner_access_verify"
+        command(host, "createdb", "--template", POSTGRES_ENV["PGDATABASE"], clone)
+        env = ["env", f"PGDATABASE={clone}", f"ConnectionStrings__Orders={CONNECTION};Database={clone}",
+               "WarehousePublication__Index=orders-partner-access-verify-pick-pages"]
+    command(host, *env, "dotnet", DLL, "--migrate-only")
+    return command(host, *env, "python3", f"tests/{suite}", check=False)
 
 
 def run(root, arm):
@@ -28,10 +46,8 @@ def run(root, arm):
                 result = command(host, "dotnet", "run", "--project", "tests/Fulfillment.Tests", "--no-build",
                                  "--", "--partner-only", check=False)
             else:
-                # Each run already has its own disposable copy of the original orders database.
                 with warehouse_search(host, archive=archive / "search.tar.gz", digest=seed["searchSha256"]):
-                    command(host, "dotnet", DLL, "--migrate-only")
-                    result = command(host, "python3", "tests/verify-partner-membership.py", check=False)
+                    result = partner_tests(host, work)
             print(result.stdout[-800:], result.stderr[-1400:])
             result.check_returncode()
 

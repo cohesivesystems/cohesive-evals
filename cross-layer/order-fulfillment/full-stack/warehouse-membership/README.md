@@ -24,7 +24,20 @@ The [offline exporter](Development/Program.cs) now supplies its own membership d
 
 Removing the [nine workaround lines](results/exporter/remove-fallback.patch) from a copy of the MCP submission brought its application change to **+5/−3**. The [MCP checks](results/exporter/report.json) found the same operations, required permissions and service fingerprint on the starter, both submissions and the simplified copy. The starter uses stale grants, so this fingerprint alone cannot establish live authorization. The simplified copy also passed [all nine behavioral checks and its own tests](results/exporter/checks.json).
 
-No authors were rerun. The table above keeps the original code and charges. Future MCP runs seal the exporter hash alongside the SDK and tool pins.
+This replay used frozen code. The original table keeps the observed code and charges. Future MCP runs seal the exporter hash alongside the SDK and tool pins.
+
+## Fresh MCP session
+
+The [new author](results/exporter/fresh/submission.patch) wired `PostgresMembershipDirectory` directly. The [service snapshot](results/exporter/fresh/service.json) refreshed on the first attempt. No fallback constructor or directory was needed.
+
+| MCP session | App +/− | Tests +/− | Input growth | Output | Charged | MCP calls | Failed refreshes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Original](results/cohesive-mcp/public.json) | 14/3 | 242/6 | 49,958 | 12,434 | 62,392 | 18 | 2 |
+| [Corrected exporter](results/exporter/fresh/public.json) | 4/3 | 214/6 | 37,600 | 10,565 | 48,165 | 6 | 0 |
+
+The second author finished within budget, using 14,227 fewer charged tokens (22.8%). The [last usage updates before the first application edit](results/exporter/fresh/comparison.json) already differed by 11,261. The original author used ten symbol lookups and a reflection probe. The new author found the type in package XML and edited the app before using MCP. One `resolve` call omitted the snapshot ID. The author then used `workspace`, `inspect` and `check` successfully. The pair shows that the exporter workaround went away. It cannot isolate how much the fix saved.
+
+Both runs used the same dispatch hash. Only the exporter source changed in the template. The new author checkpoint was saved successfully. [All nine independent checks](results/exporter/fresh/checks.json) passed. The submitted test first stopped at a setup guard because our runner selected the default database. It passed unchanged on the disposable clone specified in the submission.
 
 ## Qualification
 

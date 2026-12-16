@@ -51,6 +51,18 @@ python3.13 "$v/author_tests.py" "$run/export-check" cohesive-mcp
 
 The original exporter must fail on the frozen Cohesive submission. The new one must reject a [live directory read](LookupDuringExport.cs) during model construction. Both failures must leave the previous successful snapshot intact. The recorded author runs used the original exporter. New MCP cohorts seal the development project hash before dispatch.
 
+## Replay just the fresh MCP session
+
+Start after the rebuild and stage commands above, before reconstructing the original submissions. Use a separate directory to avoid overwriting an earlier replay.
+
+```sh
+python3.13 "$v/submission.py" "$run" cohesive-mcp --replay --evidence "$v/results/exporter/fresh"
+python3.13 "$v/verify_membership.py" "$run/submitted/cohesive-mcp" "$run/stage/evidence/cohesive-mcp" "$run/grades"
+python3.13 "$v/author_tests.py" "$run" cohesive-mcp
+```
+
+The published comparison uses one-based event positions in each private trace. The pre-edit figure is the last growth meter update before the first completed application edit event, including edits made by shell commands. Updates can lag actions. Output character counts use the driver transcript reader and do not represent tokens. Refresh counts exclude the initial snapshot. The unchanged dispatch and tool hashes are in [the original pins](pins/cohesive-mcp.json) and the new exporter digest is in [the repeat](results/exporter/fresh/public.json).
+
 ## Run a new author cohort
 
 Use a clean directory and stop after staging above. Follow the [author protocol](PILOT.md). For each arm run `dispatch.py "$run" "$binary" "$arm" --seal` and review the new pins **before** authoring. The binary is the pinned Linux execution server. Rebuilding a PostgreSQL archive changes its physical hash. The original pins identify only the recorded cohort. Remove the seal option to start an author, then run `submission.py "$run" "$arm"` after shutdown. Keep raw transcripts and snapshots private. A failed final service snapshot can be recorded using `--source-only` after controller exit. This cannot create a resumable checkpoint.
