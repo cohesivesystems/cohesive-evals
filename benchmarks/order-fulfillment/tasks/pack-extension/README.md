@@ -101,3 +101,13 @@ python3.13 "$task/layout_panel.py" audit
 ```
 
 Use a fresh private layout directory for qualification. For the recorded panel, only the last two commands are needed with the original private artifacts. Before auditing a new run, review the first production write event in each unsanitized log and update `FIRST_EDIT`. A shell command can write files and then fail a build. The audit counts the write even in that case.
+
+## Command registration probe
+
+[Investigation #324](../../campaigns/pack-extension-07/README.md) uses the original current starter, database and the archived original-layout repeat 2 patch from the layout panel. With the Python path above and Docker available, run the following from the repository root.
+
+```sh
+PACK_SDK=current python3.13 "$task/command_probe.py"
+```
+
+This replays the application and participant tests without calling a model. The probe stages an explicit list of starter files in a temporary copy. Keep [ExtendPack.cs](command-host/ExtendPack.cs) out of every author workspace. It is a reference port used only by the evaluator. The overlay is experimental and leaves the default starter unchanged.

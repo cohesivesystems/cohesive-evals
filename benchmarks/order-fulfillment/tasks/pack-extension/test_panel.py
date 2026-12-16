@@ -225,3 +225,50 @@ class FrozenPanelTests(unittest.TestCase):
             self.assertEqual(changed, (row["factor"] == "split", row["factor"] == "index"))
         with self.assertRaises(ValueError):
             layout.differences(attempts[:-1] + [attempts[0]])
+
+    def test_command_port(self):
+        """Keep the example outside the starter and reconcile its size with the verified replay."""
+        from collections import Counter
+
+        import command_probe as probe
+
+        saved = panel.read_json(probe.DEST / "replay.json")
+        self.assertEqual(saved["parent"], panel.sha(probe.layout.DEST / "freeze.json"))
+        self.assertEqual(saved["surface"].keys(), set(probe.SURFACE))
+        self.assertNotIn("ExtendPack.cs", probe.SURFACE)
+        for name, count in saved["surface"].items():
+            self.assertEqual(probe.starter_audit.loc((probe.HERE / name).read_text()), count)
+        self.assertEqual(
+            saved["port"]["production"] - saved["starter"]["production"],
+            probe.starter_audit.loc((probe.HERE / "ExtendPack.cs").read_text()),
+        )
+        # All state declarations are moved verbatim from the frozen sources.
+        removed = Counter(
+            line[1:]
+            for line in (probe.HERE / "registration.patch").read_text().splitlines()
+            if line.startswith("-") and not line.startswith("---") and line[1:].strip()
+        )
+        moved = Counter(
+            line for line in (probe.HERE / "OrderState.cs").read_text().splitlines()
+            if line.strip() and not line.startswith(("using ", "namespace "))
+        )
+        self.assertEqual(removed, moved)
+        self.assertEqual(saved["missingRoute"], 404)
+        self.assertEqual(saved["positiveChecks"], 38)
+        self.assertEqual(saved["portChecks"], 38)
+        self.assertEqual((saved["starterTests"], saved["portTests"]), ("passed", "passed"))
+
+    def test_command_exposure(self):
+        """Reconcile exposure with the original 20 sessions and reject duplicate observations."""
+        import csv
+
+        import command_probe as probe
+
+        with (probe.layout.DEST / "starter-files.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        with (probe.DEST / "exposure.csv").open() as stream:
+            expected = list(csv.DictReader(stream))
+        actual = probe.exposure(rows)
+        self.assertEqual([{key: str(value) for key, value in row.items()} for row in actual], expected)
+        with self.assertRaises(ValueError):
+            probe.exposure(rows + rows)
