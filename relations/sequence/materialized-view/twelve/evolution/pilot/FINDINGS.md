@@ -1,0 +1,51 @@
+# Maintaining Load Search across seven changes
+
+**Both models passed the final Cohesive change from a reviewed starter. Neither finished with a working Cohesive application when extending its own previous submissions.** The first break in both Cohesive chains was facility aliases at stage 10. At stage 11 all four Cohesive attempts hit runtime errors while adding equipment assignments.
+
+The original scorer also rejected valid conventional SQL shapes. Treat the cross-arm comparison as exploratory until the observer changes have been qualified on fresh inputs.
+
+## What ran
+
+The [schedule](manifest.json) paired GPT `gpt-6.2-sol` and Claude `claude-sonnet-5-5` across the [seven changes](../requirements.md). Each arm and model shared one stage 8 start. Independent sessions then started from the preceding qualified reference. Cumulative sessions received the prior submission byte for byte, even after a failed grade. All 52 scheduled sessions produced source. The first Claude conventional launch failed before logging usage or tool activity. The same stage 8 slot was restarted. This was an infrastructure failure outside the 52 scored sessions.
+
+Each turn had 45 minutes or 60,000 uncached input plus output tokens, whichever came first. Fifty completed normally. GPT's independent Cohesive runs crossed the limit at 60,295 tokens for stage 10 and 60,974 for stage 11. The former passed. The latter failed at runtime. Both overages are included. Total recorded usage was 1,186,053 charged tokens.
+
+## Scoring and observer limitations
+
+All 14 clean references passed in the disconnected grader, including fresh-process readback. Each row below counts the same 26 submissions per arm. Results are preserved separately in [the archive](results/results.json).
+
+| Scoring pass | Arm | Passed | Named failure | Runtime error | Unsupported observation |
+|---|---|---:|---:|---:|---:|
+| Original | Conventional | 7 | 4 | 0 | 15 |
+| Original | Cohesive | 14 | 1 | 11 | 0 |
+| With diagnostic observers | Conventional | 19 | 7 | 0 | 0 |
+| With diagnostic observers | Cohesive | 14 | 1 | 11 | 0 |
+
+The original alias check assumed two parallel arrays. [GPT's stage 10 implementation](results/gpt-Conventional-independent-10.cs) used a JSON record set containing the exact pairs. Other conventional solutions used a standalone assignment query ending in a literal limit or a bounded reverse scan with an array parameter. The observer missed these forms. We replayed all 40 stage 10–14 submissions with [additional observation rules](diagnostic.py) and the six remaining unsupported submissions with a second observer for array cursors and explicit C collation. No solution or expected document changed. Eleven unsupported results became passes, four became named failures, and the JSON pair failure became a pass. The diagnostic rules were informed by submissions, so the replay is a sensitivity analysis. The original scores remain available.
+
+## Correctness and cost
+
+The table uses diagnostic outcomes. Each row includes its stage 8 start and all later attempts, including failures. Count the shared starts once when pooling rows. LOC counts physical code lines in the submitted stage 14 application using cloc 2.08. Failed applications are included in the size columns.
+
+| Model | Starter | Conventional passes | Cohesive passes | Conventional tokens | Cohesive tokens | Conventional LOC | Cohesive LOC |
+|---|---|---:|---:|---:|---:|---:|---:|
+| GPT | Reviewed | 7/7 | 6/7 | 158,122 | 187,381 | 365 | 155 |
+| GPT | Prior submission | 7/7 | 2/7 | 95,852 | 169,667 | 433 | 208 |
+| Claude | Reviewed | 6/7 | 6/7 | 186,888 | 124,532 | 398 | 154 |
+| Claude | Prior submission | 1/7 | 2/7 | 128,623 | 178,795 | 512 | 197 |
+
+Across the seven GPT pairs where both passed in the diagnostic comparison, conventional used 139,312 charged tokens and Cohesive used 140,840. Across five such Claude pairs the totals were 122,442 and 89,523. Before diagnostic replay only three pairs per model passed on both arms. Those totals were 39,953 versus 35,186 for GPT and 51,093 versus 36,107 for Claude. These subsets depend on which tasks passed.
+
+Across all attempts, Cohesive used 103,031 output tokens versus 138,673 conventional. Uncached input ran the other way, 542,111 versus 402,238. The smaller Cohesive submissions did not translate to lower overall charged tokens. The comparison includes different numbers of successful tasks and cannot establish a cost per correct solution.
+
+## Where the chains broke
+
+- **GPT conventional** passed all seven cumulative stages on replay. **Claude conventional** [joined managers directly](results/claude-Conventional-cumulative-9.cs) without rejecting a page of 101 distinct customers and managers. EV-09-2 remained the first named failure through stage 14. The scorer stopped there, leaving later behavior unknown.
+- **GPT Cohesive** [underestimated the dependency budget](results/gpt-Cohesive-cumulative-10.cs) on the 100-customer boundary. At stage 11 both GPT attempts fetched a union of primary and assigned equipment, then bound all those units to a traversal requesting only primary equipment. The SDK rejected rows outside that traversal's keys. The [same binding](results/gpt-Cohesive-cumulative-14.cs) and error persisted through stage 14.
+- **Claude Cohesive** [returned its unchanged starter](results/claude-Cohesive-cumulative-10.cs) after 59,334 charged tokens and missed EV-10-1. The [next submission](results/claude-Cohesive-cumulative-11.cs) supplied an assignment row without an unambiguous default identity. That error persisted through stage 14. The [independent stage 11 attempt](results/claude-Cohesive-independent-11.cs) registered equipment providers after deriving the plan. The adapter rejected the incomplete bindings.
+
+Failures repeated along a chain are correlated. Later runtime errors can mask earlier bugs. The independent passes at stages 12–14 used reviewed starters and do not demonstrate repairs to cumulative submissions. There was one attempt per cell and no grader feedback.
+
+## Recommended next experiment
+
+First qualify the broader SQL observer with positive cases and underbounded or wrong-key controls. Then focus SDK work on stage 11. Make the distinction between a shared physical lookup and a projected subset explicit, diagnose identity and provider registration at construction, and show a complete example with two paths to one source. Test that change in a new cohort with the stage 10 starting point held fixed. Keep this pilot intact.

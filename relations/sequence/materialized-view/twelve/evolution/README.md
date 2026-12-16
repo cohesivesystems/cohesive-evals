@@ -1,6 +1,8 @@
 # Evolving Load Search
 
-**Reference qualification · COH-166 · stages 8–14**
+**COH-166 · stages 8–14**
+
+The [authoring pilot](pilot/FINDINGS.md) completed all 52 sessions. It reports original and diagnostic grades separately.
 
 Does maintaining a working application become cheaper as its relationships change? Measure the effort to deliver each correct change and how often earlier behavior breaks. The [earlier study](../authors/LOC.md) found shorter Cohesive submissions. The [reader experiment](../authors/readers/README.md) saw every edit pass. Neither establishes what happens after several changes to the same code.
 
@@ -93,6 +95,6 @@ For a first pilot, use one attempt per model, arm, stage and comparison. Share t
 - Use the [existing line-count convention](../authors/LOC.md) for final code, net growth and lines added plus removed. One editable file makes file count uninformative. Instead, have reviewers mark which responsibilities changed with line evidence (reading, projection, affected-root selection, persistence and recovery). Count each responsibility once per edit and retain disagreements.
 - Compare each model separately. A shorter solution with higher authoring cost or more regressions is a tradeoff worth reporting. Keep runtime performance and the earlier campaigns separate.
 
-## Review boundary
+## Pilot evidence
 
-The references and scorer are qualified locally. No model sessions have run for this sequence. The [pilot inputs](pilot/README.md) are frozen locally. Both freezes reproduced all 14 packet and feed hashes. All 14 qualified solutions built offline and the 52 scheduled handoffs were rehearsed with synthetic submissions. Confirm the proposed models, budgets and external sharing before live dispatch.
+The [frozen input manifest](pilot/manifest.json) covers 14 packets. Both offline freezes produced identical hashes. After authorization, all 52 author sessions ran with the pinned settings. See the [results and limitations](pilot/FINDINGS.md) and [reproduction guide](pilot/README.md). A new SDK or qualified observer starts a separate cohort.

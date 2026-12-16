@@ -124,3 +124,46 @@ class EvolutionPilotTests(unittest.TestCase):
                 self.assertIsNone(turn["previous"])
             self.assertNotIn(turn["name"], seen)
             seen.add(turn["name"])
+
+    def test_live_receipts(self):
+        """Require a sealed source for every slot and preserve cumulative ancestry at budget stops."""
+        directory = HERE / "pilot/results"
+        data = read_json(directory / "results.json")
+        self.assertEqual(data["manifest"], sha(HERE / "pilot/manifest.json"))
+        self.assertEqual(data["qualification"], sha(HERE / "qualified.json"))
+        for path, digest in data["scripts"].items():
+            self.assertEqual(digest, sha(HERE / "pilot" / path))
+        submissions = {}
+        probes = {"replay": set(), "arrays": set()}
+        for entry, row in zip(self.pilot["schedule"], data["runs"], strict=True):
+            name = entry["name"]
+            self.assertEqual(name, row["name"])
+            source = directory / (name + ".cs")
+            self.assertEqual(sha(source), row["source"])
+            packet = self.pilot["packets"][entry["arm"] + str(entry["stage"])]
+            previous = entry["previous"]
+            initial = submissions[previous] if previous else packet["work/Search.cs"]
+            self.assertEqual(row["initial"], initial)
+            submissions[name] = row["source"]
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
+            if row["stop"] == "token-budget":
+                self.assertGreaterEqual(row["charged"], self.pilot["tokens"])
+            self.assertEqual("replay" in row, entry["stage"] >= 10)
+            self.assertEqual("arrays" in row, row.get("replay", {}).get("kind") == "unsupported")
+            schedule = self.qualified["cases"][entry["arm"].lower() + str(entry["stage"])]["passed"]
+            for label in ("replay", "arrays"):
+                if label in row:
+                    probes[label].add(row[label]["probe"])
+            for result in [row] + [row[label] for label in probes if label in row]:
+                if result["kind"] == "passed":
+                    self.assertEqual(result["passed"], len(schedule))
+                    self.assertIsNone(result["failed"])
+                    self.assertTrue(result["reopened"])
+                elif result["kind"] == "behavior":
+                    self.assertEqual(result["failed"], schedule[result["passed"]])
+                else:
+                    self.assertIn(result["kind"], ("build", "runtime", "unsupported", "readback"))
+                    self.assertIsNone(result["failed"])
+        self.assertEqual(len(submissions), 52)
+        self.assertEqual({len(values) for values in probes.values()}, {1})
