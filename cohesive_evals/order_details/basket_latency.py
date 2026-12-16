@@ -1,4 +1,4 @@
-"""Separate client work from the bounded statement cost for the eight-line basket."""
+"""Separate execution, row decoding and assembly costs in native order reads."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -8,6 +8,7 @@ from statistics import mean, median
 
 from cohesive_evals.evidence import read_json
 from cohesive_evals.order_details import basket, matrix
+from cohesive_evals.order_details.fixture import plan_nodes
 from cohesive_evals.order_details.load import percentile
 from cohesive_evals.paired import TRIALS, compare
 
@@ -30,12 +31,136 @@ class Probe:
     check: Callable[[dict], None] | None = None
     split_execute: bool = False
     direct_limit: bool = False
+    plans_only: bool = False
+    operation = "basket"
+    evidence_key = "setupPlans"
+    phases = PHASES
 
     def patches(self, source):
         """Resolve client and SDK inputs separately so each applies to the intended export."""
         root = source.parent / "authoring/basket"
         client = (*basket.cost_patches(source), *(root / name for name in self.clients))
         return client, tuple(root / name for name in self.clocks)
+
+    def verified(self, folder, source, baseline, patches):
+        """Require the pinned basket definitions, runtime and lookup plans."""
+        return basket.lookup_trials(
+            folder, source, baseline, patches, direct=self.direct_limit
+        )
+
+
+class SiblingProbe(Probe):
+    """Reuse the permutation schedule with a joined detail query and a split assembly clock."""
+
+    operation = "siblings"
+    evidence_key = "backendMedianUs"
+    phases = ("Setup", "Execute", "Read", "Admit", "Construct", "Finish")
+
+    def patches(self, source):
+        """Instrument an isolated SDK export without modifying the reference matrix."""
+        root = source.parent / "siblings/cost"
+        client = (*basket.patches(source), *(root / name for name in self.clients))
+        clock = source.parent / "authoring/basket/latency/clock.patch"
+        return client, (clock, *(root / name for name in self.clocks))
+
+    def verified(self, folder, source, baseline, patches):
+        """Match each run to the compiled detail reader, SDK revision and database image."""
+        reference = matrix.replay(baseline, source)
+        sdk = read_json(baseline / "inputs.json")["sdk"]
+        if read_json(folder / "inputs.json")["sdk"] != sdk:
+            raise ValueError("Changed sibling SDK")
+        trials = matrix.verified_trials(folder, source, patches, TRIALS)
+        plans = {}
+        for index, (name, data) in enumerate(trials.items()):
+            runtime = {"postgres": data["postgresImage"], "dotnet": data["runtimes"]}
+            if (
+                runtime != reference["runtime"]
+                or data["strategies"] != reference["strategies"]
+                or data["strategies"]["detail"] is not True
+            ):
+                raise ValueError("Changed sibling runtime or projection")
+            if self.plans_only:
+                plans[name] = scaled_plans(data, index)
+            elif "raw" in self.readers:
+                plans[name] = sibling_plans(data)
+        return sdk, plans, trials
+
+
+def sibling_plans(data):
+    """Verify the extra predicates and 24-row generic plans before comparing server times."""
+    commands = data["commands"]
+    arms = {"csharp", "raw", "filtered"}
+    if any(set(data[key]) != arms for key in ("commands", "plans", "backend")):
+        raise ValueError("Changed sibling SQL controls")
+    expected = commands["raw"]
+    for table in ("lines", "notes"):
+        key = f'"{table}"."order_id"'
+        join = f'(("orders"."id" COLLATE "C") = ({key} COLLATE "C"))'
+        if expected.count(join) != 1:
+            raise ValueError("Unexpected sibling join")
+        expected = expected.replace(join, f"({join} AND {key} = $1)")
+    if expected != commands["filtered"] or not expected.endswith(" LIMIT 65"):
+        raise ValueError("Unexpected sibling filter or limit")
+    result = {}
+    for arm, plan in data["plans"].items():
+        tables = {p["Relation Name"] for p in plan_nodes(plan) if "Relation Name" in p}
+        if tables != {"orders", "lines", "notes"} or plan["Actual Rows"] != 24:
+            raise ValueError("Unexpected sibling plan")
+        result[arm] = backend_median(data["backend"][arm])
+    return result
+
+
+def scaled_plans(data, index):
+    """Check rotated index layouts and the fixed order population before summarizing plans."""
+    layouts = ("heap", "native", "ordinal")
+    trials = data["evidence"]
+    if data["trial"] != index or tuple(trials) != layouts[index:] + layouts[:index]:
+        raise ValueError("Changed sibling index schedule")
+    result = {}
+    for layout, sample in trials.items():
+        # The optional sibling case already contributes one note to order two.
+        if (sample["lineCount"], sample["noteCount"]) != (1024 * 8, 1024 * 3 + 1):
+            raise ValueError("Changed sibling table sizes")
+        times = sibling_plans({**sample, "commands": data["commands"]})
+        result[layout] = {}
+        for key, plan in sample["plans"].items():
+            indexes = sorted(
+                n["Index Name"]
+                for n in plan_nodes(plan)
+                if n.get("Index Name") in ("line_ref", "note_ref")
+            )
+            if layout == "heap" and indexes:
+                raise ValueError("Unexpected child index")
+            result[layout][key] = {"medianUs": times[key], "childIndexes": indexes}
+    return result
+
+
+SIBLING_PROBES = {
+    "timing": SiblingProbe(
+        readers=("sdk", "csharp", "staged", "sequential"),
+        pairs=(("sdk", "csharp"), ("sdk", "staged"), ("sequential", "staged")),
+        clients=("phases.patch",),
+        clocks=("assembly.patch",),
+    ),
+    "query": SiblingProbe(
+        readers=("sdk", "csharp", "raw", "filtered"),
+        pairs=(
+            ("sdk", "csharp"),
+            ("raw", "csharp"),
+            ("sdk", "raw"),
+            ("filtered", "raw"),
+        ),
+        clients=("phases.patch", "query.patch"),
+        clocks=("assembly.patch",),
+    ),
+    "scale": SiblingProbe(
+        readers=("sdk", "csharp", "raw", "filtered"),
+        pairs=(),
+        clients=("phases.patch", "query.patch", "scale.patch"),
+        clocks=("assembly.patch",),
+        plans_only=True,
+    ),
+}
 
 
 def collect(source, sdk, work, baseline, *, probes=None):
@@ -55,7 +180,7 @@ def collect(source, sdk, work, baseline, *, probes=None):
             revision,
             patches,
             TRIALS,
-            "basket",
+            probe.operation,
             sdk_patches=clocks,
         )
         move(archive, results / name)
@@ -296,15 +421,20 @@ def execution_evidence(trials, readers):
             check_wire(data)
         evidence[name] = {}
         for arm, times in data["backend"].items():
-            if len(times) != 96 or any(
-                type(t) not in (int, float) or not 0 < t < float("inf") for t in times
-            ):
-                raise ValueError("Invalid PostgreSQL execution sample")
-            evidence[name][arm] = median(times) * 1000
+            evidence[name][arm] = backend_median(times)
     return evidence
 
 
-def phase_metrics(records, name, ticks, *, split_execute=False):
+def backend_median(times):
+    """Return median server execution in microseconds after verifying all 96 EXPLAINs."""
+    if len(times) != 96 or any(
+        type(t) not in (int, float) or not 0 < t < float("inf") for t in times
+    ):
+        raise ValueError("Invalid PostgreSQL execution sample")
+    return median(times) * 1000
+
+
+def phase_metrics(records, name, ticks, *, split_execute=False, phases=PHASES):
     """Check per-call accounting, then select the same calls across stages near total p99."""
     rows = []
     for record in records:
@@ -313,13 +443,16 @@ def phase_metrics(records, name, ticks, *, split_execute=False):
         rows.extend(record["phases"][name])
         if len(record["phases"][name]) != len(record["ticks"][name]):
             raise ValueError("Missing basket clock sample")
-    phases = EXECUTION_PHASES if split_execute else PHASES
+    if split_execute:
+        phases = EXECUTION_PHASES
     for row, total in zip(rows, ticks, strict=True):
         # Await can be shorter than a clock tick when the returned task is complete.
         if (
             set(row) != set(phases)
             or any(
-                type(value) is not int or value < (0 if key == "Await" else 1)
+                type(value) is not int
+                or value
+                < (0 if key == "Await" or (key == "Admit" and name != "sdk") else 1)
                 for key, value in row.items()
             )
             or sum(row.values()) != total
@@ -329,6 +462,9 @@ def phase_metrics(records, name, ticks, *, split_execute=False):
         rows = [dict(row, Execute=row["Submit"] + row["Await"]) for row in rows]
         phases = (*phases, "Execute")
 
+    if "Admit" in phases:
+        rows = [dict(row, Assemble=row["Admit"] + row["Construct"]) for row in rows]
+        phases = (*phases, "Assemble")
     # Independent stage percentiles can refer to different calls. Use a band of
     # whole-call ranks around p99 for conditional means, including both endpoints.
     ordered = sorted(range(len(ticks)), key=ticks.__getitem__)
@@ -351,6 +487,10 @@ def paired_metrics(blocks, probe):
         result[metric] = {
             "medianUs": {name: median(values) for name, values in times.items()}
         }
+        # Conventional C# groups during Read. Its empty Admit interval may
+        # round to zero, so report substage durations without relative ratios.
+        if metric.endswith(("Admit", "Construct")):
+            continue
         for a, b in probe.pairs:
             result[metric][f"{a}Vs{b.title()}"] = {
                 **compare(times[a], times[b]),
@@ -366,13 +506,15 @@ def summarize(folder, source, baseline, *, probes=None):
     result = {}
     for name, probe in (PROBES if probes is None else probes).items():
         patches, clocks = probe.patches(source)
-        sdk, plans, trials = basket.lookup_trials(
+        sdk, plans, trials = probe.verified(
             folder / name,
             source,
             baseline,
             (*patches, *clocks),
-            direct=probe.direct_limit,
         )
+        if probe.plans_only:
+            result[name] = {"sdk": sdk, "layouts": plans}
+            continue
         groups = {schedule: [] for schedule in basket.SCHEDULES}
         for trial, data in enumerate(trials.values()):
             if probe.check:
@@ -390,6 +532,7 @@ def summarize(folder, source, baseline, *, probes=None):
                                 reader,
                                 ticks,
                                 split_execute=probe.split_execute,
+                                phases=probe.phases,
                             )
                         )
                     metrics[reader] = values
@@ -399,7 +542,7 @@ def summarize(folder, source, baseline, *, probes=None):
             "calls": len(trials)
             * matrix.ROUNDS
             * basket.calls_per_schedule_block(probe.readers),
-            "setupPlans": plans,
+            probe.evidence_key: plans,
             **{
                 schedule: paired_metrics(blocks, probe)
                 for schedule, blocks in groups.items()
