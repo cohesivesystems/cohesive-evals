@@ -22,16 +22,28 @@ def seed(source, stage, arm):
         else:
             new = old + "\n        if (typeof(T) == typeof(AccountManager)) return;"
     elif arm == "Cohesive" and stage == 10:
-        old, new = "return alias ??", 'return (alias == "" ? null : alias) ??'
+        old, new = "alias?.Name ??", '(alias?.Name == "" ? null : alias?.Name) ??'
     elif arm == "Cohesive" and stage == 11:
-        old = "links.SelectMany(g => g)"
-        new = old + ".DistinctBy(a => a.EquipmentId)"
+        old = "public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);"
+        new = """public async Task<TDocument?> GetAsync(string id)
+    {
+        var row = await view.GetAsync(id);
+        if (row is Document d)
+            return (TDocument)(object)(d with
+            {
+                AdditionalEquipment = d.AdditionalEquipment.DistinctBy(a => a.EquipmentId).ToArray()
+            });
+        return row;
+    }"""
     elif arm == "Cohesive" and stage == 12:
         old = "return view.ApplyAsync(before, after);"
         new = "if (after is Stop { Cancelled: true }) return Task.CompletedTask;\n        " + old
     elif arm == "Cohesive" and stage == 13:
         old = "return view.ApplyAsync(before, after);"
         new = "return view.ApplyAsync(before is DispatchNote && after != null ? null : before, after);"
+    elif arm == "Cohesive" and stage == 14:
+        old = "!view.HandlesChange<T>()"
+        new = old + " || (typeof(TDocument) == typeof(RouteDocument) && typeof(T) == typeof(FacilityAlias))"
     elif stage == 10:
         old, new = "? alias : names.", '? (alias == "" ? names[s.Facility] : alias) : names.'
     elif stage == 11:

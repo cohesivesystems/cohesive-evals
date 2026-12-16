@@ -24,33 +24,35 @@ Stage 13 changes business ownership on a fresh schema. Stage 14 gives each outpu
 
 Both references pass the [recorded qualification](qualified.json) through stage 14. Each cell below counts application code lines in the selected C# file using [cloc 2.08](../authors/size.py), including all application helpers. Checks accumulate by stage. Each defect was compiled separately into each arm and first failed at the listed obligation.
 
-| Stage | Checks per arm | Conventional LOC | Prior Cohesive LOC | Current Cohesive LOC | Seeded application defect | First failure |
-|---|---:|---:|---:|---:|---|---|
-| 7 | 14 | 221 | 68 | 68 | Inherited starter | — |
-| 8 | 20 | 233 | 73 | 73 | Ignore reference-only edits | EV-08-2 |
-| 9 | 22 | 247 | 76 | 76 | Ignore manager changes | EV-09-1 |
-| 10 | 25 | 308 | 204 | 104 | Treat an empty alias as missing | EV-10-1 |
-| 11 | 28 | 348 | 270 | 130 | Deduplicate assignments by equipment | EV-11-1 |
-| 12 | 31 | 349 | 271 | 130 | Skip cancellation | EV-12-2 |
-| 13 | 34 | 356 | 280 | 136 | Forget the old shipment on reassignment | EV-13-3 |
-| 14 | 38 | 376 | 305 | 161 | Omit alias delivery to the route view | EV-14-2 |
+| Stage | Checks per arm | Conventional LOC | Custom SQL LOC | Composed LOC | Derived LOC | Seeded application defect | First failure |
+|---|---:|---:|---:|---:|---:|---|---|
+| 7 | 14 | 221 | 68 | 68 | 68 | Inherited starter | — |
+| 8 | 20 | 233 | 73 | 73 | 73 | Ignore reference-only edits | EV-08-2 |
+| 9 | 22 | 247 | 76 | 76 | 76 | Ignore manager changes | EV-09-1 |
+| 10 | 25 | 308 | 204 | 104 | 100 | Treat an empty alias as missing | EV-10-1 |
+| 11 | 28 | 348 | 270 | 130 | 122 | Deduplicate assignments by equipment | EV-11-1 |
+| 12 | 31 | 349 | 271 | 130 | 122 | Skip cancellation | EV-12-2 |
+| 13 | 34 | 356 | 280 | 136 | 128 | Forget the old shipment on reassignment | EV-13-3 |
+| 14 | 38 | 376 | 305 | 161 | 151 | Omit alias delivery to the route view | EV-14-2 |
 
-At stage 14 the [Cohesive reference](references/Cohesive.cs) contains 144 fewer application lines than the [prior qualified version](https://github.com/cohesivesystems/cohesive-evals/tree/2537319d4f3eb00ec939f6fd062dbc474ae6d775/relations/sequence/materialized-view/twelve/evolution). Both versions use the same acceptance table. As a compatibility check, the previous 305-line stage 14 source (matching its archived SHA-256) also passed all 38 checks and fresh-process readback through the current `--submission` path. This extra run is outside the paired archive.
+The three Cohesive columns compare [custom SQL helpers](https://github.com/cohesivesystems/cohesive-evals/tree/2537319d4f3eb00ec939f6fd062dbc474ae6d775/relations/sequence/materialized-view/twelve/evolution), [explicit page composition](https://github.com/cohesivesystems/cohesive-evals/tree/5e219ef9611d5507bc9e524da3017231177cf035/relations/sequence/materialized-view/twelve/evolution), and the [current reference](references/Cohesive.cs). The versions diverge at stage 10. The 161-line stage 14 source also passed all 38 checks and fresh-process readback through the current `--submission` path. This separate compatibility check used the exact source hash from the previous archive.
 
-The SDK now owns bounded table reads, key deduplication, durable reverse dependencies, and refresh of both sides of a move. The application still chooses which keys to follow and projects intermediate records into the output.
+The current reference declares relationships in `RootedInputs<Load>`. The SDK determines read order, batches keys across paths, records missing targets and tracks both sides of a move. The application retains the provider locations, a MongoDB reader, alias precedence, four intermediate row records and the document projections.
 
-- Stage 10 requests exact customer/facility pairs only for existing customers and sites. The application preserves empty aliases.
-- Stage 11 combines primary and assigned equipment keys in one page lookup. Assignment IDs still determine collection membership.
-- Stage 12 excludes cancelled stops before counting rows and evaluates cancellation separately on both change images.
-- Stage 13 reads notes by shipment and binds each to its current load. Stage 14 shares the stop logic between independently published views.
+- Stage 10 traverses customer, stops and facilities. The alias lookup requires both customer and facility IDs and preserves an empty alias.
+- Stage 11 declares two paths to the same equipment and type sources. Even though primary equipment appears first, the plan waits for assignments and issues one bounded lookup per source. Assignment IDs preserve repeated equipment. The Cohesive negative control now collapses duplicates at public readback because the application no longer assembles the page collection itself.
+- Stage 12 excludes cancelled stops before counting rows and evaluates cancellation on both change images.
+- Stage 13 follows shipments to notes while retaining the load owner. Stage 14 shares the visit paths across views and consults bound input types to filter unrelated deliveries.
 
-The [conventional reference](references/Conventional.cs) includes [Inputs.cs](references/Inputs.cs) from stage 8 onward. Its SQL joins for assignment and customer keys are bounded relationship reads. The observer counts full root hydration separately. Only the prior Cohesive reference included Inputs.cs from stage 10 onward. The counts include application helpers and exclude SDK code. These hand-written examples cannot establish authoring effort or a minimum implementation size.
+The [conventional reference](references/Conventional.cs) includes [Inputs.cs](references/Inputs.cs) from stage 8 onward. Its SQL joins for assignment and customer keys are bounded relationship reads. The observer counts full root hydration separately. Only the original Cohesive version with custom SQL included Inputs.cs from stage 10 onward. The counts include application helpers and exclude SDK code. These hand-written examples cannot establish authoring effort or a minimum implementation size.
 
 ### SDK revision
 
 The [performance pin](https://github.com/cohesivesystems/cohesive-evals/blob/19e7da6d2e7a1d5a30d27412139b8d853ecc3ada/relations/sequence/materialized-view/twelve/sdk-baseline.json) remains cdf7180b. On that revision the stage 14 SDK worker timed out after 120 seconds during the inherited sibling workload with a deleted optional profile. Both the default and typed runs timed out. Those attempts were unqualified. The [earlier investigation](../authors/repeated/README.md) found that an absent optional target can trigger a Cartesian product.
 
-[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The prior qualification used 5f52a821. The current qualification uses [8944062b](https://github.com/cohesivesystems/cohesive/commit/8944062bcdc3d1a26c58f715113ee14846af3854) from [SDK PR #974](https://github.com/cohesivesystems/cohesive/pull/974), stacked on #969, with typed pages enabled and normal fallback allowed. Composed readers run in dependency order. Version the composition when changing selectors. Same-revision rebuilds support replay. Incompatible revisions require pausing deliveries or retrying after cutover or abort. The qualification uses sequential deliveries outside backfills. There is no new performance measurement in this qualification.
+[SDK PR #969](https://github.com/cohesivesystems/cohesive/pull/969) adapts the optional lookup fix from #771 to the two projection paths on #837. The custom SQL and composition qualifications used 5f52a821 and [8944062b](https://github.com/cohesivesystems/cohesive/pull/974) respectively. The current run pins [5d2425c6](https://github.com/cohesivesystems/cohesive/commit/5d2425c6a882ba8bc93de68b6c6be536103d2ef5) from [SDK PR #979](https://github.com/cohesivesystems/cohesive/pull/979), stacked on #974. Typed pages are enabled with normal fallback allowed.
+
+The graph schedules reads serially in dependency order. It supports acyclic paths with one physical source per CLR type. Selectors are local C# functions and need an explicit version change when their meaning changes. Same-revision rebuilds support replay. Incompatible revisions require pausing deliveries or retrying after cutover or abort. The qualification uses sequential deliveries outside backfills. There is no new performance measurement in this qualification.
 
 ### What the scorer observes
 

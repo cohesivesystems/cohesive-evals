@@ -18,7 +18,11 @@ public sealed class Search : ISearch
 #if ALIASES
         : base(sql, db, size)
     {
+#if ASSIGNMENTS
+        var tables = Tables(AddDetails)
+#else
         var tables = Tables()
+#endif
 #else
     {
         Func<IReadOnlyList<string>, int, CancellationToken, Task<T[]>> Mongo<T>(string collection)
@@ -51,6 +55,37 @@ public sealed class Search : ISearch
             .Bind(Mongo<Profile>("profiles"));
         view = tables.Open(name, Plan, d => d.Id, operators);
     }
+
+#if ASSIGNMENTS
+    static void AddDetails(RootedInputs<Load> inputs, PostgresRootedTables<Load> tables)
+    {
+        tables.Input<EquipmentAssignment>("equipment_assignments")
+            .Input<Equipment>("equipment")
+            .Input<EquipmentType>("equipment_types");
+        var assignments = inputs.Many<EquipmentAssignment>(a => a.LoadId);
+        var equipment = inputs.One<Equipment>(e => e.Id);
+        var types = inputs.One<EquipmentType>(t => t.Id);
+
+        inputs.Supply(inputs.Root
+            .Optional(equipment, l => l.EquipmentId, (l, e) => new { l.Id, TypeId = e?.TypeId })
+            .Optional(types, x => x.TypeId, (x, t) => new PrimaryUnit(x.Id, t?.Name)));
+        inputs.Supply(inputs.Root
+            .Children(assignments, l => l.Id, (_, a) => a)
+            .Optional(equipment, a => a.EquipmentId, (a, e) => new { Link = a, TypeId = e?.TypeId })
+            .Optional(types, x => x.TypeId, (x, t) =>
+                new ExtraUnit(x.Link.Id, x.Link.LoadId, x.Link.EquipmentId, t?.Name)));
+#if SHIPMENT_NOTES
+
+        tables.Input<Shipment>("shipments").Input<DispatchNote>("dispatch_notes");
+        var shipments = inputs.Many<Shipment>(s => s.LoadId);
+        var notes = inputs.Many<DispatchNote>(n => n.ShipmentId);
+        inputs.Supply(shipments);
+        inputs.Supply(inputs.Root
+            .Children(shipments, l => l.Id, (_, s) => s)
+            .Children(notes, s => s.Id, (s, n) => new NoteRow(n.Id, s.LoadId, n.Name)));
+#endif
+    }
+#endif
 
     static RootedRelation<Document> Build()
     {
@@ -177,80 +212,36 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
         => async (ids, take, ct) => (await db.GetCollection<T>(collection)
             .Find(Builders<T>.Filter.In("_id", ids)).Limit(take).ToListAsync(ct)).ToArray();
 
-    protected PostgresRootedTables<Load> Tables()
+    protected PostgresRootedTables<Load> Tables(Action<RootedInputs<Load>, PostgresRootedTables<Load>>? configure = null)
     {
         var tables = PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
                 new(Roots: size, SourceRows: 100, Dependencies: 32 * Math.Max(size, 100), ConcurrentReads: 4))
-            .GroupDependenciesByRoot().UseSourceLookups();
+            .GroupDependenciesByRoot().UseSourceLookups()
+            .Input<Customer>("customers")
+            .Input<Stop>("stops")
+            .Input<Facility>("facilities", Mongo<Facility>("facilities"))
+            .Input<FacilityAlias>("facility_aliases");
+
+        var inputs = new RootedInputs<Load>("visits-v1");
+        var customers = inputs.One<Customer>(c => c.Id);
 #if ACTIVE
-        var inputs = tables.Compose("active-stops");
-        var stops = inputs.Table<Stop>("stops", s => s.LoadId, exclude: s => s.Cancelled);
+        var stops = inputs.Many<Stop>(s => s.LoadId, exclude: s => s.Cancelled);
 #else
-        var inputs = tables.Compose("all-stops");
-        var stops = inputs.Table<Stop>("stops", s => s.LoadId);
+        var stops = inputs.Many<Stop>(s => s.LoadId);
 #endif
-        var customers = inputs.Table<Customer>("customers", c => c.Id);
-        var sites = inputs.External<Facility>("facilities", f => f.Id, Mongo<Facility>("facilities"));
-        var aliases = inputs.Pairs<FacilityAlias>("facility_aliases", a => a.CustomerId, a => a.FacilityId);
-#if ASSIGNMENTS
-        var details = typeof(TDocument) == typeof(Document) ? Details(inputs) : null;
-#endif
-        inputs.Read(async page =>
-        {
-            var clients = await page.Lookup(customers, l => [l.CustomerId]);
-            page.Bind(clients.Values);
-            var visits = await page.Children(stops, l => [l.Id]);
-            var places = await page.Lookup(sites, l => visits[l.Id].Select(s => s.FacilityId));
-            var labels = await page.Lookup(aliases, l => l.CustomerId is { } c && clients.ContainsKey(c)
-                ? visits[l.Id].Where(s => places.ContainsKey(s.FacilityId)).Select(s => (c, s.FacilityId))
-                : Enumerable.Empty<(string, string)>());
-
-            string? Name(Load load, Stop stop)
-            {
-                var alias = load.CustomerId is { } c ? labels.GetValueOrDefault((c, stop.FacilityId))?.Name : null;
-                return alias ?? places.GetValueOrDefault(stop.FacilityId)?.Name;
-            }
-            page.Bind(page.Roots.SelectMany(l => visits[l.Id].Select(s =>
-                new VisitRow(s.Id, l.Id, s.Sequence, Name(l, s)))));
-#if ASSIGNMENTS
-            if (details != null) await details(page);
-#endif
-        });
-        return tables;
+        var sites = inputs.One<Facility>(f => f.Id);
+        var aliases = inputs.Pair<FacilityAlias>(a => a.CustomerId, a => a.FacilityId);
+        var visits = inputs.Root
+            .Optional(customers, l => l.CustomerId, (l, c) => new { l.Id, Buyer = c?.Id })
+            .Children(stops, x => x.Id, (x, s) => new { x.Buyer, Stop = s })
+            .Optional(sites, x => x.Stop.FacilityId, (x, f) => new { x.Buyer, x.Stop, Site = f })
+            .Optional(aliases, x => (x.Buyer, x.Site?.Id), (x, alias) =>
+                new VisitRow(x.Stop.Id, x.Stop.LoadId, x.Stop.Sequence, alias?.Name ?? x.Site?.Name));
+        inputs.Supply(customers);
+        inputs.Supply(visits);
+        configure?.Invoke(inputs, tables);
+        return tables.Derive(inputs);
     }
-
-#if ASSIGNMENTS
-    static Func<PostgresRootPage<Load>, Task> Details(PostgresRootedTables<Load>.PagePlan inputs)
-    {
-        var assignments = inputs.Table<EquipmentAssignment>("equipment_assignments", a => a.LoadId);
-        var equipment = inputs.Table<Equipment>("equipment", e => e.Id);
-        var types = inputs.Table<EquipmentType>("equipment_types", t => t.Id);
-#if SHIPMENT_NOTES
-        var shipments = inputs.Table<Shipment>("shipments", s => s.LoadId);
-        var notes = inputs.Table<DispatchNote>("dispatch_notes", n => n.ShipmentId);
-#endif
-        return async page =>
-        {
-            var links = await page.Children(assignments, l => [l.Id]);
-            IEnumerable<string?> Keys(Load l) => links[l.Id].Select(a => a.EquipmentId).Append(l.EquipmentId);
-            var units = await page.Lookup(equipment, Keys);
-            var kinds = await page.Lookup(types, l => Keys(l).OfType<string>()
-                .Select(id => units.GetValueOrDefault(id)?.TypeId));
-            string? Name(string? id) => id != null && units.TryGetValue(id, out var unit)
-                ? kinds.GetValueOrDefault(unit.TypeId)?.Name : null;
-            page.Bind(page.Roots.Select(l => new PrimaryUnit(l.Id, Name(l.EquipmentId))));
-            page.Bind(links.SelectMany(g => g).Select(a =>
-                new ExtraUnit(a.Id, a.LoadId, a.EquipmentId, Name(a.EquipmentId))));
-#if SHIPMENT_NOTES
-            var shipped = await page.Children(shipments, l => [l.Id]);
-            var memos = await page.Children(notes, l => shipped[l.Id].Select(s => s.Id));
-            var rows = shipped.SelectMany(g => g);
-            page.Bind(rows);
-            page.Bind(rows.SelectMany(s => memos[s.Id].Select(n => new NoteRow(n.Id, s.LoadId, n.Name))));
-#endif
-        };
-    }
-#endif
 
     public Task InitializeAsync() => view.InitializeAsync();
     public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);
@@ -259,9 +250,7 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
     public Task ApplyAsync<T>(T? before, T? after) where T : class
     {
 #if ROUTES
-        if (typeof(TDocument) == typeof(RouteDocument) &&
-            (after ?? before) is not (Load or Customer or Stop or Facility or FacilityAlias))
-            return Task.CompletedTask;
+        if (!view.HandlesChange<T>()) return Task.CompletedTask;
 #endif
         return view.ApplyAsync(before, after);
     }
