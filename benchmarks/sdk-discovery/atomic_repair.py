@@ -87,7 +87,7 @@ HINTS = {
 }
 
 
-async def run_slot(root, inputs, binary, slot):
+async def run_slot(root, inputs, binary, slot, *, task=TASK):
     """Run one independent writable trial with matching code and only the selected discovery interface."""
     arm = slot[:-1]
     output = root / slot
@@ -110,7 +110,7 @@ async def run_slot(root, inputs, binary, slot):
     for path in [work, *work.rglob("*")]:
         path.chmod(0o777 if path.is_dir() else 0o666)
     policy = replace(CALIBRATION, limit=40000)
-    packet = HINTS[arm] + "\n" + TASK
+    packet = HINTS[arm] + "\n" + task
     dump(output / "dispatch.json", dict(slot=slot, model=codex.MODEL, image=SDK, binary=sha(binary),
                                         prompt=packet, input=baseline["source"], sdk="179d1e17"))
     async with codex.controller(work, binary, codex.MODEL, manifest, writable=True, extra_args=options,
@@ -144,7 +144,7 @@ def freeze(root, slot, target):
     return replay.digest(target)
 
 
-def qualify(root, paired):
+def qualify(root, paired, *, extra_checks=None):
     """Grade each distinct repair once, sharing evidence only for byte-identical application manifests."""
     folder = paired / "inputs/remainder"
     for slot in SLOTS:
@@ -168,7 +168,9 @@ def qualify(root, paired):
                     report["tests"] = check["kind"]
                 else:
                     report["scenarios"] = [s["scenario"] for s in check["scenarios"]]
-            if "failedCheck" not in report:
+            if "failedCheck" not in report and extra_checks is not None:
+                report.update(extra_checks(work, folder))
+            elif "failedCheck" not in report:
                 replay.rollback(work, folder, PIN["image"], "new StockQuantity(reservation.Remaining)")
                 report["rejectedCreditRollback"] = "passed"
             dump(path, report)
@@ -247,7 +249,7 @@ def check_tools(inputs):
     return hashes
 
 
-def collect(root, inputs):
+def collect(root, inputs, *, task=TASK):
     """Join disjoint controller and behavioral evidence only when the clean submission hash agrees."""
     hashes = check_tools(inputs)
     rows = []
@@ -257,7 +259,7 @@ def collect(root, inputs):
         dispatch = read_json(output / "dispatch.json")
         if any(dispatch[key] != first[key] for key in ("model", "binary", "image", "sdk")):
             raise ValueError("Controller drift")
-        expected = HINTS[slot[:-1]] + "\n" + TASK
+        expected = HINTS[slot[:-1]] + "\n" + task
         if dispatch["input"] != read_json(root / "input.json")["source"] or dispatch["prompt"] != expected:
             raise ValueError("Trial input drift")
         result = read_json(output / "meter.json")
@@ -273,7 +275,7 @@ def collect(root, inputs):
     dump(root / "results.json", dict(summary=summary(rows), tools=hashes, sdk=first["sdk"],
                                     input=read_json(root / "input.json"), negative=read_json(root / "negative.json"),
                                     model=first["model"], binary=first["binary"], image=first["image"],
-                                    task=TASK, hints=HINTS, trials=rows))
+                                    task=task, hints=HINTS, trials=rows))
 
 
 def main():

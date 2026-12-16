@@ -192,3 +192,38 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("RemainderOutcome.Applied, RemainderOutcome.Conflict", mutated)
         with self.assertRaises(ValueError):
             inject(mutated)
+
+    def test_cross_layer_controls(self):
+        """Distinguish identical refusal replies with divergent commits and catch silent replay writes."""
+        from cross_layer import check_controls, failures
+
+        evidence = ROOT / "evidence/cross-layer-01"
+        check_controls(evidence)
+        good = read_json(evidence / "positive.json")
+        bad = read_json(evidence / "negative.json")
+        self.assertEqual(good["refusal"]["response"], bad["refusal"]["response"])
+        self.assertNotEqual(good["refusal"]["first"], bad["refusal"]["first"])
+        self.assertEqual(good["projection"], bad["projection"])
+        for scenario in good.values():
+            for key in ("response", "retry", "repeat"):
+                scenario[key] = tuple(scenario[key])
+        self.assertEqual(failures(good), [])
+        good["projection"]["last"]["versions"][1] += 1
+        self.assertEqual(failures(good), ["projection.last"])
+        good["refusal"]["before"]["row"][-1] = 0
+        with self.assertRaises(ValueError):
+            failures(good)
+
+    def test_cross_layer_injection(self):
+        """Change only the second transition and refuse a double injection."""
+        from cross_layer import FILE, inject
+
+        target = self.root / FILE
+        target.parent.mkdir(parents=True)
+        target.write_text("""            await process.Transition(domain.InventoryTransitions.Release, reservation.Sku,
+                new StockQuantity(reservation.Remaining));""")
+        inject(self.root)
+        self.assertIn("TryTransition(domain.InventoryTransitions.Release", target.read_text())
+        self.assertIn("return RemainderOutcome.Conflict", target.read_text())
+        with self.assertRaises(ValueError):
+            inject(self.root)

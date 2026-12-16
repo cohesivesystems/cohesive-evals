@@ -11,7 +11,9 @@ an improvement transfers to a running application.
 
 The [source-free cancellation reader](evidence/atomic-reader-01/) tests CLI and MCP
 route tracing. The [diagnosis and repair comparison](evidence/atomic-repair-01/)
-measures voluntary use when application source is available.
+measures voluntary use when application source is available. The
+[cross-layer repair](evidence/cross-layer-01/) distinguishes a refused inventory
+release from a failed balance read after commit.
 
 ## Frozen first panel
 
