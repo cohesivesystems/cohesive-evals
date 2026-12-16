@@ -285,7 +285,17 @@ def is_trace_allocation(frame, type_name):
         )
     ):
         return True
-    return type_name == "Cohesive.Transitions.Execution.TransitionTraceEvent"
+    # EventPipe may report a nested record by its short name. Only attribute
+    # those names inside the event constructor or its inlined interpreter path.
+    transition = "Cohesive.Transitions.Execution."
+    if type_name in ("Write", "Routing"):
+        return frame.startswith(
+            (
+                transition + "TransitionTraceEvent..ctor(",
+                transition + "TransitionReferenceInterpreter+Engine.",
+            )
+        )
+    return type_name == transition + "TransitionTraceEvent"
 
 
 def profile_summary(folder, probe, revision):
@@ -423,6 +433,14 @@ TRACE_READS = CounterProbe(
 TRACE = CounterProbe(
     "trace", "TraceCosts.cs.in", "Cohesive.Processes", "trace.patch", server_args=()
 )
+STORAGE = CounterProbe(
+    "storage",
+    "Storage.cs.in",
+    "Cohesive.Transitions",
+    count=8,
+    server_args=(),
+    sdk_patch="storage.patch",
+)
 VALUES = CounterProbe(
     "values",
     "Values.cs.in",
@@ -462,6 +480,9 @@ def collect_costs(probe, sdk, work, revision, kind):
         raise matrix.WrongResult(record["failure"])
     record.update(sdk=revision, sources=kind.sources(probe), client=sha(client))
     record[kind.binary_key] = sha(client.parent / f"{kind.assembly}.dll")
+    if kind == STORAGE:
+        # This diagnostic instruments both the token and the event assembly.
+        record["processes"] = sha(client.parent / "Cohesive.Processes.dll")
     folder = work / "results"
     folder.mkdir()
     dump(folder / "counters.json", record)
@@ -526,6 +547,57 @@ def value_counts(rows):
     return {"counts": counts, "total": sum(counts.values()), "bytesPerValue": size}
 
 
+def storage_counts(rows):
+    """Verify every token and transition sample before reporting object bytes per order."""
+    if not isinstance(rows, dict) or set(rows) != {"samples", "tokenSize"}:
+        raise ValueError("Malformed storage counters")
+    size = rows["tokenSize"]
+    samples = rows["samples"]
+    if (
+        type(size) is not int
+        or size <= 0
+        or not isinstance(samples, list)
+        or len(samples) != STORAGE.count
+    ):
+        raise ValueError("Invalid token size or sample count")
+    # The fixture checks one debit and three creations. Count every occurrence
+    # including repeated reads, independently of the SDK's derived read set.
+    expected = {
+        "ObservationRead": 6,
+        "AdmissionEvaluated": 2,
+        "PatchExecuted": 2,
+        "OutcomeReturned": 4,
+        "SubjectInitialized": 3,
+    }
+    for sample in samples:
+        if (
+            not isinstance(sample, dict)
+            or set(sample)
+            != {"originals", "copies", "events", "eventBytes", "evidence"}
+            or sample["events"] != expected
+            or sample["originals"] != 1
+            or any(
+                type(n) is not int or n <= 0
+                for n in (
+                    sample["originals"],
+                    sample["copies"],
+                    sample["eventBytes"],
+                    *sample["events"].values(),
+                )
+            )
+            or not isinstance(sample["evidence"], str)
+            or not re.fullmatch("[0-9a-f]{64}", sample["evidence"])
+            or sample != samples[0]
+        ):
+            raise ValueError("Invalid or inconsistent storage counters")
+    row = samples[0]
+    return {
+        **row,
+        "tokenSize": size,
+        "tokenBytes": (row["originals"] + row["copies"]) * size,
+    }
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
@@ -548,6 +620,10 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == STORAGE:
+        if not re.fullmatch("[0-9a-f]{64}", record.get("processes", "")):
+            raise ValueError("Missing token assembly identity")
+        return {**identity, "postgres": record["postgres"], **storage_counts(rows)}
     if kind == VALUES:
         return {**identity, "postgres": record["postgres"], **value_counts(rows)}
     if kind == LOCKS:
@@ -656,6 +732,10 @@ RUNS = (
     ("values", "values", ("profile",)),
     ("values-repeat", "values", ()),
     ("value-control-repeat", "engine", ()),
+    ("storage-control", "values", ()),
+    ("storage", "storage", ("profile",)),
+    ("storage-repeat", "storage", ()),
+    ("storage-control-repeat", "values", ()),
 )
 
 # Keep this separate from the ordinary outcome-only allocation comparisons.
@@ -672,6 +752,10 @@ EVIDENCE_RUNS = (
     ("read-values", "values"),
     ("read-values-repeat", "values"),
     ("read-value-control-repeat", "engine"),
+    ("read-storage-control", "values"),
+    ("read-storage", "storage"),
+    ("read-storage-repeat", "storage"),
+    ("read-storage-control-repeat", "values"),
 )
 
 
@@ -724,15 +808,17 @@ def replay_study(probe):
                 "engine",
                 "validation",
                 "values",
+                "storage",
             ),
         ),
+        (STORAGE, "objects", ("storage-control", "storage")),
         (VALUES, "constructors", ("value-control", "validation", "values")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
         (TRACE, "trace-costs", ("trace-control", "deferred")),
         (
             TRACE_READS,
             "trace-reads",
-            ("trace-control", "deferred", "normalized", "engine", "values"),
+            ("trace-control", "deferred", "normalized", "engine", "values", "storage"),
         ),
         (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
@@ -763,6 +849,7 @@ def replay_study(probe):
                     costs.get("events"),
                     costs.get("evidence"),
                     costs.get("bytesPerValue"),
+                    costs.get("tokenSize"),
                 )
             )
         if any(control != controls[0] for control in controls[1:]):
@@ -785,6 +872,13 @@ def main():
         action="store_const",
         const=TRANSITION,
         help="Measure synchronous decision and projection costs",
+    )
+    mode.add_argument(
+        "--storage",
+        dest="costs",
+        action="store_const",
+        const=STORAGE,
+        help="Count token copies and measure transition events in a diagnostic export",
     )
     mode.add_argument(
         "--values",

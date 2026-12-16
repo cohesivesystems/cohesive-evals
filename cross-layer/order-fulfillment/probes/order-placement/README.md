@@ -1,8 +1,55 @@
 # Native order placement
 
-At eight independent clients, allocation for the outcome-only workload fell from **52,512 to 51,017 B/order** (2.8%). With full trace access on every attempt, allocation fell from **56,923 to 55,383 B/order** (2.7%). Across the series, outcome allocation fell 83.9% from 317,340 B/order (20.84× C#) to 3.33×. Hand-written Npgsql used 15,334 B/order, leaving 35.7 KB/order.
+At eight independent clients, Cohesive allocated **49,956 B/order**, down 2.1% from 51,039. Hand-written Npgsql used 15,339 B/order. The paired allocation ratio fell from **3.33× to 3.26× C#**. With complete process evidence read on every attempt, allocation fell from 55,486 to 54,384 B/order (2.0%). The outcome workload is down 84.3% from the original 317,340 B/order.
+
+## Process tokens and transition events
+
+**Transition events were the larger cost.** The [baseline EventPipe sample](values/profile/sdk.json.gz) suggested a close comparison at 2,362 B/order in token objects and 2,317 in event objects. Trace lists and arrays added about 839 B/order. The difference between the objects alone was too small to rank reliably by sampling. Direct measurements on one deterministic order put the 17 events 96 bytes ahead of the 26 tokens.
+
+| Per successful placement | [Control](storage-control/objects/summary.json) | [Candidate](storage/objects/summary.json) | Saved |
+|---|---:|---:|---:|
+| Events including optional records | 2,176 B | 1,320 B | 856 B |
+| Token objects at 80 B each | 2,080 B | 1,840 B | 240 B |
+| Total for these objects | 4,256 B | 3,160 B | 1,096 B |
+
+[SDK 36f5e1c5](https://github.com/cohesivesystems/cohesive/commit/36f5e1c562c63452cbdbbd3683f27a98dd048946) stores write and routing fields in independent optional records. The debit writes availability and revision. Only those two events need write storage, and none needs routing storage. All six reads, two admissions, two writes, four outcomes and three initializations remain in order. Write and routing events pay for an extra object per populated group. These savings depend on the mix of event kinds.
+
+[SDK 27b3aede](https://github.com/cohesivesystems/cohesive/commit/27b3aede80db0ea16008b4ea8b86c62ebc591ffc) validates output against the source node and publishes the updated bindings and destination together. This removed three intermediate token copies, leaving one original and 22 copies. Advancing consumes a step and resuming a wait keeps the step already consumed.
+
+### Independent checks
+
+The [diagnostic](Storage.cs.in) applies [two hooks](storage.patch) to a disposable SDK export. After two warmups, each of eight verified commits counts original tokens and copies, and measures managed bytes on the executing thread around event construction alone. It sizes tokens separately over 4,096 copies with hooks disabled. The hooks never enter the timed builds. The two object totals exclude container growth, referenced values and binding arrays.
+
+The SHA-256 digest of the complete serialized evidence from the four transition decisions matched across all eight orders per revision. A separate [process check](storage/trace-reads/summary.json) matched the [control](values/trace-reads/summary.json) over 128 deterministic placements per revision, with 4,472 B on first access and zero on repeated access. These checks cover the successful placement fixture.
+
+On unmodified SDK builds, [four synchronous decisions](storage/costs/summary.json) fell from [10,227](values/costs/summary.json) to 9,371 B/order, independently reproducing the 856-byte event reduction. Projection remained at 4,488 B. The [candidate profile](storage/profile/summary.json) sampled about 1,412 B/order in events including nested write records and 1,828 in token objects. Each EventPipe profile used 16,384 placements per arm. Profiling overhead and sampling variation make these estimates unsuitable for measuring end-to-end savings.
+
+### Native Linux comparison
+
+Eight fresh runs checked **221,184 timed placements** across 24 trials. Each cell compares control → candidate. Ratios are medians of 36 paired SDK/C# rounds per scenario per run. Smaller allocation and latency ratios are better. Higher throughput ratios are better. Retry counts are SDK totals across the three trials. The repeat ran the candidate first using the same binaries with new processes and databases.
+
+| Workload | Clients / SKUs | SDK B/order | Allocation | p50 | p99 | Throughput | SDK retries |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Outcome | 1 / 1 | [50,507](storage-control/summary.json) → [49,408](storage/summary.json) | 3.33× → 3.26× | 1.12× → 1.12× | 1.16× → 1.14× | 0.89× → 0.89× | 0 → 0 |
+| Outcome | 8 / 8 | [51,039](storage-control/summary.json) → [49,956](storage/summary.json) | 3.33× → 3.26× | 1.09× → 1.10× | 1.23× → 1.20× | 0.90× → 0.90× | 0 → 0 |
+| Outcome | 8 / 1 | [132,624](storage-control/summary.json) → [131,896](storage/summary.json) | 4.06× → 4.10× | 1.04× → 1.17× | 1.12× → 1.13× | 0.89× → 0.88× | 13,596 → 14,174 |
+| Full trace | 1 / 1 | [54,937](read-storage-control/summary.json) → [53,850](read-storage/summary.json) | 3.62× → 3.55× | 1.13× → 1.12× | 1.20× → 1.17× | 0.87× → 0.89× | 0 → 0 |
+| Full trace | 8 / 8 | [55,486](read-storage-control/summary.json) → [54,384](read-storage/summary.json) | 3.62× → 3.54× | 1.09× → 1.10× | 1.24× → 1.26× | 0.90× → 0.88× | 0 → 0 |
+| Full trace | 8 / 1 | [149,491](read-storage-control/summary.json) → [146,187](read-storage/summary.json) | 4.60× → 4.58× | 1.11× → 1.15× | 1.11× → 1.13× | 0.89× → 0.88× | 14,110 → 14,089 |
+| Outcome repeat | 1 / 1 | [50,505](storage-control-repeat/summary.json) → [49,400](storage-repeat/summary.json) | 3.33× → 3.26× | 1.17× → 1.16× | 1.14× → 1.23× | 0.84× → 0.85× | 0 → 0 |
+| Outcome repeat | 8 / 8 | [51,050](storage-control-repeat/summary.json) → [49,953](storage-repeat/summary.json) | 3.33× → 3.25× | 1.11× → 1.09× | 1.20× → 1.23× | 0.88× → 0.89× | 0 → 0 |
+| Outcome repeat | 8 / 1 | [138,447](storage-control-repeat/summary.json) → [132,449](storage-repeat/summary.json) | 4.19× → 4.06× | 1.10× → 1.06× | 1.13× → 1.11× | 0.86× → 0.88× | 14,712 → 14,577 |
+| Full trace repeat | 1 / 1 | [54,956](read-storage-control-repeat/summary.json) → [53,844](read-storage-repeat/summary.json) | 3.63× → 3.55× | 1.20× → 1.15× | 1.20× → 1.24× | 0.83× → 0.86× | 0 → 0 |
+| Full trace repeat | 8 / 8 | [55,494](read-storage-control-repeat/summary.json) → [54,398](read-storage-repeat/summary.json) | 3.62× → 3.54× | 1.10× → 1.11× | 1.22× → 1.25× | 0.89× → 0.87× | 0 → 0 |
+| Full trace repeat | 8 / 1 | [153,440](read-storage-control-repeat/summary.json) → [149,845](read-storage-repeat/summary.json) | 4.64× → 4.54× | 1.08× → 1.14× | 1.17× → 1.12× | 0.89× → 0.91× | 15,105 → 14,799 |
+
+At eight independent clients the allocation saving reproduced in both launch orders. Outcome p50 and p99 changed direction relative to C# on repeat. With full evidence, paired p99 rose by 0.9% and 2.5%, and relative throughput fell by 1.4% and 2.6%. Absolute SDK p99 fell from 2.364 to 2.334 ms and from 2.809 to 2.530 ms, while C# also got faster. A small relative cost with full evidence remains possible. These runs support an allocation improvement only.
+
+With eight clients sharing a SKU, SDK bytes per completed order fell in all four comparisons. Retry counts varied and the outcome allocation ratio to C# moved in opposite directions across the two passes.
 
 ## Portable values
+
+At eight independent clients, allocation for the outcome-only workload fell from **52,512 to 51,017 B/order** (2.8%). With full trace access on every attempt, allocation fell from **56,923 to 55,383 B/order** (2.7%). Across the series, outcome allocation fell 83.9% from 317,340 B/order (20.84× C#) to 3.33×. Hand-written Npgsql used 15,334 B/order, leaving 35.7 KB/order.
 
 The [baseline profile](engine/profile/sdk.json.gz) sampled about 3,742 B/order in `Cohesive.Execution.PortableValue`, summed by exact allocation type across all frames. The top factory frame serves many callers. To identify which ones needed a wrapper, we counted successful constructor calls during a single deterministic order, checking each call stack across eight repetitions on macOS arm64 with .NET 10.0.13.
 
@@ -551,9 +598,9 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,327,104 across all 48 runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,548,288 across all 56 runs.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](values/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](storage/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -568,14 +615,16 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision 9d04118504f53889427b64fa51f5266899f235a9 \
+  --sdk "$COHESIVE_SDK" --revision 27b3aede80db0ea16008b4ea8b86c62ebc591ffc \
   --work "$work/native"
 python3.13 -B -m cohesive_evals.order_placement "$probe" --read-evidence \
-  --sdk "$COHESIVE_SDK" --revision 9d04118504f53889427b64fa51f5266899f235a9 \
+  --sdk "$COHESIVE_SDK" --revision 27b3aede80db0ea16008b4ea8b86c62ebc591ffc \
   --work "$work/read"
 ```
 
-Use `62ac614590c3362c19cdc90cdac9dd876191618e` for the matching control. Run both commands once per SDK in fresh work directories. For direct validation alone use `dbad8f9e80f1be539f2dd1d417b676fffaeb6739` with the first command. For the diagnostics substitute `--values`, `--costs`, `--profile` or `--trace-reads` for `--read-evidence` in a new directory. Only the two counters for values and transition costs use the intermediate revision. The archived controls reuse the builds of `engine` and `read-engine`. For each repeat call `matrix.capture_trials` with the same binary and a fresh output directory.
+Use `9d04118504f53889427b64fa51f5266899f235a9` for the storage control. Substitute `--storage`, `--costs`, `--profile` or `--trace-reads` for `--read-evidence` with a fresh work directory for each diagnostic. Only `--storage` modifies the exported SDK for this study. We reused the archived `values` and `read-values` binaries for new control trials, along with the existing control profile and decision and trace-read counters. Repeat both workloads by calling `matrix.capture_trials` with the same binaries and new output directories.
+
+For the earlier portable value comparison use `9d04118504f53889427b64fa51f5266899f235a9` and `62ac614590c3362c19cdc90cdac9dd876191618e` as the matching control. Run both commands once per SDK in fresh work directories. For direct validation alone use `dbad8f9e80f1be539f2dd1d417b676fffaeb6739` with the first command. For the diagnostics substitute `--values`, `--costs`, `--profile` or `--trace-reads` for `--read-evidence` in a new directory. Only the two counters for values and transition costs use the intermediate revision. The archived controls reuse the builds of `engine` and `read-engine`. For each repeat call `matrix.capture_trials` with the same binary and a fresh output directory.
 
 For the earlier engine comparison use `7b2f657f4bce3adb173e68487de184f00cd37531` and `62ac614590c3362c19cdc90cdac9dd876191618e`. For the resolver alone, use `c4dc42cada0a97e4da046476ff6db96a9d79ff54` with the first command and the transition counter. To reproduce the separate allocation profile, transition counter and first-access counter, substitute `--profile`, `--costs` or `--trace-reads` for `--read-evidence`. The archived controls reuse the builds of `normalized` and `read-normalized` with fresh trials via `matrix.capture_trials`.
 

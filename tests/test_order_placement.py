@@ -112,6 +112,7 @@ class PlacementTests(unittest.TestCase):
             "engine",
             "validation",
             "values",
+            "storage",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
@@ -208,6 +209,18 @@ class PlacementTests(unittest.TestCase):
             self.assertTrue(belongs(site, "Block"))
             self.assertFalse(belongs(site, "OtherBlock"))
         self.assertFalse(belongs("Other.Append(value class Entry)", "Block"))
+        transition = "Cohesive.Transitions.Execution."
+        for kind in ("Write", "Routing"):
+            self.assertTrue(
+                belongs(transition + "TransitionTraceEvent..ctor(...)", kind)
+            )
+            self.assertTrue(
+                belongs(
+                    transition + "TransitionReferenceInterpreter+Engine.AddTrace(...)",
+                    kind,
+                )
+            )
+            self.assertFalse(belongs("Other.Write(...)", kind))
         name = "Cohesive.Processes.Execution.ProcessTraceEvent"
         self.assertTrue(belongs("MoveNext()", name))
         self.assertTrue(belongs("MoveNext()", name + "[]"))
@@ -317,6 +330,45 @@ class PlacementTests(unittest.TestCase):
                 sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
             )
 
+    def test_transition_and_token_storage(self):
+        """Require identical evidence and independent reductions in both storage costs."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "objects/summary.json")
+            for name in ("storage-control", "storage")
+        )
+        self.assertEqual(before["evidence"], after["evidence"])
+        self.assertGreater(before["eventBytes"], before["tokenBytes"])
+        for field in ("eventBytes", "copies", "tokenBytes"):
+            self.assertLess(after[field], before[field])
+        # The uninstrumented decision counter should independently reproduce
+        # the event saving. Token movement is outside this synchronous control.
+        control, candidate = (
+            order_placement.read_json(PROBE / name / "costs/summary.json")
+            for name in ("values", "storage")
+        )
+        self.assertAlmostEqual(
+            control["decision"] - candidate["decision"],
+            before["eventBytes"] - after["eventBytes"],
+            delta=2,
+        )
+
+    def test_reject_storage_drift(self):
+        """Reject a lost read, a changed digest or an inconsistent copy count."""
+        for field in ("events", "evidence", "copies"):
+            with self.subTest(field=field):
+                rows = order_placement.read_json(
+                    PROBE / "storage/objects/counters.json"
+                )["results"]
+                sample = rows["samples"][-1]
+                if field == "events":
+                    sample[field]["ObservationRead"] -= 1
+                elif field == "evidence":
+                    sample[field] = "0" * 64
+                else:
+                    sample[field] -= 1
+                with self.assertRaisesRegex(ValueError, "storage counters"):
+                    order_placement.storage_counts(rows)
+
     def test_portable_construction(self):
         """Separate validation-only conversions from repeat reads on the same order."""
         before, checked, reused = (
@@ -384,6 +436,8 @@ class PlacementTests(unittest.TestCase):
             ("read-engine-control-repeat", "read-engine-repeat"),
             ("read-value-control", "read-values"),
             ("read-value-control-repeat", "read-values-repeat"),
+            ("read-storage-control", "read-storage"),
+            ("read-storage-control-repeat", "read-storage-repeat"),
         ):
             with self.subTest(candidate=candidate):
                 before, after = (
@@ -410,6 +464,12 @@ class PlacementTests(unittest.TestCase):
             ("value-control", "value-control-repeat"),
             ("read-values", "read-values-repeat"),
             ("read-value-control", "read-value-control-repeat"),
+            ("values", "storage-control"),
+            ("read-values", "read-storage-control"),
+            ("storage", "storage-repeat"),
+            ("storage-control", "storage-control-repeat"),
+            ("read-storage", "read-storage-repeat"),
+            ("read-storage-control", "read-storage-control-repeat"),
         ):
             with self.subTest(repeat=repeat):
                 first, second = (
