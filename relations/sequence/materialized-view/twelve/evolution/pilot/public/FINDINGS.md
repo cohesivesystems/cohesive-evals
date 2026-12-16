@@ -18,6 +18,8 @@ Charged tokens are uncached input plus output. Across the 24 pairs, uncached inp
 
 ### Where the savings came from
 
+The [starter analysis](STARTERS.md) holds the model and stage fixed across all four conditions. It traces the narrowing gap to repeated conventional rewrites and GPT’s SDK exploration.
+
 | Starter | Matched pairs | Conventional | Cohesive | Change |
 |---|---:|---:|---:|---:|
 | Shared start, stage 8 | 2 | 26,064 | 15,722 | −39.7% |
