@@ -108,6 +108,8 @@ class PlacementTests(unittest.TestCase):
             "locked",
             "deferred",
             "normalized",
+            "resolver",
+            "engine",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
@@ -313,8 +315,25 @@ class PlacementTests(unittest.TestCase):
                 sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
             )
 
+    def test_engine_setup(self):
+        """Isolate the two decision changes from downstream projection and storage."""
+        costs = [
+            order_placement.read_json(PROBE / name / "costs/summary.json")
+            for name in ("normalized", "resolver", "engine")
+        ]
+        for before, after in pairwise(costs):
+            self.assertLess(after["decision"], before["decision"])
+            for key in ("projection", "construction", "typedSnapshot", "frames"):
+                self.assertEqual(before[key], after[key])
+        frame = "Cohesive.Transitions.Execution.TransitionReferenceInterpreter+Engine."
+        self.assertEqual(
+            order_placement.setup_stage(frame + ".ctor(...)"), "transitionEngine"
+        )
+        self.assertIsNone(order_placement.setup_stage(frame + "Run()"))
+        self.assertIsNone(order_placement.setup_stage("Other.Engine..ctor(...)"))
+
     def test_state_field_reuse(self):
-        """Check construction and projection independently, then the always-read workload."""
+        """Check construction and projection independently of decision costs."""
         control, candidate = (
             order_placement.read_json(PROBE / name / "costs" / "summary.json")
             for name in ("state-control", "normalized")
@@ -323,22 +342,41 @@ class PlacementTests(unittest.TestCase):
         self.assertLess(candidate["projection"], control["projection"])
         self.assertEqual(candidate["typedSnapshot"], control["typedSnapshot"])
         self.assertEqual(candidate["frames"], control["frames"])
-        before, after = (
-            order_placement.read_json(PROBE / name / "summary.json")["cases"][
-                "parallel"
-            ]["bytes"]["trials"]
-            for name in ("read-state-control", "read-normalized")
-        )
-        self.assertLess(max(after), min(before))
 
-    def test_repeated_state_control(self):
-        """The first launch and its repeat must run the same native binaries."""
-        first, second = (
-            order_placement.read_json(PROBE / name / "inputs.json")
-            for name in ("state-control", "state-control-repeat")
-        )
-        self.assertEqual(first["binaries"], second["binaries"])
-        self.assertNotEqual(first["trials"], second["trials"])
+    def test_full_evidence_savings(self):
+        """Compare all trials for the two optimizations after trace deferral."""
+        for baseline, candidate in (
+            ("read-state-control", "read-normalized"),
+            ("read-engine-control", "read-engine"),
+            ("read-engine-control-repeat", "read-engine-repeat"),
+        ):
+            with self.subTest(candidate=candidate):
+                before, after = (
+                    order_placement.read_json(PROBE / name / "summary.json")["cases"][
+                        "parallel"
+                    ]["bytes"]["trials"]
+                    for name in (baseline, candidate)
+                )
+                self.assertLess(max(after), min(before))
+
+    def test_repeated_binaries(self):
+        """Check fresh trials on identical builds, including the reverse-order comparison."""
+        for original, repeat in (
+            ("state-control", "state-control-repeat"),
+            ("normalized", "engine-control"),
+            ("read-normalized", "read-engine-control"),
+            ("engine", "engine-repeat"),
+            ("engine-control", "engine-control-repeat"),
+            ("read-engine", "read-engine-repeat"),
+            ("read-engine-control", "read-engine-control-repeat"),
+        ):
+            with self.subTest(repeat=repeat):
+                first, second = (
+                    order_placement.read_json(PROBE / name / "inputs.json")
+                    for name in (original, repeat)
+                )
+                self.assertEqual(first["binaries"], second["binaries"])
+                self.assertNotEqual(first["trials"], second["trials"])
 
     def test_normalization_attribution(self):
         """Separate entity normalization from computed fields and validation."""

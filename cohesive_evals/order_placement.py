@@ -212,6 +212,10 @@ STATE_STAGES = {
 
 def setup_stage(frame):
     """Group nearest entity construction and interpreter frames by the work they perform."""
+    if frame.startswith(
+        "Cohesive.Transitions.Execution.TransitionReferenceInterpreter+Engine..ctor("
+    ):
+        return "transitionEngine"
     entity = "Cohesive.Transitions.Model.EntityDefinition."
     if frame.startswith(entity):
         return STATE_STAGES.get(frame.removeprefix(entity).partition("(")[0])
@@ -589,6 +593,11 @@ RUNS = (
     ("state-control", "deferred", ()),
     ("normalized", "normalized", ("profile",)),
     ("state-control-repeat", "deferred", ()),
+    ("engine-control", "normalized", ()),
+    ("resolver", "resolver", ()),
+    ("engine", "engine", ("profile",)),
+    ("engine-repeat", "engine", ()),
+    ("engine-control-repeat", "normalized", ()),
 )
 
 # Keep this separate from the ordinary outcome-only allocation comparisons.
@@ -597,6 +606,10 @@ EVIDENCE_RUNS = (
     ("read-deferred", "deferred"),
     ("read-state-control", "deferred"),
     ("read-normalized", "normalized"),
+    ("read-engine-control", "normalized"),
+    ("read-engine", "engine"),
+    ("read-engine-repeat", "engine"),
+    ("read-engine-control-repeat", "normalized"),
 )
 
 
@@ -639,10 +652,14 @@ def replay_study(probe):
                 raise ValueError("Stale placement allocation profile")
     for kind, directory, names in (
         (TRANSITION, "costs", ("prepared", "decision")),
-        (TRANSITION, "costs", ("state-control", "normalized")),
+        (TRANSITION, "costs", ("state-control", "normalized", "resolver", "engine")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
         (TRACE, "trace-costs", ("trace-control", "deferred")),
-        (TRACE_READS, "trace-reads", ("trace-control", "deferred", "normalized")),
+        (
+            TRACE_READS,
+            "trace-reads",
+            ("trace-control", "deferred", "normalized", "engine"),
+        ),
         (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
         controls = []
