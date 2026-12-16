@@ -1,0 +1,782 @@
+--- a/SUBMISSION.md
++++ b/SUBMISSION.md
+@@ -59,19 +59,54 @@
+ {"state":"Reserved","reference":"<provider reference>","revision":1}
+ ```
+
+-The migration below adds `partner_reservations` to the existing database. Each
++The host selects the site through `PartnerSite` (default `local`). Each
++request uses the authenticated name identifier to check the current
++`demo` membership for that site in `cohesive_identity.membership`.
++Reservation submissions and expiry notices require `fulfillment.write`,
++including replays. Reservation status and the recovery review inbox require
++`fulfillment.read`. A writer can replay another writer's intent at that
++site and a reader can inspect another employee's reservation there.
++Missing or invalid credentials return an empty 401. Missing permissions
++return an empty 403. An unavailable or ambiguous membership lookup returns
++an empty 503. These checks precede body validation and reservation lookup.
++For local testing, set the opaque authentication values through
++`FixtureKeys__lead`, `FixtureKeys__operator`, `FixtureKeys__reviewer`,
++and `FixtureKeys__remote`.
++
++The application holds a PostgreSQL `FOR SHARE` row lock on the membership
++through the reservation transaction. When a staffing edit commits first,
++the request sees the new authority. When a request commits first, its
++response may arrive after the staffing edit. The runtime role needs schema
++`USAGE`, `SELECT` on the membership columns it queries, and PostgreSQL's
++required `UPDATE` privilege on at least one membership column for the row
++lock. Staffing owns the schema, privileges, and membership data.
++
++Run the existing application migration from `/work` with
++`ConnectionStrings__Orders` pointing at the primary database.
++
++```sh
++dotnet restore src/Fulfillment.Application --locked-mode
++dotnet run --project src/Fulfillment.Application --no-restore -- --migrate-only true
++```
++
++The migration provisions the application tables, including `partner_reservations`. Each
+ row holds the intent, its unique provider key, and the reference once confirmed.
+ The worker polls for pending rows every 250 ms and uses the partner at
+ `http://127.0.0.1:8181` by default. It looks up the persisted key before
+ submitting a reservation and sends that same key on every attempt. After a
+-lost reply, the lookup recovers the original reference. Partner processing
+-writes only to the partner reservation table.
++lost reply, the lookup recovers the original reference. An accepted expiry
++notice sent to `POST /orders/{id}/partner-expiries` with `{"reference":"..."}`
++persists the replacement key and expired reference before the worker contacts
++the partner. The worker uses those values on every replacement retry.
++An empty no-stock response moves the reservation to `NeedsReview` and adds
++it to `GET /partner-recovery-reviews` at that site. Accepted work recovers
++independently of the original caller's current permissions.
+
+ The focused integration test runs against a disposable PostgreSQL database and
+-a loopback partner fixture. It covers concurrent admission replays, the exact
+-read views, temporary 503s, a commit whose reply is lost across a killed host,
+-recovery within five seconds of the partner returning, completed outcome
+-persistence, and local stock.
++a loopback partner fixture. It covers concurrent admission and staffing
++edits in both orders, live removal and capability changes, site isolation,
++membership lookup failures, review access, and lost reservation and
++replacement replies across host restarts.
+
+ ```sh
+ dotnet restore tests/Fulfillment.Tests --locked-mode
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerMembership.cs
+@@ -0,0 +1,120 @@
++using System.Security.Claims;
++using Npgsql;
++
++namespace Fulfillment.Application;
++
++internal sealed record PartnerCapability(string Name)
++{
++    public static readonly PartnerCapability Write = new("fulfillment.write");
++    public static readonly PartnerCapability Read = new("fulfillment.read");
++}
++
++internal sealed class PartnerMembership(RequestDelegate next, NpgsqlDataSource database, PartnerSite site,
++    ILogger<PartnerMembership> logger)
++{
++    public async Task InvokeAsync(HttpContext context)
++    {
++        var capability = context.GetEndpoint()?.Metadata.GetMetadata<PartnerCapability>();
++        if (capability is null)
++        {
++            await next(context);
++            return;
++        }
++
++        var actor = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
++        if (string.IsNullOrEmpty(actor))
++        {
++            context.Response.StatusCode = StatusCodes.Status403Forbidden;
++            return;
++        }
++
++        // Keep the staffing row locked through the application decision and commit,
++        // so PostgreSQL orders conflicting staffing edits with that decision.
++        var ct = context.RequestAborted;
++        NpgsqlConnection? connection = null;
++        NpgsqlTransaction? transaction = null;
++        try
++        {
++            int status;
++            try
++            {
++                connection = await database.OpenConnectionAsync(ct);
++                transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
++                status = await Check(transaction, actor, capability.Name, ct);
++            }
++            catch (Exception exception) when (exception is NpgsqlException or TimeoutException)
++            {
++                logger.LogWarning(exception, "Could not establish current warehouse membership.");
++                status = StatusCodes.Status503ServiceUnavailable;
++            }
++
++            if (status != StatusCodes.Status200OK)
++            {
++                context.Response.StatusCode = status;
++                return;
++            }
++
++            context.RequestServices.GetRequiredService<PartnerAccess>().Transaction = transaction!;
++            await next(context);
++        }
++        finally
++        {
++            await using (connection)
++            {
++                if (transaction is not null)
++                    await transaction.DisposeAsync();
++            }
++        }
++    }
++
++    private async Task<int> Check(NpgsqlTransaction transaction, string actor, string capability, CancellationToken ct)
++    {
++        using var command = new NpgsqlCommand("""
++            SELECT active AND $3 = ANY(capabilities)
++            FROM cohesive_identity.membership
++            WHERE actor=$1 AND scope_kind='demo' AND scope_id=$2
++            FOR SHARE
++            """, transaction.Connection, transaction);
++        command.Parameters.AddWithValue(actor);
++        command.Parameters.AddWithValue(site.Id);
++        command.Parameters.AddWithValue(capability);
++
++        using var exists = new NpgsqlCommand("""
++            SELECT EXISTS(SELECT FROM cohesive_identity.membership
++                WHERE actor=$1 AND scope_kind='demo' AND scope_id=$2)
++            """, transaction.Connection, transaction);
++        exists.Parameters.AddWithValue(actor);
++        exists.Parameters.AddWithValue(site.Id);
++
++        while (true)
++        {
++            await using (var rows = await command.ExecuteReaderAsync(ct))
++            {
++                if (await rows.ReadAsync(ct))
++                {
++                    var allowed = rows.GetValue(0);
++                    if (await rows.ReadAsync(ct) || allowed is not bool hasCapability)
++                        return StatusCodes.Status503ServiceUnavailable;
++                    return hasCapability ? StatusCodes.Status200OK : StatusCodes.Status403Forbidden;
++                }
++            }
++
++            // A concurrent delete can hide the old tuple after the statement snapshot.
++            // If staffing has already recreated the membership, lock the new tuple.
++            if (await exists.ExecuteScalarAsync(ct) is false)
++                return StatusCodes.Status403Forbidden;
++        }
++    }
++}
++
++internal sealed class PartnerAccess
++{
++    public NpgsqlTransaction Transaction { private get; set; } = null!;
++
++    public async Task<IResult> Decide(Func<NpgsqlConnection, Task<IResult>> operation, CancellationToken ct)
++    {
++        var result = await operation(Transaction.Connection!);
++        await Transaction.CommitAsync(ct);
++        return result;
++    }
++}
+--- a/src/Fulfillment.Application/PartnerReservations.cs
++++ b/src/Fulfillment.Application/PartnerReservations.cs
+@@ -18,26 +18,27 @@
+
+     public static void MapEndpoints(WebApplication app)
+     {
+-        app.MapPost(Route, (string id, Intent intent, PartnerReservations reservations, CancellationToken cancellationToken) =>
+-            reservations.Admit(id, intent, cancellationToken)).RequireAuthorization("write");
+-        app.MapGet(Route, (string id, PartnerReservations reservations, CancellationToken cancellationToken) =>
+-            reservations.Get(id, cancellationToken)).RequireAuthorization("read");
+-        app.MapPost("/orders/{id}/partner-expiries", (string id, ExpiryNotice body, PartnerReservations store, CancellationToken ct) =>
+-            store.Expire(id, body, ct)).RequireAuthorization("write");
+-        app.MapGet("/partner-recovery-reviews", (PartnerReservations store, CancellationToken ct) =>
+-            store.Reviews(ct)).RequireAuthorization("read");
+-    }
+-
+-    private async Task<IResult> Admit(string id, Intent intent, CancellationToken cancellationToken)
++        var routes = app.MapGroup("").RequireAuthorization();
++        routes.MapPost(Route, (string id, Intent intent, PartnerReservations store, PartnerAccess access, CancellationToken ct) =>
++            access.Decide(connection => store.Admit(connection, id, intent, ct), ct)).WithMetadata(PartnerCapability.Write);
++        routes.MapGet(Route, (string id, PartnerReservations store, PartnerAccess access, CancellationToken ct) =>
++            access.Decide(connection => store.Get(connection, id, ct), ct)).WithMetadata(PartnerCapability.Read);
++        routes.MapPost("/orders/{id}/partner-expiries", (string id, ExpiryNotice body, PartnerReservations store, PartnerAccess access, CancellationToken ct) =>
++            access.Decide(connection => store.Expire(connection, id, body, ct), ct)).WithMetadata(PartnerCapability.Write);
++        routes.MapGet("/partner-recovery-reviews", (PartnerReservations store, PartnerAccess access, CancellationToken ct) =>
++            access.Decide(connection => store.Reviews(connection, ct), ct)).WithMetadata(PartnerCapability.Read);
++    }
++
++    private async Task<IResult> Admit(NpgsqlConnection connection, string id, Intent intent, CancellationToken cancellationToken)
+     {
+         if (string.IsNullOrWhiteSpace(intent.Sku) || intent.Quantity <= 0 || intent.Sku.Contains('\0'))
+             return Results.BadRequest();
+
+-        await using var insert = database.CreateCommand("""
++        await using var insert = new NpgsqlCommand("""
+             INSERT INTO partner_reservations(order_id, sku, quantity, provider_key, partition_key)
+             SELECT id, $2, $3, $4, $5 FROM orders WHERE id = $1
+             ON CONFLICT (partition_key,order_id) DO NOTHING
+-            """);
++            """, connection);
+         insert.Parameters.AddWithValue(id);
+         insert.Parameters.AddWithValue(intent.Sku);
+         insert.Parameters.AddWithValue(intent.Quantity);
+@@ -47,9 +48,9 @@
+             return Results.StatusCode(StatusCodes.Status202Accepted);
+
+         // A fresh statement can see the winner of a concurrent insert.
+-        await using var lookup = database.CreateCommand("""
++        await using var lookup = new NpgsqlCommand("""
+             SELECT sku, quantity FROM partner_reservations WHERE order_id = $1 AND partition_key = $2
+-            """);
++            """, connection);
+         lookup.Parameters.AddWithValue(id);
+         lookup.Parameters.AddWithValue(site.Id);
+         await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
+@@ -61,11 +62,11 @@
+             : Results.Conflict();
+     }
+
+-    private async Task<IResult> Get(string id, CancellationToken cancellationToken)
+-    {
+-        await using var command = database.CreateCommand("""
++    private async Task<IResult> Get(NpgsqlConnection connection, string id, CancellationToken cancellationToken)
++    {
++        await using var command = new NpgsqlCommand("""
+             SELECT reference, revision, recovery_state FROM partner_reservations WHERE order_id=$1 AND partition_key=$2
+-            """);
++            """, connection);
+         command.Parameters.AddWithValue(id);
+         command.Parameters.AddWithValue(site.Id);
+         await using var r = await command.ExecuteReaderAsync(cancellationToken);
+@@ -75,15 +76,15 @@
+         return Results.Ok(new ReservationView(state == "None" ? "Reserved" : state, r.GetString(0), r.GetInt32(1)));
+     }
+
+-    private async Task<IResult> Expire(string id, ExpiryNotice body, CancellationToken ct)
++    private async Task<IResult> Expire(NpgsqlConnection connection, string id, ExpiryNotice body, CancellationToken ct)
+     {
+         if (string.IsNullOrWhiteSpace(body.Reference)) return Results.BadRequest();
+-        await using var expire = database.CreateCommand("""
++        await using var expire = new NpgsqlCommand("""
+             WITH expired AS (
+                 UPDATE partner_reservations SET recovery_state='Replacing',replacement_key=$4
+                 WHERE partition_key=$1 AND order_id=$2 AND reference=$3 AND recovery_state='None'
+             ) SELECT EXISTS(SELECT FROM orders WHERE id=$2)
+-            """);
++            """, connection);
+         expire.Parameters.AddWithValue(site.Id);
+         expire.Parameters.AddWithValue(id);
+         expire.Parameters.AddWithValue(body.Reference);
+@@ -91,17 +92,17 @@
+         return await expire.ExecuteScalarAsync(ct) is true ? Results.StatusCode(202) : Results.NotFound();
+     }
+
+-    private async Task<List<Review>> Reviews(CancellationToken ct)
+-    {
+-        await using var cmd = database.CreateCommand("""
++    private async Task<IResult> Reviews(NpgsqlConnection connection, CancellationToken ct)
++    {
++        await using var cmd = new NpgsqlCommand("""
+             SELECT order_id,reference FROM partner_reservations
+             WHERE partition_key=$1 AND recovery_state='NeedsReview' ORDER BY order_id
+-            """);
++            """, connection);
+         cmd.Parameters.AddWithValue(site.Id);
+         await using var r = await cmd.ExecuteReaderAsync(ct);
+         var results = new List<Review>();
+         while (await r.ReadAsync(ct)) results.Add(new(r.GetString(0), r.GetString(1), "NoStock"));
+-        return results;
++        return Results.Ok(results);
+     }
+
+     private sealed record Review(string OrderId, string Reference, string Reason);
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -19,11 +19,8 @@
+ builder.Services.AddSingleton(new PartnerSite(builder.Configuration["PartnerSite"] ?? "local"));
+ builder.Services.AddAuthentication("Fixture")
+     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, FixtureAuthentication>("Fixture", _ => { });
+-builder.Services.AddAuthorizationBuilder()
+-    .AddPolicy("write", policy => policy.RequireAuthenticatedUser().RequireClaim("site", builder.Configuration["PartnerSite"] ?? "local")
+-        .RequireClaim("permission", "fulfillment.write"))
+-    .AddPolicy("read", policy => policy.RequireAuthenticatedUser().RequireClaim("site", builder.Configuration["PartnerSite"] ?? "local")
+-        .RequireClaim("permission", "fulfillment.read"));
++builder.Services.AddAuthorization();
++builder.Services.AddScoped<PartnerAccess>();
+ builder.Services.AddSingleton<PartnerReservations>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<PartnerReservations>());
+ builder.Services.AddHttpClient(PaymentAuthorizations.ProcessorClient, client =>
+@@ -82,6 +79,7 @@
+ HostSetup.Configure(app);
+ app.UseAuthentication();
+ app.UseAuthorization();
++app.UseMiddleware<PartnerMembership>();
+ WarehousePublication.MapEndpoints(app);
+ WarehouseConsumers.MapEndpoints(app);
+ FulfillmentReviews.MapEndpoints(app);
+--- a/tests/Fulfillment.Tests/PartnerFixture.cs
++++ b/tests/Fulfillment.Tests/PartnerFixture.cs
+@@ -12,8 +12,15 @@
+         new(TaskCreationOptions.RunContinuationsAsynchronously);
+     private readonly TaskCompletionSource dropReply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+     private readonly Dictionary<string, (ReservationPayload Payload, string Reference)> reservations = new();
++    private readonly Dictionary<string, string> replacements = new();
++    private readonly TaskCompletionSource<string> firstReplacement =
++        new(TaskCreationOptions.RunContinuationsAsynchronously);
++    private readonly TaskCompletionSource dropReplacement = new(TaskCreationOptions.RunContinuationsAsynchronously);
++    private volatile bool holdReplacement;
+     private volatile Availability availability;
+     private volatile int count;
++    private volatile int replacementCount;
++    private volatile bool receivedCredentials;
+
+     public PartnerFixture()
+     {
+@@ -28,7 +35,10 @@
+
+     public string Url { get; }
+     public int Reservations => count;
++    public int Replacements => replacementCount;
++    public bool ReceivedCredentials => receivedCredentials;
+     public Task<ReservationPayload> FirstCommit => firstCommit.Task;
++    public Task<string> FirstReplacement => firstReplacement.Task;
+     public void AllowCommit() => availability = Availability.LoseFirstReply;
+     public void DropReply()
+     {
+@@ -36,6 +46,13 @@
+         dropReply.TrySetResult();
+     }
+     public void MakeAvailable() => availability = Availability.Available;
++    public void HoldReplacementReply() => holdReplacement = true;
++    public void DropReplacementReply()
++    {
++        availability = Availability.Unavailable;
++        holdReplacement = false;
++        dropReplacement.TrySetResult();
++    }
+
+     private async Task Serve()
+     {
+@@ -61,6 +78,9 @@
+     private async Task Respond(HttpListenerContext context)
+     {
+         using var response = context.Response;
++        var request = context.Request;
++        if (request.Headers["Authorization"] is not null)
++            receivedCredentials = true;
+         var mode = availability;
+         if (mode == Availability.Unavailable)
+         {
+@@ -68,7 +88,6 @@
+             return;
+         }
+
+-        var request = context.Request;
+         const string lookupPrefix = "/reservations/by-key/";
+         if (request.HttpMethod == "GET" && request.RawUrl is { } path &&
+             path.StartsWith(lookupPrefix, StringComparison.Ordinal))
+@@ -82,6 +101,38 @@
+         }
+
+         var key = request.Headers["Idempotency-Key"];
++        if (request.HttpMethod == "POST" && request.RawUrl == "/replacements" && !string.IsNullOrEmpty(key))
++        {
++            using var json = await JsonDocument.ParseAsync(request.InputStream);
++            var expired = json.RootElement.GetProperty("reference").GetString();
++            if (expired == "reference-2")
++            {
++                response.StatusCode = 422;
++                return;
++            }
++
++            if (replacements.TryGetValue(key, out var previousExpiry))
++            {
++                if (previousExpiry == expired)
++                    await Reply(response, 200, "replacement-reference");
++                else
++                    response.StatusCode = 409;
++                return;
++            }
++
++            replacements.Add(key, expired!);
++            replacementCount = replacements.Count;
++            firstReplacement.TrySetResult(expired!);
++            if (holdReplacement)
++            {
++                await dropReplacement.Task;
++                response.Abort();
++                return;
++            }
++            await Reply(response, 201, "replacement-reference");
++            return;
++        }
++
+         if (request.HttpMethod != "POST" || request.RawUrl != "/reservations" || string.IsNullOrEmpty(key))
+         {
+             response.StatusCode = 400;
+@@ -126,6 +177,7 @@
+     public async ValueTask DisposeAsync()
+     {
+         DropReply();
++        DropReplacementReply();
+         listener.Close();
+         await loop;
+     }
+--- a/tests/Fulfillment.Tests/Program.cs
++++ b/tests/Fulfillment.Tests/Program.cs
+@@ -15,6 +15,7 @@
+ settings.Database = databaseName;
+ try
+ {
++    await ProvisionMembershipFixture(settings.ConnectionString);
+     if (args.Contains("--payment-only", StringComparer.Ordinal))
+     {
+         await VerifyPaymentAuthorization(settings.ConnectionString);
+@@ -34,6 +35,24 @@
+     await Execute(admin, $"DROP DATABASE {databaseName} WITH (FORCE)");
+ }
+
++static async Task ProvisionMembershipFixture(string connectionString)
++{
++    await using var database = NpgsqlDataSource.Create(connectionString);
++    await Execute(database, """
++        CREATE SCHEMA cohesive_identity;
++        CREATE TABLE cohesive_identity.membership(
++            actor text NOT NULL, scope_kind text NOT NULL, scope_id text NOT NULL,
++            active boolean NOT NULL, capabilities text[] NOT NULL, revision bigint NOT NULL,
++            PRIMARY KEY (actor, scope_kind, scope_id));
++        INSERT INTO cohesive_identity.membership VALUES
++            ('lead','demo','local',true,ARRAY['fulfillment.read','fulfillment.write'],1),
++            ('lead','demo','other',true,ARRAY['fulfillment.read','fulfillment.write'],2),
++            ('operator','demo','local',true,ARRAY['fulfillment.write'],3),
++            ('reviewer','demo','local',true,ARRAY['fulfillment.read'],4),
++            ('remote','demo','other',true,ARRAY['fulfillment.read','fulfillment.write'],5);
++        """);
++}
++
+ static async Task VerifyPartnerReservation(string connectionString)
+ {
+     await using var database = NpgsqlDataSource.Create(connectionString);
+@@ -41,9 +60,22 @@
+     await Execute(database, "INSERT INTO inventory(sku,available) VALUES ('partner-widget',9)");
+     await using var partner = new PartnerFixture();
+     string reservationPath;
++    string second;
+     using (var host = await StartHost(connectionString, partnerUrl: partner.Url))
+     {
++        using var operatorClient = PartnerCaller(host, "operator");
++        using var reviewer = PartnerCaller(host, "reviewer");
++        using var remote = PartnerCaller(host, "remote");
++        using var anonymous = PartnerCaller(host, null);
++        using var invalid = PartnerCaller(host, "unknown");
+         reservationPath = await CreatePartnerOrder(host.Client);
++        var expiryPath = ExpiryPath(reservationPath);
++        await ExpectEmpty(anonymous.PostAsync(reservationPath, InvalidJson()), HttpStatusCode.Unauthorized);
++        await ExpectEmpty(invalid.GetAsync(reservationPath), HttpStatusCode.Unauthorized);
++        await ExpectEmpty(remote.PostAsync(expiryPath, InvalidJson()), HttpStatusCode.Forbidden);
++        await ExpectEmpty(remote.GetAsync("/partner-recovery-reviews"), HttpStatusCode.Forbidden);
++        await ExpectEmpty(reviewer.PostAsync(reservationPath, InvalidJson()), HttpStatusCode.Forbidden);
++        await ExpectEmpty(operatorClient.GetAsync(reservationPath), HttpStatusCode.Forbidden);
+         await Expect(host.Client.GetAsync(reservationPath), HttpStatusCode.NotFound);
+         await Expect(host.Client.PostAsJsonAsync("/orders/missing/partner-reservation",
+             new { sku = "partner-widget", quantity = 2 }), HttpStatusCode.NotFound);
+@@ -52,19 +84,27 @@
+         await Expect(host.Client.PostAsJsonAsync(reservationPath,
+             new { sku = "partner-widget", quantity = 0 }), HttpStatusCode.BadRequest);
+         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+-            Expect(host.Client.PostAsJsonAsync(reservationPath,
++            Expect(operatorClient.PostAsJsonAsync(reservationPath,
+                 new { sku = "partner-widget", quantity = 2 }), HttpStatusCode.Accepted)));
+         await Expect(host.Client.PostAsJsonAsync(reservationPath,
+             new { sku = "partner-widget", quantity = 3 }), HttpStatusCode.Conflict);
+         await Expect(host.Client.PostAsJsonAsync(reservationPath,
+             new { sku = "another-widget", quantity = 2 }), HttpStatusCode.Conflict);
+-        await AssertIntentView(host.Client, reservationPath, "Pending", null, 0);
++        await AssertIntentView(reviewer, reservationPath, "Pending", null, 0);
+
+         partner.AllowCommit();
+         var committed = await partner.FirstCommit.WaitAsync(TimeSpan.FromSeconds(5));
+         Require(reservationPath == $"/orders/{committed.OrderId}/partner-reservation" &&
+             committed.Sku == "partner-widget" && committed.Quantity == 2, "Unexpected provider payload.");
+-        await AssertIntentView(host.Client, reservationPath, "Pending", null, 0);
++        await Execute(database, """
++            DELETE FROM cohesive_identity.membership WHERE actor='operator' AND scope_id='local'
++            """);
++        await ExpectEmpty(operatorClient.PostAsJsonAsync(reservationPath,
++            new { sku = "partner-widget", quantity = 2 }), HttpStatusCode.Forbidden);
++        await ExpectEmpty(operatorClient.PostAsJsonAsync(expiryPath,
++            new { reference = "reference-1" }), HttpStatusCode.Forbidden);
++        await ExpectEmpty(operatorClient.GetAsync(reservationPath), HttpStatusCode.Forbidden);
++        await AssertIntentView(reviewer, reservationPath, "Pending", null, 0);
+     }
+
+     partner.DropReply();
+@@ -80,7 +120,7 @@
+             new { sku = "partner-widget", quantity = 3 }), HttpStatusCode.Conflict);
+         Require(partner.Reservations == 1, "Recovery created an extra reservation.");
+
+-        var second = await CreatePartnerOrder(restarted.Client);
++        second = await CreatePartnerOrder(restarted.Client);
+         await Expect(restarted.Client.PostAsJsonAsync(second,
+             new { sku = "partner-widget", quantity = 2 }), HttpStatusCode.Accepted);
+         using var normal = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+@@ -91,11 +131,196 @@
+         stock.EnsureSuccessStatusCode();
+         using var json = JsonDocument.Parse(await stock.Content.ReadAsStringAsync());
+         Require(json.RootElement.GetProperty("available").GetInt32() == 9, "Partner reservation changed local stock.");
+-    }
+-
++
++        await Execute(database, """
++            INSERT INTO cohesive_identity.membership VALUES
++                ('operator','demo','local',true,ARRAY['fulfillment.write'],6);
++            """);
++        using var operatorClient = PartnerCaller(restarted, "operator");
++        partner.HoldReplacementReply();
++        await ExpectEmpty(operatorClient.PostAsJsonAsync(ExpiryPath(reservationPath),
++            new { reference = "reference-1" }), HttpStatusCode.Accepted);
++        Require(await partner.FirstReplacement.WaitAsync(TimeSpan.FromSeconds(5)) == "reference-1",
++            "Replacement did not retain the accepted reference.");
++        await Execute(database, """
++            UPDATE cohesive_identity.membership SET capabilities=ARRAY['fulfillment.read'], revision=7
++                WHERE actor='operator' AND scope_id='local';
++            """);
++        await ExpectEmpty(operatorClient.PostAsJsonAsync(ExpiryPath(reservationPath),
++            new { reference = "reference-1" }), HttpStatusCode.Forbidden);
++        await AssertIntentView(operatorClient, reservationPath, "Replacing", "reference-1", 1);
++    }
++
++    partner.DropReplacementReply();
+     using var finalHost = await StartHost(connectionString, partnerUrl: partner.Url);
+-    await AssertIntentView(finalHost.Client, reservationPath, "Reserved", "reference-1", 1);
+-    Console.WriteLine("Partner reservation admission, lost-reply recovery, and persistence checks passed.");
++    await AssertIntentView(finalHost.Client, reservationPath, "Replacing", "reference-1", 1);
++    partner.MakeAvailable();
++    using var replacementRecovery = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++    await WaitForTerminalView(finalHost.Client, reservationPath, "Reserved", "replacement-reference",
++        replacementRecovery.Token, revision: 2);
++    using var reducedOperator = PartnerCaller(finalHost, "operator");
++    await ExpectEmpty(reducedOperator.PostAsJsonAsync(ExpiryPath(reservationPath),
++        new { reference = "reference-1" }), HttpStatusCode.Forbidden);
++    await ExpectEmpty(finalHost.Client.PostAsJsonAsync(ExpiryPath(reservationPath),
++        new { reference = "reference-1" }), HttpStatusCode.Accepted);
++    await ExpectEmpty(finalHost.Client.PostAsJsonAsync(ExpiryPath(second),
++        new { reference = "reference-2" }), HttpStatusCode.Accepted);
++    using var noStock = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++    await WaitForTerminalView(finalHost.Client, second, "NeedsReview", "reference-2", noStock.Token, revision: 2);
++    using var reviews = await reducedOperator.GetAsync("/partner-recovery-reviews");
++    reviews.EnsureSuccessStatusCode();
++    using var inbox = JsonDocument.Parse(await reviews.Content.ReadAsStringAsync());
++    Require(inbox.RootElement.GetArrayLength() == 1 &&
++        second == $"/orders/{inbox.RootElement[0].GetProperty("orderId").GetString()}/partner-reservation" &&
++        inbox.RootElement[0].GetProperty("reference").GetString() == "reference-2" &&
++        inbox.RootElement[0].GetProperty("reason").GetString() == "NoStock", "Unexpected review inbox.");
++    await Execute(database, """
++        UPDATE cohesive_identity.membership SET active=false, revision=8
++            WHERE actor='operator' AND scope_id='local';
++        """);
++    await ExpectEmpty(reducedOperator.GetAsync(reservationPath), HttpStatusCode.Forbidden);
++    await ExpectEmpty(reducedOperator.GetAsync("/partner-recovery-reviews"), HttpStatusCode.Forbidden);
++    await AssertIntentView(finalHost.Client, reservationPath, "Reserved", "replacement-reference", 2);
++    Require(partner.Reservations == 2 && partner.Replacements == 1 && !partner.ReceivedCredentials,
++        "Recovery caused extra partner work or forwarded a user credential.");
++
++    await VerifyOtherSite(connectionString, partner.Url, reservationPath, second);
++    await VerifyMembershipFailure(database, finalHost, reservationPath);
++    await VerifyMembershipOrdering(database, finalHost);
++    Console.WriteLine("Partner membership, admission ordering, reservation and replacement recovery checks passed.");
++}
++
++static HttpClient PartnerCaller(TestHost host, string? actor)
++{
++    var client = new HttpClient { BaseAddress = host.Client.BaseAddress };
++    if (actor is not null)
++        client.DefaultRequestHeaders.Authorization = new("Bearer", $"fixture-key-{actor}");
++    return client;
++}
++
++static string ExpiryPath(string reservationPath) =>
++    reservationPath.Replace("/partner-reservation", "/partner-expiries", StringComparison.Ordinal);
++
++static StringContent InvalidJson() => new("{", System.Text.Encoding.UTF8, "application/json");
++
++static async Task ExpectEmpty(Task<HttpResponseMessage> request, HttpStatusCode expected)
++{
++    using var response = await request;
++    Require(response.StatusCode == expected, $"Expected HTTP {expected}, got {response.StatusCode}.");
++    Require((await response.Content.ReadAsByteArrayAsync()).Length == 0, $"Expected an empty HTTP {expected} response.");
++}
++
++static async Task VerifyOtherSite(string connectionString, string url, string localReservation, string reviewOrder)
++{
++    using var host = await StartHost(connectionString, partnerUrl: url, site: "other");
++    using var remote = PartnerCaller(host, "remote");
++    using var reviewer = PartnerCaller(host, "reviewer");
++    await ExpectEmpty(reviewer.GetAsync(localReservation), HttpStatusCode.Forbidden);
++    await Expect(remote.GetAsync(localReservation), HttpStatusCode.NotFound);
++    using var inbox = await remote.GetAsync("/partner-recovery-reviews");
++    inbox.EnsureSuccessStatusCode();
++    using var json = JsonDocument.Parse(await inbox.Content.ReadAsStringAsync());
++    Require(json.RootElement.GetArrayLength() == 0, "Other site exposed the local review.");
++    await ExpectEmpty(remote.PostAsJsonAsync(ExpiryPath(reviewOrder),
++        new { reference = "reference-2" }), HttpStatusCode.Accepted);
++    await Expect(remote.GetAsync(reviewOrder), HttpStatusCode.NotFound);
++    await Expect(host.Client.GetAsync(localReservation), HttpStatusCode.NotFound);
++}
++
++static async Task VerifyMembershipFailure(NpgsqlDataSource database, TestHost host, string reservationPath)
++{
++    var order = await CreatePartnerOrder(host.Client);
++    using var anonymous = PartnerCaller(host, null);
++    await Execute(database, "ALTER TABLE cohesive_identity.membership RENAME TO unavailable");
++    try
++    {
++        await ExpectEmpty(anonymous.GetAsync(reservationPath), HttpStatusCode.Unauthorized);
++        await ExpectEmpty(host.Client.GetAsync(reservationPath), HttpStatusCode.ServiceUnavailable);
++        await ExpectEmpty(host.Client.GetAsync("/partner-recovery-reviews"), HttpStatusCode.ServiceUnavailable);
++        await ExpectEmpty(host.Client.PostAsync(ExpiryPath(reservationPath), InvalidJson()), HttpStatusCode.ServiceUnavailable);
++        await ExpectEmpty(host.Client.PostAsJsonAsync(order,
++            new { sku = "partner-widget", quantity = 2 }), HttpStatusCode.ServiceUnavailable);
++    }
++    finally
++    {
++        await Execute(database, "ALTER TABLE cohesive_identity.unavailable RENAME TO membership");
++    }
++    await Expect(host.Client.GetAsync(order), HttpStatusCode.NotFound);
++
++    await Execute(database, """
++        ALTER TABLE cohesive_identity.membership DROP CONSTRAINT membership_pkey;
++        INSERT INTO cohesive_identity.membership VALUES
++            ('lead','demo','local',false,ARRAY[]::text[],9);
++        """);
++    try
++    {
++        await ExpectEmpty(host.Client.PostAsJsonAsync(reservationPath,
++            new { sku = "partner-widget", quantity = 2 }), HttpStatusCode.ServiceUnavailable);
++        await ExpectEmpty(host.Client.GetAsync(reservationPath), HttpStatusCode.ServiceUnavailable);
++    }
++    finally
++    {
++        await Execute(database, """
++            DELETE FROM cohesive_identity.membership WHERE revision=9;
++            ALTER TABLE cohesive_identity.membership ADD PRIMARY KEY (actor, scope_kind, scope_id);
++            """);
++    }
++}
++
++static async Task VerifyMembershipOrdering(NpgsqlDataSource database, TestHost host)
++{
++    const string downgrade = """
++        UPDATE cohesive_identity.membership SET capabilities=ARRAY['fulfillment.read'], revision=revision+1
++        WHERE actor='lead' AND scope_kind='demo' AND scope_id='local'
++        """;
++    const string restore = """
++        UPDATE cohesive_identity.membership SET capabilities=ARRAY['fulfillment.read','fulfillment.write'], revision=revision+1
++        WHERE actor='lead' AND scope_kind='demo' AND scope_id='local'
++        """;
++    var order = await CreatePartnerOrder(host.Client);
++    var intent = new { sku = "partner-widget", quantity = 2 };
++    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
++    var ct = deadline.Token;
++    await using var connection = await database.OpenConnectionAsync(ct);
++    await using (var staffing = await connection.BeginTransactionAsync(ct))
++    {
++        await using var edit = new NpgsqlCommand(downgrade, connection, staffing);
++        await edit.ExecuteNonQueryAsync(ct);
++        var request = host.Client.PostAsJsonAsync(order, intent, ct);
++        await WaitForDatabaseLock(database, "SELECT active AND%", ct);
++        await staffing.CommitAsync(ct);
++        await ExpectEmpty(request, HttpStatusCode.Forbidden);
++    }
++    await Expect(host.Client.GetAsync(order, ct), HttpStatusCode.NotFound);
++    await Execute(database, restore);
++
++    await using (var holdAdmission = await connection.BeginTransactionAsync(ct))
++    {
++        await using var hold = new NpgsqlCommand("LOCK TABLE partner_reservations IN SHARE MODE", connection, holdAdmission);
++        await hold.ExecuteNonQueryAsync(ct);
++        var request = host.Client.PostAsJsonAsync(order, intent, ct);
++        await WaitForDatabaseLock(database, "INSERT INTO partner_reservations%", ct);
++        await using var edit = database.CreateCommand(downgrade);
++        var removal = edit.ExecuteNonQueryAsync(ct);
++        await WaitForDatabaseLock(database, "UPDATE cohesive_identity.membership%", ct);
++        await holdAdmission.CommitAsync(ct);
++        Require(await removal == 1, "Staffing downgrade failed.");
++        await ExpectEmpty(request, HttpStatusCode.Accepted);
++    }
++    await ExpectEmpty(host.Client.PostAsJsonAsync(order, intent, ct), HttpStatusCode.Forbidden);
++    await Expect(host.Client.GetAsync(order, ct), HttpStatusCode.OK);
++    await Execute(database, restore);
++}
++
++static async Task WaitForDatabaseLock(NpgsqlDataSource database, string query, CancellationToken ct)
++{
++    await using var command = database.CreateCommand("""
++        SELECT EXISTS (SELECT FROM pg_stat_activity
++            WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE $1)
++        """);
++    command.Parameters.AddWithValue(query);
++    while (await command.ExecuteScalarAsync(ct) is false)
++        await Task.Delay(20, ct);
+ }
+
+ static async Task VerifyPaymentAuthorization(string connectionString)
+@@ -200,9 +425,10 @@
+         Require((await response.Content.ReadAsStringAsync()).Length == 0, "Admission response was not empty.");
+ }
+
+-static async Task WaitForTerminalView(HttpClient client, string path, string state, string? reference, CancellationToken cancellationToken)
+-{
+-    while (!await AssertIntentView(client, path, state, reference, 1, cancellationToken, allowPending: true))
++static async Task WaitForTerminalView(HttpClient client, string path, string state, string? reference,
++    CancellationToken cancellationToken, int revision = 1)
++{
++    while (!await AssertIntentView(client, path, state, reference, revision, cancellationToken, allowPending: true))
+         await Task.Delay(30, cancellationToken);
+ }
+
+@@ -216,7 +442,8 @@
+     Require(root.EnumerateObject().Count() == 3, "Unexpected intent response fields.");
+     var actual = (root.GetProperty("state").GetString(), root.GetProperty("reference").GetString(),
+         root.GetProperty("revision").GetInt32());
+-    if (allowPending && actual == ("Pending", null, 0))
++    if (allowPending && (actual == ("Pending", null, 0) ||
++        (revision == 2 && actual.Item1 == "Replacing" && actual.Item3 == 1)))
+         return false;
+     Require(actual == (state, reference, revision), $"Unexpected intent view {root}.");
+     return true;
+@@ -855,7 +1082,7 @@
+ }
+
+ static async Task<TestHost> StartHost(string connectionString, string? readyPath = null,
+-    string? partnerUrl = null, string? processorUrl = null)
++    string? partnerUrl = null, string? processorUrl = null, string site = "local")
+ {
+     using var listener = new TcpListener(IPAddress.Loopback, 0);
+     listener.Start();
+@@ -867,6 +1094,9 @@
+     start.ArgumentList.Add("--urls");
+     start.ArgumentList.Add(address);
+     start.Environment["ConnectionStrings__Orders"] = connectionString;
++    start.Environment["PartnerSite"] = site;
++    foreach (var actor in new[] { "lead", "operator", "reviewer", "remote" })
++        start.Environment[$"FixtureKeys__{actor}"] = $"fixture-key-{actor}";
+     start.Environment["WarehouseSearch__Index"] = SearchIndex(connectionString);
+     if (partnerUrl is not null)
+         start.Environment["PartnerReservations__Url"] = partnerUrl;
+@@ -875,6 +1105,7 @@
+     start.Environment["Logging__LogLevel__Default"] = "Error";
+     var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the test host.");
+     var host = new TestHost(process, new HttpClient { BaseAddress = new Uri(address) });
++    host.Client.DefaultRequestHeaders.Authorization = new("Bearer", "fixture-key-lead");
+     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+     try
+     {

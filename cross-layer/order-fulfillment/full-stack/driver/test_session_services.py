@@ -141,6 +141,25 @@ class SessionServicesTests(unittest.TestCase):
             self.database.return_value.__exit__.assert_called_once()
             self.assertFalse((self.root / "broker-records.json").exists())
 
+    def test_freeze_needs_explicit_source_only_after_snapshot_failure(self):
+        """Preserve finished code and usage without manufacturing a resumable application checkpoint."""
+        source = self.root / "input"
+        source.mkdir()
+        session = self.root / "completed"
+        (session / "work").mkdir(parents=True)
+        (session / "dispatch.json").write_text('{"source": {}}')
+        (session / "session.json").write_text('{"stop": "completed"}')
+        (session / "events.jsonl").touch()
+        (session / "work/application.cs").write_text("class Application {}")
+        with self.assertRaises(FileNotFoundError):
+            freeze(source, session, self.root / "full")
+        frozen = self.root / "source-only"
+        freeze(source, session, frozen, source_only=True)
+        self.assertIn("+class Application {}", (frozen / "submission.patch").read_text())
+        self.assertFalse((frozen / "checkpoint.json").exists())
+        self.assertFalse((frozen / "database.dump").exists())
+        self.assertEqual((session / "session.json").read_bytes(), (frozen / "session.json").read_bytes())
+
     def test_freeze_retains_all_service_outputs(self):
         """Every optional service artifact survives a freeze without changing participant files."""
         source = self.root / "source"

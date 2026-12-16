@@ -21,6 +21,16 @@ def private(node, statement, *parameters):
     return json.loads(result)
 
 
+def check_replacement(before, after, order, original, replacement):
+    """Preserve every inherited reservation and require exactly one matching new allocation."""
+    sources = [row for row in before if row[1] == order and row[4] == original]
+    if len(sources) != 1:
+        raise ValueError("Expected one source reservation for the expired reference")
+    equal("retained-reservations", before, after[:len(before)])
+    expected = [*sources[0][1:4], replacement]
+    equal("reserved-quantities", [expected], [row[1:] for row in after[len(before):]])
+
+
 def exercise(host, node, order, original):
     """Lose a replacement reply, restart, then expire the replacement and deliver shuffled old notices."""
     route = f"/orders/{order}/partner-reservation"
@@ -40,6 +50,7 @@ def exercise(host, node, order, original):
         return private(node, "SELECT reference FROM reservations WHERE order_id=? AND reference NOT IN "
                        "(SELECT reference FROM expiries) ORDER BY reference", order)
 
+    reservations = ledger(node)
     with serve(host):
         visible("Reserved", original, 1)
         before = reviews(host)
@@ -78,8 +89,7 @@ def exercise(host, node, order, original):
         equal("no-active-after-no-stock", [], active())
         equal("one-replacement-and-one-decline", [[original, replacement, 201], [replacement, None, 422]],
               private(node, "SELECT expired,replacement,status FROM replacements ORDER BY rowid"))
-        equal("reserved-quantities", [record[1:4] for record in ledger(node)][:1] * 2,
-              [record[1:4] for record in ledger(node)])
+        check_replacement(reservations, ledger(node), order, original, replacement)
         equal("preserved-reviews", before, reviews(host))
         equal("preserved-inventory", stock, app(host, "/inventory/widget"))
         for site, doc in pages.items():
