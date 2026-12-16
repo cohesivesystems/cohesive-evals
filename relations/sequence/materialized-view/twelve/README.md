@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [compiled reader profile](#compiled-projection-readers) measured about 2.6 ms in output validation per large rename, the largest component inside the reader.
+
 The [binding trials and projection breakdown](#request-reuse-snapshot-capacity-and-projection-detail) found a reproducible allocation saving from larger snapshot buffers, with little change in median latency.
 
 The [400/800-root profile](#where-high-fanout-refreshes-spend-client-cpu) locates about 28 ms of extra SDK CPU in input handling and projection per large rename. JSON adds less than 0.6 ms.
@@ -124,6 +126,51 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Compiled projection readers
+
+**Output validation is the largest measured reader cost.** The 4,451-root facility rename checks 40,059 projected records, including eight children per load. The final output checks took about 2.6 ms at either page size. Forward lookups and scalar copies each took about 1.5–1.8 ms. Even eliminating all output check time would save only a small part of the [roughly 28 ms client CPU gap through projection](#where-high-fanout-refreshes-spend-client-cpu).
+
+The [compiled reader](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive.Relations/Authoring/CompiledPageReader.cs) follows relationships, reads scalar fields and checks the contract of each projected slot. The [typed factory](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive.Relations/Authoring/TypedPageProbe.cs#L58-L114) separately validates the target fields before constructing the DTO. The two contracts can differ.
+
+### Cost per large rename
+
+Each cell is the mean elapsed time in ms after subtracting the mean empty stopwatch interval per call. Each size has 16 observations per variant. The grouped and individual readings come from separate cycles and overlap in scope.
+
+| Grouped measurement | 400 roots | 800 roots |
+|---|---:|---:|
+| Build forward indexes | 0.32 | 0.18 |
+| Follow forward relationships | 1.66 | 1.78 |
+| Copy scalar fields and check slot contracts | 1.50 | 1.54 |
+| Validate output fields | 2.57 | 2.57 |
+
+| Individual measurement | Calls | 400 roots | 800 roots |
+|---|---:|---:|---:|
+| Read and extract forward key | 35,608 | 0.47 | 0.51 |
+| Resolve key and fetch target row | 35,608 | 1.19 | 1.32 |
+| Read scalar from snapshot | 111,275 | 0.83 | 0.80 |
+| Check scalar slot contract | 111,275 | 0.24 | 0.23 |
+
+Resolving the target costs more than extracting the key. The individual scalar measurements omit some work included in the grouped copy, including the generated expression's slot access. Clock overhead is substantial at this scale. Projection with the original reader took 8.47 / 8.90 ms at 400 / 800. Group clocks raised that to 15.23 / 15.43 ms, and per-field clocks to 23.64 / 23.34 ms. Subtracting an empty bracket cannot undo changes in code generation, cache behavior or scheduling. Use the measurements to rank costs, with the [unmetered benchmark](#larger-pages-for-high-fanout-changes) as the latency reference.
+
+### Independent validation timing
+
+A fourth variant repeated the original output checks three extra times with the original reader and no inner clocks. For each round we divided the projection CPU difference from control by three. The median added process CPU per pass was **2.92 / 2.46 ms**, positive in all 32 comparisons. Repeated checks see warm data, so this is a cross-check on scale. It does not predict savings from a particular optimization.
+
+The [CPU headroom filter](#load-controls-and-reproduction) retained seven complete rounds at 400 and eight at 800, requiring all four variants to qualify. Output validation remained largest at 2.48 / 2.13 ms, followed by forward lookups at 1.42 / 1.53 ms. Median CPU per additional guard pass was 2.73 / 2.47 ms.
+
+The next experiment worth running is to compile a direct output check for unconstrained, single-valued strings and integers when the compiler can prove equivalence with the [general validator](https://github.com/cohesivesystems/cohesive/blob/109ba50181e350c9135420083d9e0d758213bf58/src/Cohesive/Model/ObservationValidator.cs#L372-L415). Preserve nullability, presence, integer ranges and fallback for unproven contracts. This investigation leaves SDK behavior unchanged.
+
+### Reader profile reproduction
+
+An initial diagnostic rotated six positions for the first six rounds and then repeated a fixed order. We excluded that run, fixed rotation and added the independent validation timing. The [archived run](reader-profile.json) uses two fresh SDK workers sequentially. Each ran five publications at 50 roots followed by eight rounds of all four variants at both sizes. The schedule rotates every position and reverses for the second worker. Default .NET thread-pool settings and four concurrent SDK reads stay fixed. Ten publications and 896 individually committed updates passed document and write-set verification. Archive tests check the direct path, counts and order.
+
+The [instrumentation](reader_probe.py) and [clocks](ReaderProbe.cs) run in a disposable build of 109ba501. Use the same directories as the [phase profile](#where-high-fanout-refreshes-spend-client-cpu). The [summary](reader_summary.py) includes raw and adjusted readings.
+
+```sh
+python3.13 twelve/fanout_trials.py /tmp/reader-profile "$retirement_build" /tmp/full-first "$sdk" --readers
+python3.13 twelve/reader_summary.py
+```
 
 ## Request reuse, snapshot capacity and projection detail
 

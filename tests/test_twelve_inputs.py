@@ -1271,28 +1271,42 @@ class TwelveInputTests(unittest.TestCase):
 
     def test_fanout_trials(self):
         """Check rotated variants against the previously verified workload and exact child counts."""
+        self.check_reader_trials("fanout-trials.json", ["control", "reuse", "larger", "both", "detail"], 10)
+
+    def test_compiled_reader_profile(self):
+        """Require direct, verified execution and one calibrated reading for each expected region."""
+        self.check_reader_trials("reader-profile.json", ["control", "groups", "fields", "repeat"], 8)
+
+    def check_reader_trials(self, archive, variants, rounds):
+        """Match workload, binary inputs, rotated schedules and diagnostic call counts."""
         prior = read_json(CASE / "fanout-profile.json")
-        report = read_json(CASE / "fanout-trials.json")
+        report = read_json(CASE / archive)
         self.assertTrue(report["passed"])
         self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
         data = report["conditions"]
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], prior["conditions"][key])
         inputs = dict(prior["conditions"]["inputs"])
-        for name in ("FanoutProbe.cs", "fanout_trials.py"):
-            inputs[name] = sha(CASE / name)
+        if "groups" in variants:
+            for name in ("ReaderProbe.cs", "reader_probe.py", "fanout_trials.py"):
+                inputs[name] = sha(CASE / name)
+        else:
+            # Runner before the reader-specific schedule was added.
+            inputs["fanout_trials.py"] = "597916c7782abfc0f789b10bd5638ab56951aa337e1f8e9e1b71ea6268ff98d6"
+            inputs["FanoutProbe.cs"] = sha(CASE / "FanoutProbe.cs")
         self.assertEqual(data["inputs"], inputs)
         reference = prior["conditions"]["runs"]
-        variants = ["control", "reuse", "larger", "both", "detail"]
-        self.assertEqual(len(data["runs"]), 210)
+        width = 2 * len(variants)
+        steps = 5 + rounds * width
+        self.assertEqual(len(data["runs"]), 2 * steps)
         for i, row in enumerate(data["runs"]):
-            batch, step = divmod(i, 105)
+            batch, step = divmod(i, steps)
             self.assertEqual((row["batch"], row["step"]), (batch, step))
             trial, size = 0, 50
             expected = reference[step] if step < 5 else None
             if step >= 5:
-                cycle = step - 5 if not batch else 104 - step
-                position = (cycle // 10 + cycle % 10) % 10
+                cycle = step - 5 if not batch else steps - 1 - step
+                position = (cycle // width + cycle % width) % width
                 trial, index = divmod(position, 2)
                 size = (400, 800)[index]
                 expected = reference[5 + index]
@@ -1306,20 +1320,30 @@ class TwelveInputTests(unittest.TestCase):
                 for key in ("mode", "roots", "calls"):
                     self.assertEqual(sample[key], old[key])
                 self.check_fanout_phases(sample, "compiled", size)
-                if trial != 4:
-                    self.assertIsNone(sample["detail"])
-                    continue
                 roots = sample["roots"]
                 pages = (roots + size - 1) // size
-                # Each fixture root has four collections of two children each.
-                counts = {"Group": pages, "RootOrder": pages, "ReadRoot": roots, "RootDto": roots,
-                          "FindChildren": 4 * roots, "Sort": 4 * roots, "Array": 4 * roots,
-                          "Empty": 8 * roots, "ReadChild": 8 * roots, "ChildDto": 8 * roots}
+                if variants[trial] == "groups":
+                    # Root and two stops traverse forward edges. All nine rows copy and validate.
+                    counts = {"Empty": 9 * roots, "Index": pages, "Follow": 3 * roots,
+                              "Copy": 9 * roots, "Guards": 9 * roots}
+                elif variants[trial] == "fields":
+                    # Six root edges and two stop edges. Seven root fields, six stop fields
+                    # and twelve fields across the remaining six child rows.
+                    counts = {"Empty": 33 * roots, "Key": 8 * roots, "Resolve": 8 * roots,
+                              "Scalar": 25 * roots, "Contract": 25 * roots}
+                elif variants[trial] == "detail":
+                    counts = {"Group": pages, "RootOrder": pages, "ReadRoot": roots, "RootDto": roots,
+                              "FindChildren": 4 * roots, "Sort": 4 * roots, "Array": 4 * roots,
+                              "Empty": 8 * roots, "ReadChild": 8 * roots, "ChildDto": 8 * roots}
+                else:
+                    self.assertIsNone(sample["detail"])
+                    continue
                 self.assertEqual(set(sample["detail"]), set(counts))
                 for name, part in sample["detail"].items():
                     self.assertEqual(part["calls"], counts[name])
                     self.assertGreaterEqual(part["ms"], 0)
-                    self.assertGreaterEqual(part["bytes"], 0)
+                    if variants[trial] == "detail":
+                        self.assertGreaterEqual(part["bytes"], 0)
 
     def check_fanout_phases(self, sample, arm, size):
         """Check page coverage, direct execution and the continuous wall clock."""

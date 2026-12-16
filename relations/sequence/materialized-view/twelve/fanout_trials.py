@@ -67,15 +67,19 @@ def projection(relations):
                 FanoutProbe.End(FanoutProbe.Part.RootDto, dto);"""))
 
 
-def stage(output, builds, clients, sdk, baseline):
+def stage(output, builds, clients, sdk, baseline, cycles, reader_probe):
     """Build a shared experimental worker from the verified profile with per-cycle switches."""
     instrument(output, builds, clients, sdk, baseline)
     relations = output / baseline["revision"] / "src/Cohesive.Relations"
-    binding(relations)
-    projection(relations)
+    if reader_probe:
+        from reader_probe import readers
+        readers(relations)
+    else:
+        binding(relations)
+        projection(relations)
     folder = output / "build-compiled"
     substitute(folder / "scorer/Program.cs",
-               ("int cycles = 40;", f"int cycles = {ROUNDS * len(TRIALS) * 2};"),
+               ("int cycles = 40;", f"int cycles = {cycles};"),
                ("LinuxPhases.Start();", "FanoutProbe.Reset(); LinuxPhases.Start();"),
                ("items, phases, costs", "items, phases, trial = FanoutProbe.Trial, detail = FanoutProbe.Report(), costs"),
                ('if (Console.ReadLine() != "run")', '''var fields = Console.ReadLine()!.Split(' ');
@@ -92,22 +96,25 @@ def stage(output, builds, clients, sdk, baseline):
     return hashes
 
 
-def schedule():
-    """Rotate all ten size/variant positions once per batch and mirror their order."""
-    variants = [(trial, index) for trial in range(len(TRIALS)) for index in range(2)]
-    for rotation in range(ROUNDS):
-        yield from variants[rotation:] + variants[:rotation]
+def schedule(trials, rounds):
+    """Rotate all size/variant positions once per batch and mirror their order."""
+    variants = [(trial, index) for trial in range(len(trials)) for index in range(2)]
+    for rotation in range(rounds):
+        offset = rotation % len(variants)
+        yield from variants[offset:] + variants[:offset]
 
 
-def measure(output, builds, clients, sdk):
+def measure(output, builds, clients, sdk, reader_probe=False):
     """Verify every operation and retain load readings, clocks and SQL counts for all trials."""
+    trials = ("control", "groups", "fields", "repeat") if reader_probe else TRIALS
+    rounds = 8 if reader_probe else ROUNDS
     prior = read_json(HERE / "fanout-pages.json")
     baseline = prior["conditions"]
     statements = read_json(HERE / "current-overlap.json")["conditions"]["statements"]
     options = ("-c", "shared_preload_libraries=pg_stat_statements")
     with verification_run(output, "fantrials", pilot.VerdictError, server_args=options) as session:
         session.condition = "build"
-        hosts = stage(output, builds, clients, sdk, baseline)
+        hosts = stage(output, builds, clients, sdk, baseline, rounds * len(trials) * 2, reader_probe)
         runs = []
         with containers(session, baseline["linuxImageId"]) as (client, image):
             if image != baseline["mongoImageId"] or session.image_id != prior["postgresImageId"]:
@@ -116,12 +123,12 @@ def measure(output, builds, clients, sdk):
                 raise ValueError("Unexpected thread pool override")
             for batch in range(2):
                 name = f"skewtrial{batch}"
-                order = list(schedule())
+                order = list(schedule(trials, rounds))
                 if batch:
                     order.reverse()
                 with worker(client, session, "27017", output / "compiled", name, True) as process:
                     for step, (trial, index) in enumerate([(0, 0)] * BUILDS + order):
-                        session.condition = f"{name}-{step}-{TRIALS[trial]}"
+                        session.condition = f"{name}-{step}-{trials[trial]}"
                         windows = admit() if step >= BUILDS else []
                         start = ticks()
                         print("run", trial, index, file=process.stdin, flush=True)
@@ -132,12 +139,13 @@ def measure(output, builds, clients, sdk):
                             if sample["page"] != size or sample["trial"] != trial or "fallback" in sample["phases"]:
                                 raise pilot.VerdictError(session.condition, "Unexpected variant or fallback")
                             summarize(sample, statements)
-                        runs.append(dict(batch=batch, step=step, variant=TRIALS[trial],
+                        runs.append(dict(batch=batch, step=step, variant=trials[trial],
                                          idle=available, windows=windows, samples=samples))
                         print(session.condition, size, available, round(samples[-1]["ms"], 2), flush=True)
                     if process.wait(timeout=30):
                         raise ValueError("Verifier failed")
-        paths = ("fanout_trials.py", "FanoutProbe.cs", *read_json(HERE / "fanout-profile.json")["conditions"]["inputs"])
+        probes = ("reader_probe.py", "ReaderProbe.cs") if reader_probe else ("FanoutProbe.cs",)
+        paths = ("fanout_trials.py", *probes, *read_json(HERE / "fanout-profile.json")["conditions"]["inputs"])
         session.report(dict(revision=baseline["revision"], hosts=hosts, runs=runs,
                             linuxImageId=baseline["linuxImageId"], mongoImageId=image,
                             inputs={p: sha(HERE / p) for p in paths}))
@@ -147,5 +155,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("output", "builds", "clients", "sdk"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--readers", action="store_true", help="Profile grouped and individual compiled reads")
     args = parser.parse_args()
-    measure(args.output.resolve(), args.builds.resolve(), args.clients.resolve(), args.sdk.resolve())
+    measure(args.output.resolve(), args.builds.resolve(), args.clients.resolve(), args.sdk.resolve(), args.readers)
