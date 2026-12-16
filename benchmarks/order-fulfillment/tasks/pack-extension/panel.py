@@ -168,10 +168,13 @@ def prepare(arm):
                 )
 
 
-def control(arm, *, root=ROOT):
+def control(arm, *, root=ROOT, scenario=None):
     """Check the full scenario on real storage and starter reads with the new POST simulated."""
     from checks import exercise
     from reference import apply
+
+    if scenario:
+        exercise, apply = scenario.exercise, scenario.apply
 
     folder = root / arm
     archive = folder / "database.dump"
@@ -243,7 +246,7 @@ def pins():
     return result
 
 
-async def dispatch(row, *, root=ROOT, tools=TOOLS):
+async def dispatch(row, *, root=ROOT, tools=TOOLS, instructions=None):
     """Start a paid session only for a fresh slot with its own inherited database."""
     arm = row["arm"]
     folder = root / arm
@@ -262,7 +265,7 @@ async def dispatch(row, *, root=ROOT, tools=TOOLS):
     dump(
         db / "checkpoint.json", dict(source=t.files(work), databaseSha256=sha(db / "database.dump"), **metadata)
     )
-    (stage / "task.md").write_text(packet(arm))
+    (stage / "task.md").write_text(instructions or packet(arm))
     cli = (tools / "tools/Cohesive.Sdk.Cli", t.ROOT / "cohesive") if arm == "cohesive" else None
     await t.author(
         arm,
@@ -298,9 +301,12 @@ async def run_all():
                 raise outcome
 
 
-def grade(work, executable_image, *, arm, tests, root=ROOT):
+def grade(work, executable_image, *, arm, tests, root=ROOT, scenario=None):
     """Run independent behavioral and participant evidence against separate clean databases."""
     from checks import WrongObservation, exercise
+
+    if scenario:
+        exercise = scenario.exercise
 
     folder = root / arm
     archive = folder / "database.dump"
@@ -332,7 +338,7 @@ def grade(work, executable_image, *, arm, tests, root=ROOT):
     return {"kind": "passed", "checks": checks}
 
 
-def assess(row, *, root=ROOT):
+def assess(row, *, root=ROOT, scenario=None):
     """Freeze and replay participant files, verifying controller counters before scoring."""
     arm = row["arm"]
     output = root / row["id"]
@@ -345,7 +351,7 @@ def assess(row, *, root=ROOT):
             output,
             frozen,
             stage=output / "stage",
-            grader=partial(grade, arm=arm, root=root),
+            grader=partial(grade, arm=arm, root=root, scenario=scenario),
             sdk=None if arm in t.NODE_ARMS else image(arm),
         )
     before = t.sizes(root / arm / "starter")

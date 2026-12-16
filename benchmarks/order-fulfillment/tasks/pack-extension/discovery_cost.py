@@ -98,7 +98,7 @@ def inspect_session(root, row):
 
 
 if __name__ == "__main__":
-    if match_panel.VARIANT == "compact":
+    if match_panel.PAIRED:
         transcripts.write_csv(
             match_panel.DEST / "discovery.csv",
             [inspect_session(match_panel.ROOT, row) for row in match_panel.ROWS],

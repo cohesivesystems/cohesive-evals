@@ -1,4 +1,4 @@
-"""Compare bounded query SDK builds to the historical Cohesive slots without relaunching baseline authors."""
+"""Compare SDK builds or matched CLI discovery variants on frozen fulfillment tasks."""
 
 import asyncio
 import csv
@@ -16,20 +16,46 @@ from sdk_release import upgrade
 from cohesive_evals.evidence import dump, read_json, sha
 
 VARIANT = os.environ.get("PACK_SDK", "match")
+SUB = VARIANT == "substitution"
+PAIRED = SUB or VARIANT == "compact"
+SCENARIO = None
+if SUB:
+    import substitution as SCENARIO
+
 RUN, CAMPAIGN, REVISION = {
-    "match": ("match-961", "pack-extension-02", "0c4efa508575147a028247aa02a975127f32a05a"),
-    "compact": ("compact-cli", "pack-extension-04", "bb813398352c8accb5ba4c4c2049e8a30f04706b"),
-    "guarded": ("guard-964", "pack-extension-03", "7f516b1b848332b164152c00103531afaa4b11f2"),
+    "substitution": (
+        "substitution",
+        "sku-substitution-01",
+        "e910d9f6ffdb30380baa88d77ac23d300fab29b2",
+    ),
+    "match": (
+        "match-961",
+        "pack-extension-02",
+        "0c4efa508575147a028247aa02a975127f32a05a",
+    ),
+    "compact": (
+        "compact-cli",
+        "pack-extension-04",
+        "bb813398352c8accb5ba4c4c2049e8a30f04706b",
+    ),
+    "guarded": (
+        "guard-964",
+        "pack-extension-03",
+        "7f516b1b848332b164152c00103531afaa4b11f2",
+    ),
 }[VARIANT]
 ROOT = panel.PRIVATE / RUN
 DEST = panel.HERE.parents[1] / "campaigns" / CAMPAIGN
 BASE = read_json(panel.HERE / "freeze.json")
 CONTROL = BASE["arms"]["cohesive"]
 ROWS = [r for r in BASE["schedule"] if r["arm"] == "cohesive"]
-if VARIANT == "compact":
+if SUB:
+    CONTROL = dict(CONTROL, instructions=SCENARIO.instructions(panel.STYLE["cohesive"]))
+if PAIRED:
+    task, seed = ("sku-substitution", 311) if SUB else ("pack-extension", 306)
     ROWS = [
         {**row, "arm": "cohesive", "discovery": row["arm"]}
-        for row in panel.blocks(["codex"], ["pack-extension"], ["existing", "compact"], 5, 306)
+        for row in panel.blocks(["codex"], [task], ["existing", "compact"], 5, seed)
     ]
 WORK = ROOT / "cohesive/starter"
 CLI = ROOT / "tools/Cohesive.Sdk.Cli"
@@ -44,10 +70,13 @@ def stage(cli, compact=None):
     if panel.t.digest(source / "starter") != CONTROL["control"]["starter"]:
         raise ValueError("Historical starter changed")
     shutil.copytree(source / "starter", WORK)
+    if SUB:
+        fixture = WORK / SCENARIO.FIXTURE
+        fixture.write_bytes(SCENARIO.fixture(fixture.read_bytes()))
     for name in ("database.dump", "checkpoint.json"):
         shutil.copyfile(source / name, WORK.parent / name)
     shutil.copytree(cli, CLI)
-    if VARIANT == "compact":
+    if PAIRED:
         target = ROOT / "compact/tools/Cohesive.Sdk.Cli"
         shutil.copytree(CLI, target)
         shutil.copyfile(compact / "Cohesive.Sdk.Discovery.dll", target / "Cohesive.Sdk.Discovery.dll")
@@ -64,15 +93,30 @@ def pins():
         if name.startswith("packages/Cohesive.") or Path(name).name == "packages.lock.json":
             continue
         original = (old / name).read_bytes()
+        if SUB and name == SCENARIO.FIXTURE:
+            original = SCENARIO.fixture(original)
         if name.endswith(".csproj"):
             original = original.replace(b"689adb2b", REVISION[:8].encode())
         if original != (WORK / name).read_bytes():
             raise ValueError(name)
-    actual = [subprocess.check_output(["codex", "--version"], text=True).strip(), panel.t.codex.MODEL]
+    if SUB:
+        inherited = BASE["arms"]["cohesive"]["control"]
+        observations = read_json(WORK.parent / "positive.json")
+        if len(observations) != 38 or observations[-1] != "stored-race-b-1-0":
+            raise ValueError("Incomplete substitution control")
+        CONTROL.update(
+            size=panel.t.sizes(WORK),
+            checks=observations,
+            control={"image": inherited["image"], "database": inherited["database"], "starter": panel.t.digest(WORK)},
+        )
+    actual = [
+        subprocess.check_output(["codex", "--version"], text=True).strip(),
+        panel.t.codex.MODEL,
+    ]
     if (
         actual != BASE["controller"]
         or sha(panel.BINARY) != BASE["binary"]
-        or panel.packet("cohesive") != CONTROL["instructions"]
+        or (not SUB and panel.packet("cohesive") != CONTROL["instructions"])
         or panel.t.CALIBRATION.limit != BASE["limit"]
         or panel.t.sizes(WORK) != CONTROL["size"]
         or panel.image("cohesive") != CONTROL["control"]["image"]
@@ -82,7 +126,7 @@ def pins():
     ):
         raise ValueError("Baseline parity check failed")
     treatment = {}
-    if VARIANT == "compact":
+    if PAIRED:
         modified = ROOT / "compact/tools/Cohesive.Sdk.Cli"
         before, after = panel.t.files(CLI), panel.t.files(modified)
         delta = {name for name in set(before) | set(after) if before.get(name) != after.get(name)}
@@ -95,6 +139,7 @@ def pins():
         }
     return {
         **treatment,
+        **({"control": CONTROL, "scenario": sha(Path(SCENARIO.__file__))} if SUB else {}),
         "baseline": sha(panel.HERE / "freeze.json"),
         "revision": REVISION,
         "manifest": MANIFEST,
@@ -113,21 +158,25 @@ def qualify():
         raise ValueError(result[:1000])
     if VARIANT == "guarded" and "if (match.Row.Units < 0)" not in json.loads(result)["guidance"]:
         raise ValueError("Stale CLI example")
-    if VARIANT == "compact":
+    if PAIRED:
         for tools in (ROOT, ROOT / "compact"):
             binary = tools / "tools/Cohesive.Sdk.Cli/Cohesive.Sdk.Cli.dll"
             for symbol in ("Process.Atomic", "ProcessQuery", "PrepareAtomic", "MapAtomicPost"):
                 page = subprocess.check_output(["dotnet", binary, "lookup", symbol], cwd=WORK, text=True)
                 if ("learn atomic-post" in page) != (tools != ROOT):
                     raise ValueError(f"Unexpected discovery guidance for {symbol}")
-    panel.control("cohesive", root=ROOT)
+    if SUB:
+        tests = panel.grade(WORK, panel.image("cohesive"), arm="cohesive", tests=True, root=ROOT)
+        if tests["kind"] != "passed":
+            raise ValueError(tests)
+    panel.control("cohesive", root=ROOT, scenario=SCENARIO)
     DEST.mkdir(parents=True, exist_ok=True)
     dump(DEST / "freeze.json", pins())
     dump(DEST / "cohesive-inputs.json", panel.t.files(WORK))
 
 
 async def run():
-    """Launch one isolated session per historical slot and collect independent failures."""
+    """Launch one isolated session per scheduled slot and collect independent failures."""
     # Keep each concurrent pair together. At most three pairs share the host.
     for offset in range(0, len(ROWS), 6):
         if pins() != read_json(DEST / "freeze.json"):
@@ -136,7 +185,10 @@ async def run():
         results = await asyncio.gather(
             *(
                 panel.dispatch(
-                    row, root=ROOT, tools=ROOT / "compact" if row.get("discovery") == "compact" else ROOT
+                    row,
+                    root=ROOT,
+                    instructions=CONTROL["instructions"],
+                    tools=ROOT / "compact" if row.get("discovery") == "compact" else ROOT,
                 )
                 for row in batch
             ),
@@ -157,11 +209,16 @@ def assess(row):
         dispatch.pop("source")
         return dispatch
 
-    if configuration(panel.ROOT) != configuration(ROOT):
+    original = configuration(panel.ROOT)
+    if SUB:
+        original["packet"] = original["packet"].replace(
+            BASE["arms"]["cohesive"]["instructions"], CONTROL["instructions"]
+        )
+    if original != configuration(ROOT):
         raise ValueError("Historical dispatch mismatch")
-    panel.assess(row, root=ROOT)
+    panel.assess(row, root=ROOT, scenario=SCENARIO)
     metrics = panel.summarize(row, CONTROL, root=ROOT)
-    if VARIANT == "compact":
+    if PAIRED:
         metrics["discovery"] = row["discovery"]
     return metrics
 
@@ -178,7 +235,7 @@ def report():
 
 if __name__ == "__main__":
     if sys.argv[1] == "stage":
-        stage(Path(sys.argv[2]), Path(sys.argv[3]) if VARIANT == "compact" else None)
+        stage(Path(sys.argv[2]), Path(sys.argv[3]) if PAIRED else None)
     elif sys.argv[1] == "qualify":
         qualify()
     elif pins() != read_json(DEST / "freeze.json"):

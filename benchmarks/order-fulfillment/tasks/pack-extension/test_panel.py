@@ -60,12 +60,15 @@ class FrozenPanelTests(unittest.TestCase):
         self.assertEqual(plan["baseline"], panel.sha(panel.HERE / "freeze.json"))
         self.assertEqual(plan["schedule"], match_panel.ROWS)
         self.assertEqual({row["arm"] for row in match_panel.ROWS}, {"cohesive"})
-        if match_panel.VARIANT != "compact":
+        if not match_panel.PAIRED:
             self.assertCountEqual([row["repeat"] for row in match_panel.ROWS], range(1, 6))
         historical = panel.read_json(match_panel.DEST.parent / "pack-extension-01/cohesive-inputs.json")
         candidate = panel.read_json(match_panel.DEST / "cohesive-inputs.json")
         for name in set(historical) | set(candidate):
             if name.endswith((".csproj", "packages.lock.json")) or name.startswith("packages/Cohesive."):
+                continue
+            if match_panel.SUB and name == match_panel.SCENARIO.FIXTURE:
+                self.assertNotEqual(historical[name], candidate[name])
                 continue
             self.assertEqual(historical[name], candidate[name], name)
 
@@ -82,6 +85,19 @@ class FrozenPanelTests(unittest.TestCase):
     def test_compact_plan(self):
         """Each pair must share the SDK and have independent, unique author slots."""
         destination = panel.HERE.parents[1] / "campaigns/pack-extension-04"
+        previous = panel.read_json(destination / "freeze.json")
+        current = destination.parent / "sku-substitution-01"
+        substitution = panel.read_json(current / "freeze.json")
+        for field in ("cli", "compactCli", "discovery", "catalogRevision"):
+            self.assertEqual(previous[field], substitution[field])
+        self.assertNotEqual(previous["revision"], substitution["revision"])
+        self.assertEqual(substitution["scenario"], panel.sha(panel.HERE.parent / "sku-substitution/substitution.py"))
+        self.assertEqual(len(substitution["control"]["checks"]), 38)
+        for campaign in (destination, current):
+            self.check_pairs(campaign)
+
+    def check_pairs(self, destination):
+        """Verify that a comparison contains five matched pairs on one release."""
         plan = panel.read_json(destination / "freeze.json")
         self.assertEqual(plan["manifest"], panel.sha(destination / "dependency-manifest.json"))
         self.assertEqual(len(set(plan["discovery"])), 2)

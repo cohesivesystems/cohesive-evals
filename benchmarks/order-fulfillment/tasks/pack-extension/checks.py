@@ -8,7 +8,7 @@ from grade_release import command, http, serve
 from rollback import scalar, sql
 
 
-def extend(host, key, roles=("supervisor",)):
+def extend(host, key, roles=("supervisor",), *, route="extend-pack"):
     """Submit a bodyless command and retain malformed or empty responses for classification."""
     headers = [arg for role in roles for arg in ("-H", "X-Warehouse-Role: " + role)]
     raw = command(
@@ -22,7 +22,7 @@ def extend(host, key, roles=("supervisor",)):
         *headers,
         "-w",
         "\n%{http_code}",
-        f"http://127.0.0.1:5088/orders/{key}/extend-pack",
+        f"http://127.0.0.1:5088/orders/{key}/{route}",
     ).stdout
     body, code = raw.rsplit("\n", 1)
     try:
