@@ -16,6 +16,7 @@ from campaign import HERE, references
 from cohesive_evals.evidence import dump, read_json, sha
 from evaluate import HOLDOUT, evaluate
 from evidence import reconcile
+from inspection_run import command_summary
 from participant import SDK, files
 from reader import attempt, folder_for
 from reader_report import xml_commands
@@ -260,7 +261,11 @@ def collect(args):
             original = originals[str(cell["trial"])]
             if row["gradeImages"] != original["images"] or row["binary"] != sha(args.binary):
                 raise ValueError("Changed grader or execution server")
-            row.update(cell, xmlCommands=xml_commands(folder))
+            # Exploratory indicators only. A shell command can mention an API without using it.
+            indicators = command_summary(folder, {}, growth=True)
+            row.update(cell, xmlCommands=xml_commands(folder),
+                       reflectionCommands=indicators["reflectionCommands"],
+                       openingInput=indicators["openingInput"], growth=indicators["growth"])
             try:
                 row["answer"] = read_json(folder / "answer.json")
             except (FileNotFoundError, ValueError):

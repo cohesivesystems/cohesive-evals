@@ -10,7 +10,7 @@ from blind_grade import BLIND
 from blind_replay import replay
 from blind_report import score_answer
 from blind_run import stage
-from budget import CALIBRATION
+from budget import CALIBRATION, GROWTH, Meter, token_update
 from collect import fingerprint
 from cohesive_evals.evidence import dump, read_json, sha
 from evaluate import HOLDOUT
@@ -92,6 +92,15 @@ def exploration(folder, cell):
     """Measure continuation use and shell exploration from private transcripts without storing command text."""
     pages = PANEL / "pages" / f'{cell["trial"]}-{cell["arm"]}'
     extra = {p.stem: p.read_text().strip() for p in pages.glob("*.json") if p.stem != "0"}
+    return command_summary(folder, extra)
+
+
+def command_summary(folder, extra, *, growth=False):
+    """Count shell indicators and any supplied page text observed in completed command output."""
+    # Optionally price the same turn independent of cache hits. Charge opening input
+    # once as well, so the extra explanation is included in this sensitivity check.
+    meter = Meter(GROWTH) if growth else None
+    opening = None
     seen = set()
     calls = 0
     reflection = 0
@@ -101,6 +110,10 @@ def exploration(folder, cell):
     with (folder / "events.jsonl").open() as stream:
         for line in stream:
             event = json.loads(line)
+            if meter is not None and (update := token_update(event)):
+                meter.update(*update)
+                if opening is None:
+                    opening = meter.usage["inputTokens"]
             if event.get("method") != "item/completed":
                 continue
             item = event["params"]["item"]
@@ -115,9 +128,12 @@ def exploration(folder, cell):
             largest = max(largest, len(output.encode()))
             loader_errors += int('System.Reflection.ReflectionTypeLoadException' in output)
             seen.update(offset for offset, page in extra.items() if page in output)
-    return {"inspectionCommands": calls, "extraPages": sorted(map(int, seen)),
-            "reflectionCommands": reflection, "ilCommands": il,
-            "largestShellOutputBytes": largest, "reflectionLoadErrors": loader_errors}
+    summary = dict(inspectionCommands=calls, extraPages=sorted(map(int, seen)),
+                   reflectionCommands=reflection, ilCommands=il,
+                   largestShellOutputBytes=largest, reflectionLoadErrors=loader_errors)
+    if meter is not None:
+        summary.update(openingInput=opening, growth=meter.charged)
+    return summary
 
 
 def collect(args):

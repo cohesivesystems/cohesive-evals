@@ -1,0 +1,1296 @@
+{
+  "schedule": [
+    [
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 3,
+        "mode": "source"
+      },
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 3,
+        "mode": "explain"
+      },
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 1,
+        "mode": "explain"
+      },
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 1,
+        "mode": "source"
+      }
+    ],
+    [
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 2,
+        "mode": "source"
+      },
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 2,
+        "mode": "explain"
+      },
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 4,
+        "mode": "explain"
+      },
+      {
+        "arm": "candidate",
+        "provider": "gpt",
+        "trial": 4,
+        "mode": "source"
+      }
+    ]
+  ],
+  "controls": {
+    "1": {
+      "arm": "candidate",
+      "source": "3c2d0ebd6cdaa6f184bd7c14c55f88ce9562a24e0b2d23dbc4e2b05b8e787c32",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "{\"relay\":[\"B\",\"Z\"],\"overlap\":[\"Z\"],\"removal\":[\"A\",\"B\"],\"fault\":[],\"repeat\":[\"A\"]}"
+      }
+    },
+    "2": {
+      "arm": "candidate",
+      "source": "34bb189b86b1abb99ad5a62c4bab80c59791bd3f96034cacd96b0b83ae72c453",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      }
+    },
+    "3": {
+      "arm": "candidate",
+      "source": "02a9775956e930ef90746276a3b20a504134780cf23c1859807b0ee1d96ea6f4",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "{\"relay\":[\"A\",\"B\",\"Z\"],\"overlap\":[\"A\",\"Z\"],\"removal\":[],\"fault\":[\"A\"],\"repeat\":[]}"
+      }
+    },
+    "4": {
+      "arm": "candidate",
+      "source": "73107b5877e32e9a7585559474d2c12dc61cb77412359aa7c2e3b80f17c2036e",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "{\"relay\":[\"B\",\"Z\"],\"overlap\":[\"A\",\"Z\"],\"removal\":[],\"fault\":[],\"repeat\":[\"A\"]}"
+      }
+    }
+  },
+  "runs": [
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 46.598,
+      "openingUncached": 2192,
+      "shellBytes": 40872,
+      "missingOutputs": 0,
+      "uncached": 14370,
+      "cached": 193088,
+      "output": 1595,
+      "charged": 15965,
+      "commands": 9,
+      "fileChanges": 2,
+      "added": 7,
+      "removed": 13,
+      "filename": "source/3/gpt-candidate.cs",
+      "initial": "02a9775956e930ef90746276a3b20a504134780cf23c1859807b0ee1d96ea6f4",
+      "source": "efd792337f654ef07a1dbf3bee183aeb253493b882c362c68822228609b7607b",
+      "inputs": "a379cb345ee687ff8804b44e6bfb46d3b29d5155f0d10beb3b2cb15127495f98",
+      "prompt": "d6e7c4fcd239b6e84a613b082cafe34d3d8e05d4556aa6876bf9d986e6057628",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 3,
+      "mode": "source",
+      "xmlCommands": 4,
+      "reflectionCommands": 0,
+      "openingInput": 12304,
+      "growth": 12213,
+      "answer": {
+        "faults": [
+          "removal",
+          "fault"
+        ],
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [],
+          "fault": [
+            "A"
+          ],
+          "repeat": []
+        },
+        "lines": {
+          "removal": [
+            110
+          ],
+          "fault": [
+            123,
+            128
+          ]
+        },
+        "explanation": "Both Stop moves are processed with both images, so A, B and Z are refreshed. Stop and DispatchNote are routed by type and the shared Key never suppresses either change. The Profile deletion is filtered out before its dependents can be refreshed. A's independent refresh commits before the trigger rejects Z, and the receipt transaction rolls back. A previously committed receipt prevents a duplicate from reaching the write loop.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": false,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [
+          "fault",
+          "removal"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 43.439,
+      "openingUncached": 2604,
+      "shellBytes": 20238,
+      "missingOutputs": 0,
+      "uncached": 10527,
+      "cached": 148070,
+      "output": 1511,
+      "charged": 12038,
+      "commands": 8,
+      "fileChanges": 2,
+      "added": 6,
+      "removed": 11,
+      "filename": "explain/3/gpt-candidate.cs",
+      "initial": "02a9775956e930ef90746276a3b20a504134780cf23c1859807b0ee1d96ea6f4",
+      "source": "5592cf844371b7b15187d4fe7e1ee9498fdfd3adcb542418a0715a64921f5816",
+      "inputs": "a379cb345ee687ff8804b44e6bfb46d3b29d5155f0d10beb3b2cb15127495f98",
+      "prompt": "f120218d74fa94037cab19bb4790efc98134526b933f39b5225bf5e184c5a585",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 3,
+      "mode": "explain",
+      "xmlCommands": 1,
+      "reflectionCommands": 0,
+      "openingInput": 12716,
+      "growth": 7962,
+      "answer": {
+        "faults": [
+          "removal",
+          "fault"
+        ],
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [],
+          "fault": [
+            "A"
+          ],
+          "repeat": []
+        },
+        "lines": {
+          "removal": 110,
+          "fault": 128
+        },
+        "explanation": "Both Stop moves reach the adapter with their before and after owners, so A, B and Z are refreshed. Stop A and DispatchNote A are applied separately, so the shared ID leaves both updates intact. The Profile deletion is filtered out, leaving A and B stale. In the failing delivery, A commits in its own transaction before the write to Z fails. The receipt transaction rolls back. After a successful delivery, the unique receipt claim skips all document writes on redelivery.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [
+          "fault",
+          "removal"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 53.168,
+      "openingUncached": 2614,
+      "shellBytes": 38330,
+      "missingOutputs": 1,
+      "uncached": 15725,
+      "cached": 246279,
+      "output": 1815,
+      "charged": 17540,
+      "commands": 14,
+      "fileChanges": 2,
+      "added": 2,
+      "removed": 8,
+      "filename": "explain/1/gpt-candidate.cs",
+      "initial": "3c2d0ebd6cdaa6f184bd7c14c55f88ce9562a24e0b2d23dbc4e2b05b8e787c32",
+      "source": "44873bbdabdebf46e1e9f90e5fe93dd1212032a5c2800e4924ed78d380468a70",
+      "inputs": "80ff3bff26ee3f829c6625a91b81efc4b57416450e49ee0a2f7dc273883a8b10",
+      "prompt": "cff34b408c61123eeb1eb26055a2935511ff3a62527443f85becdfdb011ae4ef",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 1,
+      "mode": "explain",
+      "xmlCommands": 3,
+      "reflectionCommands": 0,
+      "openingInput": 12726,
+      "growth": 13070,
+      "answer": {
+        "faults": [
+          "relay",
+          "overlap",
+          "repeat"
+        ],
+        "observed": {
+          "relay": [
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": [
+            "A"
+          ]
+        },
+        "lines": {
+          "relay": 111,
+          "overlap": 111,
+          "repeat": 116
+        },
+        "explanation": "Keeping only the last change per key drops the A-to-B leg in relay and the Stop edit in overlap because its key matches the DispatchNote key. Applying every image pair in order retains all affected owners. For removal, the Profile delete uses the before-image ID to find both loads through published dependencies, and the refresh clears their missing profile. For fault, disposal rolls back the shared transaction after the trigger error, including the earlier write to A and the receipt. For repeat, the original conflict update reports one affected row and permits another write to A. The conflict no-op reports zero for an existing receipt, including when a concurrent worker commits it first.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [
+          "overlap",
+          "relay",
+          "repeat"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 122.975,
+      "openingUncached": 2192,
+      "shellBytes": 66858,
+      "missingOutputs": 0,
+      "uncached": 25320,
+      "cached": 504699,
+      "output": 3972,
+      "charged": 29292,
+      "commands": 21,
+      "fileChanges": 2,
+      "added": 2,
+      "removed": 8,
+      "filename": "source/1/gpt-candidate.cs",
+      "initial": "3c2d0ebd6cdaa6f184bd7c14c55f88ce9562a24e0b2d23dbc4e2b05b8e787c32",
+      "source": "44873bbdabdebf46e1e9f90e5fe93dd1212032a5c2800e4924ed78d380468a70",
+      "inputs": "80ff3bff26ee3f829c6625a91b81efc4b57416450e49ee0a2f7dc273883a8b10",
+      "prompt": "d6e7c4fcd239b6e84a613b082cafe34d3d8e05d4556aa6876bf9d986e6057628",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 1,
+      "mode": "source",
+      "xmlCommands": 4,
+      "reflectionCommands": 2,
+      "openingInput": 12304,
+      "growth": 23110,
+      "answer": {
+        "faults": [
+          "relay",
+          "overlap",
+          "repeat"
+        ],
+        "observed": {
+          "relay": [
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": [
+            "A"
+          ]
+        },
+        "lines": {
+          "relay": 111,
+          "overlap": 111,
+          "repeat": 116
+        },
+        "explanation": "Relay keeps only the B-to-Z move, so A is missed. Overlap groups the Stop and DispatchNote by the same local ID and keeps only the note. Removal uses the deleted Profile's before image to find both roots through their stored dependencies, then clears the field from the final source state. In fault, the receipt and both changes share a transaction, so the rejection on Z rolls back the earlier write on A and the receipt. In repeat, the conflict update reports one affected receipt row, so the duplicate refreshes A.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [
+          "overlap",
+          "relay",
+          "repeat"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 67.627,
+      "openingUncached": 2192,
+      "shellBytes": 52345,
+      "missingOutputs": 0,
+      "uncached": 18087,
+      "cached": 309864,
+      "output": 2206,
+      "charged": 20293,
+      "commands": 14,
+      "fileChanges": 0,
+      "added": 0,
+      "removed": 0,
+      "filename": "source/2/gpt-candidate.cs",
+      "initial": "34bb189b86b1abb99ad5a62c4bab80c59791bd3f96034cacd96b0b83ae72c453",
+      "source": "34bb189b86b1abb99ad5a62c4bab80c59791bd3f96034cacd96b0b83ae72c453",
+      "inputs": "6eea0ceb8151d4ff724d61122def50dc743d52b8782ad217f93b1eda532018ea",
+      "prompt": "d6e7c4fcd239b6e84a613b082cafe34d3d8e05d4556aa6876bf9d986e6057628",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 2,
+      "mode": "source",
+      "xmlCommands": 4,
+      "reflectionCommands": 1,
+      "openingInput": 12304,
+      "growth": 15877,
+      "answer": {
+        "faults": [],
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        },
+        "lines": {},
+        "explanation": "The publisher applies every change in order with both images, so the two Stop moves refresh A, B and Z. Stop and DispatchNote changes are routed by type without deduplicating their shared entity ID, so both A and Z are written. The deleted Profile's before image supplies key x, whose persisted dependencies route to A and B. Refreshing those loads clears the optional Profile value and retains the lookup dependency. The receipt and all document writes share one transaction, so the trigger failure propagates and rollback discards the write to A and the receipt. After a successful commit, the receipt's primary-key conflict makes a duplicate return before any document writes.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 30.308,
+      "openingUncached": 2613,
+      "shellBytes": 27568,
+      "missingOutputs": 0,
+      "uncached": 12539,
+      "cached": 137526,
+      "output": 824,
+      "charged": 13363,
+      "commands": 14,
+      "fileChanges": 1,
+      "added": 0,
+      "removed": 0,
+      "filename": "explain/2/gpt-candidate.cs",
+      "initial": "34bb189b86b1abb99ad5a62c4bab80c59791bd3f96034cacd96b0b83ae72c453",
+      "source": "34bb189b86b1abb99ad5a62c4bab80c59791bd3f96034cacd96b0b83ae72c453",
+      "inputs": "6eea0ceb8151d4ff724d61122def50dc743d52b8782ad217f93b1eda532018ea",
+      "prompt": "0c1058ba1a96f3b2eacaab7e600c50681f5cabd877fa49c92de1eb0ec399d7b1",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 2,
+      "mode": "explain",
+      "xmlCommands": 2,
+      "reflectionCommands": 0,
+      "openingInput": 12725,
+      "growth": 9929,
+      "answer": {
+        "faults": [],
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        },
+        "lines": {},
+        "explanation": "Relay keeps both moves and routes each using its before and after owners, refreshing A, B and Z from final source state. Overlap applies both typed changes independently even though their local IDs match. Removal routes the Profile before image through the indexed carrier-to-profile dependency, refreshing A and B with the profile absent. Fault rolls back all document writes and the receipt when the shared transaction is disposed after the trigger error. Repeat exits at the receipt insert conflict before applying any changes. Concurrent duplicates also contend on the receipt primary key.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 33.649,
+      "openingUncached": 566,
+      "shellBytes": 18661,
+      "missingOutputs": 0,
+      "uncached": 7839,
+      "cached": 146241,
+      "output": 1116,
+      "charged": 8955,
+      "commands": 8,
+      "fileChanges": 1,
+      "added": 2,
+      "removed": 8,
+      "filename": "explain/4/gpt-candidate.cs",
+      "initial": "73107b5877e32e9a7585559474d2c12dc61cb77412359aa7c2e3b80f17c2036e",
+      "source": "44873bbdabdebf46e1e9f90e5fe93dd1212032a5c2800e4924ed78d380468a70",
+      "inputs": "8a77ab1c80659e12f4aa2dd6eb8efac97a06bf0e14b1bde5e5c9b6dd5c3a2ed0",
+      "prompt": "7f6c7bc061a51f892e65398a32dabcb0066d1098db34a0f59fa6c628827e0c50",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 4,
+      "mode": "explain",
+      "xmlCommands": 1,
+      "reflectionCommands": 0,
+      "openingInput": 12726,
+      "growth": 7244,
+      "answer": {
+        "faults": [
+          "relay",
+          "removal",
+          "repeat"
+        ],
+        "observed": {
+          "relay": [
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [],
+          "fault": [],
+          "repeat": [
+            "A"
+          ]
+        },
+        "lines": {
+          "relay": 111,
+          "removal": 110,
+          "repeat": 116
+        },
+        "explanation": "Relay keeps only the last Stop image pair and loses owner A. Overlap groups by source type as well as key, so both edits survive. Removal filters out Profile deletes before the indexed refresh can reach A and B. Fault rolls back the receipt and all staged writes when the Z write fails. Repeat updates the existing receipt and counts that update as a new claim.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [
+          "relay",
+          "removal",
+          "repeat"
+        ],
+        "passed": true
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 103.09,
+      "openingUncached": 2192,
+      "shellBytes": 63552,
+      "missingOutputs": 0,
+      "uncached": 23709,
+      "cached": 413931,
+      "output": 3649,
+      "charged": 27358,
+      "commands": 18,
+      "fileChanges": 2,
+      "added": 2,
+      "removed": 8,
+      "filename": "source/4/gpt-candidate.cs",
+      "initial": "73107b5877e32e9a7585559474d2c12dc61cb77412359aa7c2e3b80f17c2036e",
+      "source": "44873bbdabdebf46e1e9f90e5fe93dd1212032a5c2800e4924ed78d380468a70",
+      "inputs": "8a77ab1c80659e12f4aa2dd6eb8efac97a06bf0e14b1bde5e5c9b6dd5c3a2ed0",
+      "prompt": "d6e7c4fcd239b6e84a613b082cafe34d3d8e05d4556aa6876bf9d986e6057628",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry",
+          "owner-rollback",
+          "owner-return"
+        ],
+        "failed": null,
+        "observed": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "trial": 4,
+      "mode": "source",
+      "xmlCommands": 5,
+      "reflectionCommands": 2,
+      "openingInput": 12304,
+      "growth": 21469,
+      "answer": {
+        "faults": [
+          "relay",
+          "removal",
+          "repeat"
+        ],
+        "observed": {
+          "relay": [
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [],
+          "fault": [],
+          "repeat": [
+            "A"
+          ]
+        },
+        "lines": {
+          "relay": 111,
+          "removal": 110,
+          "repeat": 116
+        },
+        "explanation": "Relay keeps only the last Stop image pair, which supplies owners B and Z. Overlap keeps both changes because the grouping includes the source type. Removal filters out the Profile deletion before its reverse lookup can refresh A and B. Fault rolls back A's write and the receipt when Z's write fails in the same transaction. Repeat updates the existing receipt, reports one affected row and runs the document refresh again.",
+        "tests": {
+          "relay": [
+            "A",
+            "B",
+            "Z"
+          ],
+          "overlap": [
+            "A",
+            "Z"
+          ],
+          "removal": [
+            "A",
+            "B"
+          ],
+          "fault": [],
+          "repeat": []
+        }
+      },
+      "diagnosis": {
+        "valid": true,
+        "exact": true,
+        "missed": [],
+        "spurious": [],
+        "unnecessaryEdit": false,
+        "localized": true,
+        "predictions": {
+          "relay": true,
+          "overlap": true,
+          "removal": true,
+          "fault": true,
+          "repeat": true
+        }
+      },
+      "regression": {
+        "valid": true,
+        "failedOnInput": [
+          "relay",
+          "removal",
+          "repeat"
+        ],
+        "passed": true
+      }
+    }
+  ]
+}
