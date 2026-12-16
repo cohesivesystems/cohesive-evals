@@ -408,6 +408,26 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
         self.check_pair_replay(folder, results)
 
+    def test_stage12_verification_windows(self):
+        """Reconcile the separate event analysis with the original stage 12 usage records."""
+        folder = HERE / "pilot/public/structure/matched"
+        results = folder / "results/results.json"
+        audit = read_json(folder / "verification.json")
+        self.assertEqual(audit["results"], sha(results))
+        expected = {r["name"]: r for r in read_json(results)["runs"] if "-12-" in r["name"]}
+        self.assertEqual(len(expected), 8)
+        for split in audit["runs"]:
+            row = expected.pop(split["name"])
+            self.assertEqual(split["throughBuild"] + split["afterBuild"], row["charged"])
+            if row["throughBuild"] is not None:
+                self.assertEqual(split["throughBuild"], row["throughBuild"])
+            self.assertTrue(0 <= split["followingXml"] <= split["throughBuild"])
+            if split["previewOutcomes"]:
+                self.assertTrue(0 <= split["afterFirstRun"] <= split["afterBuild"])
+            else:
+                self.assertIsNone(split["afterFirstRun"])
+        self.assertFalse(expected)
+
     def test_matched_page_key_starters(self):
         """Check prior-stage provenance and balanced, independent conventional and SDK starts."""
         public = HERE / "pilot/public"
