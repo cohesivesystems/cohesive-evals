@@ -1,8 +1,8 @@
 --- a/Program.cs
 +++ b/Program.cs
 @@ -18,4 +18,6 @@
- builder.Services.AddSingleton(p => new TicketCommands().Bind(p.GetRequiredService<NpgsqlDataSource>()));
- builder.Services.AddHostedService(p => p.GetRequiredService<Cohesive.Adapters.Postgres.Services.PostgresStagedImport<TicketInput>>());
+ HostSetup.Configure(builder.Services);
+ builder.Services.AddStagedImport(new TicketCommands().Bind);
 +builder.Services.AddSingleton<PickList.Publication>();
 +builder.Services.AddHostedService(p => p.GetRequiredService<PickList.Publication>().Index);
  var app = builder.Build();

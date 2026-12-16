@@ -1,9 +1,7 @@
-using Cohesive.Adapters.Postgres.Services;
+using Cohesive.Adapters.AspNet.Services;
 using Npgsql;
 
 namespace Fulfillment.Application;
-
-public sealed record ImportRate(int RowsPerSecond);
 
 public static class HistoryImport
 {
@@ -21,18 +19,6 @@ public static class HistoryImport
             """);
         await schema.ExecuteNonQueryAsync();
 
-        var jobs = app.Services.GetRequiredService<PostgresStagedImport<TicketInput>>();
-        var routes = app.MapGroup("/picking-imports/{batch}");
-        routes.MapGet("", async (string batch, CancellationToken ct) => Reply(await jobs.StatusAsync(batch, ct)));
-        routes.MapPut("", async (string batch, ImportRate rate, CancellationToken ct) =>
-            rate.RowsPerSecond < 1 || rate.RowsPerSecond > jobs.MaximumRate
-                ? Results.BadRequest()
-                : Reply(await jobs.StartOrUpdateAsync(batch, rate.RowsPerSecond, ct)));
-        routes.MapPost("/pause", async (string batch, CancellationToken ct) =>
-            Reply(await jobs.SetPausedAsync(batch, true, ct)));
-        routes.MapPost("/resume", async (string batch, CancellationToken ct) =>
-            Reply(await jobs.SetPausedAsync(batch, false, ct)));
+        app.MapImport<TicketInput>("/picking-imports/{batch}");
     }
-
-    static IResult Reply(StagedImportStatus? status) => status == null ? Results.NotFound() : Results.Ok(status);
 }

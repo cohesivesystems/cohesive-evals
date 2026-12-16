@@ -59,8 +59,7 @@ internal sealed partial class TicketCommands
         }).Bind(db, authority: "warehouse");
         // The worker reads only the local warehouse's immutable feed.
         return new(storage, ImportTicket, new("warehouse", "local"),
-            (_, _) => ValueTask.FromResult(true), TimeSpan.FromSeconds(5), new("public", "picking_history"),
-            static (position, row) => new(position, (string)row["order_id"], (string)row["location"],
-                (int)row["priority"], (string)row["sku"], (int)row["quantity"]), maximumRate: 128);
+            authorize: (_, _) => ValueTask.FromResult(true),
+            source: new("public", "picking_history"), maximumRate: 128);
     }
 }

@@ -1,22 +1,37 @@
 # Cohesive warehouse reference with a hosted staged import
 
-[Eval #346](https://github.com/cohesivesystems/cohesive-evals/issues/346) revisits [historical import](../historical/README.md) and [search cutover](../search-cutover/README.md) using [SDK PR #1019, pinned at a92ac289](https://github.com/cohesivesystems/cohesive/tree/a92ac2895417580950a3ab68075b649c8f1f7718). Both passed the original live graders and separate fault runs. These are hand-built references on one local host. The previous sessions, token limits, SDK feeds and pilot scores are unchanged.
+[Eval #346](https://github.com/cohesivesystems/cohesive-evals/issues/346) revisits [historical import](../historical/README.md) and [search cutover](../search-cutover/README.md) using [SDK PR #1019, pinned at 2927ef7a](https://github.com/cohesivesystems/cohesive/tree/2927ef7a36dd225acbdad51bfe15e78085630f1f). Both passed the original live graders and separate fault runs. These are hand-built references on one local host. The previous sessions, token limits, SDK feeds and pilot scores are unchanged.
 
 ## What moved into the SDK
 
-[TicketCommands.cs](TicketCommands.cs) declares one `Process.Atomic` per immutable ticket. The first transition locks the cursor and checks the batch, Running state, expected count and ordinal. Each create must succeed or roll back the cursor along with the other writes. [HistoryImport.cs](HistoryImport.cs) keeps the application HTTP routes and additive warehouse migration. The SDK host owns durable status, rate, pause and resume, selection and local pacing.
+[TicketCommands.cs](TicketCommands.cs) declares one `Process.Atomic` per immutable ticket. The first transition locks the cursor and checks the batch, Running state, expected count and ordinal. Each create must succeed or roll back the cursor along with the other writes. [HistoryImport.cs](HistoryImport.cs) keeps the additive warehouse migration and chooses the HTTP path. The SDK host owns durable status, rate, pause and resume, selection and local pacing.
 
 The source must be complete before admission and remain immutable. Use one worker per source and trusted tenant with a dedicated cursor table. Running batches proceed in key order. Rates are single-worker ceilings, with no distributed limit or catch-up burst. An unexpected failure stops the worker. Restart the host against the same database to select from committed progress. The application supplies its own authorization. This fixture runs on an isolated loopback network and trusts its one local partition.
 
 ### Before and after #1016
 
-The [previous worker](https://github.com/cohesivesystems/cohesive-evals/blob/0fc9dffb/benchmarks/order-fulfillment/tasks/native-warehouse/HistoryImport.cs) selected rows, invoked the application and delayed the next read in a handwritten loop. The [prior run](https://github.com/cohesivesystems/cohesive-evals/blob/0fc9dffb/benchmarks/order-fulfillment/tasks/native-warehouse/results.json) remains pinned to edc11b97. The new binding supplies a typed row projection to the host.
+The [previous worker](https://github.com/cohesivesystems/cohesive-evals/blob/0fc9dffb/benchmarks/order-fulfillment/tasks/native-warehouse/HistoryImport.cs) selected rows, invoked the application and delayed the next read in a handwritten loop. The [prior run](https://github.com/cohesivesystems/cohesive-evals/blob/0fc9dffb/benchmarks/order-fulfillment/tasks/native-warehouse/results.json) remains pinned to edc11b97.
+
+The [first hosted version](https://github.com/cohesivesystems/cohesive-evals/tree/c6aae583/benchmarks/order-fulfillment/tasks/native-warehouse) registered the singleton and worker separately, declared a rate DTO and mapped four endpoints by hand. The application also decoded each row.
 
 ```csharp
 return new(storage, ImportTicket, new("warehouse", "local"),
     (_, _) => ValueTask.FromResult(true), TimeSpan.FromSeconds(5), new("public", "picking_history"),
     static (position, row) => new(position, (string)row["order_id"], (string)row["location"],
         (int)row["priority"], (string)row["sku"], (int)row["quantity"]), maximumRate: 128);
+```
+
+The current version checks constructor names and types at startup, maps `OrderId` to `order_id` and injects the selected position. It uses the same five-second timeout. The explicit reader remains available for nonstandard schemas.
+
+```csharp
+// TicketCommands.Bind
+return new(storage, ImportTicket, new("warehouse", "local"),
+    authorize: (_, _) => ValueTask.FromResult(true),
+    source: new("public", "picking_history"), maximumRate: 128);
+
+// Program and HistoryImport.MapAsync
+builder.Services.AddStagedImport(new TicketCommands().Bind);
+app.MapImport<TicketInput>("/picking-imports/{batch}");
 ```
 
 The shared transition stays visible in the domain process. There is no separately advancing ingestion ledger.
@@ -33,14 +48,14 @@ return true;
 
 [bridge.sql](bridge.sql) supplies a location-bearing view for lines and a transactional signal for line and order changes. It locks the corresponding assignment before resolving its location. Stock and assignment changes use native direct watches. The signal table stores one key per touched location. It contains no delivery progress. The extra probe covers sequential changes, leaving concurrent reassignment versus line writes for SDK qualification.
 
-| Application files | Earlier SQL repair | Atomic edc11b97 | Hosted a92ac289 |
-| --- | ---: | ---: | ---: |
-| HistoryImport.cs | 93 | 98 | 33 |
-| TicketCommands.cs | — | 75 | 59 |
-| **Import total** | **93** | **173** | **92** |
-| Search worker, target and capture SQL | 123 | 90 | 90 |
+| Application files | Earlier SQL repair | Atomic edc11b97 | Hosted a92ac289 | Typed 2927ef7a |
+| --- | ---: | ---: | ---: | ---: |
+| HistoryImport.cs | 93 | 98 | 33 | 21 |
+| TicketCommands.cs | — | 75 | 59 | 58 |
+| **Import total** | **93** | **173** | **92** | **79** |
+| Search worker, target and capture SQL | 123 | 90 | 90 | 90 |
 
-The hosted reference removes 81 application lines (47%) from the previous atomic version. The SDK adds 228 reusable nonblank lines across its cursor and host, including XML documentation. Both atomic applications have the same three import registration lines outside these counts. The earlier SQL repair uses one batched statement. This change puts the atomic version within one line of that implementation. It does not establish a model or performance advantage.
+Typed binding and grouped routes remove 13 application lines (14%) from the first hosted version and 94 (54%) from the original atomic version. The SDK import implementation grows from 228 to 382 nonblank lines across six production files including XML documentation. The two hosted versions each add three lines in Program.cs, including the new namespace import in the typed version. The earlier SQL repair uses one batched statement.
 
 Counts include comments and SQL and exclude blank lines, host and relation wiring patches, inherited code, project files and tests. These file counts measure author-visible code and cannot estimate token usage or model success.
 
@@ -55,12 +70,12 @@ Counts include comments and SQL and exclude blank lines, host and relation wirin
 
 | Check | Observed |
 | --- | --- |
-| Two six-second rate windows | 95 tickets at 16/s and 25 at 4/s. Pause persisted at 121. |
+| Two six-second rate windows | 90 tickets at 16/s and 24 at 4/s. Pause persisted at 115. |
 | Restart at 128/s | All 1,024 imported, exact first 50 on cold read and legacy credit retained. |
 | Deferred assignment commit failure | Zero assignments, lines and matches. After restart, 1,024 of each and cursor at 1,024. |
-| Initial write block and live cutover | Reads continued. Stock converged in 93 ms and both sides of a move in 237 ms. |
+| Initial write block and live cutover | Reads continued. Stock converged in 102 ms and both sides of a move in 195 ms. |
 | Cold application with PostgreSQL paused | Four external reads, including an independently written diagnostic page. |
-| [Indirect edits and lost checkpoint](probe.py) | Line and order changes visible in 150 and 94 ms. B advanced through versions 5, 6 and 7. One retained claim drained, with identical logical content after replay. |
+| [Indirect edits and lost checkpoint](probe.py) | Line and order changes visible in 160 and 90 ms. B advanced through versions 5, 6 and 7. One retained claim drained, with identical logical content after replay. |
 
 The search fault targets the SDK's private dirty table using its target-derived schema. The original repair's fault targets a different table. Both defer a failure until after the external replacement and check claim retention and replay. The ordinary live graders are unchanged.
 
@@ -72,7 +87,7 @@ Use Python 3.13, .NET 10 (tested with 10.0.402), Docker, the images recorded in 
 set -e
 out=$(mktemp -d)
 git -C ../cohesive fetch origin pull/1019/head
-git -C ../cohesive worktree add --detach "$out/sdk" a92ac2895417580950a3ab68075b649c8f1f7718
+git -C ../cohesive worktree add --detach "$out/sdk" 2927ef7a36dd225acbdad51bfe15e78085630f1f
 driver=benchmarks/order-fulfillment/tasks/native-warehouse/qualify_native.py
 python3.13 "$driver" historical "$out/sdk" "$out/run"
 python3.13 "$driver" search-cutover "$out/sdk" "$out/run"
