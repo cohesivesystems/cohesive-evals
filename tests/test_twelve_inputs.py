@@ -1257,6 +1257,55 @@ class TwelveInputTests(unittest.TestCase):
         self.check_page_comparison("page-setup", "page-collections", "b4aba26c7f911924c310561df607cc8e5bfe1f23",
                                    "afe61779b281b7e1b5144bae978237120e59e924b7ceb20b265f1c9f850dcbb1")
 
+    def test_skew_tail(self):
+        """Check both worker orders, measured load and the full-refresh skewed workload."""
+        prior = read_json(CASE / "full-refresh.json")
+        report = read_json(CASE / "skew-tail.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        paths = ("skew_tail.py", "client_costs.py", "full-refresh.json", "current-overlap.json",
+                 "retirement-allocations.json", "linux_spin.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], prior["conditions"][key])
+        frozen = {(r["arm"], r["step"]): r["samples"] for r in prior["conditions"]["runs"]
+                  if r["shape"] == "skew"}
+        self.assertEqual(set(data["hosts"]), {"conventional", "compiled"})
+        self.assertEqual(len(data["runs"]), 114)
+        for i, row in enumerate(data["runs"]):
+            batch, step = divmod(i, 57)
+            self.assertEqual((row["batch"], row["step"]), (batch, step))
+            arms = ["conventional", "compiled"]
+            if (step % 4 in (1, 2)) != bool(batch):
+                arms.reverse()
+            self.assertEqual(list(row["results"]), arms)
+            self.assertGreater(row["elapsedUs"], 0)
+            for key in ("cpuUs", "ioUs", "memoryUs"):
+                self.assertGreaterEqual(row[key], 0)
+            windows = row["windows"]
+            if step < 5:
+                self.assertEqual(windows, [])
+            else:
+                self.assertTrue(1 <= len(windows) <= 12)
+                self.assertTrue(all(0 <= w < 70 for w in windows[:-1]))
+                self.assertTrue(0 <= windows[-1] <= 100)
+                self.assertTrue(len(windows) == 12 or windows[-1] >= 70)
+            for arm, result in row["results"].items():
+                self.assertTrue(0 <= result["idle"] <= 100)
+                expected = frozen[arm, min(step, 16)]
+                for sample, old in zip(result["samples"], expected, strict=True):
+                    for key in ("roots", "mode"):
+                        self.assertEqual(sample[key], old[key])
+                    self.assertEqual(sample["calls"], sum(c["calls"] for c in old["costs"]))
+                    if step < 17:
+                        self.assertEqual(sample["rows"], sum(c["rows"] for c in old["costs"]))
+                    self.assertGreaterEqual(sample["sqlMs"], sample["writeMs"])
+                    for key in ("ms", "allocated", "writeMs", "wal"):
+                        self.assertGreater(sample[key], 0)
+                    for key in ("userMs", "kernelMs", "jitMs", "pauseMs", "items"):
+                        self.assertGreaterEqual(sample[key], 0)
+
     def test_full_refresh(self):
         """Match the original workload with only the direct move lookup removed on the new SDK."""
         paths = ("full_refresh.py", "retirement.py", "linux_spin.py", "compiled_pages.py",

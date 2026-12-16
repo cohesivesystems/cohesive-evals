@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [monitored skewed repeat](#skewed-incremental-latency-under-monitored-load) found no repeat of the p95 regression across 104 pairs. The large facility rename dominated slow cycles.
+
 The [full comparison with individual commits](#full-comparison-with-individual-commits) covers 100,000 loads. Cohesive won all eight skewed replacement builds and 22 of 24 flat incremental cycles. Skewed cycle means were close, with longer SDK tails.
 
 The [optimized batch comparison](#optimized-batches-against-conventional-c) covers both SDK changes against conventional C#. Cohesive led in 60 of 80 backlog streams. At size 32 it allocated 17–23% less per change than the previous SDK.
@@ -117,6 +119,34 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
 
+## Skewed incremental latency under monitored load
+
+**The earlier p95 disadvantage did not repeat.** With CPU headroom, Cohesive finished sooner in 76 of 98 paired cycles. The difference varied by run. Mean cycle time was nearly tied in the first run (289 ms C# vs 288 ms SDK) and favored the SDK in the second (299 vs 263 ms). Cohesive won 38 of 49 pairs in each starting position.
+
+| Scope | Pairs | Mean ms, C# / SDK | p50 ms, C# / SDK | p95 ms, C# / SDK | Maximum ms, C# / SDK |
+|---|---:|---:|---:|---:|---:|
+| All cycles | 104 | 303.6 / 283.1 | 287.5 / 270.3 | 426.9 / 339.6 | 522.8 / 787.9 |
+| Low-load cycles | 98 | 294.2 / 274.6 | 286.9 / 269.5 | 348.0 / 325.2 | 490.1 / 370.4 |
+| Low load, 4,451-root rename | 98 | 251.3 / 233.2 | 243.9 / 227.4 | 297.5 / 283.4 | 436.2 / 316.1 |
+| Low load, other six changes combined | 98 | 43.0 / 41.5 | 42.0 / 40.5 | 52.4 / 48.9 | 60.6 / 62.0 |
+
+The large facility rename accounted for 58 of the 64 ms separating the ten slowest low-load SDK cycles from the other 88 on average. Client CPU rose from 147 to 177 ms and summed PostgreSQL statement execution from 106 to 122 ms. GC pauses rose from 2.45 to 2.82 ms and JIT time from 4.37 to 7.25 ms. These counters can overlap. The largest opportunity is the work across the 90 pages of that rename. Neither GC nor compilation time explains most of the difference.
+
+Six pairs missed the during-run CPU threshold. The worst SDK cycle spent 740 of 788 ms on the rename, with host idle averaging 26.6% over the worker turn. Its matched C# cycle took 516 ms at 41.8% idle. VM CPU, I/O and memory pressure occupied approximately 0.14%, 0.27% and 0% of that pair's observation window. This is consistent with host contention, but the counters cannot establish causality. The [previous comparison](#full-comparison-with-individual-commits) had no host telemetry, fewer samples and a third worker. Its p95 of 686 vs 967 ms should not be attributed to host load alone.
+
+### Load controls and reproduction
+
+Two mirrored batches each used fresh conventional and 109ba501 workers with the original 100,000-load skew, five committed publications, four concurrent SDK reads and default .NET thread pool. Each worker then ran 52 seven-change cycles, alternating the lead in ABBA blocks. The 20 publications and 1,456 individual changes passed the original document and write-set checks. Latencies include first use and use nearest-rank percentiles. Each cycle sums seven independent commit times. The gate, source mutations, correctness checks and statistics collection are outside those times.
+
+The macOS runner samples per-core ticks every half second before each pair, waiting up to six seconds for at least 70% idle. Low-load pairs also require at least 60% idle averaged over **each** worker turn, including validation. Both arms stay together. This filter includes CPU consumed by the benchmark itself and may select faster turns. The all-cycle row retains every pair. Linux pressure deltas are VM-wide and include both turns. The machine remained shared. An earlier attempt stopped when aggregate host counters returned identical snapshots. The archived run restarted from fresh stores using per-core snapshots.
+
+Use the original retirement source build and [first full refresh](#full-comparison-with-individual-commits) output on macOS with Docker. The runner checks the runtime files against that archive and replaces only the timing executable to extend the schedule and capture client counters. The [summary](skew_summary.py) reads the [complete archive](skew-tail.json).
+
+```sh
+python3.13 twelve/skew_tail.py /tmp/skew-tail "$retirement_build" /tmp/full-first
+python3.13 twelve/skew_summary.py
+```
+
 ## Full comparison with individual commits
 
 The [first schedule](full-refresh.json) and [reverse schedule](full-refresh-reverse.json) compare conventional C#, the [previous SDK](#fresh-generation-inserts-and-scalar-snapshot-reads) at da740d57 and [109ba501](https://github.com/cohesivesystems/cohesive/commit/109ba50181e350c9135420083d9e0d758213bf58) from the batch comparison. Archive labels are `conventional`, `cohesive` and `compiled` respectively. We kept the original single-change application, 50-root pages, four concurrent SDK reads, Linux images and default .NET thread pool. Only the Relations and PostgreSQL assemblies differ between SDKs.
@@ -153,7 +183,7 @@ Nearest-rank p50 / p95 in ms across 24 cycles, 48 individual moves and 24 busy f
 
 The SDK eliminated two reverse SQL calls per move. All other statement counts and row counts matched the corresponding baseline. Excluding each worker's first move, mean flat move time fell from 2.27 to 1.92 ms against da740d57 (C# 2.14 ms). First moves averaged 22.54 ms on the new SDK vs 13.48 ms on C#. Cycle allocation remained about 19% above C# in both shapes.
 
-All three arms slowed in the reverse skewed schedule. Mean cycle times rose from 304 / 276 / 285 ms to 541 / 570 / 563 ms in table order. The busy rename alone averaged 358 ms on 109ba501 and accounts for most of the tail. With 24 cycles the p95 is the second slowest observation. Repeat this workload under controlled host load before attributing that tail to the SDK.
+All three arms slowed in the reverse skewed schedule. Mean cycle times rose from 304 / 276 / 285 ms to 541 / 570 / 563 ms in table order. The busy rename alone averaged 358 ms on 109ba501 and accounts for most of the tail. With 24 cycles the p95 is the second slowest observation. The [monitored repeat](#skewed-incremental-latency-under-monitored-load) checks whether that tail persists with more CPU headroom.
 
 To reproduce from materialized-view, retain the first [optimized build](#fresh-generation-inserts-and-scalar-snapshot-reads) and [batch build](#optimized-batches-against-conventional-c) directories. The runner checks binary hashes against both archives before qualification.
 
