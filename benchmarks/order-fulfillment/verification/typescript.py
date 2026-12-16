@@ -81,7 +81,7 @@ def packing_routes(client, packing):
     return checks
 
 
-def verify(output, stack):
+def verify(output, stack, reference=None):
     """Seed a disposable PostgreSQL database and record independent checks on a local build."""
     suite = harness.load("baseline_http", ROOT / "conditions/conventional/tests/contract_tests.py")
     client = suite.Client
@@ -102,7 +102,19 @@ def verify(output, stack):
                           for state, actions in packing.items() for action in actions)
     with verification_run(output, "ts-orders", ObservationFailure) as pg, tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / stack
-        if stack == "alchemy-native":
+        if reference:
+            # Host-side npm is only for the reviewed references pinned by the audit.
+            from cohesive_evals.harness.sandbox import files
+
+            audit = ROOT / "campaigns/alchemy-warehouse-340/results.json"
+            checkpoint = json.loads((reference / "checkpoint.json").read_text())
+            if checkpoint.get("kind") != "passed" or checkpoint.get("mode") != "reference":
+                raise ValueError("Only passing reference checkpoints can run on the host")
+            pin = json.loads(audit.read_text())[stack][checkpoint["task"]]["source"]
+            shutil.copytree(reference / "work", folder)
+            if checkpoint["arm"] != stack or checkpoint["source"] != pin or files(folder) != pin:
+                raise ValueError("Expected the exact qualified warehouse reference")
+        elif stack == "alchemy-native":
             # The native condition is a checked overlay on the raw catalog, not a standalone tree.
             sys.path.insert(0, str(ROOT / "tasks/driver"))
             from participant import stage_native
@@ -126,6 +138,8 @@ def verify(output, stack):
         seed_path.write_text(json.dumps(seed))
         command = ["node", "dist/server.js"]
         run(*command, "--seed", str(seed_path), cwd=folder, env=dict(env, FULFILLMENT_SETUP="1"))
+        if reference:
+            run(*command, "--migrate", cwd=folder, env=env)
         url = f"http://127.0.0.1:{port}"
         results = {}
         checkers = {}
@@ -169,5 +183,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--condition", choices=STACKS, default=STACKS[0])
+    parser.add_argument("--reference", type=Path, help="Trusted warehouse qualification directory with pinned source")
     args = parser.parse_args()
-    verify(args.output.resolve(), args.condition)
+    verify(args.output.resolve(), args.condition, args.reference)
