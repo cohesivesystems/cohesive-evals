@@ -2,7 +2,7 @@
 
 [Issue #287](https://github.com/cohesivesystems/cohesive-evals/issues/287) · [Product request](task.md) · [Membership parent](../warehouse-membership/README.md)
 
-[Cross-model SDK adoption rubric and pilot](adoption/README.md)
+[Rubric v2 and four frozen assessments](adoption/COMPARISON.md) · [Original cross-model pilot](adoption/README.md)
 
 ## Results
 

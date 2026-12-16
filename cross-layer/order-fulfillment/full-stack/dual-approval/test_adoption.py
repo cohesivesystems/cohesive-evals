@@ -1,4 +1,5 @@
 """Protect the common approval checkpoint and distinguish provider outages from graded source."""
+import csv
 from pathlib import Path
 import unittest
 
@@ -79,3 +80,84 @@ class ApprovalAdoption(unittest.TestCase):
         self.assertEqual(original["tree"], repaired["parent"])
         self.assertEqual(sha(folder / "restore.patch"), repaired["patchSha256"])
         self.assertEqual("passed", repaired["supervised"])
+
+
+FROZEN = {
+    "323-cli": PARENT / "cohesive",
+    "323-mcp": PARENT / "cohesive-mcp",
+    "326-gpt": PANEL / "gpt",
+    "326-claude": PANEL / "claude",
+}
+PRODUCTION = {"API", "Actor", "Grant", "Domain", "Atomic", "Storage", "Delivery"}
+
+
+class ApprovalRubricV2(unittest.TestCase):
+    """Check manual rubric decisions against frozen evidence without inferring intent from symbols."""
+
+    def setUp(self):
+        """Reject duplicate assessments before indexing by submission and responsibility."""
+        self.reviews = {name: {} for name in FROZEN}
+        with (PANEL / "assessment-v2.csv").open(newline="") as source:
+            for row in csv.DictReader(source):
+                self.assertNotIn(None, row)
+                entries = self.reviews[row["submission"]]
+                key = row["responsibility"]
+                self.assertNotIn(key, entries)
+                entries[key] = row
+
+    def test_evidence(self):
+        """Every assessment cites real lines of the original patch, including both separate audits."""
+        for name, folder in FROZEN.items():
+            with self.subTest(submission=name):
+                patch = folder / "submission.patch"
+                self.assertEqual(sha(patch), read_json(folder / "public.json")["replaySha256"])
+                lines = patch.read_text().splitlines()
+                self.assertEqual(PRODUCTION | {"Tests", "Migration"}, set(self.reviews[name]))
+                for row in self.reviews[name].values():
+                    self.assertIn(row["delegation"], {"native", "mixed", "custom", "missing", "unavailable"})
+                    self.assertIn(row["execution"], {"verified", "startup", "blocked", "failed", "untested"})
+                    self.assertTrue(row["reason"].strip())
+                    self.assertTrue(row["patch_lines"].strip())
+                    for span in row["patch_lines"].split():
+                        first, _, last = span.partition("-")
+                        self.assertTrue(1 <= int(first) <= int(last or first) <= len(lines), span)
+
+    def test_production_counts(self):
+        """Blocked paths retain their authored classification and never earn verified credit."""
+        for name, folder in FROZEN.items():
+            with self.subTest(submission=name):
+                entries = self.reviews[name]
+                available = {k for k in PRODUCTION if entries[k]["delegation"] != "unavailable"}
+                native = {k for k in available if entries[k]["delegation"] == "native"}
+                verified = {k for k in available if entries[k]["execution"] == "verified"}
+                checks = read_json(folder / "checks.json")
+                self.assertEqual(PRODUCTION, available)
+                self.assertEqual(set(SCENARIOS), set(checks["scenarios"]))
+                results = {value["kind"] for value in checks["scenarios"].values()}
+                if name == "326-claude":
+                    self.assertEqual({"setup"}, results)
+                    self.assertIn("Duplicate delivery receipt", checks["registration"])
+                    self.assertEqual({"API", "Storage"}, available - native)
+                    self.assertEqual({"mixed"}, {entries[k]["delegation"] for k in available - native})
+                    self.assertEqual("startup", entries["Delivery"]["execution"])
+                    self.assertEqual({"blocked"}, {entries[k]["execution"] for k in available - {"Delivery"}})
+                    self.assertFalse(native & verified)
+                else:
+                    self.assertEqual({"passed"}, results)
+                    self.assertEqual(PRODUCTION, native & verified)
+
+    def test_separate_audits(self):
+        """Keep migrations and new test execution outside production and exclude inherited-only passes."""
+        for name, folder in FROZEN.items():
+            with self.subTest(submission=name):
+                rows = self.reviews[name]
+                self.assertEqual("custom", rows["Migration"]["delegation"])
+                checks = read_json(folder / "checks.json")
+                migration = "verified" if checks["scenarios"]["repeat_incident"]["kind"] == "passed" else "blocked"
+                self.assertEqual(migration, rows["Migration"]["execution"])
+                tests = rows["Tests"]
+                self.assertEqual("native" if name.startswith("323-") else "custom", tests["delegation"])
+                suite = "offline" if tests["delegation"] == "native" else "supervised"
+                result = checks["authorTests"][suite]
+                self.assertEqual({"passed": "verified", "failed": "failed", "setup": "blocked"}[result],
+                                 tests["execution"])
