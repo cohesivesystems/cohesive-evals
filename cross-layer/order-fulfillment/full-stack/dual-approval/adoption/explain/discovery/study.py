@@ -10,7 +10,7 @@ import time
 
 from agent_calibration import controller, rpc
 from author_session import MODEL, SECONDS, cli_mounts, observe, tool_digest
-from budget import CALIBRATION, Meter, token_update
+from budget import CALIBRATION
 from cohesive_evals.evidence import dump, read_json, sha
 from freeze_session import freeze
 from mounts import extract_tool
@@ -224,10 +224,12 @@ def prepare_replay(args, name):
         if patch:
             subprocess.run(["git", "apply", "--no-index", "--allow-empty",
                             "--include=src/Fulfillment.Application/*.cs"], cwd=target, input=patch, check=True)
+
     def sources(folder):
         """Ignore temporary builds, which are recreated inside the trusted grader."""
         return {p: digest for p, digest in files(folder / PROJECT).items()
                 if p.endswith(".cs") and not {"bin", "obj"}.intersection(Path(p).parts)}
+
     if sources(target) != sources(work):
         raise ValueError(f"Reconstruction mismatch for {name}")
     return target
@@ -259,9 +261,10 @@ def start(args):
 
 
 if __name__ == "__main__":
+    actions = dict(install=install, controls=controls, stage=stage, pin=pin, start=start, replay=replay)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step")
+    parser.add_argument("step", choices=actions)
     for name in ("root", "source", "template", "archive", "feed", "binary"):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
     args = parser.parse_args()
-    {"install": install, "controls": controls, "stage": stage, "pin": pin, "start": start, "replay": replay}[args.step](args)
+    actions[args.step](args)
