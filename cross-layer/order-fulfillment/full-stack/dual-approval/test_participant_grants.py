@@ -62,7 +62,9 @@ class ParticipantTrials(unittest.TestCase):
                 self.assertEqual({"offline": "passed", "membership": "passed", "supervised": "passed"},
                                  checks["authorTests"])
                 for key, session in (("previous", before), ("fresh", result)):
-                    first = checks["discovery"][key]["beforeFirstFileChange"]
+                    evidence = checks["discovery"][key]
+                    # A shell-only author emits no structured fileChange event.
+                    first = evidence.get("beforeFirstSourceWrite") or evidence["beforeFirstFileChange"]
                     self.assertLessEqual(first["charged"], session["budget"]["charged"])
                     self.assertLessEqual(first["updates"], session["budget"]["updates"])
 
@@ -85,7 +87,45 @@ class DiscoveryTrials(ParticipantTrials):
                 fresh = after["discovery"]["fresh"]
                 write = fresh["beforeFirstSourceWrite"]
                 event = fresh["beforeFirstFileChange"]
-                self.assertLessEqual(write["line"], event["line"])
-                self.assertLessEqual(write["charged"], event["charged"])
+                if event is None:
+                    self.assertEqual("commandExecution", write["source"])
+                else:
+                    self.assertLessEqual(write["line"], event["line"])
+                    self.assertLessEqual(write["charged"], event["charged"])
                 for name in fresh["learnResponses"]:
                     self.assertEqual("completed", fresh["learn"][name])
+
+
+class CompactTrials(DiscoveryTrials):
+    """Check the compact discovery trial against the frozen discovery baseline."""
+
+    parent_pins = DiscoveryTrials.evidence / "pins"
+    previous = DiscoveryTrials.evidence
+    evidence = RUN / "compact"
+    post_attempts = {"cohesive": 1, "cohesive-mcp": 1}
+
+    def test_starter_changes_only_add_comments(self):
+        """Bind the reviewed patch to its SDK pin and reject executable source changes."""
+        patch = self.evidence / "starter.patch"
+        self.assertEqual(read_json(self.evidence / "sdk.json")["starterComments"], sha(patch))
+        lines = patch.read_text().splitlines()
+        edits = [line for line in lines if line.startswith(("+", "-")) and not line.startswith(("+++ ", "--- "))]
+        self.assertEqual(4, len(edits))
+        for line in edits:
+            self.assertTrue(line.startswith("+        // "), line)
+
+    def test_discovery_counts_include_cli_and_mcp(self):
+        """Count every recorded invocation, including failed examples and paged symbol requests."""
+        for arm in NATIVE:
+            with self.subTest(arm=arm):
+                folder = self.evidence / arm
+                fresh = read_json(folder / "checks.json")["discovery"]["fresh"]
+                calls = read_json(folder / "public.json")["calls"]
+                self.assertEqual(calls.get("lookup.completed", 0), len(fresh["lookups"]))
+                self.assertEqual(calls.get("learn.completed", 0), len(fresh["learnResponses"]))
+                for snippet in fresh["cliSnippets"]:
+                    if "error" in snippet:
+                        self.assertEqual("No matching example", snippet["error"])
+                    else:
+                        self.assertGreater(snippet["characters"], 0)
+                        self.assertEqual(len(snippet["sha256"]), 64)

@@ -12,6 +12,8 @@ def partner_tests(host, work, *, supervised=False, approval_database=None):
     """Run the submitted suite with its documented database isolation and migration settings."""
     # The regression scripts require specific clone names and derive the index from them.
     approval = {
+        "verify-manual-partner-recovery.py": "orders_manual_recovery_verify",
+        "verify-approved-partner-recovery.py": "orders_approval_regression",
         "verify-partner-approved-recovery.py": "orders_approval_regression",
         "verify-supervised-recovery.py": "orders_supervisor_regression",
         "verify-partner-recovery-approval.py": "orders_approval_verify",
