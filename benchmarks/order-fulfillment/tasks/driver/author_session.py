@@ -187,7 +187,7 @@ async def author(arm, roots, binary, output, template, base, stage=None, search=
                  partner=False, payment=False, forecast=False, expiry=False, cosmos_tool=None,
                  policy=ORIGINAL, author_image=None, node_image=None, node_task=None,
                  dotnet_test_instructions="You may use executable .NET test\nprojects.", claude=False,
-                 sdk_lookup=False, dispatch_pins=None, catalog=None, workspace_tools=None):
+                 sdk_lookup=False, dispatch_pins=None, catalog=None, workspace_tools=None, cli=None):
     """Check the frozen inputs, run a single participant and capture its isolated database after quiescence."""
     if node_image and (author_image or arm not in ("conventional-typescript", "effect", "alchemy", "alchemy-native")):
         raise ValueError("Node preview requires a TypeScript condition")
@@ -280,6 +280,12 @@ invocation in SUBMISSION.md, plus the commands to run your tests. {dotnet_test_i
     mcp = None
     watcher = None
     discovery = None
+    if cli is not None:
+        if arm != "cohesive" or catalog or workspace_tools or sdk_lookup or dispatch_pins:
+            raise ValueError("Expected standalone Cohesive CLI access")
+        tool, wrapper = cli
+        extra.extend(["-v", f"{tool}:/sdk-cli:ro", "-v", f"{wrapper}:/usr/local/bin/cohesive:ro"])
+        packet += "The offline cohesive CLI is available. Use cohesive lookup SYMBOL for SDK signatures and guidance.\n"
     if catalog is not None:
         # Catalog-only discovery needs no candidate export or refresh watcher.
         if arm != "cohesive-mcp" or dispatch_pins or sdk_lookup:

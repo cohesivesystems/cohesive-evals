@@ -7,6 +7,8 @@ The [sequence](sequence-v1.md) describes the product requests and SDK rewind rul
 
 The [capture and refund pilot](settlement/README.md) extends the payment branch in development. Its results are separate from the version 1 scoring graph.
 
+The [pack extension comparison](pack-extension/README.md) starts from four isolated starters and tests authorization, transactional updates, replay and recovery outside the main sequence.
+
 ## Original Cohesive development path
 
 Carry one Cohesive application and its database forward. Start from cohesive-evals `fa7d21af204308f0e4594d5fbf5bda6c78596a35` (#70), its Cohesive lifecycle reference and published SDK `0.1.0-eval.439aa6a9` (locks and package digests under `../lifecycle-sequences/replay`). The checkpoint overlay exposes and persists the existing offline shipping and hold rules. PostgreSQL image: `postgres:17.10-alpine3.24`. This is a development pass; record SDK changes and rerun the whole path on one released stack before freezing.

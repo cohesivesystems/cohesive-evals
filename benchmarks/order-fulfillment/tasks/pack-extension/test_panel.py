@@ -1,0 +1,45 @@
+"""Exercise the published task and observation contract without Docker or provider calls."""
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import checks
+import panel
+
+
+class FrozenPanelTests(unittest.TestCase):
+    """Keep the four conditions matched and protect behavioral failure reporting."""
+
+    def test_dispatch(self):
+        """Require complete blocks, distinct slots and the frozen business contract."""
+        plan = panel.read_json(panel.HERE / "freeze.json")
+        rows = panel.schedule()
+        self.assertEqual(plan["schedule"], rows)
+        self.assertEqual(len({row["id"] for row in rows}), 20)
+        for repeat in range(1, 6):
+            block = [row["arm"] for row in rows if row["repeat"] == repeat]
+            self.assertCountEqual(block, panel.ARMS)
+        for arm, data in plan["arms"].items():
+            self.assertEqual(data["instructions"], panel.packet(arm))
+            self.assertEqual(len(data["checks"]), 38)
+            self.assertEqual(data["control"]["missingRoute"], "404")
+
+    def test_duplicate_roles(self):
+        """Send two separate headers and retain non-JSON error bodies for diagnosis."""
+        with patch.object(checks, "command", return_value=SimpleNamespace(stdout="bad response\n500")) as call:
+            result = checks.extend("host", "ready", ("supervisor", "supervisor"))
+        self.assertEqual(result, (500, "bad response"))
+        self.assertEqual(call.call_args.args.count("X-Warehouse-Role: supervisor"), 2)
+
+    def test_wrong_grant(self):
+        """An unguarded route must fail before any business outcome can earn credit."""
+        with (
+            patch.object(checks, "serve"),
+            patch.object(checks, "snapshot"),
+            self.assertRaises(checks.WrongObservation) as error,
+        ):
+            checks.exercise(
+                None, None, None, panel.tables("alchemy"), [], lambda *_: checks.balance("ready", 7)
+            )
+        self.assertEqual(error.exception.result["assertion"], "grant-ready-()")
