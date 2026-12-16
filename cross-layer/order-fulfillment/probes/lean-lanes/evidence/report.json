@@ -1,0 +1,165 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "lanes": "edee378fbfd910a2b35c8ecd9c1f1fbdea193d29",
+    "lean": "Lean (version 4.37.0, arm64-apple-darwin24.6.0, commit 8ace68f13a4e75a6379035dc8cb6366221ca8c1d, Release)",
+    "executable": "6153c0bcc708cbb2cf8233ce2d086aaf093126d3d51b4cca4a0ff0764cce57dd",
+    "sources": {
+      "probes/lean-lanes/Checks.lean": "32e127c2130f049ede67696187773e36cbb958c2b2b3de7cefe9cc7beb3758d2",
+      "probes/lean-lanes/Main.lean": "70bcbb46e04765a824ed181134ed4f0802070f64bbb8e688d50225c45f51b6d8",
+      "probes/lean-lanes/Orders.lean": "418ca5652444c9734a2bee3d7310d2007104a1ff4e23c4b5abea990d7a579c0a",
+      "probes/lean-lanes/Orders/Web.lean": "21a41e7bf9c5aead1f252d73fa46ea24812f323080b2fc648ee2ba2999107d16",
+      "probes/lean-lanes/lakefile.toml": "e1bc9f0abd41107a4eb25635e097167f58c210d6d746dde0ef727a3fa0403de2",
+      "probes/lean-lanes/lake-manifest.json": "343c7d23e4e2fdfa5a136eda48a20e474ce0664e8ef1ad445554b746a75c6b9c",
+      "probes/lean-lanes/lean-toolchain": "32041a819f6cae66777e74d0192fe085aca70cf6933c88130ce8a5a15166341e",
+      "probes/lean-lanes/verify.py": "bbb5c1fab86f70ea427c654575edcc1ac1d4847fab231e86f8e66315deadd195",
+      "conditions/conventional/tests/contract_tests.py": "105e51c18dc7872fd3665367026dfea9c25d7a88aeb41df7e7646d6af77c87a3",
+      "verification/invariants.py": "c4ca79d0cabd59265886d5c35ff8071daecbab0516f9db70e359326fc72b2fcd",
+      "durability/pilot/capacity.py": "449a4d18086d09b98b99cbc0cef5f51cfe5ff0b91546bbc3f8fc924a354ad992",
+      "durability/pilot/cohesive/evidence/g0.json": "29e1da89e601d56412c537e89e48be80ffc9890cf4ae17022f9230c2f83a3307",
+      "durability/pilot/cohesive/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "durability/pilot/conventional/evidence/g0.json": "8a9f93eee5d3f3f098dce039bc47b372ad59ba1799ce937048be8003c5ce78a5",
+      "durability/pilot/conventional/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355"
+    },
+    "identities": 1000,
+    "compensation": [
+      "release",
+      "reserve"
+    ],
+    "checks": 52,
+    "observations": "bf1a72224eeacd3bf85cceeb335cc367214d7e1c197f5ff4abad31a52a54f155",
+    "invariantSequences": [
+      {
+        "seed": 17,
+        "commands": 60,
+        "facts": {
+          "inventory": [
+            {
+              "sku": "inv-17-other",
+              "available": 1
+            },
+            {
+              "sku": "inv-17-stock",
+              "available": 0
+            },
+            {
+              "sku": "inv-17-untouched",
+              "available": 11
+            }
+          ],
+          "reservations": [
+            {
+              "id": "inv-17-0",
+              "orderId": "inv-17-0",
+              "sku": "inv-17-stock",
+              "quantity": 3
+            },
+            {
+              "id": "inv-17-1",
+              "orderId": "inv-17-1",
+              "sku": "inv-17-stock",
+              "quantity": 2
+            },
+            {
+              "id": "inv-17-5",
+              "orderId": "inv-17-5",
+              "sku": "inv-17-other",
+              "quantity": 1
+            },
+            {
+              "id": "inv-17-6",
+              "orderId": "inv-17-6",
+              "sku": "inv-17-other",
+              "quantity": 5
+            }
+          ]
+        }
+      },
+      {
+        "seed": 83,
+        "commands": 60,
+        "facts": {
+          "inventory": [
+            {
+              "sku": "inv-83-other",
+              "available": 7
+            },
+            {
+              "sku": "inv-83-stock",
+              "available": 0
+            },
+            {
+              "sku": "inv-83-untouched",
+              "available": 11
+            }
+          ],
+          "reservations": [
+            {
+              "id": "inv-83-0",
+              "orderId": "inv-83-0",
+              "sku": "inv-83-stock",
+              "quantity": 3
+            },
+            {
+              "id": "inv-83-1",
+              "orderId": "inv-83-1",
+              "sku": "inv-83-stock",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      {
+        "seed": 251,
+        "commands": 60,
+        "facts": {
+          "inventory": [
+            {
+              "sku": "inv-251-other",
+              "available": 5
+            },
+            {
+              "sku": "inv-251-stock",
+              "available": 0
+            },
+            {
+              "sku": "inv-251-untouched",
+              "available": 11
+            }
+          ],
+          "reservations": [
+            {
+              "id": "inv-251-0",
+              "orderId": "inv-251-0",
+              "sku": "inv-251-stock",
+              "quantity": 3
+            },
+            {
+              "id": "inv-251-1",
+              "orderId": "inv-251-1",
+              "sku": "inv-251-stock",
+              "quantity": 2
+            },
+            {
+              "id": "inv-251-4",
+              "orderId": "inv-251-4",
+              "sku": "inv-251-other",
+              "quantity": 2
+            }
+          ]
+        }
+      }
+    ],
+    "afterReceiptFailure": {
+      "stock": 1,
+      "order": "Submitted",
+      "lines": 0,
+      "receipts": [
+        "reserve",
+        "submit"
+      ]
+    }
+  }
+}
