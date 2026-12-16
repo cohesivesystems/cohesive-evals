@@ -223,3 +223,37 @@ class GuardTrials(DiscoveryTrials):
                     self.assertEqual("recovered-reservation", miss["assertion"])
                     expected.pop("reservation")
                 self.assertEqual(expected, observed)
+
+
+class TimingReplay(unittest.TestCase):
+    """Pin the diagnostic run that kept each submitted provider timeout."""
+
+    def test_timeout_only_replay(self):
+        """Exclude unrelated app edits and keep the first reservation miss separate from its repeat."""
+        folder = RUN / "compact/guard-trial"
+        timing = folder / "timing"
+        pins = read_json(timing / "sdk.json")
+        controls = read_json(timing / "controls.json")
+        results = read_json(timing / "checks.json")
+        self.assertEqual(read_json(RUN / "compact/guard-trial.json")["revision"][:8], pins["previous"])
+        self.assertEqual(NATIVE, set(results))
+        for arm, result in results.items():
+            with self.subTest(arm=arm):
+                self.assertEqual(read_json(folder / arm / "public.json")["submittedTree"], result["parent"])
+                self.assertEqual(pins["trees"][arm], result["tree"])
+                self.assertIn("00:00:02.250", controls[arm]["cause"])
+                self.assertIn("00:00:01.250", controls[arm]["cause"])
+                patch = timing / f"{arm}.patch"
+                self.assertEqual(controls[arm]["patchSha256"], sha(patch))
+                edits = [line.replace(" ", "").rstrip(",") for line in patch.read_text().splitlines()
+                         if line.startswith(("+", "-")) and not line.startswith(("+++ ", "--- "))]
+                self.assertEqual(["-RetryAfter=TimeSpan.FromMilliseconds(1250)",
+                                  "-MaximumRetryDelay=TimeSpan.FromMilliseconds(1250)"], edits)
+                baseline = folder / arm / "timeout.json"
+                self.assertEqual(sha(baseline), result["baselineSha256"])
+                prior = read_json(baseline)
+                self.assertEqual(prior["isolatedReservation"], result["reservation"])
+                self.assertEqual(prior["scenarios"]["approval_recovery"], result["approval"])
+                self.assertEqual(prior["authorTests"], result["authorTests"])
+                self.assertEqual({}, result["differences"])
+                self.assertEqual(len(SCENARIOS), result["passed"])

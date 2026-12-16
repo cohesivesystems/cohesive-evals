@@ -14,6 +14,11 @@ HERE = Path(__file__).resolve().parent
 OVERLAY = HERE / "replay"
 COMPACT = HERE / "participant-grants/compact"
 ARMS = ("cohesive", "cohesive-mcp")
+REPLAYS = {
+    "service": (HERE / "results", OVERLAY),
+    "delivery": (COMPACT, COMPACT / "replay"),
+    "timing": (COMPACT / "guard-trial", COMPACT / "guard-trial/timing"),
+}
 
 
 def compose_service(work, arm):
@@ -32,22 +37,26 @@ def check_registration(source, archive, destination, patch, expected):
     """Require a successful build and the specific startup rejection on a private database copy."""
     shutil.copytree(source, destination)
     apply(destination, patch)
-    if tool_digest(destination) != expected["tree"]:
-        raise ValueError(f"Registration control differs from its pin: {patch.name}")
+    expect_rejection(destination, archive, expected, patch.name)
+
+
+def expect_rejection(work, archive, expected, label):
+    """A build failure or unrelated migration error cannot satisfy a registration control."""
+    if tool_digest(work) != expected["tree"]:
+        raise ValueError(f"Registration control differs from its pin: {label}")
     seed = read_json(archive / "checkpoint.json")
-    with compiled_host(destination, environment=POSTGRES_ENV, image=seed["authorImage"]) as (host, build):
+    with compiled_host(work, environment=POSTGRES_ENV, image=seed["authorImage"]) as (host, build):
         build.check_returncode()
         with carried_database(host, archive / "database.dump", seed["databaseSha256"]):
             result = command(host, "dotnet", DLL, "--migrate-only", check=False)
             if not result.returncode or expected["cause"] not in result.stdout + result.stderr:
-                raise RuntimeError(f"Missing expected registration rejection for {patch.name}")
-            print(f"{patch.name}: rejected during registration as expected")
+                raise RuntimeError(f"Missing expected registration rejection for {label}")
+            print(f"{label}: rejected during registration as expected")
 
 
-def prepare(root, feed, destination, *, delivery=False):
+def prepare(root, feed, destination, *, replay="service"):
     """Verify the selected frozen trees, relock copies offline and check the exact replay outputs."""
-    evidence = COMPACT if delivery else HERE / "results"
-    overlay = COMPACT / "replay" if delivery else OVERLAY
+    evidence, overlay = REPLAYS[replay]
     pins = read_json(overlay / "sdk.json")
     destination.mkdir(parents=True)
     for arm in ARMS:
@@ -58,8 +67,13 @@ def prepare(root, feed, destination, *, delivery=False):
         work = destination / "submitted" / arm
         shutil.copytree(source, work)
         upgrade(work, feed, pins["previous"], pins["manifest"], pins["tools"], include_tests=True)
-        if not delivery:
+        if replay == "service":
             compose_service(work, arm)
+        elif replay == "timing":
+            # Check the original explicit settings before removing either override.
+            expected = read_json(overlay / "controls.json")[arm]
+            expect_rejection(work, root / "stage/evidence" / arm, expected, arm)
+            apply(work, overlay / f"{arm}.patch")
         elif arm == "cohesive-mcp":
             # The CLI author used a custom worker. Keep that application unchanged.
             apply(work, overlay / "predicate.patch")
@@ -68,7 +82,7 @@ def prepare(root, feed, destination, *, delivery=False):
             raise ValueError(f"{arm} replay differs from the qualified tree")
         shutil.copytree(root / "stage/evidence" / arm, destination / "stage/evidence" / arm)
 
-    if delivery:
+    if replay == "delivery":
         controls = read_json(overlay / "controls.json")
         archive = root / "stage/evidence/cohesive-mcp"
         check_registration(root / "submitted/cohesive-mcp", archive, destination / "original-guard",
@@ -82,7 +96,11 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("feed", type=Path)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--delivery", action="store_true",
-                        help="Replay #307 with the original guard and check both startup rejections")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--delivery", dest="replay", action="store_const", const="delivery",
+                       help="Replay #307 with the original guard and check both startup rejections")
+    modes.add_argument("--timing", dest="replay", action="store_const", const="timing",
+                       help="Replay #315 with the submitted request timeout and SDK-derived leases")
+    parser.set_defaults(replay="service")
     args = parser.parse_args()
-    prepare(args.root.resolve(), args.feed.resolve(), args.destination.resolve(), delivery=args.delivery)
+    prepare(args.root.resolve(), args.feed.resolve(), args.destination.resolve(), replay=args.replay)
