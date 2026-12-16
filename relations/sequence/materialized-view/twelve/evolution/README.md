@@ -2,6 +2,8 @@
 
 **COH-166 · stages 8–14**
 
+The [stage 10 offline preview rerun](pilot/preview/README.md) covered eight new sessions. All four Cohesive submissions and both GPT conventional submissions passed. GPT used 3.6% fewer charged tokens with Cohesive. The preview API and example changed together.
+
 [Stage 10 investigation](pilot/STAGE10.md) found that 96.8% of GPT’s extra charged tokens for the composite relationship came after the first successful edited build. Both Cohesive attempts used temporary programs and reflection to check the compiled plan.
 
 The [unified registration rerun](pilot/names/FINDINGS.md) completed 52 sessions. All eight final applications passed after SQL observation corrections. Cohesive used 11.1% fewer charged tokens overall, with opposite results for GPT and Claude.

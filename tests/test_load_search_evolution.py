@@ -216,6 +216,45 @@ class EvolutionPilotTests(unittest.TestCase):
         for records in diagnostics.values():
             self.assertIsNone(next(records, None))
 
+    def test_offline_preview_stage10(self):
+        """Check rerun ancestry, the pinned observer, and exact prefix and usage accounting."""
+        prior = HERE / "pilot/names"
+        folder = HERE / "pilot/preview"
+        report = read_json(folder / "results.json")
+        qualified = read_json(folder / "qualified.json")
+        conditions = qualified["conditions"]
+        self.assertTrue(qualified["passed"])
+        self.assertEqual(report["sdk"], "a11db86d17c73beb7da4b30c508e8a08abdb6379")
+        self.assertEqual(conditions["sdk"], report["sdk"])
+        self.assertEqual(report["prior"], sha(prior / "manifest.json"))
+        self.assertEqual(report["probe"], sha(HERE / "scorer/Probe.cs"))
+        self.assertEqual(conditions["observerControls"], 50)
+        previous = read_json(HERE / "qualified-current.json")["conditions"]
+        self.assertEqual(conditions["cases"], {
+            k: v for k, v in previous["cases"].items() if "10" in k})
+        original = read_json(prior / "results/results.json")["runs"]
+        old = [row for row in original if row["name"].endswith("-10")]
+        self.assertEqual(len(report["runs"]), 8)
+        for before, row in zip(old, report["runs"], strict=True):
+            name = row["name"]
+            self.assertEqual(before["name"], name)
+            self.assertEqual(before["initial"], row["initial"])
+            self.assertEqual(sha(folder / (name + ".cs")), row["source"])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            if name.startswith("gpt-"):
+                split = row["phases"]
+                self.assertEqual(split["throughBuild"] + split["afterBuild"], row["charged"])
+                self.assertLessEqual(split["laterCommands"], row["commands"])
+            checks = conditions["cases"][name.split("-")[1].lower() + "10"]["passed"]
+            if row["kind"] == "passed":
+                self.assertEqual(row["passed"], len(checks))
+                self.assertTrue(row["reopened"])
+            elif row["kind"] == "behavior":
+                self.assertEqual(row["failed"], checks[row["passed"]])
+            else:
+                self.assertIn(row["kind"], ("unsupported", "runtime", "build", "readback"))
+                self.assertIsNone(row["failed"])
+
     def test_native_observer_replay(self):
         """Compare both new replay digests with reviewed grades, including partial failures."""
         pilot = HERE / "pilot"
