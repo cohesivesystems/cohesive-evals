@@ -6,6 +6,8 @@ on:
       - ".github/workflows/order-performance.yml"
       - "cohesive_evals/**"
       - "cross-layer/order-fulfillment/probes/order-details-http/**"
+      - "cross-layer/order-fulfillment/probes/order-placement/**"
+      - "tests/test_order_placement.py"
   workflow_dispatch:
 
 permissions:
@@ -29,3 +31,4 @@ jobs:
           python -B cross-layer/order-fulfillment/probes/order-details-http/order/test_prepared.py \
             -k native_matrix -k relative_regressions -k transaction_allocations \
             -k transaction_mapping -k write_result_controls -k sibling_index_replay
+          python -B -m unittest tests.test_order_placement

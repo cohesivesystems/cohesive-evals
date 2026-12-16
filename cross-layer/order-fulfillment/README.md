@@ -11,6 +11,8 @@ How well can a coding agent extend an existing fulfillment system while preservi
 
 The [development pilot](full-stack/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.
 
+The [native order placement benchmark](probes/order-placement/README.md) compares Cohesive and hand-written Npgsql from the initial stock read through the committed order read, including retry costs under contention.
+
 ## Baseline fixtures
 
 These are the matched G0 starting applications for the [pilot protocol](protocol.md).
