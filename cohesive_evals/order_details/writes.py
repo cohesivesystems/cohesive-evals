@@ -46,26 +46,9 @@ def build_control(source, original, work, baseline, patches):
     return shared, inputs["sdk"]
 
 
-WRITER_CONTROLS = {
-    "write-reuse": (),
-    "write-result": ("result.patch",),
-    "write-typed": ("typed.patch",),
-    "write-typed-result": ("result.patch", "typed.patch"),
-}
-
-
-def writer_patches(source, study):
-    """Resolve a conventional writer variant from its ordered source changes."""
-    folder = source.parent / "writes/result"
-    return (
-        *matrix.reuse_patches(source),
-        *(folder / name for name in WRITER_CONTROLS[study]),
-    )
-
-
 def collect_reuse(source, original, work, baseline, *, study="write-reuse"):
     """Run one writer control with the original matrix dependencies, rejecting binary drift."""
-    patches = writer_patches(source, study)
+    patches = matrix.writer_patches(source, study)
     shared, revision = build_control(source, original, work, baseline, patches)
     return matrix.capture_trials(source, shared, work, revision, patches, TRIALS)
 
@@ -94,7 +77,7 @@ def reuse_summary(folder, source, baseline, *, study="write-reuse"):
     check_dependencies(source, original, current)
     if set(original["trials"].values()) & set(current["trials"].values()):
         raise ValueError("Reused a write matrix trial")
-    patches = writer_patches(source, study)
+    patches = matrix.writer_patches(source, study)
     result = matrix.summarize(folder, source, patches=patches)
     if any(reference[key] != result[key] for key in ("runtime", "strategies")):
         raise ValueError("Changed write matrix runtime or query strategies")

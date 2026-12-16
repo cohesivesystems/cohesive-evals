@@ -1,5 +1,6 @@
 """Compare write tails under shared PostgreSQL load with an independently loaded duplicate."""
 
+from dataclasses import dataclass
 from itertools import batched
 from math import sqrt
 from shutil import copytree, ignore_patterns
@@ -20,30 +21,62 @@ from cohesive_evals.runtime import run
 
 REVISIONS = ("baseline", "candidate")
 ARMS = ("primary", "clone", "single")
-MATCHED_WRITES = ("insert", "optimistic", "transaction")
 
 
-def roots(baseline, operation):
-    """Locate the two original matrix archives for an explicitly named write study."""
-    if operation == "update":
+@dataclass(frozen=True)
+class WriteStudy:
+    """Pair a writer and operation with their matrix controls.
+
+    The first two studies have split dependencies and a smaller summary.
+    Later archives group both builds and retain per-arm C# comparisons.
+    """
+
+    operation: str
+    control: str = "write-reuse"
+    matched: str = "{revision}/matched"
+    split_archive: bool = False
+    patch: str | None = None
+
+
+MATCHED_WRITES = {
+    "insert": WriteStudy(
+        "insert", matched="state/{revision}/matched", split_archive=True
+    ),
+    "optimistic": WriteStudy(
+        "optimistic", matched="state/{revision}/matched", split_archive=True
+    ),
+    "transaction": WriteStudy(
+        "transaction", patch="execution/latency/transaction.patch"
+    ),
+    "typed-insert": WriteStudy(
+        "insert",
+        control="write-typed",
+        matched="{revision}/write-typed",
+    ),
+}
+
+
+def roots(baseline, study):
+    """Locate both dependencies, including the first studies' split archive."""
+    if study == "update":
         return {key: baseline / key / "concise" for key in REVISIONS}
-    if operation == "transaction":
-        return {key: baseline / key / "explicit" for key in REVISIONS}
-    if operation not in MATCHED_WRITES:
+    if study not in MATCHED_WRITES:
         raise ValueError("Unknown write crossover")
+    if not MATCHED_WRITES[study].split_archive:
+        return {key: baseline / key / "explicit" for key in REVISIONS}
     return {
         "baseline": baseline / "commands/candidate/explicit",
         "candidate": baseline / "state/candidate/explicit",
     }
 
 
-def inputs(source, baseline, operation="update"):
+def inputs(source, baseline, study="update"):
     """Pin both full SDK distributions, requiring the original matrix and identical driver."""
     builds = {}
     declarations = (
-        matrix.authoring_patches(source, "authoring") if operation == "update" else ()
+        matrix.authoring_patches(source, "authoring") if study == "update" else ()
     )
-    for revision, root in roots(baseline, operation).items():
+    for revision, root in roots(baseline, study).items():
         matrix.replay(root, source, patches=declarations)
         builds[revision] = read_json(root / "inputs.json")
     current = builds["candidate"]
@@ -63,31 +96,31 @@ def inputs(source, baseline, operation="update"):
     ):
         raise ValueError("Changed shared driver")
     patches = (*declarations, source.parent / "writes/tail/update.patch")
-    if operation in MATCHED_WRITES:
+    if study in MATCHED_WRITES:
+        recipe = MATCHED_WRITES[study]
         patches = (
-            *matrix.reuse_patches(source),
+            *matrix.writer_patches(source, recipe.control),
             *patches,
             source.parent / "writes/latency/workloads.patch",
         )
-        if operation == "transaction":
-            patches = (
-                *patches,
-                source.parent / "writes/execution/latency/transaction.patch",
-            )
+        if recipe.patch:
+            patches = (*patches, source.parent / "writes" / recipe.patch)
     return builds, provider, adapters, patches
 
 
-def collect(source, original, work, baseline, *, operation="update"):
+def collect(source, original, work, baseline, *, study="update"):
     """Build one shared client and rotate the two isolated SDKs through reversed pairs."""
-    builds, provider, adapters, patches = inputs(source, baseline, operation)
+    builds, provider, adapters, patches = inputs(source, baseline, study)
     arms = (ARMS[0], ARMS[2])
     fixture = source
     client_patches = patches
     variant = "concise"
-    if operation in MATCHED_WRITES:
+    operation = study
+    if study in MATCHED_WRITES:
         # Apply just the writer hunk. The crossover owns the reference directory
         # and isolated assembly loading, including its own project patch.
         variant = "explicit"
+        operation = MATCHED_WRITES[study].operation
         fixture = work / "fixture" / source.name
         copytree(source, fixture, ignore=ignore_patterns("bin", "obj"))
         reuse, *remaining = patches
@@ -263,20 +296,22 @@ def matched_diagnostics(details, ratios):
     return result
 
 
-def prior_ratios(source, baseline, operation):
-    """Recompute the previous matched writer alert with the same pinned SDK builds."""
-    matched = baseline if operation == "transaction" else baseline / "state"
-    return {
-        key: writes.reuse_summary(matched / key / "matched", source, root)["cases"][
-            operation
-        ]["p99Us"]["pairedRatio"]
-        for key, root in roots(baseline, operation).items()
-    }
+def prior_ratios(source, baseline, study):
+    """Recompute the original p99 ratios against the same conventional writer."""
+    recipe = MATCHED_WRITES[study]
+    ratios = {}
+    for key, root in roots(baseline, study).items():
+        folder = baseline / recipe.matched.format(revision=key)
+        result = writes.reuse_summary(folder, source, root, study=recipe.control)
+        ratios[key] = result["cases"][recipe.operation]["p99Us"]["pairedRatio"]
+    return ratios
 
 
-def summarize(folder, source, baseline, *, reverse_order=False, operation="update"):
+def summarize(folder, source, baseline, *, reverse_order=False, study="update"):
     """Replay all reversed pairs and compare each native quantile with same-build noise."""
-    builds, _, adapters, patches = inputs(source, baseline, operation)
+    recipe = MATCHED_WRITES.get(study)
+    operation = recipe.operation if recipe else study
+    builds, _, adapters, patches = inputs(source, baseline, study)
     current = builds["candidate"]
     client = read_json(folder / "inputs.json")["binaries"]["matrix.dll"]
     expected = {
@@ -290,9 +325,7 @@ def summarize(folder, source, baseline, *, reverse_order=False, operation="updat
     trials = matrix.verified_trials(
         folder, source, patches, [name for name, _, _ in launches]
     )
-    runtime = read_json(roots(baseline, operation)["candidate"] / "summary.json")[
-        "runtime"
-    ]
+    runtime = read_json(roots(baseline, study)["candidate"] / "summary.json")["runtime"]
     metrics = {}
     control = {}
     details = {}
@@ -321,7 +354,7 @@ def summarize(folder, source, baseline, *, reverse_order=False, operation="updat
         details[name]["batched"]["matrixDuplicateSpreads"] = [
             duplicate_spread(window) for window in windows
         ]
-        if operation == "transaction":
+        if recipe and not recipe.split_archive:
             # Keep ratios to C# separate from the direct comparison between SDKs.
             # Each copy is a separate arm, sharing a process and denominator.
             details[name]["batched"]["matrixVsCsharp"] = windows
@@ -339,9 +372,9 @@ def summarize(folder, source, baseline, *, reverse_order=False, operation="updat
             for arm in (*REVISIONS, "csharp")
         },
     }
-    if operation in MATCHED_WRITES:
+    if recipe:
         result["operation"] = operation
         result["sensitivity"] = matched_diagnostics(
-            details, prior_ratios(source, baseline, operation)
+            details, prior_ratios(source, baseline, study)
         )
     return result

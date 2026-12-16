@@ -49,17 +49,17 @@ def main():
                 partial(writes.collect_reuse, study=name),
                 partial(writes.reuse_summary, study=name),
             )
-            for name in writes.WRITER_CONTROLS
+            for name in matrix.WRITER_CONTROLS
         },
         "write-execution": (writes.collect_execution, writes.execution_summary),
         "write-state": (writes.collect_state, writes.state_summary),
         "update-tail": (update_tail.collect, update_tail.summarize),
         **{
-            f"{operation}-tail": (
-                partial(update_tail.collect, operation=operation),
-                partial(update_tail.summarize, operation=operation),
+            f"{study}-tail": (
+                partial(update_tail.collect, study=study),
+                partial(update_tail.summarize, study=study),
             )
-            for operation in update_tail.MATCHED_WRITES
+            for study in update_tail.MATCHED_WRITES
         },
         "update-reverse": (
             update_tail.reverse,
@@ -246,7 +246,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, paired explicit builds for insert-tail, optimistic-tail or transaction-tail, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat or any write-* control, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, paired explicit builds for insert-tail, optimistic-tail, transaction-tail or typed-insert-tail, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat or any write-* control, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

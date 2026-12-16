@@ -158,15 +158,32 @@ def reuse_patches(source):
     return (source.parent / "writes/commands/reuse.patch",)
 
 
+WRITER_CONTROLS = {
+    "write-reuse": (),
+    "write-result": ("result.patch",),
+    "write-typed": ("typed.patch",),
+    "write-typed-result": ("result.patch", "typed.patch"),
+}
+
+
+def writer_patches(source, study):
+    """Resolve a conventional writer variant from its ordered source changes."""
+    folder = source.parent / "writes/result"
+    return (
+        *reuse_patches(source),
+        *(folder / name for name in WRITER_CONTROLS[study]),
+    )
+
+
 def repeat_matrix(source, original, work, baseline):
     """Rerun all nine operations only if the supplied client matches the saved build."""
     inputs = read_json(baseline / "inputs.json")
     patches = repeat_patches(source, inputs)
     replay(baseline, source, patches=patches)
-    # The reuse client runs beside the original SDK DLLs copied into shared.
+    # Each writer control runs beside the original SDK DLLs copied into shared.
     client = (
         original / "shared/matrix.dll"
-        if patches == reuse_patches(source)
+        if patches[:1] == reuse_patches(source)
         else build_output(original / source.name)
     )
     if binaries(client) != inputs["binaries"]:
@@ -175,8 +192,9 @@ def repeat_matrix(source, original, work, baseline):
 
 
 def repeat_patches(source, inputs):
-    """Resolve the query or command-reuse variant from its exact source digests."""
-    for patches in ((), authoring_patches(source, "authoring"), reuse_patches(source)):
+    """Resolve the query or writer variant from its exact source digests."""
+    writers = (writer_patches(source, study) for study in WRITER_CONTROLS)
+    for patches in ((), authoring_patches(source, "authoring"), *writers):
         if inputs["sources"] == sources(source, patches):
             return patches
     raise ValueError("Unexpected matrix variant")

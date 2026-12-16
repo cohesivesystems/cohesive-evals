@@ -4,6 +4,8 @@
 
 [SDK #918](https://github.com/cohesivesystems/cohesive/pull/918) saves roughly 48 B on ordinary writes and 72 B on optimistic updates by avoiding boxed inputs. Hand-written Npgsql can make the same change. Absolute SDK cost fell, while the gap to equally optimized C# returning only a token stayed near 400 B.
 
+**[Insert p99 follow-up](latency/README.md)** measured #918 at −0.10% against the merged SDK and +1.80% against typed C# when interleaving inserts. The 10.3% gap did not recur in a fresh native matrix. The crossover retained the 48 B insert saving.
+
 ## Single-row gap by control
 
 Each cell is SDK minus C# allocated bytes per call. Each side reuses one command per SQL template. The SDK always returns a complete immutable result.
@@ -32,7 +34,7 @@ Typed parameters on both sides, C# returning only a token. The [baseline](baseli
 
 The atomic pair uses two rows and returns a list of SDK snapshots. The typed C# transaction returns one token. Neither snapshot control changes this case. The single-write attribution does not apply to it.
 
-**Latency remains uncertain.** All nine cases passed the existing regression checks for each control. In the typed token-only comparison, candidate insert p99 was higher than C# in all three trials (+30.3%, +12.6% and +3.5%). With the original reuse control the candidate's paired insert p99 was 3.3% below C#. Across the five candidate controls the C# insert p99 median ranged from 238 to 3,667 µs. These are separate launches under varying load. They support the allocation comparison but do not resolve whether the parameter change affects p99. A direct interleaved comparison with an identical-build control would isolate that question.
+**The initial latency results varied.** All nine cases passed the existing regression checks for each control. In the typed token-only comparison, candidate insert p99 was higher than C# in all three trials (+30.3%, +12.6% and +3.5%). With the original reuse control the candidate's paired insert p99 was 3.3% below C#. Across the five candidate controls the C# insert p99 median ranged from 238 to 3,667 µs. These are separate launches under varying load. They support the allocation comparison but do not resolve whether the parameter change affects p99. The [direct interleaved comparison](latency/README.md) tests that question with identical-build controls.
 
 ## What each control measures
 
