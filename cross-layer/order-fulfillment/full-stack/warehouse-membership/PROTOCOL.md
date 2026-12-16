@@ -1,6 +1,6 @@
 # Authorization semantics and qualification plan
 
-Start from [partner access](../partner-access/README.md) with an inherited confirmed order plus new orders. The product scope is the two partner commands, reservation status and the recovery inbox. The membership authority is host-owned. No administration endpoint, login system or new receipt API is in scope.
+Start from [partner access](../partner-access/task.md) with an inherited confirmed order plus new orders. The product scope is the two partner commands, reservation status and the recovery inbox. The membership authority is host-owned. No administration endpoint, login system or new receipt API is in scope.
 
 ## What each caller may do
 
@@ -30,7 +30,7 @@ Ordinary duplicate transport is permitted under the inherited provider contract.
 
 ## Independent checks to implement
 
-The controller owns membership changes, completion barriers and provider observations. Keep the expected results independent of the application's policy model. Run each scenario from a clean fixture. Before removal, prove the same principal can perform both a write and a read. Keep an independent writer and reviewer active at the local site and a separate membership for the lead at a second site. Use the same order ID at both sites with distinct references to make cross-site disclosure observable. Retain the [reservation](../partner-reservation/task.md), [expiry](../expiry/task.md) and [access](../partner-access/PROTOCOL.md) checks.
+The controller owns membership changes, completion barriers and provider observations. Keep the expected results independent of the application's policy model. Run each scenario from a clean fixture. Before removal, prove the same principal can perform both a write and a read. Keep an independent writer and reviewer active at the local site and a separate membership for the lead at a second site. Use the same order ID at both sites with distinct references to make cross-site disclosure observable. Retain the [reservation](../partner-reservation/task.md), [expiry](../expiry/task.md) and [access](../partner-access/task.md) checks.
 
 | Scenario | Controlled sequence | Required observation |
 |---|---|---|
@@ -47,4 +47,4 @@ For the admission-wins case, distinguish losing the client's 202 from losing a p
 
 Keep a private decision trace for the race checks with actor, site, operation, membership revision or equivalent ordering evidence, intent identity and executing workload. Compare against controller barriers and the independent provider ledger. A timeout alone proves neither denial nor commit order. Report unsupported coordination, setup and build failures separately from behavioral mismatches. Preserve the inherited five-second recovery window once the app and provider are available.
 
-See the [live qualification](QUALIFICATION.md) and the [starting SDK audit](README.md).
+See the [authoring protocol](PILOT.md) and [qualification results](README.md).

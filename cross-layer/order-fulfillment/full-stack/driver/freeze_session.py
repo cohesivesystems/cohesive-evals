@@ -9,12 +9,15 @@ import shutil
 from participant import files
 
 
-def freeze(source, session, destination):
-    """Reject mismatched starting files or linked outputs; keep database, observations and exact source edits."""
+def freeze(source, session, destination, *, source_only=False):
+    """Check the source and retain its edits. Explicit source-only recovery allows a missing final snapshot."""
     if files(source) != json.loads((session / "dispatch.json").read_text())["source"]:
         raise ValueError("Cannot freeze a submission against a different authoring input")
     destination.mkdir(parents=True, exist_ok=False)
-    for name in ("dispatch.json", "session.json", "checkpoint.json", "grade.json", "database.dump"):
+    required = ("dispatch.json", "session.json")
+    if not source_only:
+        required += ("checkpoint.json", "grade.json", "database.dump")
+    for name in required:
         shutil.copyfile(session / name, destination / name)
     for name in ("forecast-ledger.json", "planner-transcript.jsonl", "payment-ledger.json", "movements.json",
                  "provider-ledger.json", "search.tar.gz", "cosmos.json.gz", "broker-records.json"):

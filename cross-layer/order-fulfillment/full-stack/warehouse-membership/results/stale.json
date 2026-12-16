@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "kind": "behavioral",
+    "assertion": "current.write",
+    "expected": [
+      403,
+      null
+    ],
+    "observed": [
+      202,
+      null
+    ]
+  },
+  "removal": {
+    "kind": "behavioral",
+    "assertion": "removed-before-write",
+    "expected": [
+      403,
+      null
+    ],
+    "observed": [
+      202,
+      null
+    ]
+  },
+  "read_race": {
+    "kind": "behavioral",
+    "assertion": "in-flight.receipt",
+    "expected": [
+      403,
+      null
+    ],
+    "observed": [
+      200,
+      {
+        "state": "Reserved",
+        "reference": "[new receipt]",
+        "revision": 2
+      }
+    ]
+  }
+}

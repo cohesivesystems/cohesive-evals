@@ -44,6 +44,13 @@ class RecoveryPartner(Provider):
 
     def do_POST(self):
         """Drop the first committed replacement reply under the fault, then return 503 until recovery."""
+        # Opt-in controller instrumentation. Record attempts separately from deduplicated outcomes.
+        if Path("/tmp/observe").exists():
+            with sqlite3.connect(DATABASE) as db:
+                db.execute("INSERT INTO attempts VALUES(?,?,?)", (self.path, self.headers.get("Idempotency-Key"),
+                                                                  "Authorization" in self.headers))
+            if Path("/tmp/unavailable").exists():
+                return self.reply(503)
         if self.path != "/replacements":
             return super().do_POST()
         key = self.headers.get("Idempotency-Key")

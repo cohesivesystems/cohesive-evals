@@ -1,0 +1,41 @@
+# Reproduce the membership pilot
+
+Run from the repository root with Python 3.13 and the historical [driver images](../driver/README.md) in Docker. Reconstruct the [payment inputs](../driver/evidence/integrations-01/REPRODUCE.md) under `$parents/payment/{arm}`. Use separate directories for the [settlement SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-requests-b096bceb) in `$old` and the [membership SDK](https://github.com/cohesivesystems/cohesive/releases/tag/eval-current-membership-6f20eac5) in `$feed`. Include both manifests and the development tool checksums. Cache the external NuGet dependencies in the [exporter lock](Development/packages.lock.json).
+
+## Grade without calling a model
+
+Use the payment application **before** the settlement author edits. The starter patches add the matched expiry and claim-based access baseline. The two Cohesive starters and staffing databases are identical.
+
+```sh
+f=cross-layer/order-fulfillment/full-stack
+v="$f/warehouse-membership"
+export PYTHONPATH="$PWD:$PWD/$f/driver:$PWD/$f/remainder:$PWD/$f/ranked:$PWD/$f/settlement:$PWD/$f/expiry:$PWD/$f/partner-access:$PWD/$f/mcp"
+run=$(mktemp -d)
+python3.13 - "$parents" "$old" "$run/parents" <<'PY'
+"""Reconstruct the two checked settlement inputs before their author edits."""
+from pathlib import Path
+import sys
+from audit import rebuild
+
+parents, packages, target = map(Path, sys.argv[1:])
+for arm in ("conventional", "cohesive-mcp"):
+    rebuild(arm, parents, packages, target, submitted=False)
+PY
+python3.13 "$v/rebuild.py" "$run" "$run/parents" "$feed"
+python3.13 "$v/stage.py" "$run"
+for arm in conventional cohesive cohesive-mcp; do
+  python3.13 "$v/submission.py" "$run" "$arm" --replay
+  opt=
+  if [ "$arm" = conventional ]; then opt=--conventional; fi
+  python3.13 "$v/verify_membership.py" "$run/submitted/$arm" "$run/stage/evidence/$arm" "$run/grades/$arm" $opt
+  python3.13 "$v/author_tests.py" "$run" "$arm"
+done
+```
+
+The verifier builds once per arm. Each scenario gets a fresh PostgreSQL restore and independent partner and payment ledgers. All share the same arm's unrelated warehouse search pages. A final positional scenario name runs a single check and makes the output argument a JSON file. Use the unchanged `inputs/cohesive/work` for the stale-claims controls. The [reference patch](results/reference.patch) applies to that same starter. Delivery attempt counts can vary. Success requires a single business commitment with the original key.
+
+## Run a new author cohort
+
+Use a clean directory and stop after staging above. Follow the [author protocol](PILOT.md). For each arm run `dispatch.py "$run" "$binary" "$arm" --seal` and review the new pins **before** authoring. The binary is the pinned Linux execution server. Rebuilding a PostgreSQL archive changes its physical hash. The original pins identify only the recorded cohort. Remove the seal option to start an author, then run `submission.py "$run" "$arm"` after shutdown. Keep raw transcripts and snapshots private. A failed final service snapshot can be recorded using `--source-only` after controller exit. This cannot create a resumable checkpoint.
+
+After reviewing the delta, `--export-source` copies the patch and usage summary to the results directory. The public patch omits the single space on empty context lines. The private patch hash, public replay hash and reconstructed source tree hash are separate. Use `git apply --numstat` on the public patch to reproduce application, test and documentation counts.

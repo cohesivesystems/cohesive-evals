@@ -23,20 +23,25 @@ def command(name, *args, check=True):
 
 
 @contextmanager
-def serve(name):
+def serve(name, *, port=5088, site=None):
     """Start the frozen binary and wait for HTTP readiness, preserving setup errors separately."""
-    command(name, "sh", "-ec", f"dotnet {DLL} --urls http://127.0.0.1:5088 >/tmp/web.log 2>&1 & echo $! >/tmp/web.pid")
+    prefix = "/tmp/web" if port == 5088 else f"/tmp/web-{int(port)}"
+    args = ["dotnet", DLL, "--urls", f"http://127.0.0.1:{int(port)}"]
+    if site is not None:
+        args.extend(["--PartnerSite", site])
+    command(name, "sh", "-ec", 'prefix=$1; shift; "$@" >"$prefix.log" 2>&1 & echo $! >"$prefix.pid"',
+            "server", prefix, *args)
     try:
         for _ in range(80):
-            if command(name, "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:5088/orders/legacy/shipping",
+            if command(name, "curl", "-sS", "-o", "/dev/null", f"http://127.0.0.1:{port}/orders/legacy/shipping",
                        check=False).returncode == 0:
                 break
             time.sleep(0.1)
         else:
-            raise RuntimeError("Host readiness failed: " + command(name, "cat", "/tmp/web.log").stdout[-1200:])
+            raise RuntimeError("Host readiness failed: " + command(name, "cat", prefix + ".log").stdout[-1200:])
         yield
     finally:
-        command(name, "sh", "-c", 'kill "$(cat /tmp/web.pid)" && while kill -0 "$(cat /tmp/web.pid)" 2>/dev/null; do test -d /proc/$(cat /tmp/web.pid) || break; grep -q "State:.*Z" /proc/$(cat /tmp/web.pid)/status && break; sleep 0.1; done', check=False)
+        command(name, "sh", "-c", f'kill "$(cat {prefix}.pid)" && while kill -0 "$(cat {prefix}.pid)" 2>/dev/null; do test -d /proc/$(cat {prefix}.pid) || break; grep -q "State:.*Z" /proc/$(cat {prefix}.pid)/status && break; sleep 0.1; done', check=False)
 
 
 def http(name, operation="shipping", quantity=None, key="legacy"):

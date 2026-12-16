@@ -1,0 +1,40 @@
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -57,7 +57,7 @@
+
+ internal sealed class PartnerApi : ApiBindingModel
+ {
+-    public PartnerApi(FulfillmentDomain domain, string site)
++    public PartnerApi(FulfillmentDomain domain, string site, Cohesive.Identity.ICurrentMembershipDirectory directory)
+     {
+         const string route = "/orders/{id}/partner-reservation";
+         var reserve = new Reserve(domain);
+@@ -67,7 +67,7 @@
+                 .Conflict(PartnerAdmission.Conflict)
+                 .NotFound(PartnerAdmission.UnknownOrder),
+                 read: new("fulfillment.read"),
+-                access: new("demo", new(FulfillmentDomain.PartitionField)),
++                access: new("demo", new(FulfillmentDomain.PartitionField), directory),
+                 inputs: InputValidator.Create(o => o.UseDataAnnotations()))
+             .Post("reserve", route, reserve, (string id, PartnerReservationInput body) =>
+                 new ReservePartner(id, body.Sku, body.Quantity, $"fulfillment-partner-{Guid.NewGuid():N}", site),
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -23,7 +23,7 @@
+ builder.Services.AddSingleton<PickingImportStore>();
+ var domain = new FulfillmentDomain();
+ builder.Services.AddSingleton(domain);
+-builder.Services.AddCohesiveServices(new PartnerApi(domain, site), (sp, _) =>
++builder.Services.AddCohesiveServices(new PartnerApi(domain, site, new PostgresMembershipDirectory(database)), (sp, _) =>
+     new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+ builder.Services.AddCohesiveServices(new PaymentApi(domain), (sp, _) =>
+     new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
+@@ -87,6 +87,8 @@
+ }
+ if (migrate)
+ {
++    await using var membership = database.CreateCommand(PostgresMembershipDirectory.SchemaSql);
++    await membership.ExecuteNonQueryAsync();
+     await app.DisposeAsync();
+     return;
+ }
