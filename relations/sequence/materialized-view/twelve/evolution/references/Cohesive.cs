@@ -1,37 +1,17 @@
+using Cohesive.Adapters.MongoDB;
 using Cohesive.Adapters.Postgres;
 using Cohesive.Relations.Authoring;
+using Cohesive.Relations.Execution;
 using MongoDB.Driver;
 using Npgsql;
 
-#if ALIASES
-public sealed class Search : Materialized<Document>, ISearch
-#else
-public sealed class Search : ISearch
-#endif
+public static class LoadSearch
 {
     static readonly RootedRelation<Document> Plan = Build();
-#if !ALIASES
-    readonly PostgresRootedView<Load, Document> view;
-#endif
 
-    public Search(NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)
-#if ALIASES
-        : base(sql, db, size)
-    {
-        var tables = Tables()
-#else
-    {
-        Func<IReadOnlyList<string>, int, CancellationToken, Task<T[]>> Mongo<T>(string collection)
-            => async (ids, take, ct) => (await db.GetCollection<T>(collection)
-                .Find(Builders<T>.Filter.In("_id", ids)).Limit(take).ToListAsync(ct)).ToArray();
-
-        var tables = PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
-                new(Roots: size, SourceRows: 100, Dependencies: 16 * Math.Max(size, 100), ConcurrentReads: 4))
-            .Table<Customer>("customers", c => c.Id)
-            .Table<Stop>("stops", s => s.LoadId)
-            .Bind(Mongo<Facility>("facilities"))
-            .GroupDependenciesByRoot().UseSourceLookups()
-#endif
+    public static IMaterializedView<Document> Open(
+        NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)
+        => Tables(sql, db, size)
             .Table<Carrier>("carriers", c => c.Id)
 #if MANAGERS
             .Table<AccountManager>("account_managers", m => m.Id)
@@ -44,10 +24,9 @@ public sealed class Search : ISearch
             .Table<Shipment>("shipments")
             .Table<TrackingEvent>("tracking_events", e => e.LoadId)
             .Table<DispatchNote>("dispatch_notes")
-            .Bind(Mongo<Preferences>("preferences"))
-            .Bind(Mongo<Profile>("profiles"));
-        view = tables.Open(name, Plan, d => d.Id, operators);
-    }
+            .Bind(db.ById<Preferences>("preferences"))
+            .Bind(db.ById<Profile>("profiles"))
+            .Open(name, Plan, d => d.Id, operators);
 
     static RootedRelation<Document> Build()
     {
@@ -115,27 +94,15 @@ public sealed class Search : ISearch
                 child => child.Field(i => i.Name, notes, n => n.Name))
             .BuildRelation(new("WideLoadSearch"));
     }
-#if !ALIASES
-
-    public Task InitializeAsync() => view.InitializeAsync();
-    public Task BackfillAsync() => view.BackfillAsync();
-    public Task<Document?> GetAsync(string id) => view.GetAsync(id);
-    public async Task ApplyAsync<T>(T? before, T? after) where T : class
-    {
-        await view.ApplyAsync(before, after);
-    }
-#endif
-}
 
 #if ROUTES
-public sealed class RouteSearch : Materialized<RouteDocument>
-{
-    static readonly RootedRelation<RouteDocument> Plan = Build();
+    static readonly RootedRelation<RouteDocument> RoutePlan = BuildRoutes();
 
-    public RouteSearch(NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)
-        : base(sql, db, size) => view = Tables().Open(name, Plan, d => d.Id, operators);
+    public static IMaterializedView<RouteDocument> OpenRoutes(
+        NpgsqlConnection sql, IMongoDatabase db, string name, int size, NpgsqlDataSource operators)
+        => Tables(sql, db, size).Open(name, RoutePlan, d => d.Id, operators);
 
-    static RootedRelation<RouteDocument> Build()
+    static RootedRelation<RouteDocument> BuildRoutes()
     {
         var loads = RelationQuery.Expression().Rooted<Load>(l => l.Id);
         var customer = loads.Optional<Customer>(l => l.CustomerId);
@@ -151,27 +118,23 @@ public sealed class RouteSearch : Materialized<RouteDocument>
             })
             .BuildRelation(new("RouteSearch"));
     }
-}
 #endif
 
+    static PostgresRootedTables<Load> Tables(NpgsqlConnection sql, IMongoDatabase db, int size) =>
+        PostgresRootedView.ForIndexedSources<Load>(sql, "loads", l => l.Id, size)
 #if ALIASES
-public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDatabase db, int size) where TDocument : class
-{
-    protected PostgresRootedView<Load, TDocument> view = null!;
-    protected Func<IReadOnlyList<string>, int, CancellationToken, Task<T[]>> Mongo<T>(string collection)
-        => async (ids, take, ct) => (await db.GetCollection<T>(collection)
-            .Find(Builders<T>.Filter.In("_id", ids)).Limit(take).ToListAsync(ct)).ToArray();
-
-    protected PostgresRootedTables<Load> Tables() =>
-        PostgresRootedView.For<Load>(sql, "loads", l => l.Id,
-                new(Roots: size, SourceRows: 100, Dependencies: 32 * Math.Max(size, 100), ConcurrentReads: 4))
-            .GroupDependenciesByRoot().UseSourceLookups()
             .Input<Customer>("customers")
             .Input<Stop>("stops")
-            .Input<Facility>("facilities", Mongo<Facility>("facilities"))
+            .Input<Facility>("facilities", db.ById<Facility>("facilities"))
             .Input<FacilityAlias>("facility_aliases");
+#else
+            .Table<Customer>("customers", c => c.Id)
+            .Table<Stop>("stops", s => s.LoadId)
+            .Bind(db.ById<Facility>("facilities"));
+#endif
+#if ALIASES
 
-    protected static (RootedChildren<Load, Stop>, RootedBinding<Load, Facility>,
+    static (RootedChildren<Load, Stop>, RootedBinding<Load, Facility>,
         RootedBinding<Load, FacilityAlias>) Visits(
         RootedBranch<Load> loads, RootedBinding<Load, Customer> customer)
     {
@@ -187,17 +150,5 @@ public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDataba
             .For(stops, s => s.Id);
         return (stops, sites, aliases);
     }
-
-    public Task InitializeAsync() => view.InitializeAsync();
-    public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);
-    public Task BackfillAsync() => view.BackfillAsync();
-
-    public Task ApplyAsync<T>(T? before, T? after) where T : class
-    {
-#if ROUTES
-        if (!view.HandlesChange<T>()) return Task.CompletedTask;
 #endif
-        return view.ApplyAsync(before, after);
-    }
 }
-#endif

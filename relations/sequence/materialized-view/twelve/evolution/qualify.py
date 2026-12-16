@@ -20,7 +20,7 @@ from cohesive_evals.evidence import sha
 from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture, run
 
-SDK = "f0767926ad162261afad0e9f9606cd7603660c42"
+SDK = "288eaf61574bcdc1ed1a713fc2f2e4c3adaf6c4f"
 FEATURES = ("MANAGERS", "ALIASES", "ASSIGNMENTS", "ACTIVE", "SHIPMENT_NOTES", "ROUTES")
 ARMS = ("Conventional", "Cohesive")
 
@@ -65,6 +65,8 @@ def build(folder, adapter, arm, stage, faulty, submission):
         source = stage_source(HERE / f"references/{arm}.cs", stage)
         if arm == "Conventional":
             source += "\n" + stage_source(HERE / "references/Inputs.cs", stage)
+        else:
+            source += "\n" + stage_source(HERE / "references/EntryPoints.cs", stage)
         contract = stage_source(HERE / "Contract.cs", stage)
     if submission:
         source = submission.read_text()
@@ -91,6 +93,9 @@ def build(folder, adapter, arm, stage, faulty, submission):
     flags = ["REFERENCE", *FEATURES[:stage - 8]] if stage >= 8 else []
     constants = ET.SubElement(project.find("PropertyGroup"), "DefineConstants")
     constants.text = ";".join(["$(DefineConstants)", *flags])
+    if arm == "Cohesive" and stage >= 8:
+        mongo = adapter.parents[1] / "Cohesive.Adapters.MongoDB/Cohesive.Adapters.MongoDB.csproj"
+        ET.SubElement(project.find("ItemGroup"), "ProjectReference", Include=str(mongo))
     project.write(folder / "LoadSearch.csproj")
     try:
         if arm == "Cohesive":

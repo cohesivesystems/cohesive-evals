@@ -15,7 +15,21 @@ FAULTS = {
 
 def seed(source, stage, arm):
     """Inject one plausible edit into the staged reference or reject a stale anchor."""
-    if stage in (8, 9):
+    if arm == "Cohesive" and stage in (8, 9, 12, 13, 14):
+        # Mutate only delivery at the contract boundary. Routing lives in the SDK.
+        target = "routes" if stage == 14 else "view"
+        old = f"=> {target}.ApplyAsync(before, after);"
+        if stage == 13:
+            new = "=> view.ApplyAsync(before is DispatchNote && after != null ? null : before, after);"
+        else:
+            skip = {
+                8: "before is Customer a && after is Customer b && a.Name == b.Name",
+                9: "typeof(T) == typeof(AccountManager)",
+                12: "after is Stop { Cancelled: true }",
+                14: "typeof(T) == typeof(FacilityAlias)",
+            }[stage]
+            new = f"=> {skip} ? Task.CompletedTask : {target}.ApplyAsync(before, after);"
+    elif stage in (8, 9):
         old = "public async Task ApplyAsync<T>(T? before, T? after) where T : class\n    {"
         if stage == 8:
             new = old + "\n        if (before is Customer a && after is Customer b && a.Name == b.Name) return;"
@@ -24,28 +38,19 @@ def seed(source, stage, arm):
     elif arm == "Cohesive" and stage in (10, 11):
         # Both collections are assembled in the SDK. Corrupt the public readback
         # without modifying the SDK, storage, or scorer.
-        old = "public Task<TDocument?> GetAsync(string id) => view.GetAsync(id);"
+        old = "public Task<Document?> GetAsync(string id) => view.GetAsync(id);"
         mutation = (
             'Stops = d.Stops.Select(s => s.FacilityName == "" ? s with { FacilityName = null } : s).ToArray()'
             if stage == 10 else
             "AdditionalEquipment = d.AdditionalEquipment.DistinctBy(a => a.EquipmentId).ToArray()"
         )
-        new = """public async Task<TDocument?> GetAsync(string id)
+        new = """public async Task<Document?> GetAsync(string id)
     {
         var row = await view.GetAsync(id);
         if (row is Document d)
-            return (TDocument)(object)(d with { MUTATION });
+            return d with { MUTATION };
         return row;
     }""".replace("MUTATION", mutation)
-    elif arm == "Cohesive" and stage == 12:
-        old = "return view.ApplyAsync(before, after);"
-        new = "if (after is Stop { Cancelled: true }) return Task.CompletedTask;\n        " + old
-    elif arm == "Cohesive" and stage == 13:
-        old = "return view.ApplyAsync(before, after);"
-        new = "return view.ApplyAsync(before is DispatchNote && after != null ? null : before, after);"
-    elif arm == "Cohesive" and stage == 14:
-        old = "!view.HandlesChange<T>()"
-        new = old + " || (typeof(TDocument) == typeof(RouteDocument) && typeof(T) == typeof(FacilityAlias))"
     elif stage == 10:
         old, new = "? alias : names.", '? (alias == "" ? names[s.Facility] : alias) : names.'
     elif stage == 11:
