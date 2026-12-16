@@ -242,20 +242,71 @@ class EvolutionPilotTests(unittest.TestCase):
                 self.assertEqual({k for k in new if old[k] != new[k]}, allowed if arm == "Cohesive" else set())
         for name, digest in replay["libraries"].items():
             self.assertEqual(manifest["feeds"]["Cohesive"]["lib/" + name], digest)
-        for entry, row in zip(entries, archive["runs"], strict=True):
+        self.check_followup_rows(path, manifest, archive)
+
+    def test_cumulative_followup(self):
+        """Require four reviewed stage 9 starts followed by sixteen sealed handoffs."""
+        pilot = HERE / "pilot"
+        path = pilot / "cumulative"
+        manifest = read_json(path / "manifest.json")
+        archive = read_json(path / "results.json")
+        independent = read_json(pilot / "stage11/manifest.json")
+        for key in ("sdk", "controllers", "execServer", "models", "tokens", "seconds", "image", "probe", "feeds"):
+            self.assertEqual(manifest[key], independent[key])
+        self.assertEqual(archive["manifest"], sha(path / "manifest.json"))
+        self.assertEqual(archive["prior"], sha(pilot / "results/results.json"))
+        self.assertEqual(archive["qualification"], sha(HERE / "qualified.json"))
+        self.assertEqual(archive["images"], read_json(pilot / "stage11/results.json")["images"])
+        expected = []
+        packets = {}
+        for entry in self.pilot["schedule"]:
+            if entry["stage"] < 10 or not entry["previous"]:
+                continue
+            expected.append(dict(entry, previous=None) if entry["stage"] == 10 else entry)
+            packet = entry["arm"] + str(entry["stage"])
+            packets[packet] = self.pilot["packets"][packet].copy()
+            if entry["arm"] == "Cohesive":
+                packets[packet]["work/SDK.md"] = independent["packets"]["Cohesive11"]["work/SDK.md"]
+        self.assertEqual(len(expected), 20)
+        self.assertEqual(manifest["schedule"], expected)
+        self.assertEqual(manifest["packets"], packets)
+        self.assertEqual(archive["replay"], sha(pilot / "cumulative_replay.py"))
+        self.assertEqual(len({r["sensitivity"]["files"]["Probe.cs"] for r in archive["runs"]}), 1)
+        for stage in range(10, 15):
+            programs = {r["sensitivity"]["files"]["Program.cs"] for r in archive["runs"]
+                        if r["name"].endswith(f"-{stage}")}
+            self.assertEqual(len(programs), 1)
+        self.check_followup_rows(path, manifest, archive)
+
+    def check_followup_rows(self, path, manifest, archive):
+        """Validate source ancestry, counters and first-failure order against the qualified checks."""
+        submissions = {}
+        for entry, row in zip(manifest["schedule"], archive["runs"], strict=True):
             name = entry["name"]
+            packet = entry["arm"] + str(entry["stage"])
+            previous = entry["previous"]
+            initial = submissions[previous] if previous else manifest["packets"][packet]["work/Search.cs"]
             self.assertEqual(row["name"], name)
-            self.assertEqual(row["initial"], manifest["packets"][entry["arm"] + "11"]["work/Search.cs"])
-            self.assertEqual(row["source"], sha(path / (name + ".cs")))
+            self.assertEqual(row["initial"], initial)
+            submissions[name] = sha(path / (name + ".cs"))
+            self.assertEqual(row["source"], submissions[name])
             self.assertEqual(row["charged"], row["uncached"] + row["output"])
             self.assertIn(row["stop"], ("completed", "wall-budget", "token-budget"))
-            schedule = self.qualified["cases"][entry["arm"].lower() + "11"]["passed"]
-            if row["kind"] == "passed":
-                self.assertEqual(row["passed"], len(schedule))
-                self.assertTrue(row["reopened"])
-                self.assertIsNone(row["failed"])
-            elif row["kind"] == "behavior":
-                self.assertEqual(row["failed"], schedule[row["passed"]])
-            else:
-                self.assertIn(row["kind"], ("runtime", "unsupported", "readback", "build"))
-                self.assertIsNone(row["failed"])
+            schedule = self.qualified["cases"][packet.lower()]["passed"]
+            if row["stop"] == "token-budget":
+                self.assertGreaterEqual(row["charged"], manifest["tokens"])
+            self.check_outcome(row, schedule)
+            if "sensitivity" in row:
+                self.check_outcome(row["sensitivity"], schedule)
+
+    def check_outcome(self, row, schedule):
+        """Require readback for passes and distinguish named failures from unsupported observations."""
+        if row["kind"] == "passed":
+            self.assertEqual(row["passed"], len(schedule))
+            self.assertTrue(row["reopened"])
+            self.assertIsNone(row["failed"])
+        elif row["kind"] == "behavior":
+            self.assertEqual(row["failed"], schedule[row["passed"]])
+        else:
+            self.assertIn(row["kind"], ("runtime", "unsupported", "readback", "build"))
+            self.assertIsNone(row["failed"])

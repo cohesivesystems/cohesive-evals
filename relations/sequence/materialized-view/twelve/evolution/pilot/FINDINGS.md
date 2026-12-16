@@ -103,3 +103,61 @@ include starters of 100 Cohesive and 308 conventional lines. All four sessions
 completed within budget. One attempt per cell with a joint SDK and guide change
 cannot establish a reliable win rate or isolate the guide's contribution.
 These reviewed starters also bypass the cumulative failures at stage 10.
+
+## Cumulative follow-up across stages 10–14
+
+**All four chains reached a working stage 14 in the diagnostic replay.** The
+fixed grader passed nine of 20 submissions. Three assumptions in the grader
+explain the discrepancy. The fixed scores alone would overstate the difference
+between arms.
+
+Each model started with the reviewed stage 9 reference for its arm. Each later
+session inherited its own previous Search.cs byte for byte, even after an
+unsuccessful grade. We checked 16 handoffs against the sealed source digests.
+Sessions received fresh context and no grader feedback. The [manifest](cumulative/manifest.json)
+uses the same SDK, guide, models, budgets and observer as the stage 11 rerun.
+The ten clean references and 18 observer controls passed before dispatch.
+The starter in each later packet was replaced before dispatch. The actual
+starting and submitted hashes are in the [20 records](cumulative/results.json).
+
+| Chain and final source | Fixed passes | Other fixed results | Diagnostic passes | Charged tokens | Commands | Code lines, start → end |
+|---|---:|---|---:|---:|---:|---:|
+| [GPT conventional](cumulative/gpt-Conventional-cumulative-14.cs) | 0/5 | 5 EV-10-1 | 5/5 | 67,527 | 19 | 247 → 393 |
+| [GPT Cohesive](cumulative/gpt-Cohesive-cumulative-14.cs) | 5/5 | None | 5/5 | 142,852 | 66 | 76 → 200 |
+| [Claude conventional](cumulative/claude-Conventional-cumulative-14.cs) | 0/5 | 5 unsupported | 5/5 | 133,861 | 28 | 247 → 346 |
+| [Claude Cohesive](cumulative/claude-Cohesive-cumulative-14.cs) | 4/5 | 1 EV-14-1 | 5/5 | 97,592 | 33 | 76 → 177 |
+
+### Why the results changed
+
+- GPT conventional put the zipped key pairs first and joined facility_aliases.
+  The fixed observer counted only queries with facility_aliases in FROM.
+- Claude conventional paged reverse lookups with a zero-based index into pairs
+  of array elements. The fixed observer could not classify that cursor.
+- Both Claude route implementations prefixed the host's view name in storage.
+  The fixed persistence check required the literal name `routes`. The public
+  calls still used `routes`. Recognizing Claude's SQL alone exposed this same
+  EV-14-1 mismatch in the conventional arm.
+
+The [diagnostic replay](cumulative_replay.py) applied the same changes to all
+20 answers. It recognized both join orders, the extra bounded reverse query
+and the physical names `route_routes` and `route:routes` in the observation view.
+It left the applications, public calls, fixtures, exact pair expectations,
+limits and expected documents unchanged. All 20 passed their cumulative checks
+and fresh-process readback, including 38 checks per final answer. These rules
+were informed by the answers. Preserve both outcomes and settle the physical
+naming requirement before another prospective run.
+
+### Authoring effort
+
+GPT chose manual composition and BindLookup. Cohesive used 75,325 more charged
+tokens than conventional C#, of which 67,262 were additional uncached input.
+Stages 10 and 11 account for 60,186 of the difference. The stage 10 Cohesive
+turn stopped at 60,432 charged tokens on the update that crossed the 60,000
+budget. Its sealed answer passed and was retained. All other turns completed.
+
+Claude used Derive and spent 36,269 fewer charged tokens on Cohesive. Its net
+code growth was similar across arms, 101 Cohesive lines and 99 conventional.
+Shorter final programs partly reflect different starters. Model and approach
+varied together, so this single chain per cell cannot establish that Derive
+caused the savings. This run also bypassed stages 8–9 and changed the SDK and
+guide together. It does not isolate why the earlier chains broke.
