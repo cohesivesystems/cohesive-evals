@@ -107,6 +107,7 @@ class PlacementTests(unittest.TestCase):
             "repository",
             "locked",
             "deferred",
+            "normalized",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
@@ -311,6 +312,52 @@ class PlacementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
             )
+
+    def test_state_field_reuse(self):
+        """Check construction and projection independently, then the always-read workload."""
+        control, candidate = (
+            order_placement.read_json(PROBE / name / "costs" / "summary.json")
+            for name in ("state-control", "normalized")
+        )
+        self.assertLess(candidate["construction"], control["construction"] / 2)
+        self.assertLess(candidate["projection"], control["projection"])
+        self.assertEqual(candidate["typedSnapshot"], control["typedSnapshot"])
+        self.assertEqual(candidate["frames"], control["frames"])
+        before, after = (
+            order_placement.read_json(PROBE / name / "summary.json")["cases"][
+                "parallel"
+            ]["bytes"]["trials"]
+            for name in ("read-state-control", "read-normalized")
+        )
+        self.assertLess(max(after), min(before))
+
+    def test_repeated_state_control(self):
+        """The first launch and its repeat must run the same native binaries."""
+        first, second = (
+            order_placement.read_json(PROBE / name / "inputs.json")
+            for name in ("state-control", "state-control-repeat")
+        )
+        self.assertEqual(first["binaries"], second["binaries"])
+        self.assertNotEqual(first["trials"], second["trials"])
+
+    def test_normalization_attribution(self):
+        """Separate entity normalization from computed fields and validation."""
+        stage = order_placement.setup_stage
+        prefix = "Cohesive.Transitions.Model."
+        self.assertEqual(
+            stage(prefix + "EntityDefinition.NormalizeStateValues(...)"),
+            "stateNormalization",
+        )
+        self.assertEqual(
+            stage(prefix + "EntityDefinition.ValidateStateValues(...)"),
+            "stateValidation",
+        )
+        self.assertIsNone(
+            stage(prefix + "EntityStateInterpreter.NormalizeStateValues(...)")
+        )
+        self.assertIsNone(
+            stage(prefix + "EntityDefinition.NormalizeStateValuesCopy(...)")
+        )
 
     def test_decision_controls(self):
         """Check where allocations fell without assuming independent controls add up."""

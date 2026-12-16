@@ -203,8 +203,18 @@ def allocation_group(site):
     return "other"
 
 
+STATE_STAGES = {
+    "NormalizeStateValues": "stateNormalization",
+    "ValidateStateValues": "stateValidation",
+    "BuildSnapshot": "stateSnapshot",
+}
+
+
 def setup_stage(frame):
-    """Group nearest frames for the binding and finalization study, including split helpers."""
+    """Group nearest entity construction and interpreter frames by the work they perform."""
+    entity = "Cohesive.Transitions.Model.EntityDefinition."
+    if frame.startswith(entity):
+        return STATE_STAGES.get(frame.removeprefix(entity).partition("(")[0])
     if frame.startswith(
         "Cohesive.Processes.Execution.ProcessExpressionReferenceEvaluation."
     ):
@@ -576,10 +586,18 @@ RUNS = (
     ("repository-control-repeat", "repository", ()),
     ("trace-control", "locked", ("profile",)),
     ("deferred", "deferred", ("profile",)),
+    ("state-control", "deferred", ()),
+    ("normalized", "normalized", ("profile",)),
+    ("state-control-repeat", "deferred", ()),
 )
 
 # Keep this separate from the ordinary outcome-only allocation comparisons.
-EVIDENCE_RUNS = (("read-control", "locked"), ("read-deferred", "deferred"))
+EVIDENCE_RUNS = (
+    ("read-control", "locked"),
+    ("read-deferred", "deferred"),
+    ("read-state-control", "deferred"),
+    ("read-normalized", "normalized"),
+)
 
 
 def evidence_patches(probe):
@@ -621,9 +639,10 @@ def replay_study(probe):
                 raise ValueError("Stale placement allocation profile")
     for kind, directory, names in (
         (TRANSITION, "costs", ("prepared", "decision")),
+        (TRANSITION, "costs", ("state-control", "normalized")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
         (TRACE, "trace-costs", ("trace-control", "deferred")),
-        (TRACE_READS, "trace-reads", ("trace-control", "deferred")),
+        (TRACE_READS, "trace-reads", ("trace-control", "deferred", "normalized")),
         (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
         controls = []
@@ -654,7 +673,7 @@ def replay_study(probe):
                     costs.get("evidence"),
                 )
             )
-        if controls[0] != controls[1]:
+        if any(control != controls[0] for control in controls[1:]):
             raise ValueError(f"Unmatched {kind.name} counter controls")
     return runs
 
