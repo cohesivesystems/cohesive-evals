@@ -1,6 +1,7 @@
 # Compact Cohesive starter
 
 For Process.Atomic and the full cancellation reference, use the
+[inspectable Service](../../campaigns/atomic-04/README.md#replay), the
 [declarative HTTP host](../../campaigns/atomic-03/README.md#replay), the
 [prepared host](../../campaigns/atomic-02/README.md#replay) or the
 [original binding](../../campaigns/atomic-01/README.md#replay). Each keeps

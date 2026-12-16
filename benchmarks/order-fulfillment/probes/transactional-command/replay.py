@@ -56,13 +56,41 @@ def verify(work, folder, image, report):
         print("tests" if tests else "grade", "passed", flush=True)
 
 
-def atomic(root, output, feed, *, prepared=False, declarative=False):
+def inspect_service(work, folder, image, output, release, report):
+    """Validate registered metadata with the SDK in a disposable copy and preserve both documents."""
+    probe = release / "inspect.cs.txt"
+    report["inspectionPatch"] = sha(probe)
+    with TemporaryDirectory() as temp:
+        copy = Path(temp) / "work"
+        shutil.copytree(work, copy)
+        program = copy / APP / "Program.cs"
+        source = program.read_text()
+        if source.count("await app.RunAsync();") != 1:
+            raise ValueError("Missing inspection entry point")
+        program.write_text(source.replace("await app.RunAsync();", probe.read_text()))
+        with compiled_host(copy, image=image, runtime=DOTNET, environment=POSTGRES_ENV) as (host, build):
+            if build.returncode:
+                raise RuntimeError(f"Inspection build failed: {build.stdout[-1800:]} {build.stderr[-400:]}")
+            with carried_database(host, folder / "database.dump", report["starters"]["remainder"]["database"]):
+                command(host, *DOTNET.program, "--migrate")
+                result = command(host, *DOTNET.program, check=False)
+                if result.returncode:
+                    raise RuntimeError(f"Inspection failed: {result.stderr[-1500:]}")
+                for kind in ("service", "process"):
+                    document = output / f"{kind}.json"
+                    document.write_text(command(host, "cat", f"/tmp/{kind}.json").stdout)
+                    report[f"{kind}Document"] = sha(document)
+
+
+def atomic(root, output, feed, *, prepared=False, declarative=False, service=False):
     """Stage clean compact starters and qualify a separate reference copy without author calls."""
     campaign = HERE.parents[1] / "campaigns/atomic-01"
     typed = campaign.with_name("atomic-02")
+    mappings = campaign.with_name("atomic-03")
+    declarative = declarative or service
     release = typed if prepared else campaign
     if declarative:
-        release = campaign.with_name("atomic-03")
+        release = campaign.with_name("atomic-04") if service else mappings
     manifest = release / "dependency-manifest.json"
     plan = read_json(CANCELLATION)
     image = plan["images"]["dotnet"]
@@ -97,10 +125,18 @@ def atomic(root, output, feed, *, prepared=False, declarative=False):
         if report["hostPatch"] != read_json(typed / "results.json")["hostPatch"]:
             raise ValueError("Prepared host changed")
         report["before"] = sizes(work)
-        report["cancellationPatch"] = sha(release / "cancellation.patch")
-        apply(work, release / "cancellation.patch")
+        report["cancellationPatch"] = sha(mappings / "cancellation.patch")
+        apply(work, mappings / "cancellation.patch")
+    if service:
+        if report["cancellationPatch"] != read_json(mappings / "results.json")["cancellationPatch"]:
+            raise ValueError("Declarative reference changed")
+        report["before"] = sizes(work)
+        report["servicePatch"] = sha(release / "service.patch")
+        apply(work, release / "service.patch")
     report["application"] = sizes(work)
     report["source"] = digest(work)
+    if service:
+        inspect_service(work, folder, image, output, release, report)
     verify(work, folder, image, report)
     # Fault injection must never contaminate a starter or the qualified reference.
     with TemporaryDirectory() as temp:
@@ -151,12 +187,13 @@ if __name__ == "__main__":
     parser.add_argument("--atomic-feed", type=Path, help="Use the pinned atomic SDK and a fresh output directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--declarative", action="store_true", help="Qualify singleton reads and declarative HTTP responses")
+    mode.add_argument("--service", action="store_true", help="Inspect and qualify the atomic POST Service")
     mode.add_argument("--prepared", action="store_true", help="Compare the typed host against the original atomic reference")
     args = parser.parse_args()
-    if (args.prepared or args.declarative) and not args.atomic_feed:
+    if (args.prepared or args.declarative or args.service) and not args.atomic_feed:
         parser.error("Host comparisons require --atomic-feed")
     if args.atomic_feed:
         atomic(args.root.resolve(), args.output.resolve(), args.atomic_feed.resolve(),
-               prepared=args.prepared, declarative=args.declarative)
+               prepared=args.prepared, declarative=args.declarative, service=args.service)
     else:
         replay(args.root.resolve(), args.output)
