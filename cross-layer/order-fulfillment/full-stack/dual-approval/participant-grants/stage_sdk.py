@@ -1,4 +1,4 @@
-"""Rebuild the two #292 author inputs with only the SDK and its tooling refreshed."""
+"""Rebuild the two #292 author inputs with pinned tooling and optional starter comments."""
 import argparse
 from pathlib import Path
 import shutil
@@ -8,6 +8,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from mounts import configure, extract_tool
 from participant import files
 from sdk_release import checked, relock, upgrade
+from warehouse_replay import apply
 
 BASE = Path(__file__).resolve().parents[1]
 ARMS = ("cohesive", "cohesive-mcp")
@@ -83,6 +84,11 @@ def prepare(previous, root, feed, *, sdk_path=BASE / "replay/sdk.json", restaged
                           ("payment-ledger.json", "payment"), ("search.tar.gz", "search")):
             checked(archive / name, pin[key])
         metadata["source"] = change_sdk(target, feed, sdk)
+        if "starterComments" in sdk:
+            # Apply the same reviewed comment patch to both authors, never to the exporter.
+            patch = checked(sdk_path.with_name("starter.patch"), sdk["starterComments"])
+            apply(target, patch)
+            metadata["source"] = files(target)
         dump(checkpoint, metadata)
         sources[arm] = dict(pin, tree=tool_digest(target))
     if len({row["database"] for row in sources.values()}) != 1:
