@@ -7,7 +7,7 @@ The [sequence](sequence-v1.md) describes the product requests and SDK rewind rul
 
 The [capture and refund pilot](settlement/README.md) extends the payment branch in development. Its results are separate from the version 1 scoring graph.
 
-See [warehouse membership](warehouse-membership/README.md) for the three-arm authorization and recovery pilot.
+See [warehouse membership](warehouse-membership/README.md) for the three-arm authorization and recovery pilot and [two-person approval](dual-approval/README.md) for its continuation.
 
 ## Original Cohesive development path
 
