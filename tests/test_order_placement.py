@@ -7,7 +7,7 @@ from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from cohesive_evals import order_contention, order_placement
+from cohesive_evals import order_contention, order_handoff, order_placement
 from cohesive_evals.order_details.load import read_trials
 
 PROBE = (
@@ -19,6 +19,53 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_queue_profile(self):
+        """An uncontended wait can finish within a tick but cannot overlap a database phase."""
+        data = read_trials(PROBE / "queue", ("first",))["first"]
+        row = data["samples"][0]
+        row["wait"][0] = 0
+        order_handoff.phases(row)
+        row["wait"][0] = row["ticks"][0]
+        with self.assertRaisesRegex(ValueError, "Invalid queue"):
+            order_handoff.phases(row)
+
+    def test_handoff_pairs(self):
+        """Check one-shot delivery, independent writers, allocations and trace consumption."""
+        reports = order_handoff.replay(PROBE)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 248_832)
+        for name in ("handoff", "handoff-repeat", "read-handoff", "handoff-split"):
+            cases = reports[name]["cases"]
+            for arm in ("sdk", "csharp"):
+                cost = cases["contended"][arm]
+                self.assertGreater(cost["hints"]["after"], 0)
+                self.assertLess(cost["bytes"]["ratio"], 1)
+                self.assertEqual(cases["parallel"][arm]["hints"]["after"], 0)
+                if name == "handoff-split":
+                    self.assertGreater(cost["retries"]["after"], 0)
+                else:
+                    self.assertEqual(cost["retries"]["after"], 0)
+
+    def test_handoff_never_replaces_a_retry_read(self):
+        """Even a failed hinted first attempt must reload before its second transaction."""
+        data = read_trials(PROBE / "handoff-split", ("first",))["first"]
+        row = next(
+            r for r in data["samples"] if r["name"] == "contended" and r["handoff"]
+        )
+        i = row["handed"].index(True)
+        original = order_handoff.handoffs(row, 2)[1]
+        row["retries"][i] = 1
+        with self.assertRaisesRegex(ValueError, "revision source"):
+            order_handoff.handoffs(row, 2)
+        row["stockReads"][i] = 1
+        self.assertEqual(order_handoff.handoffs(row, 2)[1], original + 1)
+
+    def test_handoff_detects_policy_drift(self):
+        """A valid pair cannot be reported with its treatment and control swapped."""
+        data = read_trials(PROBE / "handoff", ("first",))["first"]
+        data["samples"][0]["handoff"] = not data["samples"][0]["handoff"]
+        with self.assertRaisesRegex(ValueError, "handoff order"):
+            list(order_handoff.policies(data, 0, order_handoff.Run("handoff")))
 
     def test_stale_attempt_attribution(self):
         """Charge the p99 order its own stale transactions, including repeated failures."""

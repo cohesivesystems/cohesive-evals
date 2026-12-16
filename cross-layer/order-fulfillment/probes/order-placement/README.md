@@ -1,5 +1,42 @@
 # Native order placement
 
+## Shared-SKU median latency
+
+**The local gate trades a long retry tail for a predictable wait.** Eight clients sharing one stock row took turns reading its revision and committing their order. On [SDK dd7353f6](https://github.com/cohesivesystems/cohesive/commit/dd7353f6ff3de08b3944c1f066021fb846f9e6ea), the [phase profile](queue/summary.json) showed 6.73 ms p50 overall, with 5.76 ms median waiting, 0.120 ms reading stock, 0.699 ms in the transaction and 0.107 ms reading back the order. These are medians of batch medians and need not add up. Waiting accounted for 85.6% of summed request time. The [profile](queue.patch) recorded all 27,648 timed orders separately. Uncontended semaphore waits can complete within one clock tick.
+
+### Shortening the time each writer holds the gate
+
+[OptimisticWriteGate](https://github.com/cohesivesystems/cohesive/blob/f0b8c63637c8ec4942823917778c526026dd2147/src/Cohesive.Storage/OptimisticWriteGate.cs) lets the next queued writer reuse a committed revision as its expected version. In this fixture, success advances the matched revision by exactly one. The [driver](handoff.patch) publishes that value only after a successful commit. It skips only the preliminary version lookup. The transaction still locks stock, authorizes access and validates quantity, order identity and expected revision. The previous holder's revision is consumed once and disappears when the key goes idle. Failure publishes nothing. A retry always reads stock again.
+
+Use this opt-in policy only when the caller knows the committed version and needs no other data or authorization from the preliminary read. Callers must share a coordinator and key by resource and authority scope. C# uses the same rule with a waiting count and revision slot alongside its preallocated semaphore. Both implementations keep order readback outside the gate but inside timing.
+
+### Paired native runs
+
+Both policies used SDK [f0b8c636](https://github.com/cohesivesystems/cohesive/commit/f0b8c63637c8ec4942823917778c526026dd2147). Each cell shows the ordinary gate → revision handoff. In each of 36 rounds per scenario and run, both policies ran on fresh fixture data in the same process and database. The driver varied the policy order independently of the SDK/C# order. The repeat reversed the policy schedule. The [analysis](../../../../cohesive_evals/order_handoff.py) summarizes batch medians, batch p99s, throughput and B/order by their medians. Percentage changes and SDK/C# comparisons use median within-round ratios. Four runs checked 221,184 timed orders.
+
+| Eight clients sharing one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [One gate](handoff/summary.json) | 5.35 → 4.71 | 7.26 → 6.32 | 1,429 → 1,632 | 48,102 → 46,471 | 4.63 → 3.45 | 6.45 → 5.49 | 1,646 → 2,167 |
+| [Reverse order](handoff-repeat/summary.json) | 5.71 → 5.02 | 8.64 → 6.97 | 1,330 → 1,527 | 48,108 → 46,479 | 4.94 → 4.23 | 6.86 → 5.58 | 1,547 → 1,831 |
+| [Full trace](read-handoff/summary.json) | 5.43 → 4.77 | 7.87 → 6.61 | 1,384 → 1,548 | 52,566 → 50,956 | 4.77 → 3.94 | 6.64 → 5.49 | 1,611 → 2,024 |
+| [Two groups](handoff-split/summary.json) | 2.63 → 2.52 | 48.74 → 47.78 | 1,517 → 1,656 | 61,345 → 59,737 | 2.25 → 2.20 | 43.26 → 41.76 | 1,782 → 1,900 |
+
+With one group, p50 fell **11.8% and 13.9%** (35/36 and 34/36 rounds). P99 fell 15.3% and 15.2%, throughput rose 13.7% and 17.6%, and allocation fell 3.4% in both passes. The SDK reused 4,572 revisions across 4,608 orders per pass. Each batch started with a fresh stock read. There were no retries. Full evidence access retained the improvement. At eight independent SKUs there were no handoffs and the SDK added 29 and 9 B/order in the two passes.
+
+The coordinated median is still higher than the earlier ungated 1.09–1.24 ms. All eight callers share a serialized transaction path, so several other orders can complete during one caller's wait. Equivalently coordinated C# also improved. The SDK reached 75–79% of its throughput, 1.22–1.37× its p50 and 1.17–1.22× its p99 in the two outcome passes.
+
+### External writers and stale hints
+
+Two independent groups still produced 2,304 SDK retries with each policy. No handed-off revision went stale in that schedule. To exercise that case, a separate [untimed test](force-conflict.patch) queued another SDK caller, passed it revision 1 and committed a C# order outside the coordinator. The SDK rejected the stale input without placing its order or changing stock, dropped the hint and read revision 2. The [fresh retry](force-conflict/first.json.gz) succeeded. Exact inventory, tenant isolation, orders, reservations and outbox checks passed. All timed runs retained the original behavior checks and post-batch assertions.
+
+Reproduce from the eval repository root with the setup described under [measurement and replay](#measurement-and-replay). The fresh command exports the two pinned commits and writes each run to a new directory.
+
+```sh
+probe=cross-layer/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_handoff "$probe"
+python3.13 -B -m cohesive_evals.order_handoff "$probe" --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/handoff"
+```
+
 ## Inventory contention and stale retries
 
 **Coordinating each local stock read and commit eliminated stale retries among eight callers sharing one SKU.** This is an opt-in scheduling policy. It substantially reduced p99 and allocation under contention, at the cost of a higher p50. It leaves the transaction, process definition, evidence and database concurrency checks unchanged.
@@ -732,14 +769,14 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## What runs
 
-- Each closed-loop worker reads the stock revision, attempts a Read Committed transaction and reads the order after commit. A stale attempt starts again with a fresh stock read. Failure to place within 128 attempts fails the batch.
+- Except for the revision handoff tested above, each closed-loop worker reads the stock revision, attempts a Read Committed transaction and reads the order after commit. A stale attempt starts again with a fresh stock read. Failure to place within 128 attempts fails the batch.
 - The transaction checks stock and order identity, validates quantity and revision, debits inventory and inserts an order, a reservation and an `OrderPlaced` outbox row. The outbox is a mapped entity. The measurement ends before any relay or broker. There is no HTTP layer or independent background traffic.
 - [Cohesive](matrix/SdkStore.cs) uses typed repository reads, a bound atomic process and four transitions. [C#](matrix/ConventionalStore.cs) uses explicit Npgsql commands and a transaction. Both use the same tables, pool of up to eight connections, auto-prepare settings and [contract](matrix/Contract.cs). Their SQL and orchestration can differ.
 - Before timing, the [fixture](matrix/Fixture.cs) checks missing stock, invalid quantity, insufficient stock, stale revisions, exact replay, conflicting payload, rollback after a final insert collision, a race for the last unit and concurrent duplicate placement. Every batch checks each returned order and independently compares all four tables against the request schedule, including revisions and a second tenant's stock.
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 2,239,488 across all 81 runs, including the attempt profile and eight scheduling runs. The separate shared-SKU experiment adds 55,296 timed orders.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 2,239,488 across all 81 runs, including the attempt profile and eight scheduling runs. The shared-SKU crossover adds 55,296 timed orders and the gate profiling and handoff experiments add 248,832 more.
 
 Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](blocks/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
