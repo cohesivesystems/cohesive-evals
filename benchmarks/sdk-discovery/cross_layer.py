@@ -7,11 +7,10 @@ import json
 from pathlib import Path
 from statistics import median
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
 
 import atomic_repair as panel
-from atomic_repair import FILE, PIN, REFERENCE, ROOT, SLOTS, dump, read_json, replay, sha
+from atomic_repair import FILE, PIN, REFERENCE, SLOTS, dump, read_json, replay, sha
 from rollback import scalar, sql, versions
 
 
@@ -33,7 +32,7 @@ def inject(work):
                 return RemainderOutcome.Conflict;""")
 
 
-def stage(root, paired, inputs):
+def stage(root, paired, inputs, *, mutate=inject, packages=False):
     """Export the broken process with its linked service and verify both fingerprints changed."""
     source = paired / "qualification/cohesive-compact/remainder/work"
     if replay.digest(source) != PIN["source"]:
@@ -41,18 +40,14 @@ def stage(root, paired, inputs):
     work = root / "broken"
     bundle = root / "bundle"
     shutil.copytree(source, work)
-    inject(work)
+    mutate(work)
     bundle.mkdir()
     report = dict(starters=PIN["starters"], source=replay.digest(work))
     replay.inspect_service(work, paired / "inputs/remainder", PIN["image"], bundle, REFERENCE, report)
     for key in ("processDocument", "serviceDocument"):
         if report[key] == PIN[key]:
             raise ValueError(f"Expected a new {key}")
-    shutil.copytree(ROOT / "evidence/atomic-reader-01/export", root / "export", ignore=shutil.ignore_patterns("bin", "obj"))
-    (root / "tools").symlink_to(inputs / "tools", target_is_directory=True)
-    subprocess.run(["dotnet", "run", "--project", root / "export", "--", bundle], check=True)
-    report["snapshot"] = sha(bundle / "workspace.json")
-    dump(root / "input.json", report)
+    panel.export_workspace(root, inputs, report, packages=packages)
 
 
 def state(db):

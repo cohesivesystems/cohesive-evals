@@ -227,3 +227,66 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("return RemainderOutcome.Conflict", target.read_text())
         with self.assertRaises(ValueError):
             inject(self.root)
+
+    def test_repair_panel_schedule(self):
+        """Match the three arms by defect and repeat, with five observations in every cell."""
+        from repair_panel import TASKS, schedule
+
+        rows = schedule()
+        self.assertEqual(rows, schedule())
+        self.assertEqual(len(rows), 45)
+        self.assertEqual(len({row["id"] for row in rows}), 45)
+        for offset in range(0, 45, 3):
+            trio = rows[offset:offset + 3]
+            self.assertEqual({row["arm"] for row in trio}, {"source", "cli", "mcp"})
+            self.assertEqual(len({(row["task"], row["repeat"]) for row in trio}), 1)
+        counts = Counter(row["task"] for row in rows)
+        self.assertEqual(counts, {case: 15 for case in TASKS})
+        self.assertEqual(TASKS["mapping"], TASKS["replay"])
+
+    def test_repair_panel_replay(self):
+        """Keep the HTTP mapping intact and change only the process branch."""
+        from repair_panel import FILE, replay_fault
+
+        target = self.root / FILE
+        target.parent.mkdir(parents=True)
+        target.write_text("if (outcome != RemainderOutcome.Applied)\nreturn outcome;")
+        replay_fault(self.root)
+        self.assertEqual(target.read_text(), "if (outcome == RemainderOutcome.Conflict)\nreturn outcome;")
+        with self.assertRaises(ValueError):
+            replay_fault(self.root)
+
+    def test_repair_panel_usage(self):
+        """Distinguish help and failed lookup attempts from actual snapshot and signature hits."""
+        from repair_panel import readings
+
+        log = self.root / "events.jsonl"
+        commands = [dict(type="commandExecution", command="cohesive trace-post --help", aggregatedOutput="Usage"),
+                    dict(type="mcpToolCall", tool="lookup", status="failed", result=None)]
+
+        def measure():
+            """Persist synthetic controller items and check the observed tool evidence."""
+            log.write_text("".join(json.dumps(dict(method="item/completed", params=dict(item=item))) + "\n"
+                                   for item in commands))
+            result = readings(log, "snapshot-id")
+            self.assertIn("mcpLookups", result)
+            return {k: result[k] for k in ("trace", "lookup", "lookupHit")}
+
+        self.assertEqual(measure(), dict(trace=False, lookup=True, lookupHit=False))
+        payload = dict(snapshotId="snapshot-id", result=dict(items=[dict(signature="test")]))
+        commands.extend([dict(type="mcpToolCall", tool=name, result=dict(structuredContent=payload))
+                         for name in ("trace_post", "lookup")])
+        self.assertEqual(measure(), dict(trace=True, lookup=True, lookupHit=True))
+        payload["snapshotId"] = "wrong"
+        self.assertEqual(measure(), dict(trace=False, lookup=True, lookupHit=False))
+
+    def test_repair_panel_budget(self):
+        """Preserve incomplete trials in cost and pass denominators without inventing diagnosis times."""
+        from repair_panel import summarize
+
+        row = dict(stop="token-budget", passed=False, trace=False, lookup=False, lookupHit=False,
+                   usage=dict(totalTokens=50000, outputTokens=1000), budget=dict(charged=40200), diagnosis=None)
+        result = summarize([row])
+        self.assertEqual(result["attempts"], 1)
+        self.assertEqual(result["chargedSum"], 40200)
+        self.assertIsNone(result["diagnosisSeconds"])

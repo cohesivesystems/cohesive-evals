@@ -13,7 +13,9 @@ The [source-free cancellation reader](evidence/atomic-reader-01/) tests CLI and 
 route tracing. The [diagnosis and repair comparison](evidence/atomic-repair-01/)
 measures voluntary use when application source is available. The
 [cross-layer repair](evidence/cross-layer-01/) distinguishes a refused inventory
-release from a failed balance read after commit.
+release from a failed balance read after commit. The
+[matched repair panel](evidence/repair-panel-01/) compares source, CLI and MCP
+across three defects with identical package inputs for both discovery tools.
 
 ## Frozen first panel
 

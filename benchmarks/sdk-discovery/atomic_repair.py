@@ -38,7 +38,23 @@ def inject(text):
         after, "RemainderOutcome.Applied, RemainderOutcome.Conflict")
 
 
-def stage(root, paired, inputs):
+def export_workspace(root, inputs, report, *, packages=False):
+    """Bundle the endpoint through the SDK, optionally adding the exact application lock and feed."""
+    bundle = root / "bundle"
+    if packages:
+        work = root / "broken"
+        shutil.copyfile(work / replay.APP / "packages.lock.json", bundle / "packages.lock.json")
+        shutil.copytree(work / "packages", bundle / "packages")
+        report["packageInputs"] = files(bundle)
+    flags = ["--packages"] if packages else []
+    shutil.copytree(ROOT / "evidence/atomic-reader-01/export", root / "export", ignore=shutil.ignore_patterns("bin", "obj"))
+    (root / "tools").symlink_to(inputs / "tools", target_is_directory=True)
+    subprocess.run(["dotnet", "run", "--project", root / "export", "--", bundle, *flags], check=True)
+    report["snapshot"] = sha(bundle / "workspace.json")
+    dump(root / "input.json", report)
+
+
+def stage(root, paired, inputs, *, packages=False):
     """Build the faulty export in isolation and confirm that the HTTP oracle detects the defect."""
     source = paired / "qualification/cohesive-compact/remainder/work"
     if replay.digest(source) != PIN["source"]:
@@ -59,11 +75,7 @@ def stage(root, paired, inputs):
     replay.inspect_service(work, folder, PIN["image"], bundle, root, report)
     if report["processDocument"] != PIN["processDocument"] or report["serviceDocument"] == PIN["serviceDocument"]:
         raise ValueError("Expected only Service semantics to change")
-    shutil.copytree(ROOT / "evidence/atomic-reader-01/export", root / "export", ignore=shutil.ignore_patterns("bin", "obj"))
-    (root / "tools").symlink_to(inputs / "tools", target_is_directory=True)
-    subprocess.run(["dotnet", "run", "--project", root / "export", "--", bundle], check=True)
-    report["snapshot"] = sha(bundle / "workspace.json")
-    dump(root / "input.json", report)
+    export_workspace(root, inputs, report, packages=packages)
     observed = replay.grade(work, PIN["image"], task="remainder", folder=folder,
                             arm="cohesive-compact", runtime=replay.DOTNET, tests=False)
     dump(root / "negative.json", observed)
@@ -99,6 +111,8 @@ async def run_slot(root, inputs, binary, slot, *, task=TASK):
     options = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1"]
     manifest = None
     if arm == "cli":
+        if "packageInputs" in baseline:
+            shutil.copyfile(root / "bundle/packages.lock.json", work / "packages.lock.json")
         for name in ("service.json", "process.json", "workspace.json"):
             shutil.copyfile(root / "bundle" / name, work / name)
         options += ["-v", f"{inputs}/tools/Cohesive.Sdk.Cli:/sdk-cli:ro",
@@ -131,7 +145,7 @@ def freeze(root, slot, target):
     for name in sorted(set(before) | set(after)):
         if before.get(name) == after.get(name):
             continue
-        if name in {"service.json", "process.json", "workspace.json"} and slot.startswith("cli"):
+        if name in {"service.json", "process.json", "workspace.json", "packages.lock.json"} and slot.startswith("cli"):
             if sha(root / "bundle" / name) != after.get(name):
                 raise ValueError(f"{slot} altered discovery inputs")
             continue
@@ -144,17 +158,17 @@ def freeze(root, slot, target):
     return replay.digest(target)
 
 
-def qualify(root, paired, *, extra_checks=None):
+def qualify(root, paired, *, extra_checks=None, slots=SLOTS, cache=None):
     """Grade each distinct repair once, sharing evidence only for byte-identical application manifests."""
     folder = paired / "inputs/remainder"
-    for slot in SLOTS:
+    for slot in slots:
         meter = root / slot / "meter.json"
         if not meter.exists() or read_json(meter)["stop"] != "completed":
             continue
         with TemporaryDirectory() as temp:
             work = Path(temp) / "candidate"
             digest = freeze(root, slot, work)
-            path = root / f"{digest}.json"
+            path = (cache or root) / f"{digest}.json"
             if path.exists():
                 continue
             report = dict(source=digest, application=replay.sizes(work))
@@ -249,12 +263,12 @@ def check_tools(inputs):
     return hashes
 
 
-def collect(root, inputs, *, task=TASK):
+def collect(root, inputs, *, task=TASK, slots=SLOTS, cache=None):
     """Join disjoint controller and behavioral evidence only when the clean submission hash agrees."""
     hashes = check_tools(inputs)
     rows = []
-    first = read_json(root / SLOTS[0] / "dispatch.json")
-    for slot in SLOTS:
+    first = read_json(root / slots[0] / "dispatch.json")
+    for slot in slots:
         output = root / slot
         dispatch = read_json(output / "dispatch.json")
         if any(dispatch[key] != first[key] for key in ("model", "binary", "image", "sdk")):
@@ -267,7 +281,7 @@ def collect(root, inputs, *, task=TASK):
         if result["stop"] == "completed":
             with TemporaryDirectory() as temp:
                 digest = freeze(root, slot, Path(temp) / "work")
-            qualification = read_json(root / f"{digest}.json")
+            qualification = read_json((cache or root) / f"{digest}.json")
             if qualification["source"] != digest:
                 raise ValueError("Wrong qualification manifest")
             row["qualification"] = qualification

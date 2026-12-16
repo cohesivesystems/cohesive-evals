@@ -29,9 +29,12 @@ def read_config(mcp_manifest):
             for arg in ("-c", f"mcp_servers.{name}.{key}={json.dumps(value)}")]
 
 
-async def rpc(app, serial, method, params):
+async def rpc(app, serial, method, params, *, jsonrpc=False):
     """Request one action and consume startup notifications until its matched response arrives."""
-    app.stdin.write((json.dumps(dict(id=serial, method=method, params=params)) + "\n").encode())
+    request = dict(id=serial, method=method, params=params)
+    if jsonrpc:
+        request["jsonrpc"] = "2.0"
+    app.stdin.write((json.dumps(request) + "\n").encode())
     await app.stdin.drain()
     while line := await asyncio.wait_for(app.stdout.readline(), 60):
         response = json.loads(line)
