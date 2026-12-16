@@ -35,3 +35,5 @@ python3.13 -m unittest discover -s "$u" -p test_explain.py
 ```
 
 A missing dependency, build or exporter failure stops setup. Incorrect facts or pagination fail assertions. The report is written only after all checks pass.
+
+[Next maintenance task](commitment-pause/README.md) · Pause new partner commitments while finishing previously accepted work.
