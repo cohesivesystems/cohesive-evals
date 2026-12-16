@@ -468,6 +468,7 @@ class CounterProbe:
         return matrix.sources(probe / "matrix", files)
 
 
+PROJECTION = CounterProbe("projection", "state-fields/Projection.cs.in", "Cohesive")
 TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 LOCKS = CounterProbe(
     "locks",
@@ -682,6 +683,13 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == PROJECTION:
+        if set(rows) != {"request", "stock", "missing"} or any(
+            type(n) not in (int, float) or not math.isfinite(n) or n <= 0
+            for n in rows.values()
+        ):
+            raise ValueError("Invalid observation projection counters")
+        return {**identity, **rows, "total": sum(rows.values())}
     if kind == BLOCKS:
         sizes = ("empty", "placement", "fragmented", "retained")
         if (

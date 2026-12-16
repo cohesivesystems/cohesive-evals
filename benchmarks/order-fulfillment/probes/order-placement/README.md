@@ -1,5 +1,92 @@
 # Native order placement
 
+## Transition state and observation fields
+
+**Compact observation fields lowered shared-stock allocation from 2.72–2.73× to 2.60–2.61× hand-written C#.** The native runs used eight clients sharing one stock row. Full process and transition evidence matched byte for byte.
+
+### Allocation sources
+
+Eight clients shared one PostgreSQL stock row, one gate and revision handoff. Each fresh Linux worker ran two warmups of 128 orders and then 16,384 profiled placements. Each capture checked one initial inventory read, 16,383 revision hints, zero retries, the order readbacks and final database state. In these four runs, sampled traffic covered 100.4–100.8% of measured allocations. They are separate from the timing runs.
+
+| Bytes per shared-stock order | [6ec823d2](state-fields/before/summary.json) | [ce7652e2](state-fields/after/summary.json) |
+|---|---:|---:|
+| Cohesive, process counter | 37,408 | 35,555 |
+| C#, process counter | 13,647 | 13,591 |
+| Excess | 23,761 | 21,964 |
+| CLR property projection, sampled excess | 1,783 | 1,119 |
+| Mutable state buffer constructor, sampled excess | 1,340 | 1,366 |
+
+Converting CLR objects was the largest individual allocation site among model and transition methods. Small typed inputs, read results and object expressions all constructed immutable sorted dictionaries. EventPipe sampled about 1,704 B/order in string-to-observation tree nodes and 1,178 in field enumerators on the original SDK. The new profile found no such node samples and about 299 B/order in field enumerators. Compact key/value arrays accounted for about 1,386 B/order and their wrappers for 221. A tick is attributed to one recognized frame. Method and type views overlap, and a missing sample does not prove zero allocations.
+
+[SDK ce7652e2](https://github.com/cohesivesystems/cohesive/commit/ce7652e2ee4d796e8664e3a274268083aa67fd05) reuses the existing immutable field vector for up to 16 properties. CLR getters run in the same order and the last JSON alias still wins. Expression keys remain ordinal and unique, with duplicates rejected before evaluating the duplicate's value. Both paths publish sorted fields. Larger objects retain the tree implementation.
+
+### Direct allocation controls
+
+The [projection probe](state-fields/Projection.cs.in) checked the three input shapes against independent JSON and measured 16,384 conversions each on .NET 10.0.13, macOS arm64. We constructed the typed inputs before measuring. [Before](state-fields/before-projection/summary.json) and [after](state-fields/after-projection/summary.json), the request cost 704 → 440 bytes, the stock hit 944 → 536 and the order miss 416 → 272. Together they saved 816 bytes per set of inputs.
+
+The [transition probe](Costs.cs.in) measured the four decisions and their projections independently. Each control first checked its applied outcome, state and revision. Values below are bytes per operation, rounded from the [original](state-fields/before-transition/counters.json) and [candidate](state-fields/after-transition/counters.json) counters.
+
+| Operation | Decision before | Decision after | Projection before | Projection after |
+|---|---:|---:|---:|---:|
+| Inventory debit | 4,289 | 4,289 | 976 | 976 |
+| Order creation | 1,720 | 1,416 | 1,192 | 1,072 |
+| Reservation creation | 1,641 | 1,376 | 1,128 | 1,008 |
+| Outbox creation | 1,721 | 1,416 | 1,192 | 1,072 |
+| Four transitions | 9,371 | 8,499 | 4,488 | 4,128 |
+
+Construction from existing fields fell from 1,136 to 992 bytes and creation validation from 2,696 to 2,480. Those controls overlap projection. Typed snapshot construction held at 1,248 bytes. The isolated counters explain where costs changed. They use a different runtime environment and should not be added to the Linux totals.
+
+Full serialized [transition evidence](state-fields/after-storage/summary.json) matched the [baseline](state-fields/before-storage/summary.json) over eight independent placements. The complete process evidence SHA-256 also matched across 128 reads per SDK ([before](state-fields/before-trace-reads/summary.json), [after](state-fields/after-trace-reads/summary.json)). First access still allocated 4,472 bytes and repeated access allocated zero.
+
+### Library comparison and duplicate control
+
+The [first wave](state-fields/warm/summary.json) and [repeat](state-fields/repeat/summary.json) used the same executable, original dependencies and stock Npgsql. Only `Cohesive.dll` and the process-wide socket setting varied. Each worker reported the [loaded assembly digest](state-fields/model.patch) and socket setting. Four workers rotated through each startup position on fresh databases. Eight warmup batches preceded 32 measured batches of 128 orders per worker. Batch order balanced position and immediate predecessor. [Combined ratios](state-fields/combined.json) give equal weight to each of the eight launches, pooling 4,096 orders per worker within a launch for p99.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Fields only, default | +1.3% | +2.2% | +13.6% | −1.4% | −4.5% |
+| Fields only, inline | −0.6% | −0.6% | +3.4% | −2.9% | −4.4% |
+| Inline only, ce7652e2 | −23.6% | −19.2% | −16.3% | +24.2% | +2.0% |
+| Inline only, 6ec823d2 | −24.6% | −17.0% | −6.6% | +23.3% | +1.9% |
+| ce7652e2 inline vs 6ec823d2 default | −25.6% | −19.4% | −2.4% | +18.6% | −2.6% |
+
+The new library used fewer bytes in all 16 matched comparisons. With inline completions, the first wave showed higher pooled p99 and lower throughput, while the second wave reversed both. Default scheduling showed pooled p99 increases in both waves (+8.2% and +20.6%). We retained all launches. On the new SDK, enabling inline completions cut pooled p99 by 16.3% and increased throughput by 24.2%, winning six and eight launches respectively. The SDK leaves the process-wide switch unchanged.
+
+The [inline control](state-fields/replicas/summary.json) ran two copies of each build across four more rotations. With default scheduling, pooled p99 increased in seven of the first eight comparisons. We added a separate [default control](state-fields/replicas-default/summary.json) with the same duplicate-worker design to test that signal. Each launch compared the mean of the two candidate metrics with the mean of the two original metrics. Spread is the median of the larger metric divided by the smaller minus one across eight same-build pairs.
+
+| Metric | Default change | Default spread | Inline change | Inline spread |
+|---|---:|---:|---:|---:|
+| Pooled p99 | +0.6% | 4.8% | −4.4% | 14.8% |
+| Throughput | −0.5% | 3.8% | +3.5% | 7.0% |
+| Batch p50 | +2.0% | 5.3% | −6.8% | 4.3% |
+| Batch p99 | +0.8% | 7.6% | −0.8% | 9.1% |
+| Bytes/order | −4.5% | 0.01% | −4.4% | 0.03% |
+
+The large default p99 increase did not repeat in the default-only control. Pooled p99 and throughput each improved in two launches and worsened in two. In both socket controls the median changes for p99 and throughput were smaller than same-build spread. This supports the allocation saving and continued handoff and inline gains, while leaving some uncertainty about default p99 on a busy host. Same-build spread alone cannot establish equivalence.
+
+### Native results against C#
+
+Each schedule contains 55,296 checked placements across single-client, independent-stock and shared-stock cases, both clients and both gate policies. The table shows shared-stock medians with handoff enabled. Percentage differences use median within-round ratios. Host load changed between runs, so absolute times from different launches do not isolate a code change.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](state-fields/handoff/summary.json) | 19.41 | 35.06 | 386 | 35,227 | 16.11 | 29.82 | 448 | 13,563 |
+| [Default, reversed](state-fields/handoff-repeat/summary.json) | 5.57 | 7.78 | 1,376 | 35,378 | 4.51 | 7.02 | 1,564 | 13,607 |
+| [Inline](state-fields/inline-handoff/summary.json) | 4.88 | 7.06 | 1,550 | 36,114 | 3.55 | 5.99 | 1,985 | 13,859 |
+| [Inline, reversed](state-fields/inline-handoff-repeat/summary.json) | 5.05 | 8.52 | 1,440 | 36,107 | 4.01 | 6.83 | 1,755 | 13,858 |
+| [Full trace, default](state-fields/read-handoff/summary.json) | 5.64 | 10.80 | 1,292 | 39,859 | 4.54 | 9.48 | 1,630 | 13,620 |
+| [Two groups, default](state-fields/handoff-split/summary.json) | 6.80 | 133.48 | 564 | 45,524 | 6.24 | 123.29 | 616 | 16,563 |
+
+Across both launch orders with one shared gate and normal evidence access, the SDK allocated 2.60–2.61× C#. Default p99 was 15.6–24.4% higher and throughput was 12.8–14.1% lower than C#. With both clients inline, p99 was 15.9–30.7% higher and throughput was 22.2–23.4% lower. Absolute default throughput changed more than threefold between launch orders for both clients. Against the ordinary SDK gate, revision handoff reduced p99 by 8.3–19.3% and improved throughput by 14.8–19.1% with no retries in those four runs. Two independent writer groups exercised 2,367 SDK retries. The forced stale revision was rejected and the fresh retry committed.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) covers 331,776 native schedule orders, 131,072 four-worker orders and 131,072 duplicate-worker orders. The 65,536 profiled orders, forced stale-hint recovery, warmups and allocation counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study state-fields
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study state-fields --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/state-fields"
+```
+
 ## Shared-stock process allocations
 
 **The process reducer saved about 3.7 KB per shared-stock order.** With eight clients, the integrated SDK now allocates 2.72–2.73× as much as hand-written C#, down from about 3×. Full process and transition evidence matched byte for byte.

@@ -1,10 +1,11 @@
-"""Measure shared-stock allocation traffic and isolate the process library under load."""
+"""Measure shared-stock allocation traffic and isolate individual SDK libraries under load."""
 
 import argparse
 import re
 from collections import Counter
 from pathlib import Path
 from statistics import median
+from typing import NamedTuple
 
 from cohesive_evals import order_completion as completion
 from cohesive_evals import order_handoff as gate
@@ -15,21 +16,71 @@ from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.build import export_sdk
 from cohesive_evals.order_details.load import build, checked_traffic, read_trials
 
-STUDY = reduction.Comparison(
-    completion.ADAPTER.candidate,
-    "9a7cd9b0fe85bf15a86c89defbda82d6dd84ac12",
-    patches=("allocations/worker.patch",),
-)
 INTEGRATED = "6ec823d2a960ce13d67016d62769b51cb3ad6488"
 WAVES = ("warm", "repeat")
-COSTS = (placement.STORAGE, placement.VALUES, placement.TRACE_READS)
-REVISIONS = {"before": STUDY.baseline, "after": STUDY.candidate}
-REPLICAS = {
-    "old": ("baseline", "1"),
-    "new": ("candidate", "1"),
-    "oldCopy": ("baseline", "1"),
-    "newCopy": ("candidate", "1"),
-}
+
+
+def duplicates(inline):
+    """Assign two workers per revision with the same socket setting in all roles."""
+    return {
+        name: (version, inline)
+        for name, version in (
+            ("old", "baseline"),
+            ("new", "candidate"),
+            ("oldCopy", "baseline"),
+            ("newCopy", "candidate"),
+        )
+    }
+
+
+class Study(NamedTuple):
+    """Bind a published comparison to its control build and independent diagnostics."""
+
+    folder: str
+    control: str
+    pair: reduction.Comparison
+    costs: tuple[placement.CounterProbe, ...]
+    state_sites: bool = False
+    integrated: str | None = None
+    controls: tuple[tuple[str, str], ...] = (("replicas", "1"),)
+
+    @property
+    def revisions(self):
+        """Use stable archive labels regardless of which library changes."""
+        return {"before": self.pair.baseline, "after": self.pair.candidate}
+
+
+PROCESS = Study(
+    "allocations",
+    "completion/handoff",
+    reduction.Comparison(
+        completion.ADAPTER.candidate,
+        "9a7cd9b0fe85bf15a86c89defbda82d6dd84ac12",
+        patches=("allocations/worker.patch",),
+    ),
+    (placement.STORAGE, placement.VALUES, placement.TRACE_READS),
+    integrated=INTEGRATED,
+)
+FIELDS = Study(
+    "state-fields",
+    "allocations/integrated/handoff",
+    reduction.Comparison(
+        INTEGRATED,
+        "ce7652e2ee4d796e8664e3a274268083aa67fd05",
+        library="Cohesive.dll",
+        digest_field="model",
+        patches=(*PROCESS.pair.patches, "state-fields/model.patch"),
+    ),
+    (
+        placement.PROJECTION,
+        placement.TRANSITION,
+        placement.STORAGE,
+        placement.TRACE_READS,
+    ),
+    state_sites=True,
+    controls=(("replicas", "1"), ("replicas-default", "0")),
+)
+STUDIES = {study.folder: study for study in (PROCESS, FIELDS)}
 
 
 def replica_effects(launches):
@@ -60,34 +111,43 @@ def replica_effects(launches):
     return result
 
 
-def replica_report(probe, folder, inputs):
-    """Hold inline scheduling fixed, verifying both copies of each library."""
+def replica_report(probe, folder, inputs, pair, inline):
+    """Hold socket scheduling fixed, verifying both copies of each library."""
     samples = completion.warm_samples(
-        probe, folder, inputs, inputs["libraries"], STUDY, REPLICAS
+        probe, folder, inputs, inputs["libraries"], pair, duplicates(inline)
     )
     return {**samples, "effects": replica_effects(samples["launches"])}
 
 
-def collect_replicas(probe, work, clients, manifest):
-    """Run the fixed-inline follow-up using the same staged executables."""
-    root = work / "replicas"
-    root.mkdir()
-    folder = completion.capture_workers(
-        root, clients, manifest, manifest["libraries"], STUDY, REPLICAS
-    )
-    dump(folder / "summary.json", replica_report(probe, folder, manifest))
+def collect_replicas(probe, work, clients, manifest, study):
+    """Repeat the worker experiment with the socket policy fixed for all roles."""
+    for name, inline in study.controls:
+        root = work / name
+        root.mkdir()
+        folder = completion.capture_workers(
+            root,
+            clients,
+            manifest,
+            manifest["libraries"],
+            study.pair,
+            duplicates(inline),
+        )
+        dump(
+            folder / "summary.json",
+            replica_report(probe, folder, manifest, study.pair, inline),
+        )
 
 
-def collect_warm(probe, sdk, work, baseline):
-    """Run both waves and retain the staged builds for the fixed-inline control."""
+def collect_warm(probe, sdk, work, baseline, pair):
+    """Run both waves and retain the staged builds for duplicate controls."""
     clients, manifest, _ = reduction.prepare_pair(
-        probe, sdk, work / "workers", [baseline, work / "ordinary"], study=STUDY
+        probe, sdk, work / "workers", [baseline, work / "ordinary"], study=pair
     )
     for name in WAVES:
         root = work / name
         root.mkdir()
         completion.capture_warm(
-            probe, root, clients, manifest, manifest["libraries"], STUDY
+            probe, root, clients, manifest, manifest["libraries"], pair
         )
     return clients, manifest
 
@@ -123,7 +183,7 @@ def checked_profile(record, arm, revision, sources, provider):
     }
 
 
-def profile(probe, folder, revision, provider):
+def profile(probe, folder, revision, provider, *, state_sites=False):
     """Subtract the matched C# allocation samples by nearest frame namespace and by type."""
     sources = matrix.sources(probe / "matrix", traffic_patches(probe))
     records = read_trials(folder, matrix.READERS)
@@ -134,6 +194,7 @@ def profile(probe, folder, revision, provider):
         raise ValueError("Mismatched allocation binaries")
     result = {}
     groups = Counter()
+    methods = Counter()
     types = Counter()
     for arm, record in records.items():
         result[arm] = checked_profile(record, arm, revision, sources, provider)
@@ -149,7 +210,11 @@ def profile(probe, folder, revision, provider):
             )
             groups[namespace] += weight
             types[site["type"]] += weight
-    return {
+            if state_sites and frame.startswith(
+                ("Cohesive.Model.", "Cohesive.Transitions.")
+            ):
+                methods[frame.partition("(")[0]] += weight
+    result = {
         "sdkRevision": revision,
         "orders": len(records) * matrix.PROFILE_CALLS,
         **result,
@@ -168,12 +233,28 @@ def profile(probe, folder, revision, provider):
         },
     }
 
+    if state_sites:
+        # These are overlapping views. Never sum object-type and method estimates.
+        result["stateMethods"] = {
+            name: n / matrix.PROFILE_CALLS for name, n in methods.most_common()
+        }
+        result["fieldTypes"] = {
+            name: n / matrix.PROFILE_CALLS
+            for name, n in types.most_common()
+            if "System.String,Cohesive.Model.ObservationValue]" in name
+            or name == "Cohesive.Model.SmallObservationFields"
+        }
+    return result
 
-def check_evidence(reports):
+
+def check_evidence(reports, study=PROCESS):
     """Require matching process and transition payloads on identical diagnostic runtimes."""
-    for kind in COSTS:
-        before, after = (reports[f"{label}-{kind.name}"] for label in REVISIONS)
-        fields = ["runtime", "version", "postgres"]
+    for kind in study.costs:
+        before = reports[f"before-{kind.name}"]
+        after = reports[f"after-{kind.name}"]
+        fields = ["runtime", "version"]
+        if kind.server_args is not None:
+            fields.append("postgres")
         if kind == placement.STORAGE:
             fields.extend(("events", "evidence"))
         if kind == placement.TRACE_READS:
@@ -220,73 +301,92 @@ def outcomes(probe, root, revision, provider):
     return reports, builds[False]
 
 
-def replay(probe):
+def replay(probe, study=PROCESS):
     """Rebuild diagnostics and outcomes, tying each loaded library to an outcome build."""
-    root = probe / "allocations"
-    control = read_json(probe / "completion/handoff/inputs.json")
+    root = probe / study.folder
+    control = read_json(probe / study.control / "inputs.json")
     provider = control["binaries"]["Npgsql.dll"]
     diagnostics = {}
-    for label, revision in REVISIONS.items():
-        diagnostics[label] = profile(probe, root / label, revision, provider)
-        for kind in COSTS:
+    for label, revision in study.revisions.items():
+        diagnostics[label] = profile(
+            probe,
+            root / label,
+            revision,
+            provider,
+            state_sites=study.state_sites,
+        )
+        for kind in study.costs:
             name = f"{label}-{kind.name}"
             diagnostics[name] = placement.cost_summary(
                 root / name, probe, revision, kind
             )
-    check_evidence(diagnostics)
+    check_evidence(diagnostics, study)
     for name, report in diagnostics.items():
         if report != read_json(root / name / "summary.json"):
             raise ValueError(f"Stale diagnostic report {name}")
 
-    reports, candidate = outcomes(probe, root, STUDY.candidate, provider)
-    final, _ = outcomes(probe, root / "integrated", INTEGRATED, provider)
-    reports.update({f"integrated/{name}": report for name, report in final.items()})
+    reports, candidate = outcomes(probe, root, study.pair.candidate, provider)
+    if study.integrated:
+        final, _ = outcomes(probe, root / "integrated", study.integrated, provider)
+        reports.update({f"integrated/{name}": report for name, report in final.items()})
     originals = {"baseline": control["binaries"], "candidate": candidate}
-    inputs = reduction.paired_inputs(probe, originals, STUDY)
+    inputs = reduction.paired_inputs(probe, originals, study.pair)
     driver = read_json(root / WAVES[0] / "inputs.json")["binaries"]["matrix.dll"]
-    if control["sdk"] != STUDY.baseline or not re.fullmatch("[0-9a-f]{64}", driver):
+    if control["sdk"] != study.pair.baseline or not re.fullmatch(
+        "[0-9a-f]{64}", driver
+    ):
         raise ValueError("Unexpected warm control or worker")
     inputs["binaries"] = {**control["binaries"], "matrix.dll": driver}
     for name in WAVES:
         reports[name] = completion.warm_report(
-            probe, root / name, inputs, inputs["libraries"], STUDY
+            probe, root / name, inputs, inputs["libraries"], study.pair
         )
-    reports["replicas"] = replica_report(probe, root / "replicas", inputs)
+    for name, inline in study.controls:
+        reports[name] = replica_report(probe, root / name, inputs, study.pair, inline)
     reduction.verify_trials(root, reports)
     if combined(reports) != read_json(root / "combined.json"):
         raise ValueError("Stale warm comparison")
     return reports
 
 
-def collect(probe, sdk, work):
+def collect(probe, sdk, work, study=PROCESS):
     """Build pinned SDKs in a fresh tree and keep instrumented clients outside timing."""
     work.mkdir()
-    provider = read_json(probe / "completion/handoff/inputs.json")["binaries"][
+    provider = read_json(probe / study.control / "inputs.json")["binaries"][
         "Npgsql.dll"
     ]
     diagnostics = {}
-    for label, revision in REVISIONS.items():
+    for label, revision in study.revisions.items():
         target = work / label
         target.mkdir()
         folder = placement.collect_profiles(
             probe, sdk, target, revision, patches=traffic_patches(probe)
         )
-        dump(folder / "summary.json", profile(probe, folder, revision, provider))
-        for kind in COSTS:
+        dump(
+            folder / "summary.json",
+            profile(
+                probe,
+                folder,
+                revision,
+                provider,
+                state_sites=study.state_sites,
+            ),
+        )
+        for kind in study.costs:
             name = f"{label}-{kind.name}"
             target = work / name
             target.mkdir()
             folder = placement.collect_costs(probe, sdk, target, revision, kind)
             diagnostics[name] = placement.cost_summary(folder, probe, revision, kind)
             dump(folder / "summary.json", diagnostics[name])
-    check_evidence(diagnostics)
+    check_evidence(diagnostics, study)
     baseline = work / "baseline"
     baseline.mkdir()
-    export_sdk(sdk, STUDY.baseline, baseline / "sdk")
+    export_sdk(sdk, study.pair.baseline, baseline / "sdk")
     build(probe / "matrix", baseline, patch=gate.patches(probe, gate.RUNS[0]))
-    gate.collect_timing(probe, sdk, work, STUDY.candidate)
-    completion.collect_inline(probe, work, STUDY.candidate)
-    clients, manifest = collect_warm(probe, sdk, work, baseline)
+    gate.collect_timing(probe, sdk, work, study.pair.candidate)
+    completion.collect_inline(probe, work, study.pair.candidate)
+    clients, manifest = collect_warm(probe, sdk, work, baseline, study.pair)
     dump(
         work / "combined.json",
         combined(
@@ -294,11 +394,12 @@ def collect(probe, sdk, work):
         ),
     )
 
-    integrated = work / "integrated"
-    integrated.mkdir()
-    gate.collect_timing(probe, sdk, integrated, INTEGRATED)
-    completion.collect_inline(probe, integrated, INTEGRATED)
-    collect_replicas(probe, work, clients, manifest)
+    if study.integrated:
+        integrated = work / "integrated"
+        integrated.mkdir()
+        gate.collect_timing(probe, sdk, integrated, study.integrated)
+        completion.collect_inline(probe, integrated, study.integrated)
+    collect_replicas(probe, work, clients, manifest, study)
 
 
 def main():
@@ -307,15 +408,17 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--work", type=Path)
+    parser.add_argument("--study", choices=STUDIES, default=PROCESS.folder)
     args = parser.parse_args()
+    study = STUDIES[args.study]
     probe = args.probe.resolve()
     if args.sdk is None and args.work is None:
-        reports = replay(probe)
+        reports = replay(probe, study)
         print(
             f"Verified {sum(run['orders'] for run in reports.values()):,} timed allocation study orders"
         )
     elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        collect(probe, args.sdk.resolve(), args.work.resolve())
+        collect(probe, args.sdk.resolve(), args.work.resolve(), study)
     else:
         parser.error(
             "Use --sdk and a fresh --work directory outside the probe together"

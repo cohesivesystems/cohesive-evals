@@ -17,6 +17,7 @@ from cohesive_evals import (
     order_placement,
     order_reduction,
 )
+from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details.load import read_trials
 
 PROBE = (
@@ -71,6 +72,54 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(case[arm]["retries"]["after"], 0)
                     self.assertGreater(case[arm]["hints"]["after"], 0)
 
+    def test_state_fields_replay(self):
+        """Require the new core library in both schedules, including duplicate workers."""
+        reports = order_allocations.replay(PROBE, order_allocations.FIELDS)
+        self.assertEqual(sum(run["orders"] for run in reports.values()), 593920)
+        for name in ("warm", "repeat", "replicas", "replicas-default"):
+            for launch in reports[name]["launches"].values():
+                self.assertEqual(len(launch), 4)
+                self.assertTrue(
+                    all(row["attemptsPerOrder"] == 1 for row in launch.values())
+                )
+
+    def test_socket_controls_cannot_be_interchanged(self):
+        """Reject a complete inline schedule presented as a default-worker control."""
+        folder = PROBE / "state-fields/replicas"
+        inputs = read_json(folder / "inputs.json")
+        pair = order_allocations.FIELDS.pair
+        inputs["libraries"] = {
+            version: inputs["libraries"][key]
+            for key, version in (("old", "baseline"), ("new", "candidate"))
+        }
+        order_allocations.replica_report(PROBE, folder, inputs, pair, "1")
+        with self.assertRaisesRegex(ValueError, "warm comparison inputs"):
+            order_allocations.replica_report(PROBE, folder, inputs, pair, "0")
+
+    def test_projection_costs_require_all_three_inputs(self):
+        """Reject omitted read misses, arbitrary totals and invalid allocation counters."""
+        record = read_json(PROBE / "state-fields/before-projection/counters.json")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for changes in (
+                {"missing": 0},
+                {"stock": -1},
+                {"total": 1},
+                {"request": True},
+                {"missing": None},
+            ):
+                rows = {**record["results"], **changes}
+                if changes.get("missing", 0) is None:
+                    del rows["missing"]
+                dump(folder / "counters.json", {**record, "results": rows})
+                with (
+                    self.subTest(changes=changes),
+                    self.assertRaisesRegex(ValueError, "projection"),
+                ):
+                    order_placement.cost_summary(
+                        folder, PROBE, record["sdk"], order_placement.PROJECTION
+                    )
+
     def test_shared_profile_rejects_wrong_path(self):
         """A matched order count cannot hide extra reads or a changed provider."""
         record = read_trials(PROBE / "allocations/before", ["sdk"])["sdk"]
@@ -89,8 +138,8 @@ class PlacementTests(unittest.TestCase):
     def test_process_and_transition_payloads_are_independent_guards(self):
         """Either digest changing must fail even with identical counts and access costs."""
         reports = {}
-        for label, revision in order_allocations.REVISIONS.items():
-            for kind in order_allocations.COSTS:
+        for label, revision in order_allocations.PROCESS.revisions.items():
+            for kind in order_allocations.PROCESS.costs:
                 name = f"{label}-{kind.name}"
                 reports[name] = order_placement.cost_summary(
                     PROBE / "allocations" / name, PROBE, revision, kind
