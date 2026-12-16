@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [read scheduling and payload trials](#earlier-reads-and-postgresql-payloads) cut high-fanout SDK latency by 14–15% at the cost of roughly 1 MiB per rename.
+
 The [source and persistence profile](#source-acquisition-and-document-persistence) found about 22 ms of JSONB conversion overhead on both sides. Cohesive had less overlap between SQL and MongoDB reads.
 
 The [compiled scalar check experiment](#compiled-scalar-output-checks) reduced projection CPU by 18–23%, with mixed results through commit.
@@ -130,6 +132,42 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Earlier reads and PostgreSQL payloads
+
+**Starting MongoDB earlier and sending individually serialized documents cut mean latency by 14.7% at 400 roots per page and 13.9% at 800.** The combination was faster than the control in 22 of 24 matched rounds at 400 and 23 of 24 at 800. It allocated an additional 1.14 and 0.85 MiB per large rename. Try both changes in the SDK with regression coverage for missing documents and a scheduling rule that preserves batching on other graphs. Then compare with conventional C# on the same host, including small updates and rebuilds.
+
+Each cell gives mean / nearest-rank p95 milliseconds through commit for a 4,451-root facility rename. There are only 24 observations per cell, so p95 is the second slowest observation. Treat it as descriptive. Allocation is mean managed MiB at 400 / 800.
+
+| Schedule and payload | 400 roots/page | 800 roots/page | MiB |
+|---|---:|---:|---:|
+| Control | 150.94 / 184.33 | 139.42 / 157.21 | 29.73 / 28.33 |
+| Early reads | 144.15 / 179.02 | 133.14 / 157.87 | 29.69 / 28.26 |
+| Flat array | 144.08 / 160.67 | 139.28 / 162.24 | 29.37 / 27.77 |
+| Early reads + flat array | 136.55 / 157.04 | 128.44 / 141.23 | 29.43 / 27.84 |
+| Strings | 140.62 / 151.71 | 131.59 / 154.29 | 30.85 / 29.18 |
+| Early reads + strings | 128.78 / 155.51 | 119.99 / 133.02 | 30.86 / 29.18 |
+
+The combined strings variant saved 22.17 / 19.43 ms on average and 18.70 / 17.14 ms at the median of paired differences. Both batch orders favored it. Requiring both observations to have at least 70% host idle immediately before the cycle and 60% during the cycle including verification left 21 / 23 pairs, with savings of 19.53 / 17.47 ms. The sum of all seven timed changes fell from 188.78 to 161.03 ms at 400 and from 173.97 to 151.12 ms at 800.
+
+**Read scheduling.** With the original payload, early reads increased SQL and MongoDB overlap from 1.38 to 10.61 ms at 400 and from 0.85 to 6.64 ms at 800. MongoDB time without SQL fell from 8.79 to 0.11 ms and from 5.78 to under 0.01 ms. Source acquisition fell by 7.35 / 5.59 ms, with the same number of driver calls. The complete rename saved 6.80 / 6.28 ms on average and about 4 ms at both sizes under the headroom filter.
+
+**Document ingestion.** Holding the original schedule fixed, strings shifted JSONB conversion into execution. At 400 roots, planning fell from 25.29 to 0.75 ms while execution rose from 42.83 to 56.19 ms. Planning plus execution fell from 68.12 to 56.94 ms at 400 and from 66.99 to 56.50 ms at 800. Including client serialization, setup and writes, persistence fell from 77.09 to 67.09 ms and from 74.77 to 66.32 ms. Flat arrays used less memory, but the full rename at 800 showed opposite effects across batches and a mean saving of only 0.14 ms.
+
+### Trial design and reproduction
+
+The [runner](store_trials.py) crossed two read schedules with three payloads in disposable copies of SDK `109ba501`. Each of two fresh 100,000-load fixtures started with five verified publications using the control at 50 roots per page. Twelve rounds rotated all twelve combinations of schedule, payload and page size. The second worker ran the complete sequence in reverse. Both used the default .NET thread pool and four concurrent reads. The [archive](store-trials.json) contains all 288 cycles and 2,016 committed changes. Each timed change ended at commit. The verifier checked affected keys and documents outside the timer. This compares SDK variants only.
+
+The control reads seven SQL inputs together. The early schedule first reads carriers, customers, equipment and stops, which unlock the remaining lookups. It moves shipments, tracking events and dispatch notes into the second SQL batch alongside equipment types. That batch runs concurrently with MongoDB reads of facilities, preferences and profiles. Both schedules use one root query, two SQL batches and three MongoDB calls per page.
+
+All variants upsert into the same JSONB column with the same conflict clause, trigger and transaction. The control sends a JSON array of root and body pairs to `jsonb_to_recordset`. Flat sends a text array of keys and one JSON array of bodies, pairing `unnest` and `jsonb_array_elements` by position. Strings sends two text arrays, unnesting aligned keys and individually serialized bodies and casting each body to JSONB. Both alternatives derive bodies from the same key array. These measurements cover populated documents. A production change would also have to preserve SQL NULL for roots with no projected body, which differs from JSON `null`.
+
+Use the same inputs as the [phase profile](#phase-measurements). The [summary](store_trial_summary.py) reads the checked-in archive. To summarize a new run, pass `/tmp/store-trials/report.json` to the summary command.
+
+```sh
+python3.13 twelve/store_trials.py /tmp/store-trials "$retirement_build" /tmp/full-first "$sdk"
+python3.13 twelve/store_trial_summary.py
+```
 
 ## Source acquisition and document persistence
 

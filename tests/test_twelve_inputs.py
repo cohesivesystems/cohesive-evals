@@ -1317,9 +1317,9 @@ class TwelveInputTests(unittest.TestCase):
                         self.assertNotIn("stores", sample)
                         self.assertNotIn("server", sample)
                         continue
-                    self.check_store_spans(sample, arm)
+                    self.check_store_spans(sample, arm, full=True)
 
-    def check_store_spans(self, sample, arm):
+    def check_store_spans(self, sample, arm, *, full):
         """Require every read and write page and ensure all driver spans fit their outer clocks."""
         pages = (4451 + sample["page"] - 1) // sample["page"]
         counts = {"reverse": pages + 1, "commit": 1, "sql.roots": pages,
@@ -1343,6 +1343,8 @@ class TwelveInputTests(unittest.TestCase):
         self.assertAlmostEqual(sql, spans["sqlOnly"] + spans["overlap"], places=4)
         write = sum(v["ms"] for k, v in calls.items() if k in ("delete", "insert", "upsert"))
         self.assertLessEqual(write, sample["phases"]["write"]["ms"] + 0.001)
+        if not full:
+            return
         statements = {c["statement"]: c for c in sample["server"]}
         for index in writes:
             self.assertEqual(statements[index]["calls"], pages)
@@ -1365,6 +1367,25 @@ class TwelveInputTests(unittest.TestCase):
         """Require equivalent scalar predicates before every verified high-fanout cycle."""
         self.check_reader_trials("guard-trials.json", ["control", "compiled"], 16)
 
+    def test_store_trials(self):
+        """Check both schedules and all three payloads against the qualified workload."""
+        variants = ["control", "early", "flat", "early-flat", "strings", "early-strings"]
+        self.check_reader_trials("store-trials.json", variants, 12)
+
+    def check_store_trial(self, sample, trial, pages):
+        """Require three deferred leaves per early page and a complete upsert per change."""
+        self.assertEqual(sample["deferred"], (trial % 2) * 3 * pages)
+        if sample["mode"] == "rebuild":
+            return
+        write = sample["upsert"]
+        self.assertEqual(write["rows"], sample["roots"])
+        self.assertEqual(write["calls"], pages)
+        self.assertGreater(write["planMs"], 0)
+        self.assertGreater(write["execMs"], 0)
+        self.assertAlmostEqual(write["execMs"], sample["writeMs"])
+        if sample["mode"] == "busy":
+            self.check_store_spans(sample, "compiled", full=False)
+
     def check_reader_trials(self, archive, variants, rounds):
         """Match workload, binary inputs, rotated schedules and diagnostic call counts."""
         prior = read_json(CASE / "fanout-profile.json")
@@ -1375,7 +1396,15 @@ class TwelveInputTests(unittest.TestCase):
         for key in ("revision", "linuxImageId", "mongoImageId"):
             self.assertEqual(data[key], prior["conditions"][key])
         inputs = dict(prior["conditions"]["inputs"])
-        if "compiled" in variants:
+        if "early" in variants:
+            inputs = dict(read_json(CASE / "store-profile.json")["conditions"]["inputs"])
+            for name in ("store_trials.py", "fanout_trials.py"):
+                inputs[name] = sha(CASE / name)
+            self.assertEqual(len(data["selects"]), 3)
+            for sql, operation in zip(data["selects"], ("jsonb_to_recordset", "jsonb_array_elements",
+                                                        "body::jsonb"), strict=True):
+                self.assertIn(operation, sql)
+        elif "compiled" in variants:
             for name in ("GuardProbe.cs", "guard_probe.py", "fanout_trials.py"):
                 inputs[name] = sha(CASE / name)
         elif "groups" in variants:
@@ -1408,13 +1437,16 @@ class TwelveInputTests(unittest.TestCase):
             self.assertTrue(0 <= row["idle"] <= 100)
             self.assertEqual(row["variant"], variants[trial])
             for sample, old in zip(row["samples"], expected["results"]["compiled"]["samples"], strict=True):
-                self.assertEqual(sample["trial"], trial)
+                self.assertEqual(sample["variant" if "early" in variants else "trial"], trial)
                 self.assertEqual(sample["page"], size)
                 for key in ("mode", "roots", "calls"):
                     self.assertEqual(sample[key], old[key])
                 self.check_fanout_phases(sample, "compiled", size)
                 roots = sample["roots"]
                 pages = (roots + size - 1) // size
+                if "early" in variants:
+                    self.check_store_trial(sample, trial, pages)
+                    continue
                 if "compiled" in variants:
                     # Two types, presence, nullability, constraints and field levels, 26 images.
                     verdict = sample["detail"]
