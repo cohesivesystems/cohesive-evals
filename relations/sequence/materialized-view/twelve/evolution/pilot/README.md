@@ -8,7 +8,7 @@ Each participant receives the current Search.cs, cumulative requirements, curren
 
 ## Local reproduction
 
-Start at the repository root. Use the exact qualification output directory whose report matches [qualified.json](../qualified.json). The script builds the qualified answers in disposable offline copies to check the feeds. It never puts the current answer in the participant workspace. Retain the original sealed feeds because rebuilding assemblies elsewhere may change binary hashes.
+Use the [pilot checkout](https://github.com/cohesivesystems/cohesive-evals/tree/3a748563fc85d4a03d79d4376d7f2c58c98c24eb) for these commands. The newer equipment reference and SDK pin belong to a separate qualification. Start at the repository root. Use the exact qualification output directory whose report matches [qualified.json](../qualified.json). The script builds the qualified answers in disposable offline copies to check the feeds. It never puts the current answer in the participant workspace. Retain the original sealed feeds because rebuilding assemblies elsewhere may change binary hashes.
 
 ```sh
 out=$(mktemp -d)

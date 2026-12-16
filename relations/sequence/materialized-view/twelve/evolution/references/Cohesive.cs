@@ -18,7 +18,7 @@ public sealed class Search : ISearch
 #if ALIASES
         : base(sql, db, size)
     {
-#if ASSIGNMENTS
+#if SHIPMENT_NOTES
         var tables = Tables(AddDetails)
 #else
         var tables = Tables()
@@ -40,9 +40,10 @@ public sealed class Search : ISearch
 #if MANAGERS
             .Table<AccountManager>("account_managers", m => m.Id)
 #endif
-#if !ASSIGNMENTS
-            .Table<Equipment>("equipment", e => e.Id)
-            .Table<EquipmentType>("equipment_types", t => t.Id)
+            .Table<Equipment>("equipment")
+            .Table<EquipmentType>("equipment_types")
+#if ASSIGNMENTS
+            .Table<EquipmentAssignment>("equipment_assignments")
 #endif
 #if !SHIPMENT_NOTES
             .Table<Shipment>("shipments", s => s.LoadId)
@@ -56,26 +57,9 @@ public sealed class Search : ISearch
         view = tables.Open(name, Plan, d => d.Id, operators);
     }
 
-#if ASSIGNMENTS
+#if SHIPMENT_NOTES
     static void AddDetails(RootedInputs<Load> inputs, PostgresRootedTables<Load> tables)
     {
-        tables.Input<EquipmentAssignment>("equipment_assignments")
-            .Input<Equipment>("equipment")
-            .Input<EquipmentType>("equipment_types");
-        var assignments = inputs.Many<EquipmentAssignment>(a => a.LoadId);
-        var equipment = inputs.One<Equipment>(e => e.Id);
-        var types = inputs.One<EquipmentType>(t => t.Id);
-
-        inputs.Supply(inputs.Root
-            .Optional(equipment, l => l.EquipmentId, (l, e) => new { l.Id, TypeId = e?.TypeId })
-            .Optional(types, x => x.TypeId, (x, t) => new PrimaryUnit(x.Id, t?.Name)));
-        inputs.Supply(inputs.Root
-            .Children(assignments, l => l.Id, (_, a) => a)
-            .Optional(equipment, a => a.EquipmentId, (a, e) => new { Link = a, TypeId = e?.TypeId })
-            .Optional(types, x => x.TypeId, (x, t) =>
-                new ExtraUnit(x.Link.Id, x.Link.LoadId, x.Link.EquipmentId, t?.Name)));
-#if SHIPMENT_NOTES
-
         tables.Input<Shipment>("shipments").Input<DispatchNote>("dispatch_notes");
         var shipments = inputs.Many<Shipment>(s => s.LoadId);
         var notes = inputs.Many<DispatchNote>(n => n.ShipmentId);
@@ -83,7 +67,6 @@ public sealed class Search : ISearch
         inputs.Supply(inputs.Root
             .Children(shipments, l => l.Id, (_, s) => s)
             .Children(notes, s => s.Id, (s, n) => new NoteRow(n.Id, s.LoadId, n.Name)));
-#endif
     }
 #endif
 
@@ -95,12 +78,12 @@ public sealed class Search : ISearch
 #if MANAGERS
         var manager = loads.Optional<Customer, AccountManager>(customer, c => c.ManagerId);
 #endif
-#if ASSIGNMENTS
-        var primary = loads.Optional<PrimaryUnit>(l => l.Id);
-        var extra = loads.Children<ExtraUnit>(e => e.LoadId);
-#else
         var equipment = loads.Optional<Equipment>(l => l.EquipmentId);
         var types = loads.Optional<Equipment, EquipmentType>(equipment, e => e.TypeId);
+#if ASSIGNMENTS
+        var extra = loads.Children<EquipmentAssignment>(a => a.LoadId);
+        var unit = loads.Optional<EquipmentAssignment, Equipment>(extra, a => a.EquipmentId);
+        var assignedType = loads.Optional<Equipment, EquipmentType>(unit, e => e.TypeId);
 #endif
         var preferences = loads.Optional<Customer, Preferences>(customer, c => c.Id);
         var profile = loads.Optional<Carrier, Profile>(carrier, c => c.Id);
@@ -126,15 +109,13 @@ public sealed class Search : ISearch
 #if MANAGERS
             .Field(d => d.AccountManagerName, manager, m => m.Name)
 #endif
+            .Field(d => d.EquipmentType, types, t => t.Name)
 #if ASSIGNMENTS
-            .Field(d => d.EquipmentType, primary, p => p.TypeName)
             .Collection(d => d.AdditionalEquipment, extra, e => e.Id, i => i.AssignmentId, child =>
             {
                 child.Field(i => i.EquipmentId, extra, e => e.EquipmentId);
-                child.Field(i => i.TypeName, extra, e => e.TypeName);
+                child.Field(i => i.TypeName, assignedType, t => t.Name);
             })
-#else
-            .Field(d => d.EquipmentType, types, t => t.Name)
 #endif
             .Field(d => d.Preferences, preferences, p => p.Name)
             .Field(d => d.Profile, profile, p => p.Name)
@@ -197,12 +178,8 @@ public sealed class RouteSearch : Materialized<RouteDocument>
 #if ALIASES
 sealed record VisitRow(string Id, string LoadId, int Sequence, string? FacilityName);
 
-#if ASSIGNMENTS
-sealed record PrimaryUnit(string Id, string? TypeName);
-sealed record ExtraUnit(string Id, string LoadId, string EquipmentId, string? TypeName);
 #if SHIPMENT_NOTES
 sealed record NoteRow(string Id, string LoadId, string Name);
-#endif
 #endif
 
 public abstract class Materialized<TDocument>(NpgsqlConnection sql, IMongoDatabase db, int size) where TDocument : class
