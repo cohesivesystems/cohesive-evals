@@ -270,6 +270,68 @@ class EvolutionPilotTests(unittest.TestCase):
                 self.assertEqual(row["stop"], record["stop"])
                 self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
 
+    def test_public_starter_experiment(self):
+        """Match each balanced trial to its qualified starter and original observer."""
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        public = HERE / "pilot/public"
+        folder = public / "structure"
+        manifest = read_json(folder / "manifest.json")
+        results = read_json(folder / "results/results.json")
+        self.assertEqual(manifest["parent"], sha(public / "manifest.json"))
+        self.assertEqual(manifest["qualification"], sha(HERE / "qualified-current.json"))
+        self.assertEqual(results["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(results["images"], read_json(public / "results/results.json")["images"])
+        pairs = {("Conventional", s): {"joins", "lookups"} for s in (10, 12, 14)}
+        pairs["Cohesive", 14] = {"fragment", "inline"}
+        order = {}
+        names = set()
+        for entry, row in zip(manifest["schedule"], results["runs"], strict=True):
+            arm, stage, style = entry["arm"], entry["stage"], entry["style"]
+            trial = entry["trial"]
+            name = f"gpt-{arm}-{style}-{stage}-{trial}"
+            self.assertEqual((entry["name"], row["name"]), (name, name))
+            self.assertEqual((entry["provider"], entry["previous"]), ("gpt", None))
+            self.assertNotIn(name, names)
+            names.add(name)
+            order.setdefault((arm, stage, trial), []).append(style)
+            case = cases[arm.lower() + str(stage - 1)]
+            control = manifest["controls"][f"{arm}{stage}-{style}"]
+            self.assertEqual(control["original"], case["source"])
+            self.assertEqual(control["scorer"], case["scorer"])
+            self.assertEqual(control["checks"], len(case["passed"]))
+            self.assertTrue(control["reopened"])
+            self.assertEqual(control["source"] == case["source"], style in ("joins", "fragment"))
+            self.assertEqual(row["initial"], control["source"])
+            self.assertEqual(row["source"], sha(folder / "results" / (name + ".cs")))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            if row["throughBuild"] is not None:
+                self.assertTrue(0 < row["throughBuild"] <= row["charged"])
+            checks = cases[arm.lower() + str(stage)]["passed"]
+            if row["kind"] == "passed":
+                self.assertTrue(row["reopened"])
+                self.assertEqual(row["passed"], len(checks))
+                self.assertIsNone(row["failed"])
+            elif row["kind"] == "behavior":
+                self.assertEqual(row["failed"], checks[row["passed"]])
+            else:
+                self.assertIn(row["kind"], ("build", "runtime", "readback", "unsupported"))
+        diagnostic = read_json(folder / "diagnostic.json")
+        self.assertNotEqual(diagnostic["probe"], sha(HERE / "scorer/Probe.cs"))
+        self.assertEqual(diagnostic["controls"], 60)
+        unsupported = {row["name"]: row["source"] for row in results["runs"] if row["kind"] == "unsupported"}
+        for replay in diagnostic["runs"]:
+            self.assertEqual(replay["source"], unsupported.pop(replay["name"]))
+            if replay["kind"] == "passed":
+                _, arm, _, stage, _ = replay["name"].split("-")
+                self.assertEqual(replay["passed"], len(cases[arm.lower() + stage]["passed"]))
+                self.assertTrue(replay["reopened"])
+        self.assertFalse(unsupported)
+        self.assertEqual(len(names), 16)
+        self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
+        for (arm, stage), styles in pairs.items():
+            self.assertEqual(set(order[arm, stage, 1]), styles)
+            self.assertEqual(order[arm, stage, 1], order[arm, stage, 2][::-1])
+
     def test_public_plan_qualification(self):
         """Preserve conventional sources and every historical reference verdict."""
         previous = read_json(HERE / "pilot/names/qualified.json")["conditions"]["cases"]

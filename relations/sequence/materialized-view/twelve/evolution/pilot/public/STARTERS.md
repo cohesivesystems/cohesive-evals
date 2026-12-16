@@ -53,7 +53,9 @@ Restricting to model-stage combinations where all four submissions passed the pr
 
 The [inline](../inline/sessions.csv) and [route naming](../names/sessions.csv) cohorts used the same six reviewed GPT conventional starter hashes. Conventional follow-ups on GPT’s own code were cheaper by 42,518 and 42,239 tokens respectively, versus 52,976 here. Cohesive’s own-code premium varied much more, from 56,831 to 16,310 to 16,600. SDK inputs changed between cohorts. There is one attempt per condition and later edits share ancestors. This supports a recurring conventional reuse advantage and leaves the exact SDK penalty uncertain.
 
-## Next test
+## Follow-up experiment
+
+The [completed 16-session experiment](structure/README.md) found fewer output tokens with separate lookups and reusable fragments. Only stage 12 reduced total tokens consistently. The original proposal follows.
 
 At stages 10, 12 and 14, compare two qualified conventional starters differing only in joined versus separate keyed reads. Independently vary whether the Cohesive starter retains Visits at stage 14. Repeat with randomized order and unchanged tasks, SDK and grader. Measure correctness, charged input and output, edits outside the feature, and usage through the edited build. That would separate the effect of starter structure from variation in verification behavior.
 
