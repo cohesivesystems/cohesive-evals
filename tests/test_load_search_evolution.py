@@ -383,6 +383,35 @@ class EvolutionPilotTests(unittest.TestCase):
                 self.assertEqual(order[stage, 1], order[stage, 2][::-1])
         return results
 
+    def test_matched_page_key_starters(self):
+        """Check prior-stage provenance and balanced, independent conventional and SDK starts."""
+        public = HERE / "pilot/public"
+        study = read_json(public / "structure/matched/manifest.json")
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        self.assertEqual(study["parent"], sha(public / "manifest.json"))
+        self.assertEqual(study["qualification"], sha(HERE / "qualified-current.json"))
+        self.assertEqual(len(study["controls"]), 6)
+        self.assertEqual(len(study["schedule"]), 24)
+        arms = ("Conventional", "Cohesive")
+        order = {}
+        for row in study["schedule"]:
+            arm, stage, trial = row["arm"], row["stage"], row["trial"]
+            self.assertEqual(row["name"], f"gpt-{arm}-matched-{stage}-{trial}")
+            self.assertEqual((row["provider"], row["previous"], row["style"]), ("gpt", None, "matched"))
+            order.setdefault((stage, trial), []).append(arm)
+            control = study["controls"][f"{arm}{stage}-matched"]
+            prior = cases[f"{arm.lower()}{stage-1}"]
+            self.assertEqual(control["original"], prior["source"])
+            self.assertEqual(control["source"] == control["original"], arm == "Cohesive")
+            self.assertEqual(control["scorer"], prior["scorer"])
+            self.assertEqual(control["checks"], len(prior["passed"]))
+            self.assertTrue(control["reopened"])
+        for stage in (12, 13, 14):
+            for trial in range(1, 5):
+                self.assertCountEqual(order[stage, trial], arms)
+                if trial > 1:
+                    self.assertEqual(order[stage, trial], order[stage, trial-1][::-1])
+
     def test_page_key_results(self):
         """Verify all three readers against the same scheduled controls and target checks."""
         folder = HERE / "pilot/public/structure/page-keys"
