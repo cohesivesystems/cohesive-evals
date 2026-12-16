@@ -1,0 +1,46 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -40,17 +40,18 @@
+         var command = await sdk.InspectAsync();
+         var admitted = await schema.InspectAsync();
+-        // Retain the same two parameters, comparison predicates, overflow sentinel and marker.
+-        var direct = sdk.BasketSql + " LIMIT 65";
+-        const string key = "bounded_result.\"slot_0\", ";
+-        if (!command.Sql.StartsWith("SELECT " + key, StringComparison.Ordinal))
+-            throw new InvalidDataException("Expected the root id first");
+-        var pruned = command.Sql.Remove("SELECT ".Length, key.Length);
+-        string[] names = ["raw", "direct", "pruned", "csharp"];
+-        string[] statements = [command.Sql, direct, pruned, Reads.Conventional];
++        // Equal length controls. Only the repeated-key arm preserves the full contract.
++        var raw = command.Sql;
++        var pruned = raw.Replace("bounded_result.\"slot_0\", ", "").PadRight(raw.Length);
++        var unmarked = raw.Replace(", bounded_result.\"__presence__shape_entity_bench_line\"", "").PadRight(raw.Length);
++        var unlimited = raw.Replace("LIMIT 65", "").PadRight(raw.Length);
++        string[] names = ["raw", "pruned", "unmarked", "unlimited"];
++        string[] statements = [raw, pruned, unmarked, unlimited];
++        if (statements.Distinct().Count() != names.Length)
++            throw new InvalidDataException("Missing query control");
+         Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(false, "o1", command.Sql),
+-            () => sdk.BasketById(false, "o1", direct),
++            () => sdk.BasketById(false, "o1", raw),
+             () => sdk.BasketById(false, "o1", pruned, restore: true),
+-            () => sdk.BasketById(false, "o1")
++            () => sdk.BasketById(false, "o1", unmarked),
++            () => sdk.BasketById(false, "o1", unlimited)
+         ];
+         var orders = (from a in names from b in names where b != a
+@@ -114,5 +115,5 @@
+                 if (await find.ExecuteScalarAsync() is not string name)
+                     throw new InvalidDataException($"Missing generic plan for {names[i]}");
+-                var argsSql = names[i] == "csharp" ? "('o1')" : "('o1','local')";
++                var argsSql = "('o1','local')";
+                 explain[i] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE "
+                     + quote.QuoteIdentifier(name) + argsSql;
+@@ -134,5 +135,5 @@
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
+-            backend, variants = new { direct, pruned, csharp = Reads.Conventional },
++            backend, variants = new { pruned, unmarked, unlimited },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),

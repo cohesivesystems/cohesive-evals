@@ -1,0 +1,19 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -37,9 +37,13 @@
+         var assembly = (from a in sdkNames from b in sdkNames where a != b
+                         from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
+         var prepared = assembly.ToDictionary(name => name, name => Adapter.Prepare(db, name));
+-        var evidence = prepared.ToDictionary(pair => pair.Key, pair => pair.Value.Definition);
+-        if (evidence.Values.Distinct().Count() != 1)
+-            throw new InvalidDataException("Different basket definitions or PostgreSQL artifacts");
++        // Group by the loaded DLL so swapping preparation positions preserves the evidence.
++        var evidence = prepared.Values.GroupBy(reader => reader.Hash)
++            .ToDictionary(group => group.Key, group => group.Select(reader => reader.Definition).Distinct().Single());
++        var definitions = evidence.Values.Select(text => JsonSerializer.Deserialize<JsonElement>(text)).ToArray();
++        if (definitions.Length != 2 || definitions.Any(d => !d.GetProperty("compiled").GetBoolean())
++            || definitions.Select(d => d.GetProperty("query").GetString()).Distinct().Count() != 1)
++            throw new InvalidDataException("Expected two compiled adapters for the same basket query");
+
+         string[] names = [.. sdkNames, "csharp"];
+         var readers = names.Select(name => name == "csharp" ? Adapter.Prepare(db, name) : prepared[name]).ToArray();

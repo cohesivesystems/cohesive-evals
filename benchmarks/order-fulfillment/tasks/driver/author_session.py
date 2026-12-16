@@ -167,6 +167,22 @@ def session_services(container, archive, digest, output, checkpoint, *, search=F
             record(output / "broker-records.json", records(kafka))
 
 
+def tool_digest(directory):
+    """Hash relative names and contents for a pinned read-only development tool."""
+    assets = json.dumps(files(directory), sort_keys=True).encode()
+    return hashlib.sha256(assets).hexdigest()
+
+
+def cli_mounts(arm, directory, expected):
+    """Mount the same isolated CLI on either Cohesive arm, never its sibling MCP server."""
+    if arm not in ("cohesive", "cohesive-mcp") or directory.is_symlink():
+        raise ValueError("Invalid SDK CLI arm or location")
+    if any(item.is_symlink() for item in directory.rglob("*")) or tool_digest(directory) != expected:
+        raise ValueError("Unpinned SDK CLI files")
+    return ["-v", f"{directory}:/opt/cohesive:ro",
+            "-v", f"{directory / 'cohesive'}:/usr/local/bin/cohesive:ro"]
+
+
 def check_server(launch, pins):
     """Reject changed MCP assets or container options, allowing local bind sources to move."""
     server = launch["mcpServers"]["cohesive"]
@@ -178,8 +194,7 @@ def check_server(launch, pins):
     if options != pins["containerOptions"]:
         raise ValueError("Unpinned MCP launch options")
     mount, = [arg.removesuffix(":/tool:ro") for arg in args if arg.endswith(":/tool:ro")]
-    assets = json.dumps(files(Path(mount)), sort_keys=True).encode()
-    if hashlib.sha256(assets).hexdigest() != pins["serverTreeSha256"]:
+    if tool_digest(Path(mount)) != pins["serverTreeSha256"]:
         raise ValueError("Unpinned MCP server files")
 
 
@@ -252,6 +267,10 @@ node dist/server.js --migrate. Document the migration and test commands in SUBMI
     else:
         extra = ["-e", "DOTNET_CLI_HOME=/tmp/dotnet", "-e", "NUGET_PACKAGES=/tmp/nuget",
                  "-e", "DOTNET_CLI_TELEMETRY_OPTOUT=1", "-e", "ConnectionStrings__Orders=" + CONNECTION]
+        if dispatch_pins is not None and "discoveryCliSha256" in pins:
+            digest_cli = pins["discoveryCliSha256"]
+            extra.extend(cli_mounts(arm, base.parent / "cli", digest_cli))
+            environment["discoveryCliSha256"] = digest_cli
         packet = policy.prompt(task.read_text()) + f"""
 Your writable application is in /work. The old database is running on loopback and its connection string
 is in ConnectionStrings__Orders. Use the pinned local NuGet feed. Include a reproducible migration

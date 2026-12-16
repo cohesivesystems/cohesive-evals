@@ -41,6 +41,30 @@ def mongo(session):
         capture("docker", "rm", "-fv", name)
 
 
+def verify_packages():
+    """Reject missing or modified SDK packages before either schedule starts."""
+    for line in (ROOT / "sdk/SHA256SUMS").read_text().splitlines():
+        expected, filename = line.split()
+        if sha(ROOT / "sdk" / filename) != expected:
+            raise AdapterError("configuration", f"Package mismatch for {filename}")
+
+
+def build_locked(folder, variant, *options):
+    """Restore and build a staged reference, retaining a separate log for setup failures."""
+    with (folder / "build.log").open("w") as log:
+        props = ("-m:1", f"-p:Variant={variant}", *options)
+        run("dotnet", "restore", *props, "--locked-mode", "--source", ROOT / "sdk",
+            "--source", "https://api.nuget.org/v3/index.json", "-p:NuGetAudit=false",
+            cwd=folder, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            run("dotnet", "build", "--no-restore", "-c", "Release", *props,
+                "-p:UseSharedCompilation=false", cwd=folder, stdout=log, stderr=subprocess.STDOUT)
+        except AdapterError as error:
+            if isinstance(error.__cause__, subprocess.CalledProcessError):
+                raise AdapterError("build", f"See {log.name}") from error
+            raise
+
+
 def compile_case(folder, variant, stage, defect):
     """Compile only the selected source in a clean directory and retain build diagnostics."""
     folder.mkdir()
@@ -55,27 +79,12 @@ def compile_case(folder, variant, stage, defect):
     ref = folder / "references" / f"{variant}.cs"
     source = (ROOT / "references" / ref.name).read_text()
     ref.write_text(seed(source, variant, stage) if defect else source)
-    with (folder / "build.log").open("w") as log:
-        props = ("-m:1", f"-p:Variant={variant}", f"-p:Stage={stage}")
-        run("dotnet", "restore", *props, "--locked-mode", "--source", ROOT / "sdk",
-            "--source", "https://api.nuget.org/v3/index.json", "-p:NuGetAudit=false",
-            cwd=folder, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            run("dotnet", "build", "--no-restore", "-c", "Release", *props,
-                "-p:UseSharedCompilation=false", cwd=folder, stdout=log, stderr=subprocess.STDOUT)
-        except AdapterError as error:
-            if isinstance(error.__cause__, subprocess.CalledProcessError):
-                raise AdapterError("build", f"See {log.name}") from error
-            raise
+    build_locked(folder, variant, f"-p:Stage={stage}")
     return sha(ref)
 
 
-def score(session, port, folder, stage, fault):
-    """Use a fresh database per execution. Propagate incomplete observations as nonbehavioral."""
-    database = folder.name.lower().replace("-", "_")
-    capture("docker", "exec", session.container, "createdb", "-U", "postgres", database)
-    extra = ("--fault", fault) if fault else ()
-    log = folder / "run.log"
+def run_scorer(session, port, folder, database, log, *extra):
+    """Run an isolated fixture and distinguish unsupported observations from failed checks."""
     with log.open("w") as stream:
         try:
             run("dotnet", "bin/Release/net10.0/LoadSearch.dll", session.port, port, database, *extra,
@@ -84,6 +93,15 @@ def score(session, port, folder, stage, fault):
             if "NotSupportedException" in log.read_text():
                 raise AdapterError("unsupported", f"See {log}") from error
             raise
+
+
+def score(session, port, folder, stage, fault):
+    """Use a fresh database per execution. Propagate incomplete observations as nonbehavioral."""
+    database = folder.name.lower().replace("-", "_")
+    capture("docker", "exec", session.container, "createdb", "-U", "postgres", database)
+    extra = ("--fault", fault) if fault else ()
+    log = folder / "run.log"
+    run_scorer(session, port, folder, database, log, *extra)
     result = json.loads(log.read_text())
     if set(result) != {check["id"] for check in CHECKS.values() if check["stage"] <= stage}:
         raise AdapterError("protocol", f"Incomplete result in {log}")
@@ -104,10 +122,7 @@ def main():
         inputs.extend(sorted((ROOT / "scorer").glob("*.cs")))
         inputs.extend(sorted((ROOT / "locks").glob("*.json")))
         hashes = {str(path.relative_to(ROOT)): sha(path) for path in inputs}
-        for line in (ROOT / "sdk/SHA256SUMS").read_text().splitlines():
-            expected, filename = line.split()
-            if sha(ROOT / "sdk" / filename) != expected:
-                raise AdapterError("configuration", f"Package mismatch for {filename}")
+        verify_packages()
         records = []
         for stage in [args.stage] if args.stage else TARGET:
             for variant in ("Conventional", "Cohesive"):

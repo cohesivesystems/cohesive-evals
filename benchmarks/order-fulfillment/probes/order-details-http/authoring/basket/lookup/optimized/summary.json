@@ -1,0 +1,118 @@
+{
+  "sdk": "2e143580c052eea0db8a4a5f8c7b0944e2cbb7c3",
+  "calls": 442368,
+  "plans": {
+    "first": {
+      "sdk": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $3) AND (id = $1))",
+        "discarded": 0
+      },
+      "schema": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $2) AND (id = $1))",
+        "discarded": 0
+      }
+    },
+    "second": {
+      "sdk": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $3) AND (id = $1))",
+        "discarded": 0
+      },
+      "schema": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $2) AND (id = $1))",
+        "discarded": 0
+      }
+    },
+    "third": {
+      "sdk": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $3) AND (id = $1))",
+        "discarded": 0
+      },
+      "schema": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $2) AND (id = $1))",
+        "discarded": 0
+      }
+    }
+  },
+  "batched": {
+    "medianUs": {
+      "sdk": 98.79175000000001,
+      "schema": 94.57275,
+      "raw": 96.62525,
+      "csharp": 93.4165
+    },
+    "vsCsharp": {
+      "sdk": {
+        "pairedRatio": 1.0803025806611546,
+        "faster": 0,
+        "pairs": 18
+      },
+      "schema": {
+        "pairedRatio": 1.0637020945360822,
+        "faster": 0,
+        "pairs": 18
+      },
+      "raw": {
+        "pairedRatio": 1.0545745266937474,
+        "faster": 0,
+        "pairs": 18
+      }
+    },
+    "sdkVsRaw": {
+      "pairedRatio": 1.045509192505616,
+      "faster": 3,
+      "pairs": 18
+    },
+    "schemaVsSdk": {
+      "pairedRatio": 0.9857445435765719,
+      "faster": 13,
+      "pairs": 18
+    }
+  },
+  "interleaved": {
+    "medianUs": {
+      "sdk": 108.042,
+      "schema": 109.22925000000001,
+      "raw": 104.98949999999999,
+      "csharp": 101.833
+    },
+    "vsCsharp": {
+      "sdk": {
+        "pairedRatio": 1.0891209450311612,
+        "faster": 0,
+        "pairs": 18
+      },
+      "schema": {
+        "pairedRatio": 1.0824966614150915,
+        "faster": 0,
+        "pairs": 18
+      },
+      "raw": {
+        "pairedRatio": 1.0361726933037925,
+        "faster": 0,
+        "pairs": 18
+      }
+    },
+    "sdkVsRaw": {
+      "pairedRatio": 1.0493637179011115,
+      "faster": 0,
+      "pairs": 18
+    },
+    "schemaVsSdk": {
+      "pairedRatio": 0.9956672661592503,
+      "faster": 12,
+      "pairs": 18
+    }
+  }
+}

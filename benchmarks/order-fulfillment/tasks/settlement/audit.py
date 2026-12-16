@@ -100,20 +100,20 @@ def rebuild(arm, parents, packages, output, *, submitted=True, delivery_feed=Non
         apply(target, run / "submission.patch")
 
 
-def check_upgrade(arm, source, updated):
+def check_upgrade(arm, source, updated, *, previous=ORIGINAL_SDK, release_path=DELIVERY, manifest_path=REPEAT / "sdk.json"):
     """Allow only the SDK replacement and its two project/lock pairs. Rebuild verifies all four files."""
     if arm == "conventional":
         if updated != source:
             raise ValueError("Conventional starter changed")
         return
-    release = read_json(DELIVERY)
-    manifest = read_json(checked(REPEAT / "sdk.json", release["manifestSha256"]))
+    release = read_json(release_path)
+    manifest = read_json(checked(manifest_path, release["manifestSha256"]))
     packages = {"packages/" + p["file"]: p["sha256"] for p in manifest["packages"]}
     revision = release["sourceRevision"][:8]
     expected = {}
     for path, digest in source.items():
         if path.startswith("packages/Cohesive."):
-            path = path.replace(ORIGINAL_SDK, revision)
+            path = path.replace(previous, revision)
             digest = packages[path]
         elif path in ("src/Fulfillment.Application/Fulfillment.Application.csproj",
                       "src/Fulfillment.Application/packages.lock.json",
@@ -175,9 +175,14 @@ def validate_dispatch(arm, seed, session, run):
 def audit(arm, run):
     """Recompute the budget and retain separate labels for each independent qualification."""
     seed = checkpoint(arm)
+    validate_dispatch(arm, seed, read_json(run / "session.json"), run)
+    return grades(arm, run, arm, pending_required=run.parent == REPEAT)
+
+
+def grades(arm, run, parent, *, pending_required):
+    """Recompute one validated session's meter and compare retained checks to its actual parent."""
     check_stores(run, True)
     session = read_json(run / "session.json")
-    validate_dispatch(arm, seed, session, run)
     counts = measurements(run, arm, session, GROWTH)
     main = read_json(run / "grade.json")
     wire = read_json(run / "wire.json")
@@ -187,10 +192,10 @@ def audit(arm, run):
     if wire["kind"] == "passed" and wire != dict(kind="passed", seed=192, replays=64, restarts=4, captures=4, refunds=2):
         raise ValueError("Incomplete replay evidence")
     prior = read_json(run / "retained-payment.json")
-    if prior["kind"] == "passed" and prior != read_json(PAYMENT / arm / "session/grade.json"):
+    if prior["kind"] == "passed" and prior != read_json(PAYMENT / parent / "session/grade.json"):
         raise ValueError("The earlier payment check changed")
     lifecycle = read_json(run / "retained-offline.json")
-    if lifecycle != read_json(PAYMENT / arm / "session/retained-offline.json"):
+    if lifecycle != dict(read_json(PAYMENT / parent / "session/retained-offline.json"), arm=arm):
         raise ValueError("The earlier lifecycle workload changed")
     tests = read_json(run / "submitted-tests.json")
     submitted = "missing"
@@ -203,7 +208,7 @@ def audit(arm, run):
         wireAssertion=wire.get("assertion"), submitted=submitted,
         payment=prior["kind"], lifecycle=lifecycle["compared"], patch=sha(run / "submission.patch"),
     )
-    if run.parent == REPEAT:
+    if pending_required:
         pending = read_json(run / "pending.json")
         expected = dict(recovery, crashes=3, racingPosts=20, pendingRetries=4)
         if pending["kind"] == "passed" and pending != expected:

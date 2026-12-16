@@ -1,0 +1,95 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -237,8 +237,10 @@
+             for (var i = 0; i < row.Length; i++)
+             {
++                if (i == 0) IdClock.Start();
+                 var cell = ReadCell(reader, budget, cancellation, i);
+                 if (!cell.IsCompletedSuccessfully)
+                     return FinishRowAsync(reader, budget, cancellation, row, i, cell);
+                 row[i] = cell.Result;
++                if (i == 0) IdClock.Done();
+             }
+             return ValueTask.CompletedTask;
+@@ -249,4 +251,5 @@
+         {
+             row[i] = await pending.ConfigureAwait(false);
++            if (i == 0) { IdClock.Done(); IdClock.Pending++; }
+             for (i++; i < row.Length; i++)
+                 row[i] = await ReadCell(reader, budget, cancellation, i).ConfigureAwait(false);
+@@ -272,7 +275,10 @@
+
+         ValueTask<PostgresArrayCell> ReadValue(NpgsqlDataReader reader, PostgresNpgsqlResultBudget budget,
+-            CancellationToken cancellation, int i) =>
+-            PostgresRelationQueryScalarCatalog.ReadArrayCellAsync(reader, i,
++            CancellationToken cancellation, int i)
++        {
++            if (i == 0) IdClock.Mark(ref IdClock.Position);
++            return PostgresRelationQueryScalarCatalog.ReadArrayCellAsync(reader, i,
+                 command.ResultTypes[i], budget, cancellation, buffered, page.ScalarBytes, utf8Text, page.Modes, page.PreviousRow);
++        }
+     }
+
+@@ -1081,4 +1087,5 @@
+                 budget.Consume(length);
+                 var previous = mode == PostgresArrayReadMode.Utf8 ? previousRow?[ordinal].Reference as string : null;
++                if (ordinal == 0) IdClock.Mark(ref IdClock.Prepare);
+                 return ReadWireCellAsync(reader, ordinal, scalarBytes.AsMemory(0, length), mode, token, previous);
+             }
+@@ -1139,4 +1146,5 @@
+         static PostgresArrayCell Decode(ReadOnlySpan<byte> bytes, PostgresArrayReadMode mode, string? previous)
+         {
++            if (IdClock.Active) IdClock.Mark(ref IdClock.Transfer);
+             if (mode == PostgresArrayReadMode.Int32)
+                 return PostgresArrayCell.FromInt32(BinaryPrimitives.ReadInt32BigEndian(bytes));
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/IdClock.cs
+@@ -0,0 +1,48 @@
++using System.Diagnostics;
++
++namespace Cohesive.Adapters.Postgres;
++
++// One serial client. Ordinal zero is the independently checked distinct order ID.
++public static class IdClock
++{
++    static long last;
++    public static long Position, Prepare, Transfer, Decode, Getter;
++    public static int Count, Pending;
++    public static bool Active;
++
++    public static void Reset()
++    {
++        Position = Prepare = Transfer = Decode = Getter = 0;
++        Count = Pending = 0;
++        Active = false;
++    }
++
++    public static void Start()
++    {
++        Active = true;
++        last = Stopwatch.GetTimestamp();
++    }
++
++    public static void Mark(ref long elapsed)
++    {
++        long now = Stopwatch.GetTimestamp();
++        elapsed += now - last;
++        last = now;
++    }
++
++    public static void Done()
++    {
++        Mark(ref Decode);
++        Active = false;
++        Count++;
++    }
++
++    public static string Get(Npgsql.NpgsqlDataReader reader)
++    {
++        long start = Stopwatch.GetTimestamp();
++        string value = reader.GetString(0);
++        Getter += Stopwatch.GetTimestamp() - start;
++        Count++;
++        return value;
++    }
++}

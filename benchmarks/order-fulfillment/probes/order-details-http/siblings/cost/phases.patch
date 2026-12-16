@@ -1,0 +1,186 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.Postgres;
+ using System.Diagnostics;
+ using System.Text.Json;
+ using Npgsql;
+@@ -29,25 +30,22 @@
+
+ try
+ {
+-    if (args is [_, _, _, _, "basket"])
++    if (args is [_, _, _, _, "siblings"])
+     {
+-        // All three readers are independently prepared before timing. Each process
+-        // uses one of the six preparation orders and the same one-connector pool.
+-        string[] sdkNames = ["explicit", "clone", "concise"];
+-        var assembly = (from a in sdkNames from b in sdkNames where a != b
+-                        from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
+-        var prepared = assembly.ToDictionary(name => name, name => new Reads(db, name == "concise"));
+-        var evidence = prepared.ToDictionary(pair => pair.Key, pair => pair.Value.BasketEvidence);
+-        if (evidence.Values.Distinct().Count() != 1)
+-            throw new InvalidDataException("Different basket definitions or PostgreSQL artifacts");
+-
+-        string[] names = [.. sdkNames, "csharp"];
+-        var readers = names.Select(name => name == "csharp" ? prepared["explicit"] : prepared[name]).ToArray();
++        var fixture = new Reads(db);
++        string[] names = ["sdk", "csharp", "staged", "sequential"];
++        Func<Task<Detail?>>[] readers = [
++            () => fixture.Details(true, "o1"),
++            () => fixture.Details(false, "o1"),
++            () => fixture.Staged(System.Data.CommandBehavior.Default),
++            () => fixture.Staged(System.Data.CommandBehavior.SequentialAccess)
++        ];
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+                       from d in names where d != a && d != b && d != c
+                       select new[] { a, b, c, d }).ToArray();
+-        var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());
++        var expected = new Detail("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray(),
++            [new("n1"), new("n2"), new("n3")]);
+         var samples = new List<object>();
+         string server;
+         await using (var connectionCheck = await db.OpenConnectionAsync())
+@@ -63,27 +61,35 @@
+             {
+                 var order = orders[(step + trial + block + warm) % orders.Length];
+                 var indices = order.Select(name => Array.IndexOf(names, name)).ToArray();
+-                var results = new Basket?[count * names.Length];
++                var phases = names.ToDictionary(name => name, _ => new Stages[count]);
++                var clocks = names.Select(name => phases[name]).ToArray();
++                var results = new Detail?[count * names.Length];
+                 var ticks = names.ToDictionary(name => name, _ => new long[count]);
+                 var durations = names.Select(name => ticks[name]).ToArray();
+                 for (int i = 0; i < results.Length; i++)
+                 {
+                     int index = indices[batched ? i / count : i % names.Length];
+                     int call = batched ? i % count : i / names.Length;
++                    BasketClock.Bound = BasketClock.Executed = BasketClock.Consumed = 0;
++                    SiblingClock.Begin = SiblingClock.Ready = SiblingClock.End = 0;
+                     var start = Stopwatch.GetTimestamp();
+-                    results[i] = await readers[index].BasketById(names[index] != "csharp", "o1");
+-                    durations[index][call] = Stopwatch.GetTimestamp() - start;
++                    results[i] = await readers[index]();
++                    var stop = Stopwatch.GetTimestamp();
++                    durations[index][call] = stop - start;
++                    clocks[index][call] = Stages.Measure(start, stop);
+                 }
+                 foreach (var value in results)
+-                    Check(value, expected, "basket");
++                    if (value?.Id != expected.Id || !value.Lines.SequenceEqual(expected.Lines)
++                        || !value.Notes.SequenceEqual(expected.Notes))
++                        throw new InvalidDataException("Incorrect sibling result");
+                 if (block >= 0)
+-                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks });
++                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks, phases });
+             }
+         }
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+-            assembly, strategies = evidence, samples
++            strategies = fixture.Strategies, samples
+         }));
+         return;
+     }
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -129,14 +129,11 @@
+     public async Task<Detail?> Details(bool sdk, string id)
+     {
+         if (sdk) return await detail.ReadAsync(id);
+-        await using var cmd = db.CreateCommand("""
+-            SELECT o.id,l.id,l.units,n.id FROM orders o
+-            LEFT JOIN lines l ON l.order_id=o.id
+-            LEFT JOIN notes n ON n.order_id=o.id
+-            WHERE o.tenant='local' AND o.id=$1
+-            """);
++        await using var cmd = db.CreateCommand(DetailSql);
+         cmd.Parameters.AddWithValue(id);
+-        await using var reader = await cmd.ExecuteReaderAsync();
++        BasketClock.MarkBound();
++        await using var reader = await cmd.ExecuteReaderAsync();
++        BasketClock.MarkExecuted();
+         var lines = new Dictionary<string, Item>();
+         var comments = new Dictionary<string, Comment>();
+         string? key = null;
+@@ -154,8 +151,59 @@
+                 comments.TryAdd(note, new(note));
+             }
+         }
+-        return key == null ? null : new(key, lines.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray(),
++        BasketClock.MarkConsumed();
++        SiblingClock.Start();
++        return Finish(key, lines, comments);
++    }
++
++    const string DetailSql = """
++            SELECT o.id,l.id,l.units,n.id FROM orders o
++            LEFT JOIN lines l ON l.order_id=o.id
++            LEFT JOIN notes n ON n.order_id=o.id
++            WHERE o.tenant='local' AND o.id=$1
++            """;
++
++    // Move dictionary work out of decoding and vary only Npgsql's access mode.
++    public async Task<Detail?> Staged(System.Data.CommandBehavior behavior)
++    {
++        await using var cmd = db.CreateCommand(DetailSql);
++        cmd.Parameters.AddWithValue("o1");
++        BasketClock.MarkBound();
++        await using var reader = await cmd.ExecuteReaderAsync(behavior);
++        BasketClock.MarkExecuted();
++        var rows = new (string Id, string Line, int Units, string Note)[24];
++        var count = 0;
++        while (await reader.ReadAsync())
++        {
++            if (count >= rows.Length) throw new InvalidDataException("Extra sibling row");
++            var id = await reader.GetFieldValueAsync<string>(0);
++            if (await reader.IsDBNullAsync(1)) throw new InvalidDataException("Missing line");
++            var line = await reader.GetFieldValueAsync<string>(1);
++            var units = await reader.GetFieldValueAsync<int>(2);
++            if (await reader.IsDBNullAsync(3)) throw new InvalidDataException("Missing note");
++            rows[count++] = (id, line, units, await reader.GetFieldValueAsync<string>(3));
++        }
++        BasketClock.MarkConsumed();
++        SiblingClock.Start();
++        if (count != rows.Length) throw new InvalidDataException("Missing sibling row");
++        var lines = new Dictionary<string, Item>();
++        var comments = new Dictionary<string, Comment>();
++        foreach (var row in rows)
++        {
++            if (row.Id != "o1") throw new InvalidDataException("Wrong parent");
++            lines.TryAdd(row.Line, new(row.Line, row.Units));
++            comments.TryAdd(row.Note, new(row.Note));
++        }
++        return Finish(rows[0].Id, lines, comments);
++    }
++
++    static Detail? Finish(string? key, Dictionary<string, Item> lines, Dictionary<string, Comment> comments)
++    {
++        SiblingClock.Admitted();
++        Detail? result = key == null ? null : new(key, lines.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray(),
+             comments.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray());
++        SiblingClock.Stop();
++        return result;
+     }
+
+     async Task<Bin[]> Bins(bool sdk, string id)
+--- /dev/null
++++ b/Stages.cs
+@@ -0,0 +1,15 @@
++using Cohesive.Adapters.Postgres;
++
++readonly record struct Stages(long Setup, long Execute, long Read, long Admit, long Construct, long Finish)
++{
++    public static Stages Measure(long start, long end)
++    {
++        if (SiblingClock.Begin < BasketClock.Consumed || SiblingClock.Ready < SiblingClock.Begin
++            || SiblingClock.End < SiblingClock.Ready || SiblingClock.End > end)
++            throw new InvalidDataException("Missing or inconsistent projection marks");
++        var assembly = SiblingClock.End - SiblingClock.Begin;
++        return new(BasketClock.Bound - start, BasketClock.Executed - BasketClock.Bound,
++            BasketClock.Consumed - BasketClock.Executed, SiblingClock.Ready - SiblingClock.Begin,
++            SiblingClock.End - SiblingClock.Ready, end - BasketClock.Consumed - assembly);
++    }
++}

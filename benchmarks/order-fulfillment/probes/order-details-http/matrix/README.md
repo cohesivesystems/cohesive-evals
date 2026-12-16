@@ -4,6 +4,8 @@
 
 The [sibling follow-up](../siblings/README.md) profiles this baseline, tests the compiled multi-collection reader and repeats all nine operations after optimizing bounded text decoding.
 
+The [write allocation study](../writes/README.md) isolates typed state construction, compares it with the canonical field path and reruns all nine cases before and after scalar projection.
+
 ## Measurements
 
 Both paths issue SQL against the same tables, use ordinary connection pooling and return the same checked result values or concurrency tokens. The [baseline](../matrix-results/summary.json) uses 36 paired rounds per case. Times are medians of batch medians. The change and allocation factor are medians of within-round SDK/C# ratios. The [repeat](../matrix-repeat/summary.json) uses fresh builds, databases and processes.
@@ -64,4 +66,4 @@ python3.13 -B "$probe/profile_allocations.py" "$COHESIVE_SDK" --study matrix \
 
 ### Regression checks
 
-The optional `--baseline` check compares candidate/C# ratios. It exits unsuccessfully if **all three trial ratios** exceed the archived median ratio by more than 15% for p50, 25% for p99 or 10% for native allocated bytes. For [HTTP pooling](../pooling/README.md#reproduction) it also checks a throughput ratio loss greater than 10% and omits allocations because of the invalid historical counter. These are initial engineering thresholds chosen for this study. They flag persistent relative changes and cannot detect a slowdown shared equally by both readers. They run on demand. No CI workflow changes are included.
+The optional `--baseline` check compares candidate/C# ratios. It exits unsuccessfully if **all three trial ratios** exceed the archived median ratio by more than 15% for p50, 25% for p99 or 10% for native allocated bytes. For [HTTP pooling](../pooling/README.md#reproduction) it also checks a throughput ratio loss greater than 10% and omits allocations because of the invalid historical counter. These are initial engineering thresholds chosen for this study. They flag persistent relative changes and cannot detect a slowdown shared equally by both readers. The order performance workflow replays the archived native matrix, write controls and transaction comparisons on relevant eval PRs. It runs without a database or cross-repository credentials. New SDK timings still require a fresh native collection. The HTTP comparison remains on demand.

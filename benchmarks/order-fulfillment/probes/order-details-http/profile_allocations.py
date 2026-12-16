@@ -1,10 +1,23 @@
 """Collect or replay native allocation and concurrent runs on pinned binaries."""
 
 import argparse
+from functools import partial
 from pathlib import Path
 
 from cohesive_evals.evidence import dump, read_json
-from cohesive_evals.order_details import delivery, matrix, pagination
+from cohesive_evals.order_details import (
+    basket,
+    basket_latency,
+    basket_tail,
+    basket_variability,
+    delivery,
+    matrix,
+    pagination,
+    rotation,
+    sibling_indexes,
+    update_tail,
+    writes,
+)
 from cohesive_evals.order_details.build import Builder
 from cohesive_evals.order_details.load import (
     concurrent,
@@ -31,11 +44,194 @@ def main():
         "pooling": Profiles.pooling,
     }
     diagnostics = {
+        "writes": (writes.collect, writes.summarize),
+        **{
+            name: (
+                partial(writes.collect_reuse, study=name),
+                partial(writes.reuse_summary, study=name),
+            )
+            for name in matrix.WRITER_CONTROLS
+        },
+        "write-execution": (writes.collect_execution, writes.execution_summary),
+        "write-state": (writes.collect_state, writes.state_summary),
+        "write-pair-map": (
+            partial(writes.collect_state, pair=True),
+            partial(writes.state_summary, pair=True),
+        ),
+        "update-tail": (update_tail.collect, update_tail.summarize),
+        **{
+            f"{study}-tail": (
+                partial(update_tail.collect, study=study),
+                partial(update_tail.summarize, study=study),
+            )
+            for study in update_tail.MATCHED_STUDIES
+        },
+        "update-reverse": (
+            update_tail.reverse,
+            partial(update_tail.summarize, reverse_order=True),
+        ),
+        **{
+            f"{name}-{diagnostic}": (
+                partial(collect_pair, revisions=pair),
+                partial(replay_pair, revisions=pair),
+            )
+            for name, pair in basket_tail.COMPARISONS.items()
+            for diagnostic, collect_pair, replay_pair in (
+                ("adapters", basket_tail.collect_adapters, basket_tail.adapter_summary),
+                ("tail", basket_tail.collect, basket_tail.summarize),
+            )
+        },
+        "basket-parameters": (
+            partial(
+                basket_variability.collect_statement,
+                provider=basket_variability.WITH_SQL,
+            ),
+            partial(
+                basket_variability.summarize_statement,
+                provider=basket_variability.WITH_SQL,
+            ),
+        ),
+        "basket-decoder-adapters": (
+            partial(
+                basket_variability.collect_statement,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            ),
+            partial(
+                basket_variability.summarize_statement,
+                provider=basket_variability.WITH_SQL,
+                same_statement=True,
+            ),
+        ),
+        "sibling-indexes": (sibling_indexes.collect, sibling_indexes.summarize),
+        "sibling-cost": (
+            partial(basket_latency.collect, probes=basket_latency.SIBLING_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.SIBLING_PROBES),
+        ),
+        "basket-wire": (
+            partial(basket_latency.collect, probes=basket_latency.WIRE_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.WIRE_PROBES),
+        ),
+        "basket-direct-limit": (
+            partial(basket_latency.collect, probes=basket_latency.DIRECT_LIMIT),
+            partial(basket_latency.summarize, probes=basket_latency.DIRECT_LIMIT),
+        ),
+        "basket-execute": (
+            partial(basket_latency.collect, probes=basket_latency.EXECUTION_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.EXECUTION_PROBES),
+        ),
+        "basket-decoder": (
+            partial(basket_latency.collect, probes=basket_latency.DECODER_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.DECODER_PROBES),
+        ),
+        "basket-two-slots": (
+            partial(basket_latency.collect, probes=basket_latency.TWO_SLOTS),
+            partial(basket_latency.summarize, probes=basket_latency.TWO_SLOTS),
+        ),
+        "basket-statement": (
+            basket_variability.collect_statement,
+            basket_variability.summarize_statement,
+        ),
+        "basket-variability": (
+            basket_variability.collect,
+            basket_variability.summarize,
+        ),
+        "basket-p50": (basket.collect, basket.summarize),
+        "basket-allocations": (basket.collect_allocations, basket.allocation_summary),
+        "basket-allocation-repeat": (
+            basket.repeat_allocations,
+            basket.repeated_allocation_summary,
+        ),
+        "basket-cost": (basket.collect_cost, basket.cost_summary),
+        "basket-latency": (basket_latency.collect, basket_latency.summarize),
+        "basket-reader": (
+            partial(basket_latency.collect, probes=basket_latency.READER_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.READER_PROBES),
+        ),
+        "matrix-repeat": (matrix.repeat_matrix, matrix.repeat_summary),
+        **{
+            study: (
+                partial(matrix.collect_authoring, study=study),
+                partial(matrix.authoring_summary, study=study),
+            )
+            for study in matrix.AUTHORING_PATCHES
+        },
+        **{
+            study: (
+                rotation.collect_reverse
+                if study == "tail-reverse"
+                else partial(pagination.collect_probe, study=study),
+                partial(rotation.summarize, study=study),
+            )
+            for study in pagination.ROTATION_STUDIES
+        },
+        "page-reader": (
+            partial(pagination.collect_probe, study="page-reader"),
+            pagination.summarize_reader,
+        ),
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.summarize_sizes, study=study),
+            )
+            for study in pagination.SIZE_CONTROLS
+        },
         "integers": (pagination.collect_integers, delivery.summarize_integers),
         "buffers": (pagination.collect_buffers, delivery.summarize_buffers),
         "retained": (matrix.collect_retained, matrix.retained_summary),
         "retained-untiered": (matrix.collect_untiered, matrix.untiered_summary),
         "socket": (delivery.collect, delivery.summarize),
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.summarize_projection, study=study),
+            )
+            for study in pagination.PROJECTION_PROBES
+        },
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(delivery.summarize_returns, study=study),
+            )
+            for study in pagination.RETURN_STUDIES
+        },
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.summarize_cost, study=study, phases=counters),
+            )
+            for study, counters in (
+                ("page-fields", pagination.FIELD_COUNTERS),
+                ("page-wire", pagination.WIRE_COUNTERS),
+                ("page-tail", pagination.WIRE_COUNTERS),
+            )
+        },
+        **{
+            study: (
+                partial(pagination.collect_probe, study=study),
+                partial(pagination.repeated_crossover, study=study),
+            )
+            for study in (*pagination.PAGE_STUDIES, *pagination.COLLECTION_STUDIES)
+        },
+        "project-cross": (
+            partial(pagination.collect_probe, study="project-cross"),
+            partial(pagination.repeated_crossover, study="project-cross"),
+        ),
+        "loop-pair": (pagination.collect_loop_pair, pagination.summarize_loop_pair),
+        "page-finish": (pagination.collect_finish, pagination.summarize_finish),
+        "finish-cross": (
+            pagination.collect_finish_cross,
+            pagination.summarize_finish_cross,
+        ),
+        "fold-cross": (pagination.collect_fold_cross, pagination.summarize_fold_cross),
+        "page-cross": (pagination.collect_page_cross, pagination.summarize_page_cross),
+        "page-cost": (pagination.collect_page_cost, pagination.summarize_page_cost),
+        "decode-cross": (
+            pagination.collect_decode_cross,
+            pagination.summarize_decode_cross,
+        ),
+        "pool-read": (pagination.collect_pool_read, delivery.summarize_pool_read),
+        "pool-cross": (pagination.collect_pool_cross, pagination.summarize_pool_cross),
         "page-session": (pagination.collect_sessions, delivery.summarize_sessions),
         "pagination": (pagination.collect, pagination.summarize),
         "command": (pagination.collect_command, delivery.summarize_command),
@@ -60,7 +256,7 @@ def main():
     parser.add_argument(
         "root",
         type=Path,
-        help="Archive, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
+        help="Archive, original adapter work directory for basket-variability, paired client root for basket tail and adapter comparisons, paired concise builds for update-tail, paired explicit builds for insert-tail, optimistic-tail, transaction-tail, typed-insert-tail siblings-tail, sibling-join-tail or sibling-indexes, original update-tail work directory for update-reverse, original matrix work directory for matrix-repeat or any write-* control, original tail-rotation work directory for tail-reverse, existing retained capture directory for retained-untiered, SDK checkout for matrix, siblings or a page diagnostic, or prepared workspace (--queued for context, --rebind for rebind, scope or principal, principal workspace for stalls or pooling, stalls workspace for placement or paced, --allocation otherwise)",
     )
     parser.add_argument(
         "--work", type=Path, help="Fresh diagnostic directory outside the checkout"

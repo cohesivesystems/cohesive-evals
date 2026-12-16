@@ -14,6 +14,7 @@ sealed class Probe : IDisposable
     };
     public readonly List<string[]> Roots = [], Stops = [], Facilities = [];
     public readonly List<int> Scans = [];
+    public readonly List<string> ScanCursors = [];
     public int Writes { get; private set; }
     public bool UnfinishedPage { get; private set; }
 
@@ -25,6 +26,7 @@ sealed class Probe : IDisposable
         Roots.Clear();
         Stops.Clear();
         Scans.Clear();
+        ScanCursors.Clear();
         ReverseLimits.Clear();
         Unknown.Clear();
         Facilities.Clear();
@@ -35,15 +37,26 @@ sealed class Probe : IDisposable
     public NpgsqlDataSource Source(string connection)
     {
         var builder = new NpgsqlDataSourceBuilder(connection);
-        builder.ConfigureTracing(t => t.ConfigureCommandEnrichmentCallback((_, command) =>
+        builder.ConfigureTracing(t => t
+            .ConfigureCommandEnrichmentCallback((_, command) => Observe(command.CommandText, command.Parameters))
+            .ConfigureBatchEnrichmentCallback((_, batch) =>
+            {
+                foreach (NpgsqlBatchCommand command in batch.BatchCommands)
+                    Observe(command.CommandText, command.Parameters);
+            }));
+        return builder.Build();
+
+        void Observe(string sql, NpgsqlParameterCollection parameters)
         {
-            var text = Regex.Replace(command.CommandText.Replace("\"public\".", "").Replace("\"", "")
+            // Explicit public.loads and "public"."loads" refer to the same fixture table.
+            var text = Regex.Replace(sql.Replace("\"", "")
                 .ToLowerInvariant().Trim(), @"\s+", " ");
+            text = Regex.Replace(text, @"\b(from|join|into) public\.", "$1 ");
             if (text.StartsWith("insert into documents ") || text.StartsWith("insert into cohesive_root_documents "))
                 Writes++;
             if (!text.StartsWith("select ") || !Regex.IsMatch(text, @"\b(from|join) (loads|stops|carriers)\b"))
                 return;
-            var values = command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Value).ToArray();
+            var values = parameters.Cast<NpgsqlParameter>().Select(p => p.Value).ToArray();
             if (values.FirstOrDefault() is string[] ids)
             {
                 if (!text.Contains("any($1)"))
@@ -66,12 +79,31 @@ sealed class Probe : IDisposable
                 Scans.Add(int.MaxValue);
                 return;
             }
+            // A reverse scan can bind extra predicates after key, cursor and page size.
+            // Require the outer LIMIT to use the declared third parameter in that case.
+            if (values is [string, string, int pageSize, _, ..] && Regex.IsMatch(text, @"\blimit \$3;?$"))
+            {
+                ReverseLimits.Add(pageSize);
+                return;
+            }
             if (values.LastOrDefault() is int limit && text.Contains("limit "))
             {
                 if (Roots.Count > Writes)
                     UnfinishedPage = true;
                 if (values.Length == 2)
+                {
                     Scans.Add(limit);
+                    // Observe key-only and full-row scans alike. The fixture key
+                    // is C-collated. Match the bounded root read, not outer aliases.
+                    var order = Regex.IsMatch(text, @"^select (?:\w+\.)?id\b")
+                        ? @"(?:1|(?:\w+\.)?id(?: collate c)?)" : @"(?:\w+\.)?id(?: collate c)?";
+                    if (values[0] is string cursor && Regex.IsMatch(text,
+                        @"\bfrom loads\b[^()]*?\bwhere (?:\w+\.)?id(?: collate c)?\s*>\s*\$1 " +
+                        @"order by " + order + @"(?: asc)? limit \$2(?:\s*\)|;?$)"))
+                        ScanCursors.Add(cursor);
+                    else
+                        Unknown.Add(text);
+                }
                 else if (values.Length == 3)
                     ReverseLimits.Add(limit);
                 else
@@ -79,8 +111,7 @@ sealed class Probe : IDisposable
                 return;
             }
             Unknown.Add(text);
-        }));
-        return builder.Build();
+        }
     }
 
     public readonly List<int> ReverseLimits = [];

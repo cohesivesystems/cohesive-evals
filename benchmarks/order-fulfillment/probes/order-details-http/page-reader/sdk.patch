@@ -1,0 +1,33 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -1155,5 +1155,7 @@
+                     budget.EnsureAvailable(length);
+                     var before = budget.ConsumedBytes;
++                    long start = GC.GetAllocatedBytesForCurrentThread();
+                     using var text = new StreamReader(stream, StrictUtf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
++                    ReaderAllocation.Record(GC.GetAllocatedBytesForCurrentThread() - start);
+                     var value = await PostgresNpgsqlBoundedResult.ReadTextAsync(text, budget, token).ConfigureAwait(false);
+                     if (budget.ConsumedBytes - before != length)
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/ReaderAllocation.cs
+@@ -0,0 +1,20 @@
++namespace Cohesive.Adapters.Postgres;
++
++// Single caller. Only the synchronous constructor is inside the thread-local counter.
++public static class ReaderAllocation
++{
++    static long calls, bytes;
++
++    internal static void Record(long size)
++    {
++        calls++;
++        bytes += size;
++    }
++
++    public static (long, long) Take()
++    {
++        var result = (calls, bytes);
++        calls = bytes = 0;
++        return result;
++    }
++}

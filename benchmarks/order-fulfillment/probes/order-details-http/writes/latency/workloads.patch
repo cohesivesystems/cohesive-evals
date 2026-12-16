@@ -1,0 +1,93 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -42,3 +42,3 @@
+
+-    if (args is [_, _, _, _, "update"])
++    if (args is [_, _, _, _, var operation] && operation is "insert" or "optimistic")
+     {
+@@ -51,4 +51,4 @@
+         await conventional.Rollback();
+-        var calls = writers.ToDictionary(p => p.Key, p => p.Value.Update);
+-        calls.Add("csharp", conventional.Update);
++        var calls = writers.ToDictionary(p => p.Key, p => p.Value.Write);
++        calls.Add("csharp", conventional.Write);
+         string[] names = [.. sdkNames, "csharp"];
+@@ -70,3 +70,3 @@
+                 // Reproduce the original reset per batch. In interleaved mode all
+-                // writers take turns updating the same row between two checks.
++                // writers share a sequence of fresh keys or one continuous xmin chain.
+                 if (batched)
+@@ -82,3 +82,3 @@
+                 {
+-                    var updates = sequence.Select(name => calls[name]).ToArray();
++                    var actions = sequence.Select(name => calls[name]).ToArray();
+                     var times = sequence.Select(name => ticks[name]).ToArray();
+@@ -86,2 +86,3 @@
+                     await writes.Reset();
++                    string previous = writes.Token;
+                     long before = GC.GetTotalAllocatedBytes(true);
+@@ -92,4 +93,5 @@
+                         var start = Stopwatch.GetTimestamp();
+-                        tokens[i] = await updates[arm](i + 1);
++                        tokens[i] = await actions[arm](operation, i + 1, previous);
+                         times[arm][i / sequence.Length] = Stopwatch.GetTimestamp() - start;
++                        previous = tokens[i];
+                     }
+@@ -99,4 +101,4 @@
+                     if (tokens.Distinct().Count() != tokens.Length || tokens.Any(t => !uint.TryParse(t, out _)))
+-                        throw new InvalidDataException("Invalid update tokens");
+-                    await writes.Verify("update", tokens.Length, tokens[^1]);
++                        throw new InvalidDataException("Invalid write tokens");
++                    await writes.Verify(operation, tokens.Length, tokens[^1], tokens);
+                 }
+@@ -107,3 +109,3 @@
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version,
+-            assembly, samples, strategies = writers.ToDictionary(p => p.Key, _ => "update"),
++            assembly, samples, strategies = writers.ToDictionary(p => p.Key, _ => operation),
+             adapters = writers.ToDictionary(p => p.Key, p => p.Value.Hash)
+--- a/Writer.cs
++++ b/Writer.cs
+@@ -13,3 +13,3 @@
+
+-    public static (Func<int, Task<string>> Update, Func<Task> Rollback, string Hash) Prepare(
++    public static (Func<string, int, string, Task<string>> Write, Func<Task> Rollback, string Hash) Prepare(
+         NpgsqlDataSource source, string arm)
+@@ -20,3 +20,3 @@
+         var factory = client.GetType(nameof(Writer))!.GetMethod(nameof(Bind))!;
+-        var bound = ((Func<int, Task<string>>, Func<Task>))factory.Invoke(null, [source, true])!;
++        var bound = ((Func<string, int, string, Task<string>>, Func<Task>))factory.Invoke(null, [source, true])!;
+         var digests = new List<string>();
+@@ -32,6 +32,6 @@
+
+-    public static (Func<int, Task<string>> Update, Func<Task> Rollback) Bind(NpgsqlDataSource source, bool sdk)
++    public static (Func<string, int, string, Task<string>> Write, Func<Task> Rollback) Bind(NpgsqlDataSource source, bool sdk)
+     {
+         var writes = new Writes(source, new Reads(source));
+-        return (i => writes.Write(sdk, "update", i), () => writes.CheckRollback(sdk));
++        return ((operation, i, previous) => writes.Write(sdk, operation, i, previous), () => writes.CheckRollback(sdk));
+     }
+--- a/Writes.cs
++++ b/Writes.cs
+@@ -10,2 +10,3 @@
+     string token = "";
++    public string Token => token;
+
+@@ -20,3 +21,3 @@
+
+-    public async Task<string> Write(bool sdk, string name, int i)
++    public async Task<string> Write(bool sdk, string name, int i, string? previous = null)
+     {
+@@ -25,3 +26,3 @@
+             return await Pair(sdk, item, new("b", "local", -i), null);
+-        var fence = name == "optimistic" ? token : null;
++        var fence = name == "optimistic" ? previous ?? token : null;
+         if (sdk)
+@@ -133,3 +134,3 @@
+     // Read all persisted values independently, including both sides of every committed pair.
+-    public async Task Verify(string name, int count, string last)
++    public async Task Verify(string name, int count, string last, string[]? tokens = null)
+     {
+@@ -149,2 +150,3 @@
+                 reader.GetInt32(2) != units || reader.GetInt64(3) != 0 ||
++                (name == "insert" && units > 0 && (tokens is null || reader.GetFieldValue<uint>(4).ToString() != tokens[units - 1])) ||
+                 ((units == count || units == -count) && reader.GetFieldValue<uint>(4).ToString() != last))

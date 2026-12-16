@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import time
@@ -24,24 +23,32 @@ DOTNET = dotnet(PROJECT, DLL, "http://127.0.0.1:5088")
 
 
 @contextmanager
-def serve(name, *, runtime=DOTNET):
+def serve(name, *, runtime=DOTNET, port=5088, site=None):
     """Start the frozen binary and wait for HTTP readiness, preserving setup errors separately."""
-    launch = shlex.join(runtime.program + runtime.listen)
-    command(name, "sh", "-ec", f"{launch} >/tmp/web.log 2>&1 & echo $! >/tmp/web.pid")
+    prefix = "/tmp/web" if port == 5088 else f"/tmp/web-{int(port)}"
+    args = [*runtime.program, *runtime.listen]
+    if port != 5088 or site is not None:
+        if runtime != DOTNET:
+            raise ValueError("Partner sites and custom ports require the .NET host")
+        args = [*runtime.program, "--urls", f"http://127.0.0.1:{int(port)}"]
+    if site is not None:
+        args.extend(["--PartnerSite", site])
+    command(name, "sh", "-ec", 'prefix=$1; shift; "$@" >"$prefix.log" 2>&1 & echo $! >"$prefix.pid"',
+            "server", prefix, *args)
     try:
         for _ in range(80):
-            if command(name, "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:5088/orders/legacy/shipping",
+            if command(name, "curl", "-sS", "-o", "/dev/null", f"http://127.0.0.1:{port}/orders/legacy/shipping",
                        check=False).returncode == 0:
                 break
             time.sleep(0.1)
         else:
-            raise RuntimeError("Host readiness failed: " + command(name, "cat", "/tmp/web.log").stdout[-1200:])
+            raise RuntimeError("Host readiness failed: " + command(name, "cat", prefix + ".log").stdout[-1200:])
         yield
     finally:
         # A worker may catch TERM and keep polling. A teardown timeout would
         # otherwise replace the case outcome (including assertion failures).
         command(name, "sh", "-c", """
-            pid=$(cat /tmp/web.pid) || exit 1
+            pid=$(cat "$1.pid") || exit 1
             kill "$pid" 2>/dev/null || exit 0
             tries=0
             while kill -0 "$pid" 2>/dev/null; do
@@ -52,7 +59,7 @@ def serve(name, *, runtime=DOTNET):
                 tries=$((tries + 1))
                 sleep 0.1
             done
-        """, timeout=15)
+        """, "server", prefix, timeout=15)
 
 
 def http(name, operation="shipping", quantity=None, key="legacy"):

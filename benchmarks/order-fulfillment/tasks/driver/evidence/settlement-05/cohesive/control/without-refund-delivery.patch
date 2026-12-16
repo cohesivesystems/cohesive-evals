@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementStore.cs
++++ b/src/Fulfillment.Application/PaymentSettlementStore.cs
+@@ -141,7 +141,7 @@
+                 CASE WHEN capture_reference = '' THEN authorization_reference ELSE capture_reference END
+             FROM public.cohesive_payment_settlements
+             WHERE partition_key = 'local' AND next_attempt <= clock_timestamp()
+-                AND (capture_reference = '' OR (refund_requested AND refund_reference = ''))
++                AND capture_reference = ''
+             ORDER BY next_attempt, order_id LIMIT 16
+             """);
+         await using var reader = await command.ExecuteReaderAsync(ct);

@@ -1,0 +1,37 @@
+    // Collect every observation before deciding the verdict. Later changes may heal earlier staleness.
+    await using var observer = await live.OpenConnectionAsync();
+    var consumer = Open(observer);
+    async Task<Document> Read(string id) => await consumer.GetAsync(id) ?? throw new Mismatch("missing " + id);
+    var initialOrder = (await Read("A")).Stops.Select(s => s.Id).ToArray();
+    await facilities.InsertOneAsync(new("late", "Pier"));
+    await consumer.ApplyAsync<Facility>(null, new("late", "Pier"));
+    var arrivalName = (await Read("A")).Stops.Single(s => s.Id == "a").FacilityName;
+
+    await Sql("update shipments set load_id='Z' where id='2'");
+    await consumer.ApplyAsync(new Shipment("2","A","two"), new Shipment("2","Z","two"));
+    var from = (await Read("A")).Shipments.Select(s => s.Id).ToArray();
+    var to = (await Read("Z")).Shipments.Select(s => s.Id).ToArray();
+
+    await Sql("truncate writes; insert into faults values('B'); update tracking_events set load_id='B' where id='1'");
+    var faulted = false;
+    try
+    {
+        await consumer.ApplyAsync(new TrackingEvent("1","A","early"), new TrackingEvent("1","B","early"));
+    }
+    catch (PostgresException e) when (e.SqlState == "P0166") { faulted = true; }
+    Require(faulted, "missing transaction fault");
+    await using var readerConnection = await live.OpenConnectionAsync();
+    var readerView = Open(readerConnection);
+    var committed = await Keys("select distinct root from writes");
+    var eventsA = (await readerView.GetAsync("A"))!.Events.Select(e => e.Id).ToArray();
+    var eventsB = (await readerView.GetAsync("B"))!.Events.Select(e => e.Id).ToArray();
+    var observed = new { order = initialOrder, arrival = arrivalName, move = new[] { from, to },
+                         rollback = new[] { eventsA, eventsB, committed } };
+    Require(initialOrder.SequenceEqual(["a","b","A"]) && arrivalName == "Pier"
+        && from.SequenceEqual(["1"]) && to.SequenceEqual(["2"])
+        && eventsA.SequenceEqual(["1","2"]) && eventsB.Length == 0 && committed.Length == 0,
+        JsonSerializer.Serialize(observed));
+
+    await Sql("truncate faults; update tracking_events set load_id='A'; update shipments set load_id='A'");
+    await facilities.DeleteOneAsync(f => f.Id == "late");
+    await Build();

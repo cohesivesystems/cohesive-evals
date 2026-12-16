@@ -1,0 +1,116 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -33,21 +33,20 @@
+     {
+         // All three readers are independently prepared before timing. Each process
+         // uses one of the six preparation orders and the same one-connector pool.
+-        string[] sdkNames = ["explicit", "clone", "concise"];
++        string[] sdkNames = ["rows", "clone", "integer"];
+         var assembly = (from a in sdkNames from b in sdkNames where a != b
+                         from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
+-        var prepared = assembly.ToDictionary(name => name, name => new Reads(db, name == "concise"));
+-        var evidence = prepared.ToDictionary(pair => pair.Key, pair => pair.Value.BasketEvidence);
++        var prepared = assembly.ToDictionary(name => name, name => Adapter.Prepare(db, name));
++        var evidence = prepared.ToDictionary(pair => pair.Key, pair => pair.Value.Definition);
+         if (evidence.Values.Distinct().Count() != 1)
+             throw new InvalidDataException("Different basket definitions or PostgreSQL artifacts");
+
+         string[] names = [.. sdkNames, "csharp"];
+-        var readers = names.Select(name => name == "csharp" ? prepared["explicit"] : prepared[name]).ToArray();
++        var readers = names.Select(name => name == "csharp" ? Adapter.Prepare(db, name) : prepared[name]).ToArray();
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+                       from d in names where d != a && d != b && d != c
+                       select new[] { a, b, c, d }).ToArray();
+-        var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());
+         var samples = new List<object>();
+         string server;
+         await using (var connectionCheck = await db.OpenConnectionAsync())
+@@ -63,7 +62,7 @@
+             {
+                 var order = orders[(step + trial + block + warm) % orders.Length];
+                 var indices = order.Select(name => Array.IndexOf(names, name)).ToArray();
+-                var results = new Basket?[count * names.Length];
++                var results = new (Task Read, int Reader)[count * names.Length];
+                 var ticks = names.ToDictionary(name => name, _ => new long[count]);
+                 var durations = names.Select(name => ticks[name]).ToArray();
+                 for (int i = 0; i < results.Length; i++)
+@@ -71,11 +70,12 @@
+                     int index = indices[batched ? i / count : i % names.Length];
+                     int call = batched ? i % count : i / names.Length;
+                     var start = Stopwatch.GetTimestamp();
+-                    results[i] = await readers[index].BasketById(names[index] != "csharp", "o1");
++                    var read = readers[index].Call();
++                    await read;
+                     durations[index][call] = Stopwatch.GetTimestamp() - start;
++                    results[i] = (read, index);
+                 }
+-                foreach (var value in results)
+-                    Check(value, expected, "basket");
++                foreach (var (read, index) in results) readers[index].Check(read);
+                 if (block >= 0)
+                     samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks });
+             }
+@@ -83,7 +83,9 @@
+         Console.WriteLine(JsonSerializer.Serialize(new
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+-            assembly, strategies = evidence, samples
++            assembly, samples,
++            strategies = evidence.ToDictionary(p => p.Key, p => JsonSerializer.Deserialize<JsonElement>(p.Value)),
++            adapters = prepared.ToDictionary(p => p.Key, p => p.Value.Hash)
+         }));
+         return;
+     }
+--- /dev/null
++++ b/Adapter.cs
+@@ -0,0 +1,39 @@
++using System.Reflection;
++using System.Runtime.Loader;
++using System.Security.Cryptography;
++using System.Text.Json;
++using Npgsql;
++
++// Share Npgsql, the connection pool and the SDK dependencies. Only the
++// PostgreSQL adapter and this client's DTOs live in the isolated context.
++sealed class Adapter(string file) : AssemblyLoadContext
++{
++    protected override Assembly? Load(AssemblyName name) =>
++        name.Name == "Cohesive.Adapters.Postgres" ? LoadFromAssemblyPath(file) : null;
++
++    public static (Func<Task> Call, Action<Task> Check, string Definition, string Hash) Prepare(NpgsqlDataSource db, string arm)
++    {
++        if (arm == "csharp") return Bind(db, false);
++        var folder = arm == "clone" ? "rows" : arm;
++        var context = new Adapter(Path.Combine(AppContext.BaseDirectory, folder, "Cohesive.Adapters.Postgres.dll"));
++        var client = context.LoadFromAssemblyPath(typeof(Adapter).Assembly.Location);
++        var method = client.GetType(nameof(Adapter), true)!.GetMethod(nameof(Bind))!;
++        var bind = method.CreateDelegate<Func<NpgsqlDataSource, bool, (Func<Task>, Action<Task>, string, string)>>();
++        return bind(db, true);
++    }
++
++    public static (Func<Task>, Action<Task>, string, string) Bind(NpgsqlDataSource db, bool sdk)
++    {
++        var reads = new Reads(db, concise: true);
++        var path = typeof(Cohesive.Adapters.Postgres.PostgresPersistenceRegistration).Assembly.Location;
++        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
++        var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());
++        void Verify(Task task)
++        {
++            var actual = ((Task<Basket?>)task).GetAwaiter().GetResult();
++            if (actual?.Id != expected.Id || !actual.Lines.SequenceEqual(expected.Lines))
++                throw new InvalidDataException("Incorrect basket");
++        }
++        return (() => reads.BasketById(sdk, "o1"), Verify, JsonSerializer.Serialize(reads.BasketEvidence), hash);
++    }
++}
+--- a/matrix.csproj
++++ b/matrix.csproj
+@@ -7,6 +7,6 @@
+     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+   </PropertyGroup>
+   <ItemGroup>
+-    <ProjectReference Include="../sdk/src/adapters/Cohesive.Adapters.Postgres/Cohesive.Adapters.Postgres.csproj" />
++    <Reference Include="../reference/*.dll" />
+   </ItemGroup>
+ </Project>

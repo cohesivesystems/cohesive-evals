@@ -1,0 +1,59 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNpgsqlExecution.cs
+@@ -16,6 +16,8 @@
+ public static class BasketClock
+ {
+     public static long Bound, Executed, Consumed;
++    public enum Control { Sdk, Typed, Inline, Headers }
++    public static Control Field;
+
+     public static void MarkBound() => Bound = System.Diagnostics.Stopwatch.GetTimestamp();
+     public static void MarkExecuted() => Executed = System.Diagnostics.Stopwatch.GetTimestamp();
+@@ -275,6 +277,29 @@
+             CancellationToken cancellation, PostgresArrayCell[] row)
+         {
+             cancellation.ThrowIfCancellationRequested();
++            // Diagnostic only. Compare typed getters behind the normal per-cell
++            // wrappers with the same getters called directly from the row loop.
++            if (BasketClock.Field is BasketClock.Control.Inline or BasketClock.Control.Headers)
++            {
++                for (var i = 0; i < row.Length; i++)
++                {
++                    bool missing;
++                    if (BasketClock.Field == BasketClock.Control.Headers)
++                        missing = reader.IsDBNull(i);
++                    else
++                    {
++                        var header = reader.IsDBNullAsync(i, cancellation);
++                        if (!header.IsCompletedSuccessfully)
++                            return FinishRowAsync(reader, budget, cancellation, row, i,
++                                AfterHeaderAsync(header, reader, budget, cancellation, i));
++                        missing = header.Result;
++                    }
++                    cancellation.ThrowIfCancellationRequested();
++                    row[i] = missing ? default :
++                        PostgresRelationQueryScalarCatalog.ReadBufferedCell(reader, i, types[i], budget);
++                }
++                return ValueTask.CompletedTask;
++            }
+             // Most rows are already resident. Only suspend once a header or payload
+             // actually needs I/O, then resume at that exact ordinal.
+             for (var i = 0; i < row.Length; i++)
+@@ -1162,7 +1187,7 @@
+         PostgresArrayCell[]? previousRow = null)
+     {
+         token.ThrowIfCancellationRequested();
+-        if (buffered)
++        if (buffered || BasketClock.Field == BasketClock.Control.Typed)
+             return new(ReadBufferedCell(reader, ordinal, type, budget));
+
+         var mode = modes?[ordinal] ?? PostgresArrayReadMode.Unknown;
+@@ -1275,7 +1300,7 @@
+         }
+     }
+
+-    static PostgresArrayCell ReadBufferedCell(NpgsqlDataReader reader, int ordinal,
++    internal static PostgresArrayCell ReadBufferedCell(NpgsqlDataReader reader, int ordinal,
+         PostgresRelationQueryScalarType type, PostgresNpgsqlResultBudget budget)
+     {
+         if (type == PostgresRelationQueryScalarType.Int32)

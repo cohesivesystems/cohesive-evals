@@ -1,0 +1,26 @@
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -44,6 +44,13 @@
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<WarehousePublication>());
+ HostSetup.Configure(builder.Services);
+ var app = builder.Build();
++if (args is ["--inspect-delivery", var orderId])
++{
++    var worker = app.Services.GetRequiredService<PostgresDeliveryWorker>();
++    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(await worker.InspectAsync(orderId)));
++    await app.DisposeAsync();
++    return;
++}
+ var migrate = args.Contains("--migrate-only", StringComparer.Ordinal);
+ var seedFile = builder.Configuration["seed"];
+ var publication = app.Services.GetRequiredService<WarehousePublication>();
+--- a/src/Fulfillment.Application/SettlementProcessor.cs
++++ b/src/Fulfillment.Application/SettlementProcessor.cs
+@@ -37,6 +37,6 @@
+ 
+         routes.Bind(collect, capture.BindIdempotentJson(client, "captures", "captures/by-key"));
+         routes.Bind(reimburse, refund.BindIdempotentJson<RefundReply>(client, "refunds", "refunds/by-key",
+-            (input, reply) => new RefundReceipt(reply.CaptureReference ?? input.CaptureReference, reply.Reference)));
++            (input, reply) => new RefundReceipt("different-capture", reply.Reference)));
+     }
+ }

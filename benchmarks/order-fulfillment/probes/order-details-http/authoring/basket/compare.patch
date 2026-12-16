@@ -1,0 +1,106 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -26,5 +26,5 @@
+     readonly NpgsqlDataSource db;
+
+-    public Reads(NpgsqlDataSource db)
++    public Reads(NpgsqlDataSource db, bool concise = false)
+     {
+         this.db = db;
+@@ -53,5 +53,6 @@
+         }).Bind(db, "bench");
+
+-        var simple = new QueryModelBuilder().WithInput<string>("id").SingleOrDefault<Basket>("basket", (q, id, result) =>
++        // Only the basket declaration varies. Both use the same mappings and BasketById.
++        var simple = concise ? Concise() : new QueryModelBuilder().WithInput<string>("id").SingleOrDefault<Basket>("basket", (q, id, result) =>
+         {
+             var root = q.Source(orders).Where(x => x.Id == id.Value && x.Tenant == "local");
+@@ -61,4 +62,10 @@
+                     c => c.Field(x => x.Units, children, x => x.Units));
+         });
++        RelationQuery<string, Basket?> Concise()
++        {
++            var items = owner.Project(l => new Item(l.Id, l.Units));
++            var byId = orders.Where((Header o, string id) => o.Id == id && o.Tenant == "local");
++            return byId.SingleOrDefault("basket", o => new Basket(o.Id, items.For(o)));
++        }
+         basket = Storage.Query(simple, 64, 65536);
+         var query = new QueryModelBuilder().WithInput<string>("id").SingleOrDefault<Detail>("details", (q, id, result) =>
+@@ -89,4 +96,12 @@
+         page = pages.Bind(db, "bench").Query(ordered, 8, 65536);
+     }
++
++    public object BasketEvidence => new
++    {
++        query = basket.Definition.CompilationRequest.DefinitionDocument.DefinitionFingerprint.Value,
++        artifact = basket.Artifact.Fingerprint.Value,
++        sql = basket.Artifact.Statement.Text,
++        compiled = basket.HasCompiledProjection
++    };
+
+     public object Strategies => new { basket = basket.HasCompiledProjection, detail = detail.HasCompiledProjection, bins = bins.HasCompiledProjection, page = page.HasCompiledProjection };
+--- a/Program.cs
++++ b/Program.cs
+@@ -30,4 +30,62 @@
+ try
+ {
++    if (args is [_, _, _, _, "basket"])
++    {
++        // All three readers are independently prepared before timing. Each process
++        // uses one of the six preparation orders and the same one-connector pool.
++        string[] sdkNames = ["explicit", "clone", "concise"];
++        var assembly = (from a in sdkNames from b in sdkNames where a != b
++                        from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
++        var prepared = assembly.ToDictionary(name => name, name => new Reads(db, name == "concise"));
++        var evidence = prepared.ToDictionary(pair => pair.Key, pair => pair.Value.BasketEvidence);
++        if (evidence.Values.Distinct().Count() != 1)
++            throw new InvalidDataException("Different basket definitions or PostgreSQL artifacts");
++
++        string[] names = [.. sdkNames, "csharp"];
++        var readers = names.Select(name => name == "csharp" ? prepared["explicit"] : prepared[name]).ToArray();
++        var orders = (from a in names from b in names where b != a
++                      from c in names where c != a && c != b
++                      from d in names where d != a && d != b && d != c
++                      select new[] { a, b, c, d }).ToArray();
++        var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());
++        var samples = new List<object>();
++        string server;
++        await using (var connectionCheck = await db.OpenConnectionAsync())
++            server = connectionCheck.PostgreSqlVersion.ToString();
++
++        // The first two blocks warm both schedules. Rotate the initial permutation
++        // and alternate schedules so each arm occupies every slot equally often.
++        const int warm = 2;
++        for (int block = -warm; block < rounds; block++)
++        {
++            bool batched = (block + trial) % 2 == 0;
++            for (int step = 0; step < orders.Length; step++)
++            {
++                var order = orders[(step + trial + block + warm) % orders.Length];
++                var indices = order.Select(name => Array.IndexOf(names, name)).ToArray();
++                var results = new Basket?[count * names.Length];
++                var ticks = names.ToDictionary(name => name, _ => new long[count]);
++                var durations = names.Select(name => ticks[name]).ToArray();
++                for (int i = 0; i < results.Length; i++)
++                {
++                    int index = indices[batched ? i / count : i % names.Length];
++                    int call = batched ? i % count : i / names.Length;
++                    var start = Stopwatch.GetTimestamp();
++                    results[i] = await readers[index].BasketById(names[index] != "csharp", "o1");
++                    durations[index][call] = Stopwatch.GetTimestamp() - start;
++                }
++                foreach (var value in results)
++                    Check(value, expected, "basket");
++                if (block >= 0)
++                    samples.Add(new { block, schedule = batched ? "batched" : "interleaved", order, ticks });
++            }
++        }
++        Console.WriteLine(JsonSerializer.Serialize(new
++        {
++            trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
++            assembly, strategies = evidence, samples
++        }));
++        return;
++    }
+     var reads = new Reads(db);
+     var writes = new Writes(db, reads);

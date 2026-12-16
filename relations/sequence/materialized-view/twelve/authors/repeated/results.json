@@ -1,0 +1,3105 @@
+{
+  "revisions": {
+    "parent": "67f325e72d4f7d510d8beb7eab20042f6b0175bb",
+    "candidate": "f9d7669f83774873e34fd7e3f35ce84686ce9110"
+  },
+  "controller": "dffeb9c76a8ea5c13e38cba1479716d25069fad9",
+  "limit": 60000,
+  "node": "b8f5804352b9aa4f85b08680b5f0f9d98b3fa1f8962ba6666b81bc9d4e1bc04d",
+  "modules": "a43a29a91d5b8cb767fe2061485fd1cf3d85a94b693726782c83e1c71475a224",
+  "inputs": {
+    "authors/campaign.py": "05e481dd22f201ad17bdbbbfc4489b767b430e8e61f75f4c860b8e9a74352440",
+    "authors/node.md": "7c84028d8005396512ee618f1b7dc9c9ad92a884ad784bf082f4e442e2108602",
+    "authors/stage6.ts": "d4e1762b6bb5f9d6e3c9f7f611d002b2e2149da2a880935a55a7d9cf9daf5271",
+    "authors/evaluate.py": "992b00793ac11f511f5a9bcceaa70a3df38a7ec57a55ec2bec177bb4a9716050",
+    "authors/evidence.py": "a91465e932267a9a418dfee319d762ae4f1d1faa8d7f1b55de0778f27e64b46b",
+    "../pilot/author.py": "564c33c8294f8aef9ddc61e15b5840699bcec00a1767507e722607db522b791c",
+    "../pilot/grade.py": "2bdae322e218ecbf744eb5ff891b2f352d4729dd843e21ae30b7083d19ec6bad",
+    "../pilot/collect.py": "2d49d7f6830a130be2ac1825a27ea5a35a7d128f331838ffa96c3f0b928bce33",
+    "../pilot/tasks.md": "cddceef7e528257087de6cb8e4f6dbf44dc4a3cb64feec9f886aacafb374501e",
+    "../pilot/stack.md": "6deee6f4916cb0b3448018518aff326cb09f286a5370dc0c5e73d5ebeb47969a",
+    "task.md": "708c1457b588636d3420875afbf78dd749b38bcd27e5c80df8fde2f8ddd78426",
+    "typescript-sdk.json": "70efa94f77d61aca3a36d3dd14425d8780985bc086dd7df352061926ceaf7760",
+    "authors/guided.py": "86791de3d360bdd7282aa3d17dde829230087ed52fcb3d76da23112e23dfa5e0",
+    "authors/repeat.py": "a6b143b96a3f1f7e8ce6c7a50b05e51710dfa3bcc99c039a9414afc9d23af98d",
+    "authors/report.py": "e572e47cce1bb4f788ad0073bd78308ffa19c9d1126859655e90b71b81d72b92",
+    "authors/Holdout.cs.txt": "3985a17270c4dc0253319aa58afddbccedf14ad643b8fa9827094cc251246f6b",
+    "scorer/Program.cs": "165e1e088f8d553687abe2c209f6fde726717194dc7047187c080e9dbf594acf",
+    "authors/results/results.json": "305fc487993da1a6cbb183d83a5e8c9b765068bf1af67f61ddc956e9670a0830"
+  },
+  "guide": {
+    "revision": "0c54052fd3fe9901f5a73c81d8754239a07b8edf",
+    "source": "6d2332d5b8ae3403179a01e744cc3e2191ca7292711eba1008e8aee87c3342d2"
+  },
+  "replay": {
+    "revision": "faa7818cd315d3be2970193c2263c90bfd04489b",
+    "relations": {
+      "parent": {
+        "before": "8c67d28c810fc2ddc9502818fda61123106338361a8a61f9a679d412362065db",
+        "after": "d9a42388db88b7fb71aa9d52a2b3edf67d555b7580a31ae5c8a64295b4f3e272"
+      },
+      "candidate": {
+        "before": "7ba61a0794e08b37f207adca45d4b2d9dc573483d2bd049d8c7c95a8b77fcd29",
+        "after": "d9a42388db88b7fb71aa9d52a2b3edf67d555b7580a31ae5c8a64295b4f3e272"
+      }
+    }
+  },
+  "calibration": {
+    "csharp-reference": {
+      "arm": "csharp",
+      "source": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "csharp-skip-wide": {
+      "arm": "csharp",
+      "source": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": "siblings",
+        "reason": "document A"
+      }
+    },
+    "csharp-skip-delete": {
+      "arm": "csharp",
+      "source": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings"
+        ],
+        "failed": "move-delete",
+        "reason": "document C"
+      }
+    },
+    "csharp-skip-retry": {
+      "arm": "csharp",
+      "source": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete"
+        ],
+        "failed": "fanout-retry",
+        "reason": "document A"
+      }
+    },
+    "parent-reference": {
+      "arm": "parent",
+      "source": "3643b9d35fed432e4bfd7315aa5493cd96db31fc9cf7f7707427fcfa44560899",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "parent": {
+      "arm": "parent",
+      "source": "3643b9d35fed432e4bfd7315aa5493cd96db31fc9cf7f7707427fcfa44560899",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "runtime",
+      "exitCode": 134,
+      "diagnostic": "Out of memory."
+    },
+    "candidate-reference": {
+      "arm": "candidate",
+      "source": "0451d7cafe10e121947b59ec9b0506a1a244358c0f63fed5362594e5def2ae3d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "candidate": {
+      "arm": "candidate",
+      "source": "0451d7cafe10e121947b59ec9b0506a1a244358c0f63fed5362594e5def2ae3d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "runtime",
+      "exitCode": 134,
+      "diagnostic": "Out of memory."
+    },
+    "conventional-reference": {
+      "arm": "conventional",
+      "source": "6f1452d03f67fd8479c5636dc496824486a904dd207e9685a0f43418f395c9d0",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "effect-reference": {
+      "arm": "effect",
+      "source": "e8c7acb153b7c5b882043a45cd24f6cd70463d348ee68068e76fd6d34e2fe300",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "alchemy-reference": {
+      "arm": "alchemy",
+      "source": "21384731e9ba5aae6d32e38b87046cdc03850099e9d11162bd5df6ac4ff856bf",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "arm": "csharp",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 111.354,
+      "openingUncached": 2929,
+      "shellBytes": 16731,
+      "missingOutputs": 0,
+      "uncached": 7895,
+      "cached": 96000,
+      "output": 4975,
+      "charged": 12870,
+      "commands": 5,
+      "fileChanges": 1,
+      "added": 256,
+      "removed": 75,
+      "filename": "1/gpt-csharp.cs",
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "ebcb449cdde25df86cb2a182f78ecc3390d48b98a545f4f74318591a48484556",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "csharp",
+        "source": "ebcb449cdde25df86cb2a182f78ecc3390d48b98a545f4f74318591a48484556",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 102.173,
+      "openingUncached": 370,
+      "shellBytes": 10109,
+      "missingOutputs": 0,
+      "uncached": 17862,
+      "cached": 61914,
+      "output": 14180,
+      "charged": 32042,
+      "commands": 4,
+      "fileChanges": 0,
+      "added": 172,
+      "removed": 61,
+      "filename": "1/claude-csharp.cs",
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "1aa1948c9e29e06021d5beffe5676bf1253da7a73a93a88185d8fa56d307dd91",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "csharp",
+        "source": "1aa1948c9e29e06021d5beffe5676bf1253da7a73a93a88185d8fa56d307dd91",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 96.843,
+      "openingUncached": 2929,
+      "shellBytes": 10412,
+      "missingOutputs": 0,
+      "uncached": 8917,
+      "cached": 70784,
+      "output": 4347,
+      "charged": 13264,
+      "commands": 4,
+      "fileChanges": 1,
+      "added": 225,
+      "removed": 67,
+      "filename": "2/gpt-csharp.cs",
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "0d38bd6e8e664cd0d8771b49e883bbe4f675cb586cd68b357ee7b2af8d6dbfdc",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "csharp",
+        "source": "0d38bd6e8e664cd0d8771b49e883bbe4f675cb586cd68b357ee7b2af8d6dbfdc",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 101.693,
+      "openingUncached": 2684,
+      "shellBytes": 11099,
+      "missingOutputs": 0,
+      "uncached": 22637,
+      "cached": 42084,
+      "output": 16085,
+      "charged": 38722,
+      "commands": 4,
+      "fileChanges": 0,
+      "added": 149,
+      "removed": 48,
+      "filename": "2/claude-csharp.cs",
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "989dd76d7ae4ef71637cd704f5254f25e5c484f60e50c0a0e2597a423b694367",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "csharp",
+        "source": "989dd76d7ae4ef71637cd704f5254f25e5c484f60e50c0a0e2597a423b694367",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 108.374,
+      "openingUncached": 2929,
+      "shellBytes": 10748,
+      "missingOutputs": 0,
+      "uncached": 15510,
+      "cached": 65152,
+      "output": 4848,
+      "charged": 20358,
+      "commands": 4,
+      "fileChanges": 1,
+      "added": 191,
+      "removed": 74,
+      "filename": "3/gpt-csharp.cs",
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "fcab9c26acc9f1140636a351f6990ebd4e3fd3b4e8f14d648a09109fd8cedc48",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "csharp",
+        "source": "fcab9c26acc9f1140636a351f6990ebd4e3fd3b4e8f14d648a09109fd8cedc48",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 65.151,
+      "openingUncached": 370,
+      "shellBytes": 10062,
+      "missingOutputs": 0,
+      "uncached": 13636,
+      "cached": 24471,
+      "output": 9616,
+      "charged": 23252,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 150,
+      "removed": 56,
+      "filename": "3/claude-csharp.cs",
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "a23a395b7d5ffb05582388639dff02f3621014cb134adb3ada1533ec88180ca3",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "csharp",
+        "source": "a23a395b7d5ffb05582388639dff02f3621014cb134adb3ada1533ec88180ca3",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 88.894,
+      "openingUncached": 2842,
+      "shellBytes": 29865,
+      "missingOutputs": 0,
+      "uncached": 11486,
+      "cached": 155520,
+      "output": 3429,
+      "charged": 14915,
+      "commands": 9,
+      "fileChanges": 2,
+      "added": 48,
+      "removed": 5,
+      "filename": "1/gpt-parent.cs",
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "645acb6d25a05d6abd0ca85cb66e11751d7ca6374ea354311c64f40df99ff7a0",
+      "inputs": "9d63fe7c211360116fa390ce5eed702a4b273a4eccbefd6a88d26240cc86ff66",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "parent",
+        "source": "645acb6d25a05d6abd0ca85cb66e11751d7ca6374ea354311c64f40df99ff7a0",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 36.551,
+      "openingUncached": 2556,
+      "shellBytes": 41006,
+      "missingOutputs": 0,
+      "uncached": 25162,
+      "cached": 90469,
+      "output": 5363,
+      "charged": 30525,
+      "commands": 6,
+      "fileChanges": 0,
+      "added": 32,
+      "removed": 2,
+      "filename": "1/claude-parent.cs",
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc",
+      "inputs": "9d63fe7c211360116fa390ce5eed702a4b273a4eccbefd6a88d26240cc86ff66",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "parent",
+        "source": "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "token-budget",
+      "seconds": 192.99,
+      "openingUncached": 282,
+      "shellBytes": 111744,
+      "missingOutputs": 0,
+      "uncached": 56298,
+      "cached": 667648,
+      "output": 5498,
+      "charged": 61796,
+      "commands": 24,
+      "fileChanges": 1,
+      "added": 39,
+      "removed": 3,
+      "filename": "2/gpt-parent.cs",
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "inputs": "9d63fe7c211360116fa390ce5eed702a4b273a4eccbefd6a88d26240cc86ff66",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "parent",
+        "source": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 32.261,
+      "openingUncached": 369,
+      "shellBytes": 21666,
+      "missingOutputs": 0,
+      "uncached": 14601,
+      "cached": 55964,
+      "output": 4797,
+      "charged": 19398,
+      "commands": 5,
+      "fileChanges": 0,
+      "added": 32,
+      "removed": 2,
+      "filename": "2/claude-parent.cs",
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "8698fe999da284c29cf88c6255038b6d9083009c212c99b481c80319385593dd",
+      "inputs": "9d63fe7c211360116fa390ce5eed702a4b273a4eccbefd6a88d26240cc86ff66",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "parent",
+        "source": "8698fe999da284c29cf88c6255038b6d9083009c212c99b481c80319385593dd",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 134.373,
+      "openingUncached": 26,
+      "shellBytes": 39079,
+      "missingOutputs": 0,
+      "uncached": 47799,
+      "cached": 279296,
+      "output": 4563,
+      "charged": 52362,
+      "commands": 11,
+      "fileChanges": 1,
+      "added": 44,
+      "removed": 4,
+      "filename": "3/gpt-parent.cs",
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "fd17df9a0c1dc8f8b06c2e2614a37caf08d4d4ac7d59255b1e17a92c387e0362",
+      "inputs": "9d63fe7c211360116fa390ce5eed702a4b273a4eccbefd6a88d26240cc86ff66",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "parent",
+        "source": "fd17df9a0c1dc8f8b06c2e2614a37caf08d4d4ac7d59255b1e17a92c387e0362",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 29.355,
+      "openingUncached": 368,
+      "shellBytes": 30221,
+      "missingOutputs": 0,
+      "uncached": 18394,
+      "cached": 78507,
+      "output": 3836,
+      "charged": 22230,
+      "commands": 6,
+      "fileChanges": 0,
+      "added": 33,
+      "removed": 3,
+      "filename": "3/claude-parent.cs",
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "d2107ca26df634b2fe15b5a1093a5bf0d84767732dd8ab0d8b551d66884f17de",
+      "inputs": "9d63fe7c211360116fa390ce5eed702a4b273a4eccbefd6a88d26240cc86ff66",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "parent",
+        "source": "d2107ca26df634b2fe15b5a1093a5bf0d84767732dd8ab0d8b551d66884f17de",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 77.386,
+      "openingUncached": 2842,
+      "shellBytes": 40529,
+      "missingOutputs": 0,
+      "uncached": 24235,
+      "cached": 175616,
+      "output": 2939,
+      "charged": 27174,
+      "commands": 8,
+      "fileChanges": 1,
+      "added": 48,
+      "removed": 4,
+      "filename": "1/gpt-candidate.cs",
+      "initial": "b22ef80857030f8238b2af9993b968e4b7e624cd60056f27f9fab9a65ad3e8da",
+      "source": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "inputs": "650e08d73cd8ee61cb68de794db1c43e8517a0ae09892a6c449ddee5d85850dd",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "candidate",
+        "source": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 28.52,
+      "openingUncached": 2557,
+      "shellBytes": 36415,
+      "missingOutputs": 0,
+      "uncached": 23126,
+      "cached": 77263,
+      "output": 3741,
+      "charged": 26867,
+      "commands": 7,
+      "fileChanges": 0,
+      "added": 32,
+      "removed": 2,
+      "filename": "1/claude-candidate.cs",
+      "initial": "b22ef80857030f8238b2af9993b968e4b7e624cd60056f27f9fab9a65ad3e8da",
+      "source": "ddb3701df864481d2c711e5747751dd77c4affa267d1d181cd1648033144f209",
+      "inputs": "650e08d73cd8ee61cb68de794db1c43e8517a0ae09892a6c449ddee5d85850dd",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "candidate",
+        "source": "ddb3701df864481d2c711e5747751dd77c4affa267d1d181cd1648033144f209",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 100.132,
+      "openingUncached": 2842,
+      "shellBytes": 43073,
+      "missingOutputs": 0,
+      "uncached": 15269,
+      "cached": 222848,
+      "output": 3774,
+      "charged": 19043,
+      "commands": 11,
+      "fileChanges": 0,
+      "added": 42,
+      "removed": 5,
+      "filename": "2/gpt-candidate.cs",
+      "initial": "b22ef80857030f8238b2af9993b968e4b7e624cd60056f27f9fab9a65ad3e8da",
+      "source": "f209d7ef5ce901b1ed046f01d3b1ee8e60b3b763d9c7a51dea33b85c83b90392",
+      "inputs": "650e08d73cd8ee61cb68de794db1c43e8517a0ae09892a6c449ddee5d85850dd",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "candidate",
+        "source": "f209d7ef5ce901b1ed046f01d3b1ee8e60b3b763d9c7a51dea33b85c83b90392",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 40.906,
+      "openingUncached": 369,
+      "shellBytes": 32705,
+      "missingOutputs": 0,
+      "uncached": 22363,
+      "cached": 89747,
+      "output": 5539,
+      "charged": 27902,
+      "commands": 7,
+      "fileChanges": 0,
+      "added": 32,
+      "removed": 2,
+      "filename": "2/claude-candidate.cs",
+      "initial": "b22ef80857030f8238b2af9993b968e4b7e624cd60056f27f9fab9a65ad3e8da",
+      "source": "9d93dcc21bd7196c0cb18ba8567de0a04246235f288482750d03cb33779e8354",
+      "inputs": "650e08d73cd8ee61cb68de794db1c43e8517a0ae09892a6c449ddee5d85850dd",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "candidate",
+        "source": "9d93dcc21bd7196c0cb18ba8567de0a04246235f288482750d03cb33779e8354",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 87.005,
+      "openingUncached": 2842,
+      "shellBytes": 188748,
+      "missingOutputs": 0,
+      "uncached": 21940,
+      "cached": 167936,
+      "output": 3030,
+      "charged": 24970,
+      "commands": 11,
+      "fileChanges": 0,
+      "added": 52,
+      "removed": 8,
+      "filename": "3/gpt-candidate.cs",
+      "initial": "b22ef80857030f8238b2af9993b968e4b7e624cd60056f27f9fab9a65ad3e8da",
+      "source": "06b1461d26f6e44389ed66c7e87e8861df9423c4e3f4218658c0c9dc97962e64",
+      "inputs": "650e08d73cd8ee61cb68de794db1c43e8517a0ae09892a6c449ddee5d85850dd",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "candidate",
+        "source": "06b1461d26f6e44389ed66c7e87e8861df9423c4e3f4218658c0c9dc97962e64",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 39.346,
+      "openingUncached": 370,
+      "shellBytes": 27602,
+      "missingOutputs": 0,
+      "uncached": 17290,
+      "cached": 92864,
+      "output": 5568,
+      "charged": 22858,
+      "commands": 7,
+      "fileChanges": 0,
+      "added": 33,
+      "removed": 3,
+      "filename": "3/claude-candidate.cs",
+      "initial": "b22ef80857030f8238b2af9993b968e4b7e624cd60056f27f9fab9a65ad3e8da",
+      "source": "9aa840d3e92c5c6c6c0bb7c942996fb0fe7d2d30b0674b272462b3811c5f9432",
+      "inputs": "650e08d73cd8ee61cb68de794db1c43e8517a0ae09892a6c449ddee5d85850dd",
+      "prompt": "f7c732c7e07f7167784fd46b1735b7e190d1a1c8d7e2a27dcd460163a97d559d",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "candidate",
+        "source": "9aa840d3e92c5c6c6c0bb7c942996fb0fe7d2d30b0674b272462b3811c5f9432",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 170.107,
+      "openingUncached": 2950,
+      "shellBytes": 9158,
+      "missingOutputs": 0,
+      "uncached": 16781,
+      "cached": 169984,
+      "output": 7512,
+      "charged": 24293,
+      "commands": 8,
+      "fileChanges": 4,
+      "added": 120,
+      "removed": 27,
+      "filename": "1/gpt-conventional.ts",
+      "initial": "8751f22318dd167b928aedeae1daf74e48015252b09dbb41e92d7f1a7a37d6cb",
+      "source": "6276947555e9348e80c5c6e73e5d0892b125f5de58e777ab49359146601d9ebf",
+      "inputs": "f1368ac9c8fd0bf5e54d9c22ed9ec0d10319a37c51e44e65282a92f120d15d7d",
+      "prompt": "9b81b7e1f14b6899f3f49bc2e25bc665f6875a771f8738b4cca72391953cdcdd",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "conventional",
+        "source": "6276947555e9348e80c5c6e73e5d0892b125f5de58e777ab49359146601d9ebf",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 45.85,
+      "openingUncached": 369,
+      "shellBytes": 7457,
+      "missingOutputs": 0,
+      "uncached": 9404,
+      "cached": 30815,
+      "output": 6249,
+      "charged": 15653,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 49,
+      "removed": 18,
+      "filename": "1/claude-conventional.ts",
+      "initial": "8751f22318dd167b928aedeae1daf74e48015252b09dbb41e92d7f1a7a37d6cb",
+      "source": "eb793f45710c44449e1f20859e6baf2fa56989840b74eeb7f2571124846ba416",
+      "inputs": "f1368ac9c8fd0bf5e54d9c22ed9ec0d10319a37c51e44e65282a92f120d15d7d",
+      "prompt": "9b81b7e1f14b6899f3f49bc2e25bc665f6875a771f8738b4cca72391953cdcdd",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "conventional",
+        "source": "eb793f45710c44449e1f20859e6baf2fa56989840b74eeb7f2571124846ba416",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 134.952,
+      "openingUncached": 2950,
+      "shellBytes": 9135,
+      "missingOutputs": 0,
+      "uncached": 7516,
+      "cached": 136448,
+      "output": 5936,
+      "charged": 13452,
+      "commands": 7,
+      "fileChanges": 3,
+      "added": 133,
+      "removed": 28,
+      "filename": "2/gpt-conventional.ts",
+      "initial": "8751f22318dd167b928aedeae1daf74e48015252b09dbb41e92d7f1a7a37d6cb",
+      "source": "113fa17c65101f778a69c4d18df84c573521b0a1dbb5a7abacfd5aebda64244b",
+      "inputs": "f1368ac9c8fd0bf5e54d9c22ed9ec0d10319a37c51e44e65282a92f120d15d7d",
+      "prompt": "9b81b7e1f14b6899f3f49bc2e25bc665f6875a771f8738b4cca72391953cdcdd",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "conventional",
+        "source": "113fa17c65101f778a69c4d18df84c573521b0a1dbb5a7abacfd5aebda64244b",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 52.95,
+      "openingUncached": 371,
+      "shellBytes": 7720,
+      "missingOutputs": 0,
+      "uncached": 10793,
+      "cached": 17562,
+      "output": 7569,
+      "charged": 18362,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 64,
+      "removed": 28,
+      "filename": "2/claude-conventional.ts",
+      "initial": "8751f22318dd167b928aedeae1daf74e48015252b09dbb41e92d7f1a7a37d6cb",
+      "source": "ff0aad0bb9f90e6df3d4d52bed23adcfe28885546fc7b1645fc15ef2067d0c3a",
+      "inputs": "f1368ac9c8fd0bf5e54d9c22ed9ec0d10319a37c51e44e65282a92f120d15d7d",
+      "prompt": "9b81b7e1f14b6899f3f49bc2e25bc665f6875a771f8738b4cca72391953cdcdd",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "conventional",
+        "source": "ff0aad0bb9f90e6df3d4d52bed23adcfe28885546fc7b1645fc15ef2067d0c3a",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 88.44,
+      "openingUncached": 134,
+      "shellBytes": 8387,
+      "missingOutputs": 0,
+      "uncached": 13517,
+      "cached": 101504,
+      "output": 3863,
+      "charged": 17380,
+      "commands": 6,
+      "fileChanges": 2,
+      "added": 84,
+      "removed": 23,
+      "filename": "3/gpt-conventional.ts",
+      "initial": "8751f22318dd167b928aedeae1daf74e48015252b09dbb41e92d7f1a7a37d6cb",
+      "source": "07b4bdee6ba0648a3a580490fb4e06df37bba5b046dfc9a25f445f3fe81ef905",
+      "inputs": "f1368ac9c8fd0bf5e54d9c22ed9ec0d10319a37c51e44e65282a92f120d15d7d",
+      "prompt": "9b81b7e1f14b6899f3f49bc2e25bc665f6875a771f8738b4cca72391953cdcdd",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "conventional",
+        "source": "07b4bdee6ba0648a3a580490fb4e06df37bba5b046dfc9a25f445f3fe81ef905",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 53.505,
+      "openingUncached": 371,
+      "shellBytes": 7454,
+      "missingOutputs": 0,
+      "uncached": 10745,
+      "cached": 17367,
+      "output": 7721,
+      "charged": 18466,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 70,
+      "removed": 30,
+      "filename": "3/claude-conventional.ts",
+      "initial": "8751f22318dd167b928aedeae1daf74e48015252b09dbb41e92d7f1a7a37d6cb",
+      "source": "6a78d480fe7af637ce7361ef62ee23d22690adffecf25007835697b4e2afaf29",
+      "inputs": "f1368ac9c8fd0bf5e54d9c22ed9ec0d10319a37c51e44e65282a92f120d15d7d",
+      "prompt": "9b81b7e1f14b6899f3f49bc2e25bc665f6875a771f8738b4cca72391953cdcdd",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "conventional",
+        "source": "6a78d480fe7af637ce7361ef62ee23d22690adffecf25007835697b4e2afaf29",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 120.965,
+      "openingUncached": 2955,
+      "shellBytes": 10000,
+      "missingOutputs": 0,
+      "uncached": 10147,
+      "cached": 109952,
+      "output": 5406,
+      "charged": 15553,
+      "commands": 7,
+      "fileChanges": 4,
+      "added": 110,
+      "removed": 34,
+      "filename": "1/gpt-effect.ts",
+      "initial": "638ab9bb81a22f5e70cbdab88552d61a3e47d30b3d92b5e8dfdae802c6a85947",
+      "source": "d571bcd0d0d4bfb290a31ebf6eb1b83eb6d9990d82edf2631540da047347fc57",
+      "inputs": "3a70b69e63b7de44ad2eeb0f7ffaa92cc9f99cb3d99bab1351597db8f398591d",
+      "prompt": "04ec828f0200c4771a01bae9b763c7f814cc349ebcef4793946c02396da19508",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "effect",
+        "source": "d571bcd0d0d4bfb290a31ebf6eb1b83eb6d9990d82edf2631540da047347fc57",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 48.196,
+      "openingUncached": 371,
+      "shellBytes": 8174,
+      "missingOutputs": 0,
+      "uncached": 9889,
+      "cached": 17684,
+      "output": 6615,
+      "charged": 16504,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 46,
+      "removed": 18,
+      "filename": "1/claude-effect.ts",
+      "initial": "638ab9bb81a22f5e70cbdab88552d61a3e47d30b3d92b5e8dfdae802c6a85947",
+      "source": "fa4c482f4d3e94d4522c15abb14c6c6886d846a883cef23dfbd798421ba10a05",
+      "inputs": "3a70b69e63b7de44ad2eeb0f7ffaa92cc9f99cb3d99bab1351597db8f398591d",
+      "prompt": "04ec828f0200c4771a01bae9b763c7f814cc349ebcef4793946c02396da19508",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "effect",
+        "source": "fa4c482f4d3e94d4522c15abb14c6c6886d846a883cef23dfbd798421ba10a05",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 111.253,
+      "openingUncached": 2955,
+      "shellBytes": 9986,
+      "missingOutputs": 0,
+      "uncached": 26946,
+      "cached": 134528,
+      "output": 4710,
+      "charged": 31656,
+      "commands": 6,
+      "fileChanges": 2,
+      "added": 95,
+      "removed": 26,
+      "filename": "2/gpt-effect.ts",
+      "initial": "638ab9bb81a22f5e70cbdab88552d61a3e47d30b3d92b5e8dfdae802c6a85947",
+      "source": "fbe06a2f5b32e19f7359118668eae45cc1997db00b01f9b2b50df70bbd86438a",
+      "inputs": "3a70b69e63b7de44ad2eeb0f7ffaa92cc9f99cb3d99bab1351597db8f398591d",
+      "prompt": "04ec828f0200c4771a01bae9b763c7f814cc349ebcef4793946c02396da19508",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "effect",
+        "source": "fbe06a2f5b32e19f7359118668eae45cc1997db00b01f9b2b50df70bbd86438a",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 61.508,
+      "openingUncached": 2715,
+      "shellBytes": 9741,
+      "missingOutputs": 0,
+      "uncached": 15288,
+      "cached": 33006,
+      "output": 8838,
+      "charged": 24126,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 83,
+      "removed": 29,
+      "filename": "2/claude-effect.ts",
+      "initial": "638ab9bb81a22f5e70cbdab88552d61a3e47d30b3d92b5e8dfdae802c6a85947",
+      "source": "b4e54562636c4f29f712d1e1fe41472e933a3d2337bcd5cb0f54ff30dfbb17d6",
+      "inputs": "3a70b69e63b7de44ad2eeb0f7ffaa92cc9f99cb3d99bab1351597db8f398591d",
+      "prompt": "04ec828f0200c4771a01bae9b763c7f814cc349ebcef4793946c02396da19508",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "effect",
+        "source": "b4e54562636c4f29f712d1e1fe41472e933a3d2337bcd5cb0f54ff30dfbb17d6",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 105.277,
+      "openingUncached": 2955,
+      "shellBytes": 9563,
+      "missingOutputs": 0,
+      "uncached": 17730,
+      "cached": 105088,
+      "output": 4656,
+      "charged": 22386,
+      "commands": 6,
+      "fileChanges": 1,
+      "added": 90,
+      "removed": 29,
+      "filename": "3/gpt-effect.ts",
+      "initial": "638ab9bb81a22f5e70cbdab88552d61a3e47d30b3d92b5e8dfdae802c6a85947",
+      "source": "d7276143de7afb93bfd6a7ee421c509c0746c6a189b7aef08e6d11f64f70d312",
+      "inputs": "3a70b69e63b7de44ad2eeb0f7ffaa92cc9f99cb3d99bab1351597db8f398591d",
+      "prompt": "04ec828f0200c4771a01bae9b763c7f814cc349ebcef4793946c02396da19508",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "effect",
+        "source": "d7276143de7afb93bfd6a7ee421c509c0746c6a189b7aef08e6d11f64f70d312",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 47.896,
+      "openingUncached": 369,
+      "shellBytes": 8933,
+      "missingOutputs": 0,
+      "uncached": 10279,
+      "cached": 46764,
+      "output": 6422,
+      "charged": 16701,
+      "commands": 4,
+      "fileChanges": 0,
+      "added": 49,
+      "removed": 13,
+      "filename": "3/claude-effect.ts",
+      "initial": "638ab9bb81a22f5e70cbdab88552d61a3e47d30b3d92b5e8dfdae802c6a85947",
+      "source": "29af8c3b49a33f4c234dcf497169fe1485f4e6501963d2cca19be459910d2142",
+      "inputs": "3a70b69e63b7de44ad2eeb0f7ffaa92cc9f99cb3d99bab1351597db8f398591d",
+      "prompt": "04ec828f0200c4771a01bae9b763c7f814cc349ebcef4793946c02396da19508",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "effect",
+        "source": "29af8c3b49a33f4c234dcf497169fe1485f4e6501963d2cca19be459910d2142",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 147.767,
+      "openingUncached": 2972,
+      "shellBytes": 12377,
+      "missingOutputs": 0,
+      "uncached": 10567,
+      "cached": 132608,
+      "output": 6665,
+      "charged": 17232,
+      "commands": 7,
+      "fileChanges": 4,
+      "added": 126,
+      "removed": 29,
+      "filename": "1/gpt-alchemy.ts",
+      "initial": "da3ff8e3c2fdf06866ed3008f1704bb6f14ef38eb5b6c2283f7fc506e63860cb",
+      "source": "0eebc95c517d9380c5f6cb90e5957a758c295ec3257683c9f0ad9f55d1066cce",
+      "inputs": "c590a2fa3f80c599b93781cbabe4715cdf453bc37940c7f33ea5a21501f4dc8b",
+      "prompt": "6eea54befbd00eebb1bfef7914eb224858d55bed2011072f1326d3b8ccbc7185",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "alchemy",
+        "source": "0eebc95c517d9380c5f6cb90e5957a758c295ec3257683c9f0ad9f55d1066cce",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 63.996,
+      "openingUncached": 2741,
+      "shellBytes": 10839,
+      "missingOutputs": 0,
+      "uncached": 16121,
+      "cached": 22521,
+      "output": 8955,
+      "charged": 25076,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 70,
+      "removed": 29,
+      "filename": "1/claude-alchemy.ts",
+      "initial": "da3ff8e3c2fdf06866ed3008f1704bb6f14ef38eb5b6c2283f7fc506e63860cb",
+      "source": "2a505846ff6380572c585d641996ac4313756b782e866889e3ff35a0aeb4f001",
+      "inputs": "c590a2fa3f80c599b93781cbabe4715cdf453bc37940c7f33ea5a21501f4dc8b",
+      "prompt": "6eea54befbd00eebb1bfef7914eb224858d55bed2011072f1326d3b8ccbc7185",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 1,
+      "holdout": {
+        "arm": "alchemy",
+        "source": "2a505846ff6380572c585d641996ac4313756b782e866889e3ff35a0aeb4f001",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 103.175,
+      "openingUncached": 2972,
+      "shellBytes": 11421,
+      "missingOutputs": 0,
+      "uncached": 7740,
+      "cached": 117376,
+      "output": 4515,
+      "charged": 12255,
+      "commands": 6,
+      "fileChanges": 1,
+      "added": 78,
+      "removed": 18,
+      "filename": "2/gpt-alchemy.ts",
+      "initial": "da3ff8e3c2fdf06866ed3008f1704bb6f14ef38eb5b6c2283f7fc506e63860cb",
+      "source": "0209cfff2c48b20b8d6a46082325f9c28b8633dac71e682d212792bdcaee4944",
+      "inputs": "c590a2fa3f80c599b93781cbabe4715cdf453bc37940c7f33ea5a21501f4dc8b",
+      "prompt": "6eea54befbd00eebb1bfef7914eb224858d55bed2011072f1326d3b8ccbc7185",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "alchemy",
+        "source": "0209cfff2c48b20b8d6a46082325f9c28b8633dac71e682d212792bdcaee4944",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 51.985,
+      "openingUncached": 370,
+      "shellBytes": 10661,
+      "missingOutputs": 0,
+      "uncached": 11637,
+      "cached": 18998,
+      "output": 7007,
+      "charged": 18644,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 46,
+      "removed": 15,
+      "filename": "2/claude-alchemy.ts",
+      "initial": "da3ff8e3c2fdf06866ed3008f1704bb6f14ef38eb5b6c2283f7fc506e63860cb",
+      "source": "550de271e93180d66ac2b2b959d258c61eee263084b0a9f02c4c05496556afa8",
+      "inputs": "c590a2fa3f80c599b93781cbabe4715cdf453bc37940c7f33ea5a21501f4dc8b",
+      "prompt": "6eea54befbd00eebb1bfef7914eb224858d55bed2011072f1326d3b8ccbc7185",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 2,
+      "holdout": {
+        "arm": "alchemy",
+        "source": "550de271e93180d66ac2b2b959d258c61eee263084b0a9f02c4c05496556afa8",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 107.237,
+      "openingUncached": 2972,
+      "shellBytes": 11847,
+      "missingOutputs": 0,
+      "uncached": 28031,
+      "cached": 99200,
+      "output": 4650,
+      "charged": 32681,
+      "commands": 7,
+      "fileChanges": 3,
+      "added": 100,
+      "removed": 30,
+      "filename": "3/gpt-alchemy.ts",
+      "initial": "da3ff8e3c2fdf06866ed3008f1704bb6f14ef38eb5b6c2283f7fc506e63860cb",
+      "source": "93685e91294c2370f6c6f14f4e17a9a626474495de927ad7696355bff417e62c",
+      "inputs": "c590a2fa3f80c599b93781cbabe4715cdf453bc37940c7f33ea5a21501f4dc8b",
+      "prompt": "6eea54befbd00eebb1bfef7914eb224858d55bed2011072f1326d3b8ccbc7185",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "alchemy",
+        "source": "93685e91294c2370f6c6f14f4e17a9a626474495de927ad7696355bff417e62c",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 43.107,
+      "openingUncached": 368,
+      "shellBytes": 12257,
+      "missingOutputs": 0,
+      "uncached": 11144,
+      "cached": 28799,
+      "output": 5805,
+      "charged": 16949,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 51,
+      "removed": 18,
+      "filename": "3/claude-alchemy.ts",
+      "initial": "da3ff8e3c2fdf06866ed3008f1704bb6f14ef38eb5b6c2283f7fc506e63860cb",
+      "source": "b67c99cef9ee8b34c9289ffcb32d629011d44ba04f10224d15fb670ddb1f1707",
+      "inputs": "c590a2fa3f80c599b93781cbabe4715cdf453bc37940c7f33ea5a21501f4dc8b",
+      "prompt": "6eea54befbd00eebb1bfef7914eb224858d55bed2011072f1326d3b8ccbc7185",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      },
+      "trial": 3,
+      "holdout": {
+        "arm": "alchemy",
+        "source": "b67c99cef9ee8b34c9289ffcb32d629011d44ba04f10224d15fb670ddb1f1707",
+        "images": {
+          "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+          "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+          "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+        },
+        "kind": "passed",
+        "verdicts": {
+          "passed": [
+            "page",
+            "collections",
+            "shared",
+            "late",
+            "chain",
+            "reassign",
+            "move",
+            "retry",
+            "recovery",
+            "overflow",
+            "rebuild",
+            "siblings",
+            "move-delete",
+            "fanout-retry"
+          ],
+          "failed": null
+        }
+      }
+    }
+  ]
+}

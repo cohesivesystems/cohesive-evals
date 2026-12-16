@@ -1,0 +1,5730 @@
+{
+  "controller": "dffeb9c76a8ea5c13e38cba1479716d25069fad9",
+  "node": "b8f5804352b9aa4f85b08680b5f0f9d98b3fa1f8962ba6666b81bc9d4e1bc04d",
+  "modules": "a43a29a91d5b8cb767fe2061485fd1cf3d85a94b693726782c83e1c71475a224",
+  "revisions": {
+    "parent": "67f325e72d4f7d510d8beb7eab20042f6b0175bb",
+    "candidate": "f9d7669f83774873e34fd7e3f35ce84686ce9110"
+  },
+  "replay": {
+    "revision": "faa7818cd315d3be2970193c2263c90bfd04489b",
+    "relations": {
+      "parent": {
+        "before": "8c67d28c810fc2ddc9502818fda61123106338361a8a61f9a679d412362065db",
+        "after": "d9a42388db88b7fb71aa9d52a2b3edf67d555b7580a31ae5c8a64295b4f3e272"
+      },
+      "candidate": {
+        "before": "7ba61a0794e08b37f207adca45d4b2d9dc573483d2bd049d8c7c95a8b77fcd29",
+        "after": "d9a42388db88b7fb71aa9d52a2b3edf67d555b7580a31ae5c8a64295b4f3e272"
+      }
+    }
+  },
+  "seed": 238,
+  "limit": 60000,
+  "cloc": "2.08",
+  "inputs": {
+    "authors/reader.py": "471e9d30b7e1b7ed73878890d1e20e677176ac06e8cb4c2e1a797c5b708ad76d",
+    "authors/reader_grade.py": "225944efa5cdb17ae37d33a0942bd3728b5b86b331dc103de7f6d8acdf4dfa2d",
+    "authors/reader_report.py": "c78c19f7e29d310d90319ec1a7ba0b62c2b34b8f2a4b2d18e11058b7a438880c",
+    "authors/readers/task.md": "82aea0200abc716cd1e6a505270ecfdfc07541cf6c89fdcf0b495848d498c52f",
+    "authors/readers/Scenario.cs.txt": "bd1f6f306d82435014eea4d217cd54d807516266d740da8cc71862366f646169",
+    "authors/readers/scoring.py": "1d2e1adb04540f95c2b42e07eaf6ab3e2525f52060be07da8c71acdb4ef8dc75",
+    "authors/repeated/results.json": "5a77a710295a9015dd8ccf5d9c16016ba94db5790f2599126bcea15b216c3d00",
+    "authors/repeat.py": "a6b143b96a3f1f7e8ce6c7a50b05e51710dfa3bcc99c039a9414afc9d23af98d",
+    "authors/evidence.py": "9b71f63c5844d3fa3db454547f235df5e19205ca8be5c03d5570b6529f95e263",
+    "authors/evaluate.py": "e8c3841795f976b994b63febe376cffa653d9e8aeac98a53f6615a55ffd19f91",
+    "authors/size.py": "3d3344b014e537c713f650ad933b6037edab0a248006156ff5e70db553818d79",
+    "authors/Holdout.cs.txt": "3985a17270c4dc0253319aa58afddbccedf14ad643b8fa9827094cc251246f6b",
+    "authors/campaign.py": "05e481dd22f201ad17bdbbbfc4489b767b430e8e61f75f4c860b8e9a74352440",
+    "Contract.cs": "b257a9dd8cc72a9ee4d05740c848a05996dd51e16c37a02534b4539deebf6791",
+    "scorer/Program.cs": "165e1e088f8d553687abe2c209f6fde726717194dc7047187c080e9dbf594acf",
+    "../pilot/grade.py": "2bdae322e218ecbf744eb5ff891b2f352d4729dd843e21ae30b7083d19ec6bad",
+    "../pilot/author.py": "564c33c8294f8aef9ddc61e15b5840699bcec00a1767507e722607db522b791c",
+    "../pilot/collect.py": "2d49d7f6830a130be2ac1825a27ea5a35a7d128f331838ffa96c3f0b928bce33"
+  },
+  "libraries": {
+    "parent": {
+      "Cohesive.Adapters.Postgres.dll": "ba01c33def212122235f645f6dfdeeef4619451fa849a6c96ffa2b10707964ce",
+      "Cohesive.Adapters.Postgres.xml": "4e939f39d30606a3f2e85308492169e9cb0f98db7e21769693a96787aa464032",
+      "Cohesive.Adapters.Sql.dll": "9d27abac4ecbf2957af0264f66e5f7a8ba69a4032abf4fbba61de77630c4f21c",
+      "Cohesive.Adapters.Sql.xml": "d1bc086c568857a34082ed4883a0c17aa17fc877684c99d896174766987f88e2",
+      "Cohesive.Processes.Distribution.dll": "f4a377176acceb78691f9fa7c295e62e8f5aef4938e3093d35e3750559f057f1",
+      "Cohesive.Processes.Distribution.xml": "1c6cb7700e0636e00db66d8f27c4d00b213a1d4a8669ff8bce12c30c10cde8d6",
+      "Cohesive.Processes.dll": "5ee9b732ab4149c36a5a9d1b6c2892e79f47a3e45e6ae9ce2846b7d20d4d2cd2",
+      "Cohesive.Processes.xml": "4dafed345ac5a5b23dacbbcc04e898150ebb060ddd38b5fd4a0bb314f2ab42f4",
+      "Cohesive.Relations.dll": "d9a42388db88b7fb71aa9d52a2b3edf67d555b7580a31ae5c8a64295b4f3e272",
+      "Cohesive.Relations.xml": "4f3357514822a84ad455e5db8cca36a3afcb67b67fee459712c1d3b583df313a",
+      "Cohesive.Storage.dll": "d3ae21edbe50b4b6425bfb51adccb467e3b15e194c7777ec6b4387529bc197e2",
+      "Cohesive.Storage.xml": "bcc4341c7404e5ec0b1e877ed6978d5b3f89f6eca1a6d546a9632b1dc033e27e",
+      "Cohesive.Transitions.dll": "40366260b958bef034d9c2ac784d953f17b1ae040dc8147f5410d79a243d4194",
+      "Cohesive.Transitions.xml": "0322a132957b26a943565f1b1d9fbcb315207e4e62b9893941cdd2e71503d680",
+      "Cohesive.dll": "f92b4aacf2f236428c8714b43cc50d7d6704a91d0937e621dda56fd928a41050",
+      "Cohesive.xml": "81680faafd9a5c47c79dec8e41ecc1aa1071d8a1738a7debaf6da43e53805dc2",
+      "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+      "Microsoft.Extensions.Configuration.Abstractions.dll": "5def68e1c7d9c1fcf56153bb669e00d84c1ae17b35fb09c5a8ccf93e9b934d3e",
+      "Microsoft.Extensions.DependencyInjection.Abstractions.dll": "7c97c4463fe0fc11d1f22f4d160b2bd2288981adf1de2717a6ff3fb993ddf294",
+      "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+      "Microsoft.Extensions.Diagnostics.Abstractions.dll": "9702b8737009bb5f6c943cf7a3ba5c0991c7e4eb58a9e952d54835bb596fe563",
+      "Microsoft.Extensions.FileProviders.Abstractions.dll": "7ee935aadd8afe2f731d655ef54479ed6206e6d2aa52bfd1889cdf170b0f9399",
+      "Microsoft.Extensions.Hosting.Abstractions.dll": "89a4428a5d0feedde5aa0565509b9f4c6189efdcaf888cd1c2c3f979e32ccd7c",
+      "Microsoft.Extensions.Logging.Abstractions.dll": "a76a735b63e6ef3b0bf41ff92423cbd16103b8952e8306140a9bd650346034dc",
+      "Microsoft.Extensions.ObjectPool.dll": "2c368fd17f75c6b8496a854bfe7c602ef6b4abd2a4b23e501a93d8e614511d3d",
+      "Microsoft.Extensions.Options.dll": "58048d710cf2a88d3dea7c933d0b1408464d5aa4245ef736d3d47e6df6ba4db3",
+      "Microsoft.Extensions.Primitives.dll": "6aaf929343fd02415d6cb5d903816c2f1c831b194bfe7a15789879093d0fa6b7"
+    },
+    "candidate": {
+      "Cohesive.Adapters.Postgres.dll": "e9fa0bc3372179f069b681eb1eb1054c741ef90420fd49cf05b78f3aac349855",
+      "Cohesive.Adapters.Postgres.xml": "1e6511db1d14b51439444ce476039521bf94df287f66eacd1e378a0ada085979",
+      "Cohesive.Adapters.Sql.dll": "f5ce8e17d960f004da1ca739c1ca118a6241cfacb377ef55100ff1a2d42831ea",
+      "Cohesive.Adapters.Sql.xml": "d1bc086c568857a34082ed4883a0c17aa17fc877684c99d896174766987f88e2",
+      "Cohesive.Processes.Distribution.dll": "ca92884a76dfb71e180f5aa90d4af6fb3d45ede08928db09fbf0ff69f8468092",
+      "Cohesive.Processes.Distribution.xml": "1c6cb7700e0636e00db66d8f27c4d00b213a1d4a8669ff8bce12c30c10cde8d6",
+      "Cohesive.Processes.dll": "e4d1d8a9faad262e427dae96ecc16cbde76570cf0b411a084c25ba80d2b2b52b",
+      "Cohesive.Processes.xml": "4dafed345ac5a5b23dacbbcc04e898150ebb060ddd38b5fd4a0bb314f2ab42f4",
+      "Cohesive.Relations.dll": "d9a42388db88b7fb71aa9d52a2b3edf67d555b7580a31ae5c8a64295b4f3e272",
+      "Cohesive.Relations.xml": "4f3357514822a84ad455e5db8cca36a3afcb67b67fee459712c1d3b583df313a",
+      "Cohesive.Storage.dll": "cfd96a48ae822d5838ddd2f43a905ff6c2444d0bc8884655c6f66ac579896b2f",
+      "Cohesive.Storage.xml": "bcc4341c7404e5ec0b1e877ed6978d5b3f89f6eca1a6d546a9632b1dc033e27e",
+      "Cohesive.Transitions.dll": "b884c4c6feee5fc890bb7d5e98eadef7ebee4cbbc64084c9167d645b6dfa2623",
+      "Cohesive.Transitions.xml": "0322a132957b26a943565f1b1d9fbcb315207e4e62b9893941cdd2e71503d680",
+      "Cohesive.dll": "f62e5cb0d2333dfd6106577668e06b7c1d9a18309f719cdf5ba8d2717a2bca32",
+      "Cohesive.xml": "81680faafd9a5c47c79dec8e41ecc1aa1071d8a1738a7debaf6da43e53805dc2",
+      "Microsoft.Extensions.AsyncState.dll": "2a8696c5eab5b020cec080925dcbc6f3bfe240fa83f275df40960c85f37e35f8",
+      "Microsoft.Extensions.Configuration.Abstractions.dll": "5def68e1c7d9c1fcf56153bb669e00d84c1ae17b35fb09c5a8ccf93e9b934d3e",
+      "Microsoft.Extensions.DependencyInjection.Abstractions.dll": "7c97c4463fe0fc11d1f22f4d160b2bd2288981adf1de2717a6ff3fb993ddf294",
+      "Microsoft.Extensions.DependencyInjection.AutoActivation.dll": "d60ba599b2ad871dc0f1e772ceb9fa6032ba77ce3f9fb78c9498596abf50390a",
+      "Microsoft.Extensions.Diagnostics.Abstractions.dll": "9702b8737009bb5f6c943cf7a3ba5c0991c7e4eb58a9e952d54835bb596fe563",
+      "Microsoft.Extensions.FileProviders.Abstractions.dll": "7ee935aadd8afe2f731d655ef54479ed6206e6d2aa52bfd1889cdf170b0f9399",
+      "Microsoft.Extensions.Hosting.Abstractions.dll": "89a4428a5d0feedde5aa0565509b9f4c6189efdcaf888cd1c2c3f979e32ccd7c",
+      "Microsoft.Extensions.Logging.Abstractions.dll": "a76a735b63e6ef3b0bf41ff92423cbd16103b8952e8306140a9bd650346034dc",
+      "Microsoft.Extensions.ObjectPool.dll": "2c368fd17f75c6b8496a854bfe7c602ef6b4abd2a4b23e501a93d8e614511d3d",
+      "Microsoft.Extensions.Options.dll": "58048d710cf2a88d3dea7c933d0b1408464d5aa4245ef736d3d47e6df6ba4db3",
+      "Microsoft.Extensions.Primitives.dll": "6aaf929343fd02415d6cb5d903816c2f1c831b194bfe7a15789879093d0fa6b7"
+    }
+  },
+  "calibration": {
+    "csharp-unchanged": {
+      "arm": "csharp",
+      "source": "5eae11054c1f3e8acdc38f9b3bb580e1679af91dc547995d90bb1acdd95aea2d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "csharp-correct": {
+      "arm": "csharp",
+      "source": "76c2955f86763d38d99f86f30b95f5c0e0e120ab9bdd1db5651b2046e87e9ae2",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "csharp-unchecked": {
+      "arm": "csharp",
+      "source": "b99ab34d9b81d6f31897f190452f0d5a34e0622b499a33239998cc92af2e7968",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "parent-unchanged": {
+      "arm": "parent",
+      "source": "3643b9d35fed432e4bfd7315aa5493cd96db31fc9cf7f7707427fcfa44560899",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "parent-correct": {
+      "arm": "parent",
+      "source": "b875bb19b4b90ac41885e464d48342c4f5e180ab2b80037572a0e89044abc842",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "candidate-unchanged": {
+      "arm": "candidate",
+      "source": "0451d7cafe10e121947b59ec9b0506a1a244358c0f63fed5362594e5def2ae3d",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "candidate-correct": {
+      "arm": "candidate",
+      "source": "e4398eca4d1f1f9d148067f0c5a3e00918c9d8b185a2dc143e74c817e8599e61",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "conventional-unchanged": {
+      "arm": "conventional",
+      "source": "6f1452d03f67fd8479c5636dc496824486a904dd207e9685a0f43418f395c9d0",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "conventional-correct": {
+      "arm": "conventional",
+      "source": "da315c4b611c13ce8929eff5f37b371c68ef7cfd4eed8f3ba36c0572713e7688",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "effect-unchanged": {
+      "arm": "effect",
+      "source": "e8c7acb153b7c5b882043a45cd24f6cd70463d348ee68068e76fd6d34e2fe300",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "effect-correct": {
+      "arm": "effect",
+      "source": "7407f2d79e7497fc9befd882657a43e2814396cf51dcc22c7318958065683762",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    },
+    "alchemy-unchanged": {
+      "arm": "alchemy",
+      "source": "21384731e9ba5aae6d32e38b87046cdc03850099e9d11162bd5df6ac4ff856bf",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page"
+        ],
+        "failed": "collections",
+        "reason": "document A"
+      }
+    },
+    "alchemy-correct": {
+      "arm": "alchemy",
+      "source": "c47d450c7656bc3121d8d0b33e67cf3ff9ecbe6128c59aaa2703bfcc865bdb20",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      }
+    }
+  },
+  "originals": {
+    "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c": {
+      "arm": "candidate",
+      "source": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "2a505846ff6380572c585d641996ac4313756b782e866889e3ff35a0aeb4f001": {
+      "arm": "alchemy",
+      "source": "2a505846ff6380572c585d641996ac4313756b782e866889e3ff35a0aeb4f001",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "6276947555e9348e80c5c6e73e5d0892b125f5de58e777ab49359146601d9ebf": {
+      "arm": "conventional",
+      "source": "6276947555e9348e80c5c6e73e5d0892b125f5de58e777ab49359146601d9ebf",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc": {
+      "arm": "parent",
+      "source": "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "1aa1948c9e29e06021d5beffe5676bf1253da7a73a93a88185d8fa56d307dd91": {
+      "arm": "csharp",
+      "source": "1aa1948c9e29e06021d5beffe5676bf1253da7a73a93a88185d8fa56d307dd91",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "d571bcd0d0d4bfb290a31ebf6eb1b83eb6d9990d82edf2631540da047347fc57": {
+      "arm": "effect",
+      "source": "d571bcd0d0d4bfb290a31ebf6eb1b83eb6d9990d82edf2631540da047347fc57",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a": {
+      "arm": "parent",
+      "source": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "0209cfff2c48b20b8d6a46082325f9c28b8633dac71e682d212792bdcaee4944": {
+      "arm": "alchemy",
+      "source": "0209cfff2c48b20b8d6a46082325f9c28b8633dac71e682d212792bdcaee4944",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "0d38bd6e8e664cd0d8771b49e883bbe4f675cb586cd68b357ee7b2af8d6dbfdc": {
+      "arm": "csharp",
+      "source": "0d38bd6e8e664cd0d8771b49e883bbe4f675cb586cd68b357ee7b2af8d6dbfdc",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "b4e54562636c4f29f712d1e1fe41472e933a3d2337bcd5cb0f54ff30dfbb17d6": {
+      "arm": "effect",
+      "source": "b4e54562636c4f29f712d1e1fe41472e933a3d2337bcd5cb0f54ff30dfbb17d6",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "9d93dcc21bd7196c0cb18ba8567de0a04246235f288482750d03cb33779e8354": {
+      "arm": "candidate",
+      "source": "9d93dcc21bd7196c0cb18ba8567de0a04246235f288482750d03cb33779e8354",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "ff0aad0bb9f90e6df3d4d52bed23adcfe28885546fc7b1645fc15ef2067d0c3a": {
+      "arm": "conventional",
+      "source": "ff0aad0bb9f90e6df3d4d52bed23adcfe28885546fc7b1645fc15ef2067d0c3a",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "d7276143de7afb93bfd6a7ee421c509c0746c6a189b7aef08e6d11f64f70d312": {
+      "arm": "effect",
+      "source": "d7276143de7afb93bfd6a7ee421c509c0746c6a189b7aef08e6d11f64f70d312",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "d2107ca26df634b2fe15b5a1093a5bf0d84767732dd8ab0d8b551d66884f17de": {
+      "arm": "parent",
+      "source": "d2107ca26df634b2fe15b5a1093a5bf0d84767732dd8ab0d8b551d66884f17de",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "06b1461d26f6e44389ed66c7e87e8861df9423c4e3f4218658c0c9dc97962e64": {
+      "arm": "candidate",
+      "source": "06b1461d26f6e44389ed66c7e87e8861df9423c4e3f4218658c0c9dc97962e64",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "07b4bdee6ba0648a3a580490fb4e06df37bba5b046dfc9a25f445f3fe81ef905": {
+      "arm": "conventional",
+      "source": "07b4bdee6ba0648a3a580490fb4e06df37bba5b046dfc9a25f445f3fe81ef905",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "b67c99cef9ee8b34c9289ffcb32d629011d44ba04f10224d15fb670ddb1f1707": {
+      "arm": "alchemy",
+      "source": "b67c99cef9ee8b34c9289ffcb32d629011d44ba04f10224d15fb670ddb1f1707",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    },
+    "a23a395b7d5ffb05582388639dff02f3621014cb134adb3ada1533ec88180ca3": {
+      "arm": "csharp",
+      "source": "a23a395b7d5ffb05582388639dff02f3621014cb134adb3ada1533ec88180ca3",
+      "images": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "prediction"
+        ],
+        "failed": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "arm": "candidate",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 15.928,
+      "openingUncached": 1503,
+      "shellBytes": 7035,
+      "missingOutputs": 0,
+      "uncached": 5808,
+      "cached": 16686,
+      "output": 1442,
+      "charged": 7250,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/claude-candidate.cs",
+      "initial": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "source": "23f056a9724cd7674c2fa63d68057389f0e26640ca50b34550d116af25892e15",
+      "inputs": "af93238202365a542c5536f615bc8bc2a6da9aa6e43e6ba73511ff71870c9a3b",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 1,
+      "slot": 1,
+      "trial": 1,
+      "writer": "gpt",
+      "original": "repeated/1/gpt-candidate.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 59,
+          "facilityLine": 55,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      },
+      "after": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 13.786,
+      "openingUncached": 1502,
+      "shellBytes": 16218,
+      "missingOutputs": 0,
+      "uncached": 10009,
+      "cached": 16827,
+      "output": 1465,
+      "charged": 11474,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/claude-alchemy.ts",
+      "initial": "2a505846ff6380572c585d641996ac4313756b782e866889e3ff35a0aeb4f001",
+      "source": "1ef26a68deebad47b2c9864c31f2dc45813dd4241b5d0abd06c520fece386131",
+      "inputs": "d4aa947b72e5d7ccf74f3738f774ef6bf06be37fe8eb999250617528d72692d5",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 1,
+      "slot": 2,
+      "trial": 1,
+      "writer": "claude",
+      "original": "repeated/1/claude-alchemy.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 23,
+          "facilityLine": 17,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 31,
+        "comment": 3,
+        "code": 245,
+        "language": "TypeScript",
+        "physical": 279,
+        "nonblank": 248
+      },
+      "after": {
+        "blank": 31,
+        "comment": 3,
+        "code": 245,
+        "language": "TypeScript",
+        "physical": 279,
+        "nonblank": 248
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 58.885,
+      "openingUncached": 2271,
+      "shellBytes": 42258,
+      "missingOutputs": 0,
+      "uncached": 38172,
+      "cached": 308096,
+      "output": 1638,
+      "charged": 39810,
+      "commands": 15,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/gpt-candidate.cs",
+      "initial": "fd7b3f53e55ef57acae689928be61758a07439e0d1db81598733bf1a18d48f8c",
+      "source": "23f056a9724cd7674c2fa63d68057389f0e26640ca50b34550d116af25892e15",
+      "inputs": "af93238202365a542c5536f615bc8bc2a6da9aa6e43e6ba73511ff71870c9a3b",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 1,
+      "slot": 3,
+      "trial": 1,
+      "writer": "gpt",
+      "original": "repeated/1/gpt-candidate.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 59,
+          "facilityLine": 55,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 6,
+      "before": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      },
+      "after": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 45.985,
+      "openingUncached": 2271,
+      "shellBytes": 19587,
+      "missingOutputs": 0,
+      "uncached": 21843,
+      "cached": 124544,
+      "output": 1669,
+      "charged": 23512,
+      "commands": 6,
+      "fileChanges": 2,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/gpt-alchemy.ts",
+      "initial": "2a505846ff6380572c585d641996ac4313756b782e866889e3ff35a0aeb4f001",
+      "source": "1ef26a68deebad47b2c9864c31f2dc45813dd4241b5d0abd06c520fece386131",
+      "inputs": "d4aa947b72e5d7ccf74f3738f774ef6bf06be37fe8eb999250617528d72692d5",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 1,
+      "slot": 4,
+      "trial": 1,
+      "writer": "claude",
+      "original": "repeated/1/claude-alchemy.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 23,
+          "facilityLine": 17,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 31,
+        "comment": 3,
+        "code": 245,
+        "language": "TypeScript",
+        "physical": 279,
+        "nonblank": 248
+      },
+      "after": {
+        "blank": 31,
+        "comment": 3,
+        "code": 245,
+        "language": "TypeScript",
+        "physical": 279,
+        "nonblank": 248
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.418,
+      "openingUncached": 1500,
+      "shellBytes": 12883,
+      "missingOutputs": 0,
+      "uncached": 8409,
+      "cached": 15146,
+      "output": 1495,
+      "charged": 9904,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/claude-conventional.ts",
+      "initial": "6276947555e9348e80c5c6e73e5d0892b125f5de58e777ab49359146601d9ebf",
+      "source": "aa959cd7f6eea198c14086270b607f425c82c85800482778d60780a484ccc9f7",
+      "inputs": "5f80757fe5c13f7d653e46b226448fd47dab296bd9e66e39036472097c476caa",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 1,
+      "slot": 5,
+      "trial": 1,
+      "writer": "gpt",
+      "original": "repeated/1/gpt-conventional.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 30,
+          "facilityLine": 25,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 24,
+        "comment": 1,
+        "code": 236,
+        "language": "TypeScript",
+        "physical": 261,
+        "nonblank": 237
+      },
+      "after": {
+        "blank": 24,
+        "comment": 1,
+        "code": 236,
+        "language": "TypeScript",
+        "physical": 261,
+        "nonblank": 237
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 34.691,
+      "openingUncached": 2271,
+      "shellBytes": 13972,
+      "missingOutputs": 0,
+      "uncached": 14551,
+      "cached": 90496,
+      "output": 1238,
+      "charged": 15789,
+      "commands": 6,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/gpt-conventional.ts",
+      "initial": "6276947555e9348e80c5c6e73e5d0892b125f5de58e777ab49359146601d9ebf",
+      "source": "1275396073fe37fe83991f8dc99fae4e789989dae1fc6c09288f31cff5e79656",
+      "inputs": "5f80757fe5c13f7d653e46b226448fd47dab296bd9e66e39036472097c476caa",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 1,
+      "slot": 6,
+      "trial": 1,
+      "writer": "gpt",
+      "original": "repeated/1/gpt-conventional.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 194,
+          "facilityLine": 25,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 24,
+        "comment": 1,
+        "code": 236,
+        "language": "TypeScript",
+        "physical": 261,
+        "nonblank": 237
+      },
+      "after": {
+        "blank": 24,
+        "comment": 1,
+        "code": 236,
+        "language": "TypeScript",
+        "physical": 261,
+        "nonblank": 237
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 13.372,
+      "openingUncached": 1505,
+      "shellBytes": 6093,
+      "missingOutputs": 0,
+      "uncached": 5252,
+      "cached": 11701,
+      "output": 1399,
+      "charged": 6651,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/claude-parent.cs",
+      "initial": "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc",
+      "source": "e6a0d7567a90530f63d689588a507b2198be3d06417265de8a7279adcdc505be",
+      "inputs": "c20f211fd38f647d8a2d26911374aee8ea694162bcb1d2f95e00c86d75b9e627",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 2,
+      "slot": 1,
+      "trial": 1,
+      "writer": "claude",
+      "original": "repeated/1/claude-parent.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 46,
+          "facilityLine": 42,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      },
+      "after": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 23.672,
+      "openingUncached": 1504,
+      "shellBytes": 16163,
+      "missingOutputs": 0,
+      "uncached": 10086,
+      "cached": 39583,
+      "output": 2155,
+      "charged": 12241,
+      "commands": 4,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/claude-csharp.cs",
+      "initial": "1aa1948c9e29e06021d5beffe5676bf1253da7a73a93a88185d8fa56d307dd91",
+      "source": "6e8951ab34fb4c6055329a40f65a3a66367c62a19d7248c1b6db88a5be4b8917",
+      "inputs": "c36213825aadb3c75cbb0d7cfec06e994eb2de91c75d867df008efdf88a01782",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 2,
+      "slot": 2,
+      "trial": 1,
+      "writer": "claude",
+      "original": "repeated/1/claude-csharp.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 160,
+          "facilityLine": 133,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": false,
+            "facilityLine": false
+          }
+        }
+      },
+      "before": {
+        "blank": 22,
+        "comment": 0,
+        "code": 264,
+        "language": "C#",
+        "physical": 286,
+        "nonblank": 264
+      },
+      "after": {
+        "blank": 22,
+        "comment": 0,
+        "code": 264,
+        "language": "C#",
+        "physical": 286,
+        "nonblank": 264
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 77.103,
+      "openingUncached": 2271,
+      "shellBytes": 1080852,
+      "missingOutputs": 0,
+      "uncached": 28045,
+      "cached": 376832,
+      "output": 2155,
+      "charged": 30200,
+      "commands": 14,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/gpt-parent.cs",
+      "initial": "679ae827ac735e962d35a928b667fe2fd65b5e58bf3180b7ee26cab12b716bfc",
+      "source": "e6a0d7567a90530f63d689588a507b2198be3d06417265de8a7279adcdc505be",
+      "inputs": "c20f211fd38f647d8a2d26911374aee8ea694162bcb1d2f95e00c86d75b9e627",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 2,
+      "slot": 3,
+      "trial": 1,
+      "writer": "claude",
+      "original": "repeated/1/claude-parent.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 46,
+          "facilityLine": 42,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 4,
+      "before": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      },
+      "after": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 33.983,
+      "openingUncached": 2271,
+      "shellBytes": 14656,
+      "missingOutputs": 0,
+      "uncached": 21724,
+      "cached": 83072,
+      "output": 967,
+      "charged": 22691,
+      "commands": 5,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/gpt-effect.ts",
+      "initial": "d571bcd0d0d4bfb290a31ebf6eb1b83eb6d9990d82edf2631540da047347fc57",
+      "source": "648069d1bf057dea55a62d2637318db8c3b2773f1d2601f4e7c4c193613fd7b0",
+      "inputs": "e16b64fa126283b7b8633c6372643875d0307ee3eca7bfdbaed15eb6830a02f7",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 2,
+      "slot": 4,
+      "trial": 1,
+      "writer": "gpt",
+      "original": "repeated/1/gpt-effect.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 184,
+          "facilityLine": 29,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 25,
+        "comment": 3,
+        "code": 237,
+        "language": "TypeScript",
+        "physical": 265,
+        "nonblank": 240
+      },
+      "after": {
+        "blank": 25,
+        "comment": 3,
+        "code": 237,
+        "language": "TypeScript",
+        "physical": 265,
+        "nonblank": 240
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.092,
+      "openingUncached": 1499,
+      "shellBytes": 13370,
+      "missingOutputs": 0,
+      "uncached": 8661,
+      "cached": 15319,
+      "output": 1537,
+      "charged": 10198,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "1/claude-effect.ts",
+      "initial": "d571bcd0d0d4bfb290a31ebf6eb1b83eb6d9990d82edf2631540da047347fc57",
+      "source": "e22f56a3f507b743a288bd67a91c0c8750177ff0485f9360efca3acbaab9c192",
+      "inputs": "e16b64fa126283b7b8633c6372643875d0307ee3eca7bfdbaed15eb6830a02f7",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 2,
+      "slot": 5,
+      "trial": 1,
+      "writer": "gpt",
+      "original": "repeated/1/gpt-effect.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 34,
+          "facilityLine": 29,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 25,
+        "comment": 3,
+        "code": 237,
+        "language": "TypeScript",
+        "physical": 265,
+        "nonblank": 240
+      },
+      "after": {
+        "blank": 25,
+        "comment": 3,
+        "code": 237,
+        "language": "TypeScript",
+        "physical": 265,
+        "nonblank": 240
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 36.328,
+      "openingUncached": 2271,
+      "shellBytes": 19636,
+      "missingOutputs": 0,
+      "uncached": 8951,
+      "cached": 108672,
+      "output": 1218,
+      "charged": 10169,
+      "commands": 6,
+      "fileChanges": 1,
+      "added": 5,
+      "removed": 4,
+      "filename": "1/gpt-csharp.cs",
+      "initial": "1aa1948c9e29e06021d5beffe5676bf1253da7a73a93a88185d8fa56d307dd91",
+      "source": "f43ea467029c285d74d718b14d1dd1ca814b933bf8e6fe05f48ba7b0cdbb8ad4",
+      "inputs": "c36213825aadb3c75cbb0d7cfec06e994eb2de91c75d867df008efdf88a01782",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 2,
+      "slot": 6,
+      "trial": 1,
+      "writer": "claude",
+      "original": "repeated/1/claude-csharp.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 161,
+          "facilityLine": 134,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 22,
+        "comment": 0,
+        "code": 264,
+        "language": "C#",
+        "physical": 286,
+        "nonblank": 264
+      },
+      "after": {
+        "blank": 22,
+        "comment": 0,
+        "code": 265,
+        "language": "C#",
+        "physical": 287,
+        "nonblank": 265
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 17.003,
+      "openingUncached": 370,
+      "shellBytes": 6907,
+      "missingOutputs": 0,
+      "uncached": 4500,
+      "cached": 20031,
+      "output": 1339,
+      "charged": 5839,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/claude-parent.cs",
+      "initial": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "source": "b98e02f7839f3e2b36e03859229b1c4991a5f56114aa4fc3981a080ea3305cf6",
+      "inputs": "16c5a83e696b6c8be105371b70e25a90120a3d35b8f78cffd85989bcdae2b0a0",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 3,
+      "slot": 1,
+      "trial": 2,
+      "writer": "gpt",
+      "original": "repeated/2/gpt-parent.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 48,
+          "facilityLine": 44,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 6,
+        "comment": 2,
+        "code": 73,
+        "language": "C#",
+        "physical": 81,
+        "nonblank": 75
+      },
+      "after": {
+        "blank": 6,
+        "comment": 2,
+        "code": 73,
+        "language": "C#",
+        "physical": 81,
+        "nonblank": 75
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 29.484,
+      "openingUncached": 2271,
+      "shellBytes": 8826,
+      "missingOutputs": 0,
+      "uncached": 19111,
+      "cached": 79232,
+      "output": 810,
+      "charged": 19921,
+      "commands": 5,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/gpt-parent.cs",
+      "initial": "a5dcb4011311fc625a18ba1f661810f2291e9d2447252fec95474ecfcbc8a48a",
+      "source": "b98e02f7839f3e2b36e03859229b1c4991a5f56114aa4fc3981a080ea3305cf6",
+      "inputs": "16c5a83e696b6c8be105371b70e25a90120a3d35b8f78cffd85989bcdae2b0a0",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 3,
+      "slot": 2,
+      "trial": 2,
+      "writer": "gpt",
+      "original": "repeated/2/gpt-parent.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 48,
+          "facilityLine": 44,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 6,
+        "comment": 2,
+        "code": 73,
+        "language": "C#",
+        "physical": 81,
+        "nonblank": 75
+      },
+      "after": {
+        "blank": 6,
+        "comment": 2,
+        "code": 73,
+        "language": "C#",
+        "physical": 81,
+        "nonblank": 75
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 42.772,
+      "openingUncached": 2271,
+      "shellBytes": 21127,
+      "missingOutputs": 0,
+      "uncached": 12696,
+      "cached": 100992,
+      "output": 1496,
+      "charged": 14192,
+      "commands": 6,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/gpt-alchemy.ts",
+      "initial": "0209cfff2c48b20b8d6a46082325f9c28b8633dac71e682d212792bdcaee4944",
+      "source": "808be34f8d70e7f2c769a6932cbfe8edb976ae3b962ebb1e771428e7752f3d8c",
+      "inputs": "bdf7cd6957c79bb70a9a4a8f85044a43ef540a8f7fa54e272c0a5aa202c01efa",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 3,
+      "slot": 3,
+      "trial": 2,
+      "writer": "gpt",
+      "original": "repeated/2/gpt-alchemy.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 164,
+          "facilityLine": 25,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 31,
+        "comment": 5,
+        "code": 262,
+        "language": "TypeScript",
+        "physical": 298,
+        "nonblank": 267
+      },
+      "after": {
+        "blank": 31,
+        "comment": 5,
+        "code": 262,
+        "language": "TypeScript",
+        "physical": 298,
+        "nonblank": 267
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 17.64,
+      "openingUncached": 370,
+      "shellBytes": 17173,
+      "missingOutputs": 0,
+      "uncached": 8839,
+      "cached": 17678,
+      "output": 1620,
+      "charged": 10459,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/claude-csharp.cs",
+      "initial": "0d38bd6e8e664cd0d8771b49e883bbe4f675cb586cd68b357ee7b2af8d6dbfdc",
+      "source": "97a0e4b1adfd1dd1cddaaa258471f6d6623c09262bb0a3ccca1786263a37bc96",
+      "inputs": "b69a0053cf93d2f7999cd609b7b553073e605378e4f0db95f23cb88e1208f77a",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 3,
+      "slot": 4,
+      "trial": 2,
+      "writer": "gpt",
+      "original": "repeated/2/gpt-csharp.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 234,
+          "facilityLine": 249,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 32,
+        "comment": 0,
+        "code": 301,
+        "language": "C#",
+        "physical": 333,
+        "nonblank": 301
+      },
+      "after": {
+        "blank": 32,
+        "comment": 0,
+        "code": 301,
+        "language": "C#",
+        "physical": 333,
+        "nonblank": 301
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 34.919,
+      "openingUncached": 2271,
+      "shellBytes": 21039,
+      "missingOutputs": 0,
+      "uncached": 11370,
+      "cached": 134016,
+      "output": 1001,
+      "charged": 12371,
+      "commands": 8,
+      "fileChanges": 1,
+      "added": 3,
+      "removed": 3,
+      "filename": "2/gpt-csharp.cs",
+      "initial": "0d38bd6e8e664cd0d8771b49e883bbe4f675cb586cd68b357ee7b2af8d6dbfdc",
+      "source": "c1944bccdfa8c4cf652a56c06e0e98dfecc2dc28fdf6df0b0c2ee176b175c0e4",
+      "inputs": "b69a0053cf93d2f7999cd609b7b553073e605378e4f0db95f23cb88e1208f77a",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 3,
+      "slot": 5,
+      "trial": 2,
+      "writer": "gpt",
+      "original": "repeated/2/gpt-csharp.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 234,
+          "facilityLine": 304,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 32,
+        "comment": 0,
+        "code": 301,
+        "language": "C#",
+        "physical": 333,
+        "nonblank": 301
+      },
+      "after": {
+        "blank": 32,
+        "comment": 0,
+        "code": 301,
+        "language": "C#",
+        "physical": 333,
+        "nonblank": 301
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.502,
+      "openingUncached": 371,
+      "shellBytes": 15760,
+      "missingOutputs": 0,
+      "uncached": 8637,
+      "cached": 17615,
+      "output": 1494,
+      "charged": 10131,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/claude-alchemy.ts",
+      "initial": "0209cfff2c48b20b8d6a46082325f9c28b8633dac71e682d212792bdcaee4944",
+      "source": "808be34f8d70e7f2c769a6932cbfe8edb976ae3b962ebb1e771428e7752f3d8c",
+      "inputs": "bdf7cd6957c79bb70a9a4a8f85044a43ef540a8f7fa54e272c0a5aa202c01efa",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 3,
+      "slot": 6,
+      "trial": 2,
+      "writer": "gpt",
+      "original": "repeated/2/gpt-alchemy.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 29,
+          "facilityLine": 25,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 31,
+        "comment": 5,
+        "code": 262,
+        "language": "TypeScript",
+        "physical": 298,
+        "nonblank": 267
+      },
+      "after": {
+        "blank": 31,
+        "comment": 5,
+        "code": 262,
+        "language": "TypeScript",
+        "physical": 298,
+        "nonblank": 267
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 21.226,
+      "openingUncached": 2271,
+      "shellBytes": 14979,
+      "missingOutputs": 0,
+      "uncached": 14029,
+      "cached": 56704,
+      "output": 663,
+      "charged": 14692,
+      "commands": 4,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/gpt-effect.ts",
+      "initial": "b4e54562636c4f29f712d1e1fe41472e933a3d2337bcd5cb0f54ff30dfbb17d6",
+      "source": "93c24c0320e36f9fe1f112a60fe02f048ffd9179394a66bab1b392f1b261dd9c",
+      "inputs": "f9f4ffa57a26194fde627682e998929d3edaa58ab2453187aca44b898b24fa3d",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 4,
+      "slot": 1,
+      "trial": 2,
+      "writer": "claude",
+      "original": "repeated/2/claude-effect.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 23,
+          "facilityLine": 17,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 26,
+        "comment": 1,
+        "code": 216,
+        "language": "TypeScript",
+        "physical": 243,
+        "nonblank": 217
+      },
+      "after": {
+        "blank": 26,
+        "comment": 1,
+        "code": 216,
+        "language": "TypeScript",
+        "physical": 243,
+        "nonblank": 217
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 15.341,
+      "openingUncached": 371,
+      "shellBytes": 13441,
+      "missingOutputs": 0,
+      "uncached": 7554,
+      "cached": 16509,
+      "output": 1557,
+      "charged": 9111,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/claude-effect.ts",
+      "initial": "b4e54562636c4f29f712d1e1fe41472e933a3d2337bcd5cb0f54ff30dfbb17d6",
+      "source": "93c24c0320e36f9fe1f112a60fe02f048ffd9179394a66bab1b392f1b261dd9c",
+      "inputs": "f9f4ffa57a26194fde627682e998929d3edaa58ab2453187aca44b898b24fa3d",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 4,
+      "slot": 2,
+      "trial": 2,
+      "writer": "claude",
+      "original": "repeated/2/claude-effect.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 23,
+          "facilityLine": 17,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 26,
+        "comment": 1,
+        "code": 216,
+        "language": "TypeScript",
+        "physical": 243,
+        "nonblank": 217
+      },
+      "after": {
+        "blank": 26,
+        "comment": 1,
+        "code": 216,
+        "language": "TypeScript",
+        "physical": 243,
+        "nonblank": 217
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 13.806,
+      "openingUncached": 371,
+      "shellBytes": 6529,
+      "missingOutputs": 0,
+      "uncached": 4355,
+      "cached": 12850,
+      "output": 1471,
+      "charged": 5826,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/claude-candidate.cs",
+      "initial": "9d93dcc21bd7196c0cb18ba8567de0a04246235f288482750d03cb33779e8354",
+      "source": "d04e18b1904c098ea5a7be35103f02e00ec26ac275487381aa74546d5c8e3453",
+      "inputs": "455900b8537d340a41d6ce6f37bf3871963e1d9cc797c373dcf9b0b535406ce7",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 4,
+      "slot": 3,
+      "trial": 2,
+      "writer": "claude",
+      "original": "repeated/2/claude-candidate.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "b",
+              null
+            ],
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 48,
+          "facilityLine": 42,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": false,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      },
+      "after": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 44.603,
+      "openingUncached": 2271,
+      "shellBytes": 13499,
+      "missingOutputs": 0,
+      "uncached": 15388,
+      "cached": 104960,
+      "output": 1655,
+      "charged": 17043,
+      "commands": 7,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/gpt-conventional.ts",
+      "initial": "ff0aad0bb9f90e6df3d4d52bed23adcfe28885546fc7b1645fc15ef2067d0c3a",
+      "source": "638deaa9ea522fbc12b08752a65da0ba969ea60cbddb35a4265f5be1474a8d79",
+      "inputs": "3e6edcfe16d9efc5daca3d084db3c1bdd9e9dd3fca44217ddec0e71afeaa89b6",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 4,
+      "slot": 4,
+      "trial": 2,
+      "writer": "claude",
+      "original": "repeated/2/claude-conventional.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 23,
+          "facilityLine": 17,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 18,
+        "comment": 0,
+        "code": 186,
+        "language": "TypeScript",
+        "physical": 204,
+        "nonblank": 186
+      },
+      "after": {
+        "blank": 18,
+        "comment": 0,
+        "code": 186,
+        "language": "TypeScript",
+        "physical": 204,
+        "nonblank": 186
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 75.683,
+      "openingUncached": 2271,
+      "shellBytes": 58575,
+      "missingOutputs": 0,
+      "uncached": 33812,
+      "cached": 302592,
+      "output": 2316,
+      "charged": 36128,
+      "commands": 14,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/gpt-candidate.cs",
+      "initial": "9d93dcc21bd7196c0cb18ba8567de0a04246235f288482750d03cb33779e8354",
+      "source": "d04e18b1904c098ea5a7be35103f02e00ec26ac275487381aa74546d5c8e3453",
+      "inputs": "455900b8537d340a41d6ce6f37bf3871963e1d9cc797c373dcf9b0b535406ce7",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 4,
+      "slot": 5,
+      "trial": 2,
+      "writer": "claude",
+      "original": "repeated/2/claude-candidate.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 48,
+          "facilityLine": 42,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 6,
+      "before": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      },
+      "after": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.724,
+      "openingUncached": 370,
+      "shellBytes": 11589,
+      "missingOutputs": 0,
+      "uncached": 6720,
+      "cached": 15614,
+      "output": 1573,
+      "charged": 8293,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "2/claude-conventional.ts",
+      "initial": "ff0aad0bb9f90e6df3d4d52bed23adcfe28885546fc7b1645fc15ef2067d0c3a",
+      "source": "638deaa9ea522fbc12b08752a65da0ba969ea60cbddb35a4265f5be1474a8d79",
+      "inputs": "3e6edcfe16d9efc5daca3d084db3c1bdd9e9dd3fca44217ddec0e71afeaa89b6",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 4,
+      "slot": 6,
+      "trial": 2,
+      "writer": "claude",
+      "original": "repeated/2/claude-conventional.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 23,
+          "facilityLine": 17,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 18,
+        "comment": 0,
+        "code": 186,
+        "language": "TypeScript",
+        "physical": 204,
+        "nonblank": 186
+      },
+      "after": {
+        "blank": 18,
+        "comment": 0,
+        "code": 186,
+        "language": "TypeScript",
+        "physical": 204,
+        "nonblank": 186
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 13.274,
+      "openingUncached": 369,
+      "shellBytes": 12852,
+      "missingOutputs": 0,
+      "uncached": 7098,
+      "cached": 16180,
+      "output": 1336,
+      "charged": 8434,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/claude-effect.ts",
+      "initial": "d7276143de7afb93bfd6a7ee421c509c0746c6a189b7aef08e6d11f64f70d312",
+      "source": "98d47b98cdaf7ec42ff2f3b8a802a1f2774b6744872e5fd19a4965ee0bc6b7ad",
+      "inputs": "866c05954476373e2e24f1921acf3769ccd18c697aa523b27b4628bec13a4b3a",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 5,
+      "slot": 1,
+      "trial": 3,
+      "writer": "gpt",
+      "original": "repeated/3/gpt-effect.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 31,
+          "facilityLine": 26,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": false,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 24,
+        "comment": 2,
+        "code": 224,
+        "language": "TypeScript",
+        "physical": 250,
+        "nonblank": 226
+      },
+      "after": {
+        "blank": 24,
+        "comment": 2,
+        "code": 224,
+        "language": "TypeScript",
+        "physical": 250,
+        "nonblank": 226
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.464,
+      "openingUncached": 371,
+      "shellBytes": 7045,
+      "missingOutputs": 0,
+      "uncached": 4724,
+      "cached": 20118,
+      "output": 1457,
+      "charged": 6181,
+      "commands": 3,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/claude-parent.cs",
+      "initial": "d2107ca26df634b2fe15b5a1093a5bf0d84767732dd8ab0d8b551d66884f17de",
+      "source": "b922d6336310549510249a9237d53d6e8f2645923a0d578f9bcb3168af24ad6c",
+      "inputs": "4436f31ef5076efc3ae91220670a0941eefdd05a8de019762e9d2619cd7e116f",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 5,
+      "slot": 2,
+      "trial": 3,
+      "writer": "claude",
+      "original": "repeated/3/claude-parent.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 46,
+          "facilityLine": 42,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      },
+      "after": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      }
+    },
+    {
+      "arm": "parent",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 35.71,
+      "openingUncached": 2271,
+      "shellBytes": 28182,
+      "missingOutputs": 0,
+      "uncached": 25290,
+      "cached": 157056,
+      "output": 931,
+      "charged": 26221,
+      "commands": 9,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/gpt-parent.cs",
+      "initial": "d2107ca26df634b2fe15b5a1093a5bf0d84767732dd8ab0d8b551d66884f17de",
+      "source": "b922d6336310549510249a9237d53d6e8f2645923a0d578f9bcb3168af24ad6c",
+      "inputs": "4436f31ef5076efc3ae91220670a0941eefdd05a8de019762e9d2619cd7e116f",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 5,
+      "slot": 3,
+      "trial": 3,
+      "writer": "claude",
+      "original": "repeated/3/claude-parent.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 46,
+          "facilityLine": 42,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 4,
+      "before": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      },
+      "after": {
+        "blank": 4,
+        "comment": 0,
+        "code": 71,
+        "language": "C#",
+        "physical": 75,
+        "nonblank": 71
+      }
+    },
+    {
+      "arm": "effect",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 47.19,
+      "openingUncached": 2271,
+      "shellBytes": 14076,
+      "missingOutputs": 0,
+      "uncached": 24032,
+      "cached": 101120,
+      "output": 1378,
+      "charged": 25410,
+      "commands": 6,
+      "fileChanges": 2,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/gpt-effect.ts",
+      "initial": "d7276143de7afb93bfd6a7ee421c509c0746c6a189b7aef08e6d11f64f70d312",
+      "source": "ba67ce61df7146f3ff285300c1cf1d5d60394289cfd5c80537f72df76f8949c6",
+      "inputs": "866c05954476373e2e24f1921acf3769ccd18c697aa523b27b4628bec13a4b3a",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 5,
+      "slot": 4,
+      "trial": 3,
+      "writer": "gpt",
+      "original": "repeated/3/gpt-effect.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 31,
+          "facilityLine": 26,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 24,
+        "comment": 2,
+        "code": 224,
+        "language": "TypeScript",
+        "physical": 250,
+        "nonblank": 226
+      },
+      "after": {
+        "blank": 24,
+        "comment": 2,
+        "code": 224,
+        "language": "TypeScript",
+        "physical": 250,
+        "nonblank": 226
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 28.956,
+      "openingUncached": 2271,
+      "shellBytes": 9231,
+      "missingOutputs": 0,
+      "uncached": 11558,
+      "cached": 102144,
+      "output": 743,
+      "charged": 12301,
+      "commands": 5,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/gpt-candidate.cs",
+      "initial": "06b1461d26f6e44389ed66c7e87e8861df9423c4e3f4218658c0c9dc97962e64",
+      "source": "a3bcc4cf648f31b10b30eaaaf2fedf8be3a30fdcfb8a4bf5121dc9b6f2a24f22",
+      "inputs": "fbda089bf2eda9f69bd575a729d9b9e0388f923f917ccec8884e58fb394e4f0b",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 5,
+      "slot": 5,
+      "trial": 3,
+      "writer": "gpt",
+      "original": "repeated/3/gpt-candidate.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 59,
+          "facilityLine": 55,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      },
+      "after": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      }
+    },
+    {
+      "arm": "candidate",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 11.224,
+      "openingUncached": 369,
+      "shellBytes": 6545,
+      "missingOutputs": 0,
+      "uncached": 4216,
+      "cached": 13002,
+      "output": 1273,
+      "charged": 5489,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/claude-candidate.cs",
+      "initial": "06b1461d26f6e44389ed66c7e87e8861df9423c4e3f4218658c0c9dc97962e64",
+      "source": "a3bcc4cf648f31b10b30eaaaf2fedf8be3a30fdcfb8a4bf5121dc9b6f2a24f22",
+      "inputs": "fbda089bf2eda9f69bd575a729d9b9e0388f923f917ccec8884e58fb394e4f0b",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 5,
+      "slot": 6,
+      "trial": 3,
+      "writer": "gpt",
+      "original": "repeated/3/gpt-candidate.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 59,
+          "facilityLine": 55,
+          "reverse": "sdk"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": false,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      },
+      "after": {
+        "blank": 7,
+        "comment": 2,
+        "code": 80,
+        "language": "C#",
+        "physical": 89,
+        "nonblank": 82
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 55.355,
+      "openingUncached": 2271,
+      "shellBytes": 14839,
+      "missingOutputs": 0,
+      "uncached": 11501,
+      "cached": 132480,
+      "output": 2151,
+      "charged": 13652,
+      "commands": 8,
+      "fileChanges": 2,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/gpt-conventional.ts",
+      "initial": "07b4bdee6ba0648a3a580490fb4e06df37bba5b046dfc9a25f445f3fe81ef905",
+      "source": "f123c229db63ec29574b6daa022aadf16a0e151de916b9514558f17447f070b0",
+      "inputs": "33338ebb755f9e42f1e038c7cee5b428d7dc853b0432942d62350b2c787ee413",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 6,
+      "slot": 1,
+      "trial": 3,
+      "writer": "gpt",
+      "original": "repeated/3/gpt-conventional.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 163,
+          "facilityLine": 172,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 20,
+        "comment": 0,
+        "code": 209,
+        "language": "TypeScript",
+        "physical": 229,
+        "nonblank": 209
+      },
+      "after": {
+        "blank": 20,
+        "comment": 0,
+        "code": 209,
+        "language": "TypeScript",
+        "physical": 229,
+        "nonblank": 209
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 28.681,
+      "openingUncached": 2271,
+      "shellBytes": 14941,
+      "missingOutputs": 1,
+      "uncached": 7241,
+      "cached": 97664,
+      "output": 883,
+      "charged": 8124,
+      "commands": 5,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/gpt-alchemy.ts",
+      "initial": "b67c99cef9ee8b34c9289ffcb32d629011d44ba04f10224d15fb670ddb1f1707",
+      "source": "6ba363a6f0578844dc500ff91d8cbb8cc612b5cd6580cfcb138bafe20d1e6640",
+      "inputs": "cf9810171e6ad0d52471f018eeb0d14a17516d9be2af35aaacc4da29d44150ac",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 6,
+      "slot": 2,
+      "trial": 3,
+      "writer": "claude",
+      "original": "repeated/3/claude-alchemy.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 150,
+          "facilityLine": 159,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 30,
+        "comment": 3,
+        "code": 238,
+        "language": "TypeScript",
+        "physical": 271,
+        "nonblank": 241
+      },
+      "after": {
+        "blank": 30,
+        "comment": 3,
+        "code": 238,
+        "language": "TypeScript",
+        "physical": 271,
+        "nonblank": 241
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "gpt",
+      "model": "gpt-6.2-sol",
+      "stop": "completed",
+      "seconds": 27.486,
+      "openingUncached": 2271,
+      "shellBytes": 18043,
+      "missingOutputs": 0,
+      "uncached": 10790,
+      "cached": 112384,
+      "output": 704,
+      "charged": 11494,
+      "commands": 5,
+      "fileChanges": 1,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/gpt-csharp.cs",
+      "initial": "a23a395b7d5ffb05582388639dff02f3621014cb134adb3ada1533ec88180ca3",
+      "source": "404f2315520244369442ce3214fa12e67a71c2574fe46cfe2e1f56e40bb562d9",
+      "inputs": "a00a1479519a15a4f5fa45d174d058b2d88398dd46d230e48976056c6f26cbb6",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": "9d81b598ee3747c960ecb3f249deeae1379fad0a5bd8700a83c5558bd3b72195",
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 6,
+      "slot": 3,
+      "trial": 3,
+      "writer": "claude",
+      "original": "repeated/3/claude-csharp.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 223,
+          "facilityLine": 246,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "xmlCommands": 0,
+      "before": {
+        "blank": 19,
+        "comment": 0,
+        "code": 250,
+        "language": "C#",
+        "physical": 269,
+        "nonblank": 250
+      },
+      "after": {
+        "blank": 19,
+        "comment": 0,
+        "code": 250,
+        "language": "C#",
+        "physical": 269,
+        "nonblank": 250
+      }
+    },
+    {
+      "arm": "csharp",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.437,
+      "openingUncached": 369,
+      "shellBytes": 14976,
+      "missingOutputs": 0,
+      "uncached": 7812,
+      "cached": 16819,
+      "output": 1407,
+      "charged": 9219,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/claude-csharp.cs",
+      "initial": "a23a395b7d5ffb05582388639dff02f3621014cb134adb3ada1533ec88180ca3",
+      "source": "404f2315520244369442ce3214fa12e67a71c2574fe46cfe2e1f56e40bb562d9",
+      "inputs": "a00a1479519a15a4f5fa45d174d058b2d88398dd46d230e48976056c6f26cbb6",
+      "prompt": "4108b81dca14298a2ff88cb1e2db100a09932e786db9db3c9c40f2b2aae21552",
+      "binary": null,
+      "image": "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 6,
+      "slot": 4,
+      "trial": 3,
+      "writer": "claude",
+      "original": "repeated/3/claude-csharp.cs",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 160,
+          "facilityLine": 133,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 19,
+        "comment": 0,
+        "code": 250,
+        "language": "C#",
+        "physical": 269,
+        "nonblank": 250
+      },
+      "after": {
+        "blank": 19,
+        "comment": 0,
+        "code": 250,
+        "language": "C#",
+        "physical": 269,
+        "nonblank": 250
+      }
+    },
+    {
+      "arm": "conventional",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 14.169,
+      "openingUncached": 370,
+      "shellBytes": 11840,
+      "missingOutputs": 0,
+      "uncached": 6912,
+      "cached": 15717,
+      "output": 1638,
+      "charged": 8550,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/claude-conventional.ts",
+      "initial": "07b4bdee6ba0648a3a580490fb4e06df37bba5b046dfc9a25f445f3fe81ef905",
+      "source": "126fc50406eff031b9e72ef4e95784b17e8ab3ebc59fcebb1464bd71872c7c25",
+      "inputs": "33338ebb755f9e42f1e038c7cee5b428d7dc853b0432942d62350b2c787ee413",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 6,
+      "slot": 5,
+      "trial": 3,
+      "writer": "gpt",
+      "original": "repeated/3/gpt-conventional.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 163,
+          "facilityLine": 25,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 20,
+        "comment": 0,
+        "code": 209,
+        "language": "TypeScript",
+        "physical": 229,
+        "nonblank": 209
+      },
+      "after": {
+        "blank": 20,
+        "comment": 0,
+        "code": 209,
+        "language": "TypeScript",
+        "physical": 229,
+        "nonblank": 209
+      }
+    },
+    {
+      "arm": "alchemy",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "stop": "completed",
+      "seconds": 12.731,
+      "openingUncached": 369,
+      "shellBytes": 14704,
+      "missingOutputs": 0,
+      "uncached": 8090,
+      "cached": 17126,
+      "output": 1404,
+      "charged": 9494,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 1,
+      "removed": 1,
+      "filename": "3/claude-alchemy.ts",
+      "initial": "b67c99cef9ee8b34c9289ffcb32d629011d44ba04f10224d15fb670ddb1f1707",
+      "source": "6ba363a6f0578844dc500ff91d8cbb8cc612b5cd6580cfcb138bafe20d1e6640",
+      "inputs": "cf9810171e6ad0d52471f018eeb0d14a17516d9be2af35aaacc4da29d44150ac",
+      "prompt": "c61a57c559a6ecc3ca669656a828af8ab8f35ba2ea9138a21e4518b634c8f6a8",
+      "binary": null,
+      "image": "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624",
+      "gradeImages": {
+        "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+        "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+        "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+      },
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild",
+          "siblings",
+          "move-delete",
+          "fanout-retry"
+        ],
+        "failed": null
+      },
+      "block": 6,
+      "slot": 6,
+      "trial": 3,
+      "writer": "claude",
+      "original": "repeated/3/claude-alchemy.ts",
+      "reading": {
+        "status": "submitted",
+        "answer": {
+          "visits": [
+            [
+              "a",
+              "Dock"
+            ],
+            [
+              "b",
+              null
+            ],
+            [
+              "c",
+              "Dock"
+            ]
+          ],
+          "arrival": [
+            "A"
+          ],
+          "rename": [
+            "A",
+            "B"
+          ],
+          "typeChange": [
+            "A",
+            "C"
+          ],
+          "move": [
+            "B",
+            "C"
+          ],
+          "typePath": [
+            "Load.EquipmentId",
+            "Equipment.TypeId"
+          ],
+          "facilityPath": [
+            "Stop.FacilityId"
+          ],
+          "typeLine": 150,
+          "facilityLine": 19,
+          "reverse": "sql"
+        },
+        "scores": {
+          "exactKeys": true,
+          "predictions": {
+            "visits": true,
+            "arrival": true,
+            "rename": true,
+            "typeChange": true,
+            "move": true
+          },
+          "dependencies": {
+            "typePath": true,
+            "facilityPath": true,
+            "reverse": true
+          },
+          "citations": {
+            "typeLine": true,
+            "facilityLine": true
+          }
+        }
+      },
+      "before": {
+        "blank": 30,
+        "comment": 3,
+        "code": 238,
+        "language": "TypeScript",
+        "physical": 271,
+        "nonblank": 241
+      },
+      "after": {
+        "blank": 30,
+        "comment": 3,
+        "code": 238,
+        "language": "TypeScript",
+        "physical": 271,
+        "nonblank": 241
+      }
+    }
+  ]
+}

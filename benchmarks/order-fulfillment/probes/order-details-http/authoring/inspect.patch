@@ -1,0 +1,36 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -2,4 +2,11 @@
+ using System.Text.Json;
+ using Npgsql;
++
++if (args.Length == 0)
++{
++    using var offline = NpgsqlDataSource.Create("Host=localhost;Database=unused;Username=test");
++    Console.WriteLine(JsonSerializer.Serialize(new Reads(offline).Evidence, new JsonSerializerOptions { WriteIndented = true }));
++    return;
++}
+
+ int trial = int.Parse(args[1]);
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -92,4 +92,19 @@
+     public object Strategies => new { basket = basket.HasCompiledProjection, detail = detail.HasCompiledProjection, bins = bins.HasCompiledProjection, page = page.HasCompiledProjection };
+
++    public object Evidence => new
++    {
++        basket = Describe(basket),
++        detail = Describe(detail),
++        bins = Describe(bins),
++        page = Describe(page)
++    };
++
++    static object Describe<TInput, TResult>(PostgresQueryReader<TInput, TResult> reader) => new
++    {
++        query = reader.Definition.CompilationRequest.DefinitionDocument.DefinitionFingerprint.Value,
++        artifact = reader.Artifact.Fingerprint.Value,
++        sql = reader.Artifact.Statement.Text
++    };
++
+     public async Task<Basket?> BasketById(bool sdk, string id)
+     {

@@ -1,0 +1,30 @@
+    Next("owner-rollback");
+    // Fault the second owner of a different child collection. The first write must roll back.
+    await Sql("truncate writes; insert into faults values('B'); update tracking_events set load_id='B' where id='1'");
+    var oldEvent = new TrackingEvent("1", "A", "early");
+    var newEvent = oldEvent with { LoadId = "B" };
+    try
+    {
+        await using var failure = await live.OpenConnectionAsync();
+        await Open(failure).ApplyAsync(oldEvent, newEvent);
+        throw new Mismatch("missing move fault");
+    }
+    catch (PostgresException error) when (error.SqlState == "P0166") { }
+    Require((await Keys("select root from writes")).Length == 0, "partial owner move");
+    await Verify();
+    await Sql("truncate faults");
+    expected["A"] = expected["A"] with { Events = expected["A"].Events.Where(item => item.Id != "1").ToArray() };
+    expected["B"] = expected["B"] with { Events = [new("1", "early")] };
+    await Change(oldEvent, newEvent, "A", "B");
+    await Change(oldEvent, newEvent, "A", "B");
+
+    Next("owner-return");
+    await Sql("update tracking_events set load_id='A' where id='1'");
+    expected["A"] = expected["A"] with { Events = [new("1", "early"), ..expected["A"].Events] };
+    expected["B"] = expected["B"] with { Events = [] };
+    await Change(newEvent, oldEvent, "A", "B");
+    await Sql("update dispatch_notes set load_id='C' where id='2'");
+    var oldNote = new DispatchNote("2", "A", "right");
+    expected["A"] = expected["A"] with { Notes = expected["A"].Notes.Where(item => item.Id != "2").ToArray() };
+    expected["C"] = expected["C"] with { Notes = [new("2", "right")] };
+    await Change(oldNote, oldNote with { LoadId = "C" }, "A", "C");

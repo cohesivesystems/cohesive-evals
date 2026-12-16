@@ -1,0 +1,26 @@
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -127,12 +127,9 @@
+         }
+-        // Only the tenant literal can occur more than once. Reject changes in
+-        // the runtime input, tenant or presence marker before timing the raw arm.
++        // Both the standalone and schema-assisted lookups now bind only id and tenant.
+         var slots = basket.Artifact.Statement.Parameters;
+-        if (slots.Length < 3 || slots[0].Binding == null || slots[^1].ConstantValue is not true
+-            || slots.Skip(1).SkipLast(1).Any(s => !Equals(s.ConstantValue, "local")))
+-            throw new InvalidDataException("Unexpected basket arguments");
+-        var tenants = string.Join(",", Enumerable.Repeat("'local'", slots.Length - 2));
++        if (slots.Length != 2 || slots[0].Binding == null || !Equals(slots[1].ConstantValue, "local"))
++            throw new InvalidDataException("Expected one id and one tenant");
+         using var quote = new NpgsqlCommandBuilder();
+         await using var plan = connection.CreateCommand();
+-        plan.CommandText = $"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE {quote.QuoteIdentifier(name)}('o1',{tenants},true)";
++        plan.CommandText = $"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE {quote.QuoteIdentifier(name)}('o1','local')";
+         return (sql, (string)(await plan.ExecuteScalarAsync())!);
+@@ -150,5 +147,3 @@
+         {
+-            for (int i = 1; i < basket.Artifact.Statement.Parameters.Length - 1; i++)
+-                cmd.Parameters.AddWithValue("local");
+-            cmd.Parameters.AddWithValue(true);
++            cmd.Parameters.AddWithValue("local");
+         }

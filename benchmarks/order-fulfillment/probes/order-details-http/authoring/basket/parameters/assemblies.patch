@@ -1,0 +1,30 @@
+--- a/Adapter.cs
++++ b/Adapter.cs
+@@ -6,8 +6,9 @@
+
+-// Share Npgsql, the connection pool and the SDK dependencies. Only the
+-// PostgreSQL adapter and this client's DTOs live in the isolated context.
+-sealed class Adapter(string file) : AssemblyLoadContext
++// The PostgreSQL compiler and its SQL renderer must come from the same SDK.
++// All readers still share the Npgsql assembly, data source and pool.
++sealed class Adapter(string folder) : AssemblyLoadContext
+ {
+     protected override Assembly? Load(AssemblyName name) =>
+-        name.Name == "Cohesive.Adapters.Postgres" ? LoadFromAssemblyPath(file) : null;
++        name.Name is "Cohesive.Adapters.Postgres" or "Cohesive.Adapters.Sql"
++            ? LoadFromAssemblyPath(Path.Combine(folder, name.Name + ".dll")) : null;
+
+@@ -17,3 +18,3 @@
+         var folder = arm == "clone" ? "rows" : arm;
+-        var context = new Adapter(Path.Combine(AppContext.BaseDirectory, folder, "Cohesive.Adapters.Postgres.dll"));
++        var context = new Adapter(Path.Combine(AppContext.BaseDirectory, folder));
+         var client = context.LoadFromAssemblyPath(typeof(Adapter).Assembly.Location);
+@@ -27,4 +28,6 @@
+         var reads = new Reads(db, concise: true);
+-        var path = typeof(Cohesive.Adapters.Postgres.PostgresPersistenceRegistration).Assembly.Location;
+-        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
++        static string Digest(Assembly assembly) =>
++            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(assembly.Location)));
++        var hash = Digest(typeof(Cohesive.Adapters.Postgres.PostgresPersistenceRegistration).Assembly)
++            + "/" + Digest(typeof(Cohesive.Adapters.Sql.SqlExpression).Assembly);
+         var expected = new Basket("o1", Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray());

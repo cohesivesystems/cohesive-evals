@@ -1,0 +1,1859 @@
+"""Validate the checked-in mixed-store reference schedule and its inputs without Docker."""
+from hashlib import sha256
+from importlib import import_module
+from itertools import permutations
+import json
+import random
+from pathlib import Path
+import unittest
+
+from cohesive_evals.evidence import read_json, sha
+
+
+ROOT = Path(__file__).resolve().parents[1] / "relations/sequence/materialized-view"
+CASE = ROOT / "twelve"
+CHECKS = list(import_module("relations.sequence.materialized-view.twelve.qualify").CHECKS)
+HISTORY = read_json(CASE / "history.json")
+
+
+def fixed_baseline_inputs(paths):
+    """Resolve the archived comparison runner used before the grouped storage flag."""
+    runner = HISTORY["comparisonRunners"]["fixedBaseline"]["sha256"]
+    return {path: runner if path == "compare.py" else grouped_input(path) for path in paths}
+
+
+def grouped_input(path):
+    """Use the frozen pre-scale scripts when verifying historical benchmark reports."""
+    if path in HISTORY["grouped"]["inputs"]:
+        return HISTORY["grouped"]["inputs"][path]
+    return sha(CASE / path)
+
+
+class TwelveInputTests(unittest.TestCase):
+    """Guard reference and control coverage independently of reported pass flags."""
+
+    def test_qualification(self):
+        """Require both full schedules and exact failure points for each skipped delivery."""
+        report = read_json(CASE / "qualified.json")
+        self.assertTrue(report["passed"])
+        cases = report["conditions"]["cases"]
+        self.assertEqual(len(cases), 6)
+        checks = CHECKS
+        for arm in ("conventional", "cohesive"):
+            self.assertEqual(cases[arm + "_reference"], {"passed": checks, "failed": None})
+            for control, target in (("drop_type", "chain"), ("drop_move", "move")):
+                record = cases[f"{arm}_{control}"]
+                self.assertEqual(record["passed"], checks[:checks.index(target)])
+                self.assertEqual(record["failed"], target)
+                self.assertEqual(record["reason"], "affected roots")
+
+    def test_inferred_bindings(self):
+        """Require the same verdicts for the new constructor and both skipped deliveries."""
+        report = read_json(CASE / "bindings.json")
+        self.assertTrue(report["passed"])
+        result = report["conditions"]
+        self.assertEqual(result["revision"], "90250be98e70a41890aa8053db746890a80e493c")
+        files = ("bindings.py", "bindings.cs", "compare.py", "qualified.json")
+        self.assertEqual(result["inputs"], fixed_baseline_inputs(files))
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        self.assertEqual(result["cases"], {k: v for k, v in cases.items() if k.startswith("cohesive_")})
+
+    def test_sources(self):
+        """Require fresh qualification after edits to the contract, references or scorer."""
+        sources = [ROOT / "qualify.py", CASE / "qualify.py", ROOT / "scorer/Probe.cs", ROOT / "LoadSearch.csproj", ROOT / "sdk/SHA256SUMS"]
+        sources.append(CASE / "Contract.cs")
+        for folder in ("references", "scorer"):
+            sources.extend((CASE / folder).glob("*.cs"))
+        sources.extend((ROOT / "locks").glob("*.json"))
+        recorded = read_json(CASE / "qualified.json")["conditions"]["inputs"]
+        self.assertEqual(recorded, {str(p.relative_to(ROOT)): sha(p) for p in sources})
+
+    def test_allocation_profile(self):
+        """Require intact inputs, verified layouts and complete, disjoint trace windows."""
+        report = read_json(CASE / "allocations.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        comparison = read_json(CASE / "grouped-comparison.json")["conditions"]
+        self.assertEqual(data["revisions"], comparison["revisions"])
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 "compare.py", "benchmark/Program.cs", "qualified.json", "grouped-comparison.json")
+        archived = HISTORY["scaleDiagnostic"]["inputs"]
+        expected = {path: archived[path] if path in ("compare.py", "benchmark/Program.cs")
+                    else sha(CASE / path) for path in paths}
+        expected.update(HISTORY["scaleProfiler"]["inputs"])
+        expected["allocations.py"] = HISTORY["allocationRunner"]["sha256"]
+        self.assertEqual(data["inputs"], expected)
+        self.check_allocation_windows(data, grouped=True)
+
+    def test_scale_profile(self):
+        """Check both 100K fixtures, operation windows and allocation accounting without timing gates."""
+        self.check_scale_profile("scale-allocations.json", "source-allocations.json",
+                                 HISTORY["beforeSnapshotReuse"]["inputs"])
+
+    def test_snapshot_profile(self):
+        """Check profiles for the SDK that reuses admitted snapshots."""
+        self.check_scale_profile("snapshot-profile.json", "snapshot-comparison.json",
+                                 HISTORY["beforeFieldStorage"]["inputs"])
+
+    def test_field_profile(self):
+        """Verify trace coverage and counters for the SDK using shared field storage."""
+        self.check_scale_profile("field-profile.json", "field-comparison.json",
+                                 HISTORY["beforeDirectRows"]["inputs"])
+
+    def test_ordinal_profile(self):
+        """Verify trace coverage and counters for direct reads of admitted scalar rows."""
+        self.check_scale_profile("ordinal-profile.json", "ordinal-comparison.json", {})
+
+    def check_scale_profile(self, filename, comparison, archive):
+        """Verify independent counters and trace windows for the matching qualified candidate."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / comparison)["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 comparison, "indexed_sources.py", "reference_scale.py",
+                 "Scale.cs", "ScaleCycles.cs", "compare.py", "qualified.json")
+        self.assertEqual(data["inputs"], {p: archive.get(p, sha(CASE / p)) for p in paths})
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "conventional"), ("flat", "source"),
+                          ("skew", "source"), ("skew", "conventional")])
+        for run in data["runs"]:
+            self.assertEqual(run["lost"], 0)
+            busy = 200 if run["shape"] == "flat" else 4451
+            samples = run["samples"]
+            self.assertEqual([(s["mode"], s["roots"]) for s in samples],
+                             [("rebuild", 100000)] + [("busy", busy)] * 3)
+            self.assertEqual(set(run["operations"]), {"rebuild", "busy"})
+            for sample, window in zip(samples, run["windows"], strict=True):
+                self.assertGreater(sample["allocated"], 0)
+                self.assertGreater(window, 0)
+            for mode, groups in run["operations"].items():
+                windows = [w for s, w in zip(samples, run["windows"], strict=True) if s["mode"] == mode]
+                self.check_allocation_groups(groups, windows)
+
+    def test_direct_projection(self):
+        """Compare identical reads and v3 storage under the pinned direct projection change."""
+        self.check_sdk_pair("projection", "461605371e3a97efc01042bb33986a7349f94876", repeat=True)
+
+    def test_input_snapshots(self):
+        """Require unchanged traffic and v3 storage in both arms when binding inputs."""
+        self.check_sdk_pair("inputs", "6127d9aae3c9fdc4b24c6292e08aef74d29f36a4")
+
+    def test_combined_sdk(self):
+        """Verify the integrated revision, grouping opt-in and both workload sizes."""
+        self.check_sdk_pair("combined", "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177", grouped=True, repeat=True)
+        self.check_sustained("combined", grouped=True)
+
+    def test_storage_layout_on_one_revision(self):
+        """Verify that only the grouped opt-in differs on the pinned integrated SDK."""
+        revision = "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177"
+        self.check_short_series(["layout-comparison.json"], dict(parent=revision, candidate=revision),
+                                {"compare.py": HISTORY["layoutRunner"]["sha256"]}, grouped=True)
+        self.check_sustained("layout", grouped=True)
+        timed = read_json(CASE / "layout-comparison.json")["conditions"]
+        self.check_large_diagnostics("layout-diagnostics.json", timed, timed["inputs"])
+
+    def test_single_owner_and_deferred_binding(self):
+        """Verify ownership and evaluator changes against the prior single-key revision."""
+        self.check_grouped_change("owners", "aec25cab6806347491498113c8ee864c04ef8495",
+                                  "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f")
+
+    def test_child_assembly(self):
+        """Verify compact child projections against the single-owner revision."""
+        self.check_grouped_change("children", "2236b0a0e8cec6a1a950cb9d6b0e492d5adbe99f",
+                                  "2b6b6696488c655adba93a7ed1782a7b8065c789")
+
+    def test_source_routes(self):
+        """Require qualified source lookups with the same affected pages and no dependency writes."""
+        report = read_json(CASE / "source-routes.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.assertEqual(data["revision"], prior["revision"])
+        paths = ("SourceRoutes.cs", "source_routes.py", "reference_scale.py", "reference-scale.json",
+                 "scorer/Program.cs", "scorer/Schema.cs", "scale_cycles.py", "ScaleCycles.cs", "Scale.cs")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertEqual(data["cases"]["reference"], {"passed": CHECKS, "failed": None})
+        for control, failure in (("drop-type", "chain"), ("drop-move", "move")):
+            self.assertEqual(data["cases"][control]["failed"], failure)
+        self.check_source_runs(data, prior, "cohesive", "direct")
+
+    def test_indexed_sources(self):
+        """Require both published SDK arms to pass the same controls and verified histories."""
+        report = read_json(CASE / "indexed-sources.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], "2a5dbb0dc7247e0d0678fcffe60b700263e96e1f")
+        paths = ("indexed_sources.py", "reference_scale.py", "scale_cycles.py", "ScaleCycles.cs",
+                 "Scale.cs", "RebuildCosts.cs", "qualified.json", "compare.py", "child_latency.py",
+                 "qualify.py", "typescript_compare.py")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["indexed_sources.py"] = HISTORY["indexedRunner"]["sha256"]
+        self.assertEqual(data["inputs"], inputs)
+        qualified = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        reference = (CASE / "references/Cohesive.cs").read_text()
+        for arm, opt_in in (("grouped", ""), ("source", ".UseSourceLookups()")):
+            source = reference.replace(".Open(name, Plan,", ".GroupDependenciesByRoot()" + opt_in + ".Open(name, Plan,")
+            self.assertEqual(data["bindings"][arm], sha256(source.encode()).hexdigest())
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], qualified["cohesive_" + mode])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.check_source_runs(data, prior, "grouped", "source")
+
+    def test_source_allocations(self):
+        """Require identical source bindings, controls, page sizes and writes on both SDK revisions."""
+        self.check_source_pair("source-allocations.json", "2a5dbb0dc7247e0d0678fcffe60b700263e96e1f",
+                               "4957bb8d945543cdc44f35df67062c8ef8f7f1dc",
+                               HISTORY["beforeSnapshotReuse"]["inputs"]["indexed_sources.py"])
+
+    def test_snapshot_comparison(self):
+        """Verify matched builds before and after removing the per-row allocations."""
+        self.check_source_pair("snapshot-comparison.json", "4957bb8d945543cdc44f35df67062c8ef8f7f1dc",
+                               "b88450e3412f005d3468c81f1e5852b2b2f06f3d", sha(CASE / "indexed_sources.py"))
+
+    def test_field_comparison(self):
+        """Require the same Load Search binding and workload on both sides of field packing."""
+        self.check_source_pair("field-comparison.json", "b88450e3412f005d3468c81f1e5852b2b2f06f3d",
+                               "186fd716f64f0d31e0d92abdde74b7bbdf38de50", sha(CASE / "indexed_sources.py"))
+
+    def test_ordinal_comparison(self):
+        """Check the matched workload before and after removing per-row field views."""
+        self.check_source_pair("ordinal-comparison.json", "186fd716f64f0d31e0d92abdde74b7bbdf38de50",
+                               "09d43c18f17364e08186902814db19961992dc80", sha(CASE / "indexed_sources.py"))
+
+    def check_source_pair(self, filename, parent, candidate, runner):
+        """Require both SDK versions to match the previously qualified source lookup binding."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "indexed-sources.json")["conditions"]
+        self.assertEqual(data["revisions"], dict(parent=parent, candidate=candidate))
+        inputs = {p: sha(CASE / p) for p in baseline["inputs"]}
+        inputs["indexed_sources.py"] = runner
+        self.assertEqual(data["inputs"], inputs)
+        for arm in ("parent", "candidate"):
+            self.assertEqual(data["bindings"][arm], baseline["bindings"]["source"])
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], baseline["cases"]["source_" + mode])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.check_source_runs(data, prior, "parent", "candidate", both_direct=True)
+
+    def test_source_allocations_flat_repeat(self):
+        """Check that the follow-up used the same database images, query dictionary and flat schedule."""
+        self.check_flat_repeat("source-allocations.json", "source-allocations-flat.json")
+
+    def test_snapshot_flat_repeat(self):
+        """Require the repeat of the snapshot comparison to preserve the verified flat schedule."""
+        self.check_flat_repeat("snapshot-comparison.json", "snapshot-flat.json")
+
+    def test_ordinal_flat_repeat(self):
+        """Match the direct row repeat to the original workload and SQL dictionary."""
+        self.check_flat_repeat("ordinal-comparison.json", "ordinal-flat.json")
+
+    def test_ordinal_latency(self):
+        """Verify phase accounting, process order and the full flat workload without time gates."""
+        report = read_json(CASE / "ordinal-latency.json")
+        original = read_json(CASE / "ordinal-comparison.json")
+        data = report["conditions"]
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], original["postgresImageId"])
+        for key in ("mongoImageId", "revisions", "dotnet"):
+            self.assertEqual(data[key], original["conditions"][key])
+        inputs = ("ordinal-comparison.json", "ordinal_latency.py", "PageLatency.cs")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in inputs})
+        histories = [1, 1, 5, 5, 1, 1]
+        self.assertEqual(data["histories"], histories)
+        arms = ("parent", "candidate")
+        expected = [(i, cycle, arm) for i, builds in enumerate(histories)
+                    for cycle in range(-builds, 36)
+                    for arm in (arms if (i + cycle + builds) % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["pair"], r["cycle"], r["arm"]) for r in data["runs"]], expected)
+        self.check_flat_phases(data, original)
+
+    def test_provider_batches(self):
+        """Check the three binding variants, complete permutations and separate driver probes."""
+        report = read_json(CASE / "provider-batches.json")
+        original = read_json(CASE / "ordinal-comparison.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], original["postgresImageId"])
+        data = report["conditions"]
+        prior = original["conditions"]
+        for key in ("mongoImageId", "dotnet"):
+            self.assertEqual(data[key], prior[key])
+        self.assertEqual(data["revisions"], dict(parent=prior["revisions"]["candidate"],
+                                                candidate="0e36a285babc18c475095422125cfccd0816e829"))
+        binding = prior["bindings"]["candidate"]
+        self.assertEqual(data["bindings"], dict(parent=binding, candidate=binding,
+                         overlap="85ebd6bdad4e72471829cab045eb2081163ead9786c079d111ad79b6788c03df"))
+        paths = set(prior["inputs"]) | {"provider_batches.py", "ordinal_latency.py", "persistence.py",
+                                       "PageLatency.cs"}
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("parent", "candidate", "overlap")
+        for arm in arms:
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], prior["cases"]["candidate_" + mode])
+        self.check_flat_phases(data, original)
+        runs = data["runs"]
+        self.assertEqual([(r["trial"], r["cycle"]) for r in runs],
+                         [(i, cycle) for i in range(3) for cycle in range(-1, 31) for _ in arms])
+        for trial in range(3):
+            steps = [r for r in runs if r["trial"] == trial]
+            for start in range(0, 30, 6):
+                orders = [tuple(r["arm"] for r in steps if r["cycle"] == cycle)
+                          for cycle in range(start, start + 6)]
+                self.assertCountEqual(orders, permutations(arms))
+            for cycle in (-1, 30):
+                self.assertCountEqual([r["arm"] for r in steps if r["cycle"] == cycle], arms)
+            for step in steps:
+                for sample in step["samples"]:
+                    self.assertEqual(sample["driver"] is not None, step["cycle"] == 30)
+            probes = {r["arm"]: r["samples"] for r in steps if r["cycle"] == 30}
+            for parent, candidate, overlap in zip(*(probes[a] for a in arms), strict=True):
+                before = parent["driver"]
+                after = candidate["driver"]
+                self.assertEqual(after, overlap["driver"])
+                self.assertEqual(after["commands"] + after["batches"] + 1,
+                                 before["commands"] + before["batches"])
+                self.assertEqual(after["commands"] + after["batched"], before["commands"] + before["batched"])
+                self.assertEqual(after["finds"], before["finds"])
+                self.assertEqual(after["finds"], 3 * candidate["pages"])
+                self.assertEqual((before["more"], after["more"]), (0, 0))
+
+    def check_flat_phases(self, data, original):
+        """Verify flat writes, SQL volume and complete nonoverlapping phase accounting."""
+        changes = [("move", 1), ("vacated", 199), ("joined", 201), ("move", 1),
+                   ("restored", 200), ("middle", 200), ("busy", 200)]
+        baseline = next(r for r in original["conditions"]["runs"]
+                        if r["shape"] == "flat" and r["step"] == 5 and r["arm"] == "parent")
+        calls = [sum(cost["calls"] for cost in sample["costs"]) for sample in baseline["samples"]]
+        for run in data["runs"]:
+            rebuild = run["cycle"] < 0
+            if not rebuild:
+                self.assertEqual([s["calls"] for s in run["samples"]], calls)
+            self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]],
+                             [("rebuild", 100000)] if rebuild else changes)
+            for sample in run["samples"]:
+                self.assertEqual(sample["pages"], (sample["roots"] + 49) // 50)
+                phases = ["control", "binding", "providers", "projection", "dto", "pack", "persist"]
+                if not rebuild:
+                    phases.extend(["reverse", "rootRead"])
+                for key in phases + ["ms", "allocated", "execMs", "calls"]:
+                    self.assertGreater(sample[key], 0)
+                for key in ("planMs", "pauseMs", "jitMs"):
+                    self.assertGreaterEqual(sample[key], 0)
+                self.assertAlmostEqual(sum(sample[k] for k in phases), sample["ms"], delta=1)
+
+    def check_flat_repeat(self, comparison, filename):
+        """Resolve the repeat's SQL statement IDs against its original benchmark."""
+        original = read_json(CASE / comparison)
+        repeat = read_json(CASE / filename)
+        self.assertTrue(repeat["passed"])
+        self.assertEqual(repeat["postgresImageId"], original["postgresImageId"])
+        data = repeat["conditions"]
+        self.assertEqual(data["original"], sha(CASE / comparison))
+        self.assertEqual(data["mongoImageId"], original["conditions"]["mongoImageId"])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        flat = [s for s in prior["runs"] if s["shape"] == "flat"]
+        self.check_source_runs(dict(data, statements=original["conditions"]["statements"]),
+                               dict(runs=flat), "parent", "candidate", both_direct=True)
+
+    def check_source_runs(self, data, prior, first, second, *, both_direct=False):
+        """Check matched pages, document writes and physical routing against the frozen workload."""
+        labels = {"conventional": first, "cohesive": second}
+        for step, baseline in zip(data["runs"], prior["runs"], strict=True):
+            self.assertEqual((step["shape"], step["step"], step["arm"]),
+                             (baseline["shape"], baseline["step"], labels[baseline["arm"]]))
+            for sample, expected in zip(step["samples"], baseline["samples"], strict=True):
+                roots = sample["roots"]
+                self.assertEqual((sample["mode"], roots), (expected["mode"], expected["roots"]))
+                self.assertGreater(sample["ms"], 0)
+                self.assertGreater(sample["allocated"], 0)
+                if not both_direct and step["arm"] == first:
+                    arm = "conventional" if first == "conventional" else "cohesive"
+                    self.check_reference_statements(sample, arm, data["statements"])
+                    continue
+                costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]
+                self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
+                pages = (roots + 49) // 50
+                writes = [c for sql, c in costs if "cohesive_root_documents" in sql]
+                self.assertEqual([(c["calls"], c["rows"]) for c in writes], [(pages, roots)])
+                reverse = [(sql, c) for sql, c in costs if sql.startswith("select distinct r.")]
+                if sample["mode"] == "rebuild":
+                    self.assertEqual(reverse, [])
+                else:
+                    (sql, lookup), = reverse
+                    self.assertEqual("facility_id" in sql, sample["mode"] != "move")
+                    self.assertEqual((lookup["calls"], lookup["rows"]), (pages + 1, roots))
+
+    def test_source_seek(self):
+        """Check both arms against the independently verified skew schedule and page counts."""
+        report = read_json(CASE / "source-seek.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "source-routes.json")["conditions"]
+        self.assertEqual(data["cases"], prior["cases"])
+        self.assertEqual(data["revision"], prior["revision"])
+        paths = ("source_seek.py", "source-routes.json", "delayed-owner.json", "source_routes.py", "SourceRoutes.cs")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        expected = [s for s in prior["runs"] if s["arm"] == "direct" and s["shape"] == "skew"
+                    and (s["step"] == 0 or s["step"] >= 5)]
+        schedule = [(i, arm) for i in range(13) for arm in
+                    (("grouped", "seek") if i % 2 == 0 else ("seek", "grouped"))]
+        self.assertEqual([(s["step"], s["arm"]) for s in data["runs"]], schedule)
+        for step in data["runs"]:
+            for sample, baseline in zip(step["samples"], expected[step["step"]]["samples"], strict=True):
+                roots = sample["roots"]
+                self.assertEqual((sample["mode"], roots), (baseline["mode"], baseline["roots"]))
+                if step["arm"] == "grouped":
+                    self.check_reference_statements(sample, "cohesive", data["statements"])
+                    continue
+                costs = [(data["statements"][c["statement"]], c) for c in sample["costs"]]
+                self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
+                if sample["mode"] == "busy":
+                    (sql, lookup), = [(sql, c) for sql, c in costs if "facility_id" in sql and "distinct" in sql]
+                    self.assertEqual(sql, read_json(CASE / "delayed-owner.json")["conditions"]["plans"]["bothScalar"]["sql"])
+                    self.assertEqual((lookup["calls"], lookup["rows"]), (91, 4451))
+
+    def test_delayed_owner(self):
+        """Distinguish published from current owners and require convergence after delayed delivery."""
+        report = read_json(CASE / "delayed-owner.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["build"], sha(CASE / "source-routes.json"))
+        paths = ("DelayedOwner.cs", "delayed_owner.py", "SourcePages.sql")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for arm in ("cohesive", "direct"):
+            for mode in ("move", "delete"):
+                observations = data["cases"][arm + mode]
+                moved = mode == "move"
+                direct = arm == "direct"
+                current = ["Z"] if moved else []
+                self.assertEqual(observations["early"], dict(writes=current if direct else ["A"],
+                                                             oldHasStop=direct, newHasPier=direct and moved))
+                self.assertEqual(observations["settled"], dict(writes=["A"] + current,
+                                                               oldHasStop=False, newHasPier=moved))
+        self.assertEqual(set(data["plans"]), {"rootArray", "rootScalar", "ownerArray", "ownerScalar",
+                                              "bothArray", "bothScalar"})
+        for variant in data["plans"].values():
+            self.assertEqual(len(variant["rounds"]), 6)
+            for result in variant["rounds"]:
+                self.assertEqual((result["matched"], result["calls"], result["roots"]), (True, 91, 4451))
+            for cursor, plan in variant["plans"].items():
+                self.assertEqual(plan["Plan"]["Actual Rows"], 0 if cursor == "100000" else 50)
+
+    def test_current_scale(self):
+        """Check both fresh qualifications and the promoted four-provider binding on both fixtures."""
+        self.check_current_scale("current-scale.json", HISTORY["beforeConventionalOverlap"]["inputs"])
+
+    def test_current_overlap(self):
+        """Require the control to change only the conventional binding and preserve the schedule."""
+        control = self.check_current_scale("current-overlap.json", {})
+        original = read_json(CASE / "current-scale.json")
+        for key in ("postgresImageId", "postgresImage"):
+            self.assertEqual(control[key], original[key])
+        data = control["conditions"]
+        for key in ("mongoImageId", "dotnet"):
+            self.assertEqual(data[key], original["conditions"][key])
+        self.assertTrue(data["overlap"])
+        self.assertEqual(data["conventional"], "4694000abe66404a3b20a60968fd47219254118bc0ba43f357ef5ee041e4fdca")
+        self.assertNotEqual(data["conventional"], data["inputs"]["references/Conventional.cs"])
+
+    def check_current_scale(self, filename, archive):
+        """Validate the runner, controls, per-page commits, direct lookups and document writes."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        providers = read_json(CASE / "provider-batches.json")["conditions"]
+        self.assertEqual(data["revision"], providers["revisions"]["candidate"])
+        self.assertEqual(data["cases"], read_json(CASE / "qualified.json")["conditions"]["cases"])
+        reference = "references/current/Cohesive.cs"
+        paths = ("current_scale.py", "reference_scale.py", "indexed_sources.py", "scale_cycles.py",
+                 "ScaleCycles.cs", "Scale.cs", "RebuildCosts.cs", "child_latency.py", "compare.py",
+                 "qualify.py", "typescript_compare.py", "qualified.json", "references/Conventional.cs", reference)
+        self.assertEqual(data["inputs"], {path: archive.get(path, sha(CASE / path)) for path in paths})
+        self.assertEqual(data["inputs"][reference], providers["bindings"]["overlap"])
+        prior = read_json(CASE / "reference-scale.json")["conditions"]
+        self.check_source_runs(data, prior, "conventional", "cohesive")
+        for step in data["runs"]:
+            if step["arm"] == "cohesive":
+                for sample in step["samples"]:
+                    commits = [c["calls"] for c in sample["costs"]
+                               if data["statements"][c["statement"]].lower() == "commit"]
+                    self.assertEqual(commits, [2002 if sample["mode"] == "rebuild" else 1])
+        return report
+
+    def test_reference_scale(self):
+        """Match both uninstrumented references to the verified workload and page schedule."""
+        report = read_json(CASE / "reference-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / "scale-cycles.json")["conditions"]
+        self.assertEqual(data["revision"], prior["revisions"]["candidate"])
+        paths = ("reference_scale.py", "scale_cycles.py", "ScaleCycles.cs", "Scale.cs", "RebuildCosts.cs",
+                 "child_latency.py", "compare.py", "qualify.py", "typescript_compare.py", "qualified.json",
+                 "refresh-qualification.json", "references/Conventional.cs", "references/Cohesive.cs")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        labels = {"parent": "conventional", "candidate": "cohesive"}
+        for step, previous in zip(data["runs"], prior["runs"], strict=True):
+            self.assertEqual((step["shape"], step["step"], step["arm"]),
+                             (previous["shape"], previous["step"], labels[previous["arm"]]))
+            for sample, expected in zip(step["samples"], previous["samples"], strict=True):
+                self.assertEqual((sample["mode"], sample["roots"]), (expected["mode"], expected["roots"]))
+                self.assertGreater(sample["allocated"], 0)
+                self.assertGreater(sample["ms"], 0)
+                self.check_reference_statements(sample, step["arm"], data["statements"])
+
+    def check_reference_statements(self, sample, arm, statements):
+        """Require the same document writes and distinguish reverse lookup from direct ownership."""
+        costs = [(statements[c["statement"]].lower(), c) for c in sample["costs"]]
+        roots = sample["roots"]
+        pages = (roots + 49) // 50
+        rebuild = sample["mode"] == "rebuild"
+        cohesive = arm == "cohesive"
+        inserts = [c for sql, c in costs if sql.startswith("insert into") and "documents" in sql]
+        self.assertEqual([(c["calls"], c["rows"]) for c in inserts], [(pages, roots)])
+        commits, = [c for sql, c in costs if sql == "commit"]
+        self.assertEqual(commits["calls"], pages + 1 + int(cohesive) if rebuild else 1)
+        if cohesive:
+            self.check_scale_sql(dict(sample, trace={"costs": sample["costs"]}), statements)
+        else:
+            self.assertFalse(any("cohesive_root_dependencies" in sql for sql, _ in costs))
+            lookups = [c for sql, c in costs if sql.startswith("select distinct s.load_id")]
+            if rebuild or sample["mode"] == "move":
+                self.assertEqual(lookups, [])
+            else:
+                self.assertEqual([(c["calls"], c["rows"]) for c in lookups], [(pages + 1, roots)])
+
+    def test_scale_cycles(self):
+        """Require balanced order, stable generations and exact fan-out after both moves."""
+        report = read_json(CASE / "scale-cycles.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "refresh-scale.json")["conditions"]
+        self.assertEqual(data["revisions"], baseline["revisions"])
+        paths = ("scale_cycles.py", "ScaleCycles.cs", "Scale.cs", "PageLatency.cs", "GenerationProbe.cs",
+                 "RebuildCosts.cs", "refresh-scale.json", "scale.json", "child_latency.py", "persistence.py")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["scale_cycles.py"] = HISTORY["cycleRunner"]["sha256"]
+        self.assertEqual(data["inputs"], inputs)
+        arms = ("parent", "candidate")
+        expected = [(shape, step, arm) for index, shape in enumerate(("flat", "skew")) for step in range(17)
+                    for arm in (arms if (index + step) % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["shape"], r["step"], r["arm"]) for r in data["runs"]], expected)
+        for run in data["runs"]:
+            original = next(r for r in baseline["runs"] if (r["arm"], r["shape"]) == (run["arm"], run["shape"]))
+            low, mid, busy = [original["sizes"][i]["owners"] for i in (0, 250, -1)]
+            if run["step"] < 5:
+                sample, = run["samples"]
+                self.assertEqual((sample["mode"], sample["roots"]), ("rebuild", 100000))
+                trace = sample["trace"]
+                self.assertEqual(trace["generation"], run["step"] + 1)
+                self.assertEqual(trace["retire"]["rows"], int(run["step"] > 0))
+                self.assertEqual(trace["after"]["digest"], original["samples"][0]["trace"]["after"]["digest"])
+                self.assertEqual(trace["after"]["generations"], 1)
+                self.assertEqual("statistics" in trace, run["arm"] == "candidate")
+                self.assertEqual("statistics" in sample["timing"]["phases"], run["arm"] == "candidate")
+            else:
+                self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]],
+                                 [("move", 1), ("vacated", low - 1), ("joined", mid + 1), ("move", 1),
+                                  ("restored", low), ("middle", mid), ("busy", busy)])
+            for sample in run["samples"]:
+                trace = sample["trace"]
+                pages = (sample["roots"] + 49) // 50
+                self.assertEqual(sample["timing"]["pages"], pages)
+                self.assertEqual(trace["commit"]["calls"], pages + 2 if sample["mode"] == "rebuild" else 1)
+                self.assertEqual(trace["document"]["rows"], sample["roots"])
+                self.assertEqual(trace["dependency"]["calls"], pages)
+                changed = sample["mode"] in ("move", "rebuild")
+                self.assertEqual(trace["dependency"]["rows"], sample["roots"] if changed else 0)
+                if sample["mode"] != "rebuild":
+                    self.assertEqual(trace["reverse"]["rows"], sample["roots"])
+                    if run["arm"] == "candidate" and not changed:
+                        self.assertEqual(trace["dependency"]["walBytes"], 0)
+
+    def test_publication_statistics_and_prefilter(self):
+        """Verify both qualified SDK builds, matched changes and generation-level evidence."""
+        self.check_refresh_scale("refresh", "7db37a747197dc4debd16597be0543b98386d29a")
+        self.check_refresh_scale("refresh-skip", "4a80306fa11b8546fab80d0a1e7fdcb8a9d7a47a")
+
+    def check_refresh_scale(self, prefix, revision):
+        """Validate the initial skip-locked run and bounded-wait rerun against their own pins."""
+        qualification = read_json(CASE / f"{prefix}-qualification.json")
+        self.assertTrue(qualification["passed"])
+        pair = qualification["conditions"]
+        self.assertTrue(pair["groupedBaseline"])
+        self.assertTrue(pair["diagnostics"])
+        self.assertEqual(pair["inputs"], {path: sha(CASE / path) for path in pair["inputs"]})
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        for arm in ("parent", "candidate"):
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(pair["cases"][f"{arm}_{mode}"], cases[f"cohesive_{mode}"])
+        report = read_json(CASE / f"{prefix}-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        source = read_json(CASE / "scale.json")["conditions"]
+        self.assertEqual(data["revisions"], pair["revisions"])
+        self.assertEqual(data["revisions"]["parent"], source["revision"])
+        self.assertEqual(data["revisions"]["candidate"], revision)
+        paths = ("refresh_scale.py", "refresh-qualification.json", "scale.json", "scale.py")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs["refresh-qualification.json"] = sha(CASE / f"{prefix}-qualification.json")
+        self.assertEqual(data["inputs"], inputs)
+        self.assertEqual([(r["shape"], r["arm"]) for r in data["runs"]],
+                         [("flat", "parent"), ("flat", "candidate"), ("skew", "candidate"), ("skew", "parent")])
+        for run in data["runs"]:
+            original = next(r for r in source["runs"] if r["shape"] == run["shape"] and r["count"] == 100000)
+            self.assertEqual(run["count"], original["count"])
+            self.assertEqual(run["sizes"], original["sizes"])
+            for s, expected in zip(run["samples"], original["samples"], strict=True):
+                for key in ("mode", "key", "roots"):
+                    self.assertEqual(s[key], expected[key])
+                self.check_scale_sql(s, data["statements"])
+                if s["mode"] == "rebuild":
+                    result = s["trace"]["after"]
+                    for key in ("digest", "roots", "memberships", "generations", "documents"):
+                        self.assertEqual(result[key], expected["trace"]["after"][key])
+                    analyses = [c for c in s["trace"]["costs"]
+                                if data["statements"][c["statement"]].lower().startswith("analyze")]
+                    self.assertEqual(sum(c["calls"] for c in analyses), int(run["arm"] == "candidate"))
+                    if run["arm"] == "candidate" and prefix == "refresh":
+                        self.assertTrue(s["currentScope"])
+                elif run["arm"] == "candidate":
+                    write, = [c for c in s["trace"]["costs"]
+                              if "with packed" in data["statements"][c["statement"]]]
+                    self.assertEqual(write["walBytes"], 0)
+
+    def test_lookup_probe(self):
+        """Verify the real refresh schedule, ordered cursor coverage and per-statement WAL."""
+        report = read_json(CASE / "lookup-probe.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "scale.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revision"])
+        paths = ("lookup_probe.py", "LookupProbe.cs", "scale.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.check_lookup_history(data, baseline)
+
+    def test_lookup_statistics(self):
+        """Check the fixed-statistics histories against the same independent workload."""
+        report = read_json(CASE / "lookup-statistics.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "scale.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revision"])
+        paths = ("lookup_statistics.py", "lookup-probe.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for run in data["runs"]:
+            for sample in run["samples"][::4]:
+                self.assertEqual(sample["trace"]["after"]["autoVacuum"], 0)
+        self.check_lookup_history(data, baseline)
+
+    def check_lookup_history(self, data, baseline):
+        """Require the same builds, target keys, write sets and extra controls in both series."""
+        self.assertEqual([r["shape"] for r in data["runs"]], ["flat", "skew"])
+        for run in data["runs"]:
+            source = next(r for r in baseline["runs"] if r["count"] == 100000 and r["shape"] == run["shape"])
+            for sample, expected in zip(run["samples"], source["samples"], strict=True):
+                for key in ("mode", "key", "roots"):
+                    self.assertEqual(sample[key], expected[key])
+                self.check_scale_sql(sample, data["statements"])
+            changes = [s for s in run["samples"] if s["mode"] != "rebuild"]
+            controls = ("repeat", "analyzed", "checkpoint", "again")
+            expected = [(s["mode"], s["roots"]) for s in changes]
+            target = changes[0] if run["shape"] == "flat" else changes[-1]
+            expected.extend((mode, target["roots"]) for mode in controls)
+            for probe, (mode, roots) in zip(run["probes"], expected, strict=True):
+                self.assertEqual(probe["mode"], mode)
+                self.check_lookup_pages(probe, roots)
+            for probe, sample in zip(run["probes"][:9], changes, strict=True):
+                cost, = [c for c in sample["trace"]["costs"]
+                         if "with packed" in data["statements"][c["statement"]]]
+                self.assertEqual(probe["totals"]["WAL Bytes"], cost["walBytes"])
+
+    def check_lookup_pages(self, probe, roots):
+        """Keep actual plans and WAL attribution independently checkable without latency thresholds."""
+        rows = [min(50, roots - i) for i in range(0, roots, 50)] + [0]
+        self.assertEqual([s["rows"] for s in probe["scans"]], rows)
+        self.assertEqual(len(probe["reverseMs"]), len(rows))
+        self.assertEqual(len(probe["examples"]), len({0, len(rows) // 2, len(rows) - 2, len(rows) - 1}))
+        self.assertGreater(sum(s["hits"] + s["reads"] for s in probe["scans"]), 0)
+        totals = probe["totals"]
+        self.assertEqual(totals["Conflicting Tuples"], roots)
+        self.assertEqual(totals["Rows Removed by Conflict Filter"], roots)
+        locks = [r for r in probe["wal"] if r["resource_manager"] == "Heap" and r["record_type"] == "LOCK"]
+        self.assertEqual(sum(r["records"] for r in locks), roots)
+        self.assertLessEqual(sum(r["images"] for r in locks), totals["WAL Bytes"])
+
+    def test_scale_histories(self):
+        """Verify matched populations, coverage, publication and changed-root counts at scale."""
+        report = read_json(CASE / "scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], read_json(CASE / "generations.json")["conditions"]["revision"])
+        paths = ("scale.py", "Scale.cs", "GenerationProbe.cs", "RebuildCosts.cs", "persistence.py", "child_latency.py",
+                 "benchmark/Program.cs", "benchmark/Sustained.cs", "compare.py", "typescript_compare.py",
+                 "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        self.assertCountEqual([(r["count"], r["shape"]) for r in data["runs"]],
+                              [(n, shape) for n in (10000, 100000) for shape in ("flat", "skew")])
+        for run in data["runs"]:
+            count = run["count"]
+            sizes = run["sizes"]
+            self.assertEqual({x["id"] for x in sizes}, {f"o{i}" for i in range(500)})
+            self.assertEqual(sum(x["owners"] for x in sizes), count)
+            self.assertEqual([x["owners"] for x in sizes], sorted(x["owners"] for x in sizes))
+            if run["shape"] == "flat":
+                self.assertEqual(sizes[0]["owners"], sizes[-1]["owners"])
+            else:
+                self.assertLess(sizes[0]["owners"], sizes[250]["owners"])
+                self.assertGreater(sizes[-1]["owners"], count // 25)
+            builds = 6 if count == 10000 else 3
+            self.assertEqual(len(run["samples"]), builds * 4)
+            publications = set()
+            digests = set()
+            previous = None
+            for generation in range(builds):
+                rebuild, *changes = run["samples"][4 * generation:4 * generation + 4]
+                self.assertEqual((rebuild["mode"], rebuild["roots"]), ("rebuild", count))
+                self.check_scale_sql(rebuild, data["statements"])
+                trace = rebuild["trace"]
+                self.assertEqual(trace["before"]["published"], previous)
+                after = trace["after"]
+                self.assertEqual((after["generations"], after["roots"], after["memberships"], after["documents"]),
+                                 (1, count, 12 * count, count))
+                previous = after["published"]
+                publications.add(previous)
+                digests.add(after["digest"])
+                for change, mode, key in zip(changes, ("rare", "median", "hot"), (sizes[0], sizes[250], sizes[-1]),
+                                             strict=True):
+                    self.assertEqual((change["mode"], change["key"], change["roots"]),
+                                     (mode, key["id"], key["owners"]))
+                    self.check_scale_sql(change, data["statements"])
+            self.assertEqual(len(publications), builds)
+            self.assertNotIn(None, publications)
+            self.assertEqual(len(digests), 1)
+            self.assertNotIn(None, digests)
+
+    def check_scale_sql(self, sample, statements):
+        """Check driver-independent row and transaction counters for rebuilds and paged lookups."""
+        costs = [(statements[c["statement"]], c) for c in sample["trace"]["costs"]]
+        pages = (sample["roots"] + 49) // 50
+        rebuild = sample["mode"] == "rebuild"
+        commits, = [c for sql, c in costs if sql == "COMMIT"]
+        self.assertEqual(commits["calls"], pages + 2 if rebuild else 1)
+        docs, = [c for sql, c in costs if "cohesive_root_documents" in sql]
+        self.assertEqual((docs["calls"], docs["rows"]), (pages, sample["roots"]))
+        writes, = [c for sql, c in costs if "cohesive_root_dependencies" in sql and "insert into" in sql]
+        changed = sample["mode"] in ("rebuild", "move")
+        self.assertEqual((writes["calls"], writes["rows"]), (pages, sample["roots"] if changed else 0))
+        if not rebuild:
+            lookup, = [c for sql, c in costs if "cohesive_root_dependencies" in sql and "insert into" not in sql]
+            self.assertEqual((lookup["calls"], lookup["rows"]), (pages + 1, sample["roots"]))
+
+    def test_committed_generations(self):
+        """Require distinct publications, stable memberships and committed page writes in both arms."""
+        report = read_json(CASE / "generations.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        fixture = read_json(CASE / "packing.json")["conditions"]
+        self.assertEqual(data["revision"], fixture["revision"])
+        paths = ("generations.py", "GenerationProbe.cs", "RebuildCosts.cs", "persistence.py", "child_latency.py",
+                 "benchmark/Program.cs", "benchmark/Sustained.cs", "compare.py", "typescript_compare.py",
+                 "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("normal", "vacuum")
+        expected = [(i, arm) for i in range(4) for arm in (arms if i % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]], expected)
+        digests = set()
+        for run in data["runs"]:
+            previous = None
+            published = set()
+            for i, sample in enumerate(run["samples"]):
+                for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
+                    self.assertEqual(sample[key], fixture["samples"][i % 3][key])
+                trace = sample["trace"]
+                if i % 3:
+                    self.assertIsNone(trace)
+                    continue
+                self.assertEqual(trace["generation"], i // 3 + 1)
+                self.assertEqual(trace["vacuumMs"] is not None, run["arm"] == "vacuum" and i == 12)
+                before, after = trace["before"], trace["after"]
+                self.assertEqual(before["published"], previous)
+                if previous:
+                    self.assertEqual(before["digest"], after["digest"])
+                previous = after["published"]
+                self.assertIsNotNone(previous)
+                published.add(previous)
+                digests.add(after["digest"])
+                self.assertEqual((after["generations"], after["documents"], after["roots"], after["memberships"]),
+                                 (1, 512, 512, 5696))
+                self.check_generation_costs(trace, data["statements"])
+            self.assertEqual(len(run["samples"]), 36)
+            self.assertEqual(len(published), 12)
+        self.assertEqual(len(digests), 1)
+        self.assertNotIn(None, digests)
+
+    def check_generation_costs(self, trace, statements):
+        """Validate PostgreSQL counters independently of the measured times and GIN layout."""
+        costs = [(statements[c["statement"]], c) for c in trace["costs"]]
+        commits, = [c for sql, c in costs if sql == "COMMIT"]
+        self.assertEqual(commits["calls"], 13)
+        dependency, = [c for sql, c in costs if "cohesive_root_dependencies" in sql]
+        self.assertEqual((dependency["calls"], dependency["rows"]), (11, 512))
+        self.assertGreater(dependency["walBytes"], 0)
+        retirement, = [c for sql, c in costs if sql.startswith("delete from")]
+        self.assertEqual(retirement["rows"], int(trace["generation"] > 1))
+        for snapshot in (trace["before"], trace["after"]):
+            self.assertGreaterEqual(snapshot["dataPages"], 0)
+            self.assertGreater(snapshot["indexBytes"], 0)
+
+    def test_dependency_packing(self):
+        """Verify the SDK fixture and balanced packing/index controls without latency gates."""
+        report = read_json(CASE / "packing.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "persistence.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revision"])
+        paths = ("packing.py", "packing.sql", "persistence.py", "child_latency.py", "benchmark/Program.cs",
+                 "benchmark/Sustained.cs", "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        control = next(r for r in baseline["controls"] if r["size"] == 50)
+        self.assertEqual(data["storage"], control["storage"])
+        for sample, original in zip(data["samples"], control["samples"], strict=True):
+            for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
+                self.assertEqual(sample[key], original[key])
+        rows = data["rows"]
+        self.assertEqual(len(rows), 192)
+        for retired in (0, 5):
+            subset = [r for r in rows if r["retired"] == retired]
+            orders = [tuple(r["arm"] for r in subset[i:i + 4]) for i in range(0, len(subset), 4)]
+            self.assertCountEqual(orders, permutations(("sdk_plain", "sdk_gin", "ready_plain", "ready_gin")))
+        for position, row in enumerate(rows, 1):
+            self.assertEqual(row["position"], position)
+            for key in ("data_before", "data_after"):
+                if row["arm"].endswith("_gin"):
+                    self.assertGreaterEqual(row[key], 0)
+                else:
+                    self.assertIsNone(row[key])
+            self.assertEqual((row["pages"], row["roots"], row["memberships"]), (11, 512, 5696))
+            self.assertGreater(row["ms"], 0)
+            self.assertGreater(row["wal"], 0)
+
+    def test_persistence_pages(self):
+        """Check page coverage, durable settings and equal logical work across page sizes."""
+        report = read_json(CASE / "persistence.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "child-control.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        self.assertEqual(data["fsyncAndSyncCommit"], "on|on")
+        paths = ("persistence.py", "child_latency.py", "PageLatency.cs", "RebuildCosts.cs", "benchmark/Program.cs",
+                 "benchmark/Sustained.cs", "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        for series in ("runs", "controls"):
+            self.assertCountEqual([(r["round"], r["size"]) for r in data[series]],
+                                  [(i, size) for i in range(6) for size in (20, 50)])
+            for run in data[series]:
+                self.assertEqual(run["storage"], baseline["runs"][0]["storage"])
+                expected = [("rebuild", 512), ("single", 1), ("group", 64)] * 6
+                self.assertEqual([(s["mode"], s["roots"]) for s in run["samples"]], expected)
+                for sample in run["samples"]:
+                    pages = (sample["roots"] + run["size"] - 1) // run["size"]
+                    self.assertEqual(sample["finds"], 3 * pages)
+                    self.assertEqual(sample["selects"], 9 * pages + int(sample["mode"] == "rebuild"))
+                    self.assertEqual(sample["rows"], 9 * sample["roots"] + 4 * pages)
+                    if series == "controls":
+                        self.assertTrue({"timing", "costs", "driver"}.isdisjoint(sample))
+                        continue
+                    self.check_persistence_trace(sample, pages, data["statements"])
+
+    def check_persistence_trace(self, sample, pages, statements):
+        """Distinguish page transactions from atomic live refreshes in the server evidence."""
+        self.assertEqual(sample["timing"]["pages"], pages)
+        self.assertGreater(sample["driver"]["calls"], 0)
+        self.assertGreater(sample["driver"]["statements"], sample["driver"]["calls"])
+        self.assertGreater(sample["timing"]["phases"]["batch"], 0)
+        commits = sum(c["calls"] for c in sample["costs"]
+                      if statements[c["statement"]].upper() == "COMMIT")
+        if sample["mode"] == "rebuild":
+            self.assertEqual(commits, pages + 2)
+            self.assertGreater(sample["timing"]["phases"]["retire"], 0)
+        else:
+            self.assertEqual(commits, 1)
+        for cost in sample["costs"]:
+            self.assertIn(cost["statement"], range(len(statements)))
+            self.assertGreater(cost["calls"], 0)
+    def test_interleaved_child_latency(self):
+        """Check all paired cycles, phase coverage and matching source traffic without timing gates."""
+        for control, name in [(False, "child-latency.json"), (True, "child-control.json")]:
+            with self.subTest(name=name):
+                self.check_child_cycles(read_json(CASE / name), control)
+
+    def check_child_cycles(self, report, control):
+        """Verify both SDK builds ran the same workloads with and without probe code."""
+        self.assertEqual(report["conditions"].get("control", False), control)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        comparison = read_json(CASE / "children-comparison.json")["conditions"]
+        self.assertEqual(data["revisions"], comparison["revisions"])
+        paths = ("child_latency.py", "PageLatency.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
+                 "compare.py", "typescript_compare.py", "children-comparison.json", "qualified.json")
+        inputs = {p: sha(CASE / p) for p in paths}
+        if not control:
+            inputs["child_latency.py"] = HISTORY["childTimingRunner"]["sha256"]
+        self.assertEqual(data["inputs"], inputs)
+        settings = (True,) if control else (True, False)
+        expected = [(i, tiered, arm) for i in range(6) for tiered in settings
+                    for arm in ("parent", "candidate")]
+        self.assertCountEqual([(r["round"], r["tiered"], r["arm"]) for r in data["runs"]], expected)
+        source = next(r for r in comparison["runs"] if r["arm"] == "parent")
+        for run in data["runs"]:
+            self.assertEqual(run["storage"], source["storage"])
+            for sample, original in zip(run["samples"], source["samples"] * 6, strict=True):
+                for key in ("mode", "roots", "selects", "rows", "finds", "returned"):
+                    self.assertEqual(sample[key], original[key])
+                if control:
+                    self.assertNotIn("timing", sample)
+                    continue
+                timing = sample["timing"]
+                self.assertEqual(timing["pages"], (sample["roots"] + 19) // 20)
+                self.assertEqual(set(timing["phases"]),
+                                 {"control", "binding", "providers", "projection", "dto", "pack", "persist"})
+                self.assertGreater(min(timing["phases"].values()), 0)
+                self.assertGreater(sample["dependencyMs"], 0)
+                self.assertGreater(sample["sourceMs"], 0)
+                self.assertGreaterEqual(timing["pauseMs"], 0)
+                self.assertGreaterEqual(timing["jitMs"], 0)
+
+    def test_in_memory_child_pages(self):
+        """Verify that the database-free control uses the same pair, page shapes and plan."""
+        data = read_json(CASE / "child-pages.json")
+        comparison = read_json(CASE / "children-comparison.json")["conditions"]
+        self.assertEqual(data["revisions"], comparison["revisions"])
+        paths = ("child_pages.py", "ChildPages.cs", "Contract.cs", "references/Cohesive.cs", "../LoadSearch.csproj",
+                 "children-comparison.json", "compare.py", "typescript_compare.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("parent", "candidate")
+        expected = [(i, arm) for i in range(6) for arm in (arms if i % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]], expected)
+        for run in data["runs"]:
+            self.assertEqual([(s["count"], s["pages"]) for s in run["samples"]], [(1, 2000), (20, 2000)])
+            for sample in run["samples"]:
+                self.assertGreater(sample["ms"], 0)
+                self.assertGreater(sample["allocated"], 0)
+
+    def check_grouped_change(self, experiment, parent, candidate):
+        """Require both grouped layouts throughout timing, sustained and allocation runs."""
+        revisions = dict(parent=parent, candidate=candidate)
+        series = [f"{experiment}-comparison.json", f"{experiment}-repeat.json"]
+        self.check_short_series(series, revisions, {}, grouped=True, grouped_baseline=True)
+        self.check_sustained(experiment, grouped=True, grouped_baseline=True)
+        self.check_profile(experiment, revisions, {}, grouped=True, grouped_baseline=True)
+
+    def test_single_key_paging(self):
+        """Separate the grouped SDK change from the layout choice on the optimized build."""
+        previous = "bdad3ebdb23c3c612f9a26e6e828d73c7ef90177"
+        current = "aec25cab6806347491498113c8ee864c04ef8495"
+        for name, baseline in (("key", previous), ("ordered", current)):
+            revisions = dict(parent=baseline, candidate=current)
+            self.check_short_series([f"{name}-comparison.json"], revisions, {}, grouped=True,
+                                    grouped_baseline=name == "key")
+            self.check_sustained(name, grouped=True, grouped_baseline=name == "key")
+        self.check_sustained("key", grouped=True, grouped_baseline=True, series="repeat")
+        timed = read_json(CASE / "ordered-comparison.json")["conditions"]
+        self.check_large_diagnostics("ordered-diagnostics.json", timed, timed["inputs"])
+
+    def test_reverse_plans(self):
+        """Verify both stores and exact cursor samples without fixing planner choices or timings."""
+        report = read_json(CASE / "reverse-plans.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "layout-diagnostics.json")["conditions"]
+        self.assertEqual(data["revisions"], baseline["revisions"])
+        paths = ("reverse_plans.py", "reverse_plans.sql", "layout-diagnostics.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        self.assertEqual([r["arm"] for r in data["runs"]], ["parent", "candidate"])
+        fixtures = {"single": range(1, 2), "group": range(1, 65), "other": range(2, 2049)}
+        for run in data["runs"]:
+            original = next(r for r in baseline["runs"] if r["arm"] == run["arm"])
+            self.assertEqual(run["storage"], original["storage"])
+            variants = ["sdk", "direct"] if run["arm"] == "candidate" else ["sdk"]
+            self.assertCountEqual([(r["variant"], r["key"]) for r in run["probes"]],
+                                  [(v, key) for v in variants for key in fixtures])
+            for probe in run["probes"]:
+                ids = [f"{n:04d}" for n in fixtures[probe["key"]]]
+                calls = (len(ids) + 19) // 20 + 1
+                self.assertEqual((probe["roots"], probe["calls"]), (len(ids), calls))
+                self.assertGreater(probe["hits"] + probe["reads"], 0)
+                indices = sorted({0, calls // 2, calls - 2, calls - 1})
+                for i, page in zip(indices, probe["examples"], strict=True):
+                    offset = min(20 * i, len(ids))
+                    self.assertEqual(page["cursor"], ids[offset - 1] if offset else "")
+                    self.assertEqual(page["roots"], ids[offset:offset + 20])
+                    self.assertEqual(page["plan"]["Plan"]["Actual Rows"], len(page["roots"]))
+
+    def check_sdk_pair(self, experiment, candidate, *, repeat=False, grouped=False):
+        """Match qualification, traffic and allocation windows to one pinned comparison."""
+        baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
+        revisions = dict(parent=baseline, candidate=candidate)
+        history = {"projection": "directProjection", "inputs": "inputs"}
+        archived = {"compare.py": HISTORY["combinedRunner"]["sha256"],
+                    "allocations.py": HISTORY["preOwnersProfiler"]["sha256"]}
+        if experiment in history:
+            archived.update(HISTORY[history[experiment]]["inputs"])
+        comparison = f"{experiment}-comparison.json"
+        series = [comparison]
+        if repeat:
+            series.append(f"{experiment}-repeat.json")
+        self.check_short_series(series, revisions, archived, grouped=grouped)
+        self.check_profile(experiment, revisions, archived, grouped=grouped)
+
+    def check_profile(self, experiment, revisions, archived, *, grouped, grouped_baseline=False):
+        """Check input provenance and allocations for the same pair as the timing series."""
+        comparison = f"{experiment}-comparison.json"
+        profile = read_json(CASE / f"{experiment}-allocations.json")
+        self.assertTrue(profile["passed"])
+        traced = profile["conditions"]
+        self.assertEqual(traced["revisions"], revisions)
+        paths = ("allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj",
+                 "compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
+                 comparison)
+        archived = HISTORY["scaleProfiler"]["inputs"] | archived
+        self.assertEqual(traced["inputs"], {path: archived.get(path, sha(CASE / path)) for path in paths})
+        self.check_allocation_windows(traced, grouped=grouped, grouped_baseline=grouped_baseline)
+
+    def check_short_series(self, series, revisions, archived, *, grouped, grouped_baseline=False):
+        """Check balanced timing runs, identical reads and physical storage for the expected pair."""
+        reads = {}
+        for name in series:
+            report = read_json(CASE / name)
+            self.assertTrue(report["passed"])
+            timed = report["conditions"]
+            self.assertFalse(timed["diagnostics"])
+            self.assertEqual(timed.get("groupedBaseline", False), grouped_baseline)
+            if grouped:
+                original = read_json(CASE / "grouped-comparison.json")["conditions"]
+                self.assertEqual(timed["groupedSource"], original["groupedSource"])
+            else:
+                self.assertNotIn("groupedSource", timed)
+            self.check_schedule(timed, ("conventional", "parent", "candidate"),
+                                same_revision=revisions["parent"] == revisions["candidate"])
+            self.assertEqual(timed["revisions"], revisions)
+            inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json", "benchmark/Sustained.cs")
+            self.assertEqual(timed["inputs"], {path: archived.get(path, sha(CASE / path)) for path in inputs})
+            for run in timed["runs"]:
+                if grouped and run["arm"] != "conventional":
+                    version, rows = (4, 512) if grouped_baseline or run["arm"] == "candidate" else (3, 5696)
+                    self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
+                for sample in run["samples"]:
+                    self.assertGreater(sample["allocated"], 0)
+                    self.assertGreater(sample["ms"], 0)
+                    if run["arm"] != "conventional":
+                        counts = tuple(sample[key] for key in ("selects", "rows", "finds", "returned"))
+                        self.assertEqual(counts, reads.setdefault(sample["mode"], counts))
+
+    def check_allocation_groups(self, groups, windows):
+        """Require disjoint attribution and bounded lists of sampled sites and types."""
+        self.assertEqual(len({g["group"] for g in groups}), len(groups))
+        self.assertEqual(sum(g["bytes"] for g in groups), sum(windows))
+        for group in groups:
+            self.assertGreater(group["ticks"], 0)
+            for field in ("sites", "types"):
+                self.assertTrue(group[field])
+                self.assertLessEqual(sum(item["bytes"] for item in group[field]), group["bytes"])
+
+    def check_allocation_windows(self, data, *, grouped, grouped_baseline=False):
+        """Check all marked rebuild windows and the expected storage layout of each SDK arm."""
+        order = ["Conventional", "parent", "candidate"]
+        self.assertEqual([r["arm"] for r in data["runs"]], order + order[::-1])
+        for run in data["runs"]:
+            self.assertEqual(run["lost"], 0)
+            for field in ("allocated", "windows"):
+                self.assertEqual(len(run[field]), 10)
+                self.assertGreater(min(run[field]), 0)
+            self.check_allocation_groups(run["groups"], run["windows"])
+            if run["arm"] == "Conventional":
+                self.assertIsNone(run["storage"])
+            else:
+                uses_groups = grouped_baseline or (grouped and run["arm"] == "candidate")
+                version, rows = (4, 512) if uses_groups else (3, 5696)
+                self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
+
+    def test_measurements(self):
+        """Require all alternating pairs and complete observations against the qualified inputs."""
+        report = read_json(CASE / "benchmark.json")["conditions"]
+        self.assertIn(report["qualification"], HISTORY["qualifications"])
+        self.assertEqual(report["runner"], grouped_input("benchmark.py"))
+        self.assertEqual(report["workload"], HISTORY["runners"]["benchmark/Program.cs"])
+        arms = ["Conventional", "Cohesive"]
+        expected = [(i, arm) for i in range(6) for arm in (arms[::-1] if i % 2 else arms)]
+        self.assertEqual([(r["pair"], r["arm"]) for r in report["runs"]], expected)
+        for run in report["runs"]:
+            self.assertGreater(run["peakBytes"], 0)
+            samples = run["samples"]
+            self.assertEqual([(s["mode"], s["roots"]) for s in samples],
+                             [("rebuild", 512), ("single", 1), ("group", 64)])
+            for sample in samples:
+                for field in ("ms", "allocated", "selects", "rows", "finds", "returned"):
+                    self.assertGreater(sample[field], 0)
+
+    def test_submissions(self):
+        """Match each provider pair to stage six and verify the fail-fast grade and source."""
+        author = import_module("relations.sequence.materialized-view.pilot.author")
+        results = CASE / "results"
+        report = read_json(results / "results.json")
+        self.assertEqual(report["package"], sha(author.PACKAGE))
+        checks = CHECKS
+        self.assertEqual(len(report["runs"]), 4)
+        for arm in author.ARMS:
+            start = author.materialize(ROOT / "references" / f"{arm}.cs", 6)
+            pair = [r for r in report["runs"] if r["arm"] == arm]
+            self.assertCountEqual([r["provider"] for r in pair], ["gpt", "claude"])
+            for field in ("prompt", "inputs"):
+                self.assertEqual(pair[0][field], pair[1][field])
+            for r in pair:
+                self.assertEqual(r["stage"], 7)
+                self.assertEqual(r["initial"], sha256(start.encode()).hexdigest())
+                self.assertEqual(r["charged"], r["uncached"] + r["output"])
+                self.assertEqual(r["stop"] == "token-budget", r["charged"] >= 60_000)
+                self.assertEqual(r["source"], sha(results / f"7-{r['provider']}-{arm}.cs"))
+                verdict = r["verdicts"]
+                if r["kind"] == "passed":
+                    self.assertEqual(verdict, {"passed": checks, "failed": None})
+                elif r["kind"] == "behavior":
+                    self.assertEqual(verdict["passed"], checks[:checks.index(verdict["failed"])])
+                else:
+                    self.assertIsNone(verdict)
+
+    def test_qualification_archive(self):
+        """Rebuild each historical digest from unchanged cases and the recorded scorer inputs."""
+        for digest, changes in HISTORY["qualifications"].items():
+            report = read_json(CASE / "qualified.json")
+            inputs = report["conditions"]["inputs"]
+            # The original runner predated the shared build helper.
+            del inputs["qualify.py"]
+            inputs["twelve/qualify.py"] = HISTORY["runners"]["qualify.py"]
+            self.assertEqual(set(changes), {"scorer/Probe.cs", "twelve/scorer/Program.cs"})
+            inputs.update(changes)
+            encoded = (json.dumps(report, indent=2) + "\n").encode()
+            self.assertEqual(sha256(encoded).hexdigest(), digest)
+
+    def test_sdk_comparison(self):
+        """Validate the SDK lineage, all evidence inputs and balanced measurement schedules."""
+        series = {}
+        traffic = {}
+        mongo = {}
+        for name in ("comparison", "postgres-comparison", "scan-comparison", "scan-overlap",
+                     "joins-comparison", "joins-review", "fresh-comparison", "fresh-repeat"):
+            with self.subTest(series=name):
+                report = read_json(CASE / f"{name}.json")["conditions"]
+                revisions = report["revisions"]
+                series[name] = revisions
+                self.assertIn(report["inputs"]["qualified.json"], HISTORY["qualifications"])
+                runner = HISTORY["comparisonRunners"].get(name)
+                for path in ("compare.py", "benchmark.py", "benchmark/Program.cs"):
+                    expected = runner["sha256"] if runner and path == "compare.py" else HISTORY["runners"][path]
+                    self.assertEqual(report["inputs"][path], expected)
+                self.check_schedule(report, ("conventional", "parent", "candidate"))
+                for run in report["runs"]:
+                    revision = revisions.get(run["arm"], "conventional")
+                    for sample in run["samples"]:
+                        for field in ("allocated", "ms", "selects", "rows", "finds", "returned"):
+                            self.assertGreater(sample[field], 0)
+                        mode = sample["mode"]
+                        # SQL plans can change across commits. The same revision in
+                        # another arm or round must still produce the same traffic.
+                        sql = sample["selects"], sample["rows"]
+                        self.assertEqual(sql, traffic.setdefault((revision, mode), sql))
+                        documents = sample["finds"], sample["returned"]
+                        self.assertEqual(documents, mongo.setdefault(mode, documents))
+        self.assertEqual(series["comparison"]["candidate"], series["postgres-comparison"]["parent"])
+        scan = series["scan-comparison"]
+        # Only the recovery example changed after the batching run.
+        self.assertEqual(scan["parent"], "ab3f1c1ee03d96dc191bb02a83b30f7283c9a1b6")
+        # Pin #741 independently of the reports that use it as their comparison base.
+        self.assertEqual(scan["candidate"], "67f325e72d4f7d510d8beb7eab20042f6b0175bb")
+        self.assertEqual(scan, series["scan-overlap"])
+        for name in ("joins-comparison", "joins-review", "fresh-comparison"):
+            self.assertEqual(scan["candidate"], series[name]["parent"])
+        self.assertEqual(series["joins-review"]["candidate"], "46e8753d5294ffc56c329d2c2b9c71a996d73b87")
+        self.assertEqual(series["fresh-repeat"], series["fresh-comparison"])
+
+    def test_grouped_storage(self):
+        """Pin the opt-in edit, storage cardinalities and the complete timed and diagnostic schedules."""
+        original = (CASE / "references/Cohesive.cs").read_text()
+        self.assertEqual(original.count(".Open(name, Plan,"), 1)
+        grouped = original.replace(".Open(name, Plan,", ".GroupDependenciesByRoot().Open(name, Plan,")
+        baseline = read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"]
+        inputs = ("compare.py", "benchmark.py", "benchmark/Program.cs", "qualified.json")
+        traffic = {}
+        drivers = {}
+        for series, traced in (("grouped-comparison", False), ("grouped-repeat", False),
+                               ("grouped-diagnostics", True), ("overlap-owners", False),
+                               ("overlap-owners-diagnostics", True)):
+            report = read_json(CASE / f"{series}.json")
+            self.assertTrue(report["passed"])
+            data = report["conditions"]
+            self.assertIs(data["diagnostics"], traced)
+            overlap = series.startswith("overlap-owners")
+            expected = {path: grouped_input(path) for path in inputs}
+            if overlap:
+                # The independent prototype used the original binding and pre-opt-in runner.
+                candidate = "a854723863958b889e7506f749d254680a439a44"
+                expected["compare.py"] = HISTORY["comparisonRunners"]["fixedBaseline"]["sha256"]
+                self.assertNotIn("groupedSource", data)
+            else:
+                candidate = "f9d7669f83774873e34fd7e3f35ce84686ce9110"
+                self.assertEqual(data["groupedSource"], sha256(grouped.encode()).hexdigest())
+            self.assertEqual(data["revisions"], dict(parent=baseline, candidate=candidate))
+            self.assertEqual(data["inputs"], expected)
+            self.check_schedule(data, ("parent", "candidate") if traced else ("conventional", "parent", "candidate"))
+            for run in data["runs"]:
+                if run["arm"] == "conventional":
+                    self.assertNotIn("storage", run)
+                    continue
+                version, rows = (4, 512) if run["arm"] == "candidate" else (3, 5696)
+                if not overlap:
+                    self.assertEqual(run["storage"], dict(version=version, rows=rows, memberships=5696))
+                for sample in run["samples"]:
+                    mode = sample["mode"]
+                    source = sample["source"] if traced else sample
+                    counts = source["selects"], source["rows"]
+                    self.assertEqual(counts, traffic.setdefault(mode, counts))
+                    if traced:
+                        self.assertEqual(sample["driver"], drivers.setdefault(mode, sample["driver"]))
+                        self.assertGreater(sample["dependency"]["execMs"], 0)
+                        self.assertEqual(sample["dependency"]["inserted"], rows if mode == "rebuild" else 0)
+                    else:
+                        self.assertGreater(sample["ms"], 0)
+                        self.assertGreater(sample["allocated"], 0)
+
+    def test_grouped_scale(self):
+        """Verify the crossed workloads, exact storage counts and equivalent source traffic."""
+        report = read_json(CASE / "grouped-scale.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertFalse(data["diagnostics"])
+        original = read_json(CASE / "grouped-comparison.json")["conditions"]
+        for key in ("revisions", "groupedSource", "cases"):
+            self.assertEqual(data[key], original[key])
+        self.assertEqual(data["inputs"], {**HISTORY["scale"]["inputs"],
+                                          "qualified.json": sha(CASE / "qualified.json")})
+        # Each root has ten non-facility keys. The first 64 have two different
+        # original facilities. Extra stops reference three more unique facilities.
+        memberships = {(512, 2): 5696, (2048, 2): 22592, (512, 5): 7232, (2048, 5): 28736}
+        traffic = {}
+        self.assertEqual(len(data["runs"]), 72)
+        for (loads, stops), keys in memberships.items():
+            runs = [row for row in data["runs"] if (row["loads"], row["stops"]) == (loads, stops)]
+            modes = [("rebuild", loads), ("single", 1), ("group", 64), ("other", loads - 1)]
+            orders = permutations(("conventional", "parent", "candidate"))
+            expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
+            self.assertEqual([(row["round"], row["arm"]) for row in runs], expected)
+            for row in runs:
+                arm = row["arm"]
+                self.assertGreater(row["peakBytes"], 0)
+                if arm == "conventional":
+                    self.assertNotIn("storage", row)
+                else:
+                    version, count = (4, loads) if arm == "candidate" else (3, keys)
+                    self.assertEqual(row["storage"], dict(version=version, rows=count, memberships=keys))
+                self.assertEqual([(s["mode"], s["roots"]) for s in row["samples"]], modes)
+                for sample in row["samples"]:
+                    for field in ("ms", "allocated", "selects", "rows", "finds", "returned"):
+                        self.assertGreater(sample[field], 0)
+                    key = loads, stops, sample["mode"], arm == "conventional"
+                    counts = tuple(sample[k] for k in ("selects", "rows", "finds", "returned"))
+                    self.assertEqual(counts, traffic.setdefault(key, counts))
+
+    def test_grouped_scale_diagnostics(self):
+        """Separate planner maintenance from timing and verify matching reads on the largest fixture."""
+        timed = read_json(CASE / "grouped-scale.json")["conditions"]
+        self.check_large_diagnostics("grouped-scale-diagnostics.json", timed, HISTORY["scaleDiagnostic"]["inputs"])
+
+    def check_large_diagnostics(self, filename, timed, inputs):
+        """Require paired planner settings and the same large fixture traffic across experiments."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        for field in ("cases", "groupedSource", "revisions"):
+            self.assertEqual(data[field], timed[field])
+        self.assertTrue(data["diagnostics"])
+        self.assertEqual(data["inputs"], inputs)
+        expected = [(i, analyze, arm) for i, order in enumerate(permutations(("parent", "candidate")))
+                    for analyze in (bool(i), not bool(i)) for arm in order]
+        self.assertEqual([(row["round"], row["analyze"], row["arm"]) for row in data["runs"]], expected)
+        scale = read_json(CASE / "grouped-scale.json")["conditions"]
+        workload = {r["arm"]: r for r in scale["runs"] if (r["loads"], r["stops"]) == (2048, 5)}
+        drivers = {}
+        for row in data["runs"]:
+            self.assertEqual((row["loads"], row["stops"]), (2048, 5))
+            original = workload[row["arm"]]
+            self.assertEqual(row["storage"], original["storage"])
+            for sample, before in zip(row["samples"], original["samples"], strict=True):
+                mode = sample["mode"]
+                self.assertEqual(mode, before["mode"])
+                self.assertEqual(sample["driver"], drivers.setdefault(mode, sample["driver"]))
+                for field in ("selects", "rows"):
+                    self.assertEqual(sample["source"][field], before[field])
+                reverse = sample["reverse"]
+                self.assertEqual(reverse["rows"], 0 if mode == "rebuild" else before["roots"])
+                self.assertEqual(reverse["calls"], 0 if mode == "rebuild" else (before["roots"] + 19) // 20 + 1)
+                dependency = sample["dependency"]
+                self.assertEqual(dependency["inserted"], row["storage"]["rows"] if mode == "rebuild" else 0)
+                self.assertGreater(dependency["execMs"], 0)
+
+    def test_sustained_updates(self):
+        """Require all balanced orders, populated statistics and exact writes across both move directions."""
+        self.check_sustained("grouped", grouped=True)
+        self.check_sustained("projection", grouped=False)
+
+    def check_sustained(self, experiment, *, grouped, grouped_baseline=False, series="sustained"):
+        """Check repeated change verdicts and layout counts against the corresponding SDK pair."""
+        report = read_json(CASE / f"{experiment}-{series}.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        prior = read_json(CASE / f"{experiment}-comparison.json")["conditions"]
+        for key in ("cases", "revisions"):
+            self.assertEqual(data[key], prior[key])
+        paths = ("compare.py", "benchmark.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json")
+        expected = {path: sha(CASE / path) for path in paths}
+        self.assertEqual(data.get("groupedBaseline", False), grouped_baseline)
+        if experiment == "layout":
+            expected["compare.py"] = HISTORY["layoutRunner"]["sha256"]
+        if experiment in ("projection", "combined"):
+            expected["compare.py"] = HISTORY["combinedRunner"]["sha256"]
+        if grouped:
+            self.assertEqual(data["groupedSource"], prior["groupedSource"])
+            if experiment == "grouped":
+                expected["compare.py"] = HISTORY["directProjection"]["inputs"]["compare.py"]
+        else:
+            self.assertNotIn("groupedSource", data)
+        self.assertEqual(data["inputs"], expected)
+        self.assertFalse(data["diagnostics"])
+        orders = permutations(("conventional", "parent", "candidate"))
+        expected = [(i, arm) for i, order in enumerate(orders) for arm in order]
+        self.assertEqual([(row["round"], row["arm"]) for row in data["runs"]], expected)
+        batches = [("move", 20, 20), ("vacated", 20, 0), ("current", 20, 20),
+                   ("single", 1, 1), ("group", 1, 64), ("other", 1, 2047)]
+        for row in data["runs"]:
+            self.assertEqual((row["loads"], row["stops"], row["verified"]), (2048, 5, 2048))
+            tables = row["initial"]["tables"]
+            self.assertEqual(tables["loads"]["estimate"], 2048)
+            self.assertEqual(tables["stops"]["estimate"], 10240)
+            if row["arm"] != "conventional":
+                uses_groups = grouped_baseline or (grouped and row["arm"] == "candidate")
+                version, count = (4, 2048) if uses_groups else (3, 28736)
+                self.assertEqual(tables["cohesive_root_dependencies"]["estimate"], count)
+                for phase in ("initial", "final"):
+                    self.assertEqual((row[phase]["rows"], row[phase]["memberships"]), (count, 28736))
+                self.assertEqual(row["storage"], dict(version=version, rows=count, memberships=28736))
+            self.assertEqual([(s["cycle"], s["mode"], s["operations"], s["writes"]) for s in row["samples"]],
+                             [(i, *batch) for i in range(1, 9) for batch in batches])
+            for sample in row["samples"]:
+                self.assertGreater(sample["ms"], 0)
+
+    def test_typescript_references(self):
+        """Pin both controls, the four-arm runner and the two additional SDK snapshots."""
+        previous = read_json(CASE / "grouped-sustained.json")["conditions"]
+        baseline = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        files = ["typescript_compare.py", "benchmark.py", "benchmark/Program.cs",
+                 "benchmark/Sustained.cs", "qualified.json"]
+        files.extend("typescript/" + name for name in (
+            "package.json", "package-lock.json", "tsconfig.json", "Bridge.cs", "Metric.cs",
+            "store.ts", "conventional.ts", "effect.ts", "alchemy.ts", "worker.ts"))
+        for name in ("typescript-comparison", "typescript-sdk"):
+            report = read_json(CASE / f"{name}.json")
+            self.assertTrue(report["passed"])
+            data = report["conditions"]
+            inputs = {path: sha(CASE / path) for path in files}
+            arms = ("csharp", "conventional", "effect", "alchemy")
+            cases = {arm + "_" + mode: baseline["conventional_" + mode]
+                     for arm in arms for mode in ("reference", "drop_type", "drop_move")}
+            if name == "typescript-sdk":
+                arms += ("parent", "candidate")
+                cases.update(previous["cases"])
+                for key in ("revisions", "groupedSource"):
+                    self.assertEqual(data[key], previous[key])
+                inputs["grouped-sustained.json"] = sha(CASE / "grouped-sustained.json")
+                inputs["compare.py"] = HISTORY["directProjection"]["inputs"]["compare.py"]
+                inputs["typescript_compare.py"] = HISTORY["typescriptSdk"]["runner"]
+            else:
+                inputs["typescript_compare.py"] = HISTORY["typescript"]["runner"]
+            self.assertEqual(data["inputs"], inputs)
+            self.assertEqual(data["cases"], cases)
+            self.check_orders(data["runs"], arms, 8 if len(arms) == 4 else 6)
+
+    def check_orders(self, runs, arms, rounds):
+        """Check every arm, position and adjacent pair independently in each balanced block."""
+        self.assertEqual([r["round"] for r in runs], [i for i in range(rounds) for _ in arms])
+        n = len(arms)
+        for start in range(0, len(runs), n * n):
+            orders = [[r["arm"] for r in runs[i:i + n]] for i in range(start, start + n * n, n)]
+            for order in [*orders, *zip(*orders)]:
+                self.assertCountEqual(order, arms)
+            neighbors = [pair for order in orders for pair in zip(order, order[1:])]
+            self.assertCountEqual(neighbors, permutations(arms, 2))
+
+    def test_typescript_traffic(self):
+        """Require exact writes and driver calls independently of latency and memory rankings."""
+        # Each conventional page reads roots and four collections, writes twice
+        # and issues three Mongo finds. Reverse scans include a terminal query.
+        batches = [("move", 20, 20, 160, 60), ("vacated", 20, 0, 40, 0),
+                   ("current", 20, 20, 200, 60), ("single", 1, 1, 10, 3),
+                   ("group", 1, 64, 34, 12), ("other", 1, 2047, 826, 309)]
+        expected = [(cycle, *batch) for cycle in range(1, 9) for batch in batches]
+        # SDK reverse fanout adds a call per page. The paged write path
+        # batches commands, so count Npgsql calls separately from statements.
+        sdk_queries = {"move": 160, "vacated": 60, "current": 160, "single": 8, "group": 23, "other": 518}
+        sdk_expected = [(cycle, mode, operations, writes, sdk_queries[mode], finds)
+                        for cycle, mode, operations, writes, _, finds in expected]
+        for name in ("typescript-comparison", "typescript-sdk"):
+            data = read_json(CASE / f"{name}.json")["conditions"]
+            for row in data["runs"]:
+                self.assertEqual(row["verified"], 2048)
+                self.assertGreater(row["peakBytes"], 0)
+                tables = row["initial"]["tables"]
+                self.assertEqual((tables["loads"]["estimate"], tables["stops"]["estimate"]), (2048, 10240))
+                actual = [(s["cycle"], s["mode"], s["operations"], s["writes"],
+                           s["cost"]["queries"], s["cost"]["finds"]) for s in row["samples"]]
+                rebuild = row["rebuild"]
+                if row["arm"] in ("parent", "candidate"):
+                    version, count = (3, 28736) if row["arm"] == "parent" else (4, 2048)
+                    self.assertEqual(row["storage"], dict(version=version, rows=count, memberships=28736))
+                    for phase in ("initial", "final"):
+                        self.assertEqual((row[phase]["rows"], row[phase]["memberships"]), (count, 28736))
+                    self.assertEqual(actual, sdk_expected)
+                    self.assertEqual((rebuild["queries"], rebuild["finds"]), (423, 309))
+                else:
+                    for phase in ("initial", "final"):
+                        self.assertGreater(row[phase]["tables"]["documents"]["bytes"], 0)
+                        self.assertNotIn("cohesive_root_dependencies", row[phase]["tables"])
+                    self.assertEqual(actual, expected)
+                    self.assertEqual((rebuild["queries"], rebuild["finds"]), (931, 309))
+                for cost in [rebuild] + [s["cost"] for s in row["samples"]]:
+                    self.assertGreater(cost["ms"], 0)
+                    self.assertGreater(cost["queries"], 0)
+                    self.assertGreater(cost["allocated"], 0)
+
+    def test_gin_updates(self):
+        """Check equivalent replacements, pending-list cleanup and every ordered lookup window."""
+        for filename in ("gin-updates.json", "gin-updates-repeat.json"):
+            with self.subTest(filename=filename):
+                self.check_gin_series(read_json(CASE / filename))
+
+    def check_gin_series(self, report):
+        """Check the recorded inputs and all four conditions in each balanced round."""
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "ordered-comparison.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        paths = ("gin_updates.py", "GinProbe.cs", "RebuildCosts.cs", "compare.py", "typescript_compare.py",
+                 "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json", "ordered-comparison.json")
+        self.assertEqual(data["inputs"], {path: sha(CASE / path) for path in paths})
+        block = [(512, "immediate"), (512, "buffered"), (2048, "immediate"), (2048, "buffered")]
+        expected = [(i, roots, arm) for i in range(6)
+                    for roots, arm in (block if i % 2 == 0 else reversed(block))]
+        self.assertEqual([(r["round"], r["roots"], r["arm"]) for r in data["runs"]], expected)
+        for run in data["runs"]:
+            roots = run["roots"]
+            memberships = {512: 5696, 2048: 28736}[roots]
+            self.assertEqual(run["storage"], dict(version=4, rows=roots, memberships=memberships))
+            self.assertGreater(run["ms"], 0)
+            cost = run["dependency"]
+            self.assertEqual((cost["calls"], cost["rows"]), ((roots + 19) // 20, roots))
+            self.assertGreater(cost["walBytes"], 0)
+            gin = run["gin"]
+            self.assertEqual(gin["limit"], "4MB")
+            self.assertEqual(gin["cleaned"], gin["Pages"])
+            self.assertGreater(gin["cleanMs"], 0)
+            if run["arm"] == "buffered":
+                self.assertEqual(gin["Tuples"], roots)
+                self.assertGreater(gin["Pages"], 0)
+                self.assertGreater(gin["cleanWal"], 0)
+            else:
+                self.assertEqual((gin["Pages"], gin["Tuples"], gin["cleanWal"]), (0, 0, 0))
+            for phase in ("dirty", "drained"):
+                self.assertEqual([(p["key"], p["calls"], p["rows"]) for p in gin[phase]],
+                                 [("single", 30, 30), ("group", 30, 600), ("other", 30, 600)])
+                self.assertTrue(all(p["execMs"] > 0 for p in gin[phase]))
+
+    def test_optimized_rebuild_profiles(self):
+        """Pin the optimized build and check stack samples and independent statement windows."""
+        baseline = read_json(CASE / "ordered-comparison.json")["conditions"]
+        trace = read_json(CASE / "ordered-allocations.json")
+        self.assertTrue(trace["passed"])
+        traced = trace["conditions"]
+        self.assertEqual(traced["revisions"], baseline["revisions"])
+        shared = ("compare.py", "benchmark/Program.cs", "benchmark/Sustained.cs", "qualified.json",
+                  "ordered-comparison.json")
+        paths = (*shared, "allocations.py", "allocations/Program.cs", "allocations/Allocations.csproj")
+        inputs = {p: sha(CASE / p) for p in paths}
+        inputs.update(HISTORY["scaleProfiler"]["inputs"])
+        inputs["allocations.py"] = HISTORY["preOwnersProfiler"]["sha256"]
+        self.assertEqual(traced["inputs"], inputs)
+        self.check_allocation_windows(traced, grouped=True)
+
+        for filename in ("rebuild-phases.json", "rebuild-phases-repeat.json"):
+            self.check_rebuild_phases(filename, baseline, shared)
+
+    def check_rebuild_phases(self, filename, baseline, shared):
+        """Verify the full paired schedule and phase counts without imposing a speed threshold."""
+        report = read_json(CASE / filename)
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        paths = (*shared, "rebuild_phases.py", "rebuild_index.sql", "RebuildMeter.cs", "RebuildCosts.cs",
+                 "typescript_compare.py")
+        self.assertEqual(data["inputs"], {p: sha(CASE / p) for p in paths})
+        arms = ("Conventional", "Cohesive")
+        expected = [(i, arm) for i in range(6) for arm in (arms if i % 2 == 0 else arms[::-1])]
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]], expected)
+        sql = [q.replace('"', '').replace("public.", "") for q in data["statements"]]
+        self.assertFalse(any("from writes" in q for q in sql))
+        for run in data["runs"]:
+            self.assertEqual(run["roots"], 512)
+            self.assertGreater(run["ms"], 0)
+            costs = run["costs"]
+            self.assertGreater(sum(c["planMs"] for c in costs), 0)
+            grouped = run["arm"] == "Cohesive"
+            table = "cohesive_root_documents" if grouped else "documents"
+            writes = [c for c in costs if sql[c["statement"]].startswith(f"insert into {table}")]
+            self.assertEqual([(c["calls"], c["rows"]) for c in writes], [(26, 512)])
+            phases = run["phases"]
+            if not grouped:
+                self.assertIsNone(phases)
+                continue
+            dependencies = [c for c in costs if "insert into cohesive_root_dependencies" in sql[c["statement"]]]
+            self.assertEqual([(c["calls"], c["rows"]) for c in dependencies], [(26, 512)])
+            self.assertEqual(set(run["indexReplay"]), {"indexed", "plain"})
+            for replay in run["indexReplay"].values():
+                self.assertEqual(replay["pages"], 26)
+                self.assertGreater(replay["ms"], 0)
+                self.assertGreater(replay["wal"], 0)
+            self.assertLess(sum(v["bytes"] for v in phases.values()), run["allocated"])
+            for key in ("setup", "build", "indexes", "dto", "verify", "documentBatch", "dependencyBatch"):
+                self.assertEqual(phases[key]["count"], 26)
+            for key in ("parent", "finish", "validate"):
+                self.assertEqual(phases[key]["count"], 512)
+            self.assertEqual(phases["collection"]["count"], 512 * 4)
+            for key in ("childRead", "childFields", "childInsert"):
+                self.assertEqual(phases[key]["count"], 512 * 4 * 2)
+            for key in ("admit", "attach"):
+                self.assertEqual(phases[key]["count"], 26 * 11)
+
+    def test_rebuild_statement_costs(self):
+        """Require the actual publication, matching pages and nonempty planning and WAL observations."""
+        report = read_json(CASE / "rebuild-costs.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "typescript-sdk.json")["conditions"]
+        for key in ("revisions", "groupedSource", "mongoImageId"):
+            self.assertEqual(data[key], baseline[key])
+        paths = ("rebuild_costs.py", "RebuildCosts.cs", "typescript_compare.py", "compare.py",
+                 "typescript/Metric.cs", "benchmark/Program.cs", "benchmark/Sustained.cs",
+                 "grouped-sustained.json", "qualified.json")
+        expected = {path: sha(CASE / path) for path in paths}
+        expected["compare.py"] = HISTORY["combinedRunner"]["sha256"]
+        self.assertEqual(data["inputs"], expected)
+        orders = permutations(("csharp", "parent", "candidate"))
+        self.assertEqual([(r["round"], r["arm"]) for r in data["runs"]],
+                         [(i, arm) for i, order in enumerate(orders) for arm in order])
+        sql = [query.replace('"', '').replace("public.", "") for query in data["statements"]]
+        for row in data["runs"]:
+            self.assertEqual(row["verified"], 2048)
+            self.assertEqual(row["rebuild"]["finds"], 309)
+            self.assertGreater(row["rebuild"]["ms"], 0)
+            self.assertGreater(sum(c["planMs"] for c in row["costs"]), 0)
+            inserts = {}
+            for cost in row["costs"]:
+                query = sql[cost["statement"]]
+                for table in ("documents", "cohesive_root_documents", "cohesive_root_dependencies"):
+                    if "insert into " + table in query:
+                        self.assertNotIn(table, inserts)
+                        inserts[table] = (cost["calls"], cost["rows"])
+                        self.assertGreater(cost["walBytes"], 0)
+                        self.assertGreater(cost["execMs"], 0)
+            if row["arm"] == "csharp":
+                self.assertEqual(inserts, {"documents": (103, 2048)})
+            else:
+                count = 28736 if row["arm"] == "parent" else 2048
+                self.assertEqual(inserts, {"cohesive_root_documents": (103, 2048),
+                                           "cohesive_root_dependencies": (103, count)})
+
+    def check_size(self, root, report):
+        """Recompute physical totals independently and tie code growth to one starter per arm."""
+        self.assertEqual(report["cloc"], "2.08")
+        for row in report["runs"]:
+            path = root / row["filename"]
+            self.assertEqual(sha(path), row["source"])
+            lines = path.read_text().splitlines()
+            loc = row["loc"]
+            self.assertEqual(loc["language"], "C#" if path.suffix == ".cs" else "TypeScript")
+            self.assertEqual(loc["physical"], len(lines))
+            self.assertEqual(loc["blank"], sum(not line.strip() for line in lines))
+            self.assertEqual(loc["nonblank"], len(lines) - loc["blank"])
+            self.assertEqual(loc["code"] + loc["comment"], loc["nonblank"])
+            starter = report["starters"][row["arm"]]
+            self.assertEqual(row["netCode"], loc["code"] - starter["code"])
+            self.assertEqual(row["added"] - row["removed"], len(lines) - starter["physical"])
+
+    def test_historical_size(self):
+        """Keep both six-arm archives intact while adding comparable LOC for every trial."""
+        for folder in ("results", "repeated"):
+            root = CASE / "authors" / folder
+            sizes = read_json(root.with_name(folder + "-loc.json"))
+            original = read_json(root / "results.json")
+            self.assertEqual(sizes["results"], sha(root / "results.json"))
+            self.check_size(root, sizes)
+            for old, new in zip(original["runs"], sizes["runs"], strict=True):
+                for key in ("filename", "arm", "provider", "source", "initial", "charged", "added", "removed"):
+                    self.assertEqual(old[key], new[key])
+
+    def test_randomized_guide(self):
+        """Require paired guide access, a single SDK and the full randomized schedule."""
+        root = CASE / "authors/randomized"
+        data = read_json(root / "results.json")
+        previous = read_json(CASE / "authors/repeated/results.json")
+        self.assertEqual(data["revision"], previous["replay"]["revision"])
+        self.assertEqual(data["layout"], 3)
+        self.assertEqual(data["controller"], previous["controller"])
+        self.assertEqual(data["guide"]["guide/Program.cs"], previous["guide"]["source"])
+        self.assertEqual(data["limit"], 60000)
+        self.assertEqual(data["seed"], 2542314510)
+        for path, digest in data["inputs"].items():
+            expected = HISTORY["layoutRunner"]["sha256"] if path == "compare.py" else sha(CASE / path)
+            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, expected), digest)
+        self.check_size(root, data)
+        rng = random.Random(data["seed"])
+        order = []
+        models = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
+        for _ in range(3):
+            block = ["gpt-on", "gpt-off", "claude-on", "claude-off"]
+            rng.shuffle(block)
+            order.append(block)
+        self.assertEqual(data["schedule"], order)
+        runs = data["runs"]
+        self.assertEqual([(r["trial"], r["slot"]) for r in runs],
+                         [(i, j) for i in range(1, 4) for j in range(1, 5)])
+        self.assertEqual(len({r["initial"] for r in runs}), 1)
+        self.assertEqual(len({r["image"] for r in runs}), 1)
+        for key in ("prompt", "inputs"):
+            self.assertEqual(len({r[key] for r in runs}), 2)
+            for condition in ("on", "off"):
+                self.assertEqual(len({r[key] for r in runs if r["guide"] == condition}), 1)
+        extended = CHECKS + ["siblings", "move-delete", "fanout-retry"]
+        self.assertEqual(data["reference"]["verdicts"], dict(passed=extended, failed=None))
+        for row in runs:
+            cell = order[row["trial"] - 1][row["slot"] - 1]
+            self.assertEqual(cell, row["provider"] + "-" + row["guide"])
+            self.assertEqual(row["filename"], f'{row["trial"]}/{cell}.cs')
+            self.assertEqual(row["model"], models[row["provider"]])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
+            self.assertEqual(row["charged"] >= data["limit"], row["stop"] == "token-budget")
+            replay = row["holdout"]
+            self.assertEqual(replay["source"], row["source"])
+            self.assertEqual(replay["images"], row["gradeImages"])
+            self.assertEqual(replay["images"], data["reference"]["images"])
+            for result, checks in ((row, CHECKS), (replay, extended)):
+                if result["kind"] in ("passed", "behavior"):
+                    verdict = result["verdicts"]
+                    failed = verdict["failed"]
+                    self.assertEqual(result["kind"], "behavior" if failed else "passed")
+                    self.assertEqual(verdict["passed"], checks[:checks.index(failed)] if failed else checks)
+                else:
+                    self.assertIn(result["kind"], ("restore", "build", "runtime", "unsupported"))
+                    self.assertIsNone(result.get("verdicts"))
+
+    def test_repeated_authors(self):
+        """Require complete matched trials, original grades and separately pinned holdout replays."""
+        root = CASE / "authors/repeated"
+        data = read_json(root / "results.json")
+        pilot = read_json(CASE / "authors/results/results.json")
+        for key in ("revisions", "limit", "controller", "node", "modules"):
+            self.assertEqual(data[key], pilot[key])
+        for path, digest in data["inputs"].items():
+            self.assertEqual(HISTORY["beforeReaders"]["inputs"].get(path, sha(CASE / path)), digest)
+        starts = {(r["provider"], r["arm"]): r for r in pilot["runs"]}
+        self.assertCountEqual([(r["trial"], r["provider"], r["arm"]) for r in data["runs"]],
+                              [(i, *pair) for pair in starts for i in range(1, 4)])
+        identities = {}
+        extra = ["siblings", "move-delete", "fanout-retry"]
+        for row in data["runs"]:
+            arm = row["arm"]
+            old = starts[row["provider"], arm]
+            for key in ("model", "initial", "image", "gradeImages"):
+                self.assertEqual(old[key], row[key])
+            identity = row["prompt"], row["inputs"]
+            self.assertEqual(identities.setdefault(arm, identity), identity)
+            self.assertEqual(identity == (old["prompt"], old["inputs"]), arm not in ("parent", "candidate"))
+            self.assertEqual(sha(root / row["filename"]), row["source"])
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertEqual(row["charged"] >= data["limit"], row["stop"] == "token-budget")
+            replay = row["holdout"]
+            self.assertEqual((arm, row["source"], row["gradeImages"]),
+                             (replay["arm"], replay["source"], replay["images"]))
+            for record, checks in ((row, CHECKS), (replay, CHECKS + extra)):
+                self.assertEqual(record["kind"], "passed")
+                self.assertEqual(record["verdicts"], dict(passed=checks, failed=None))
+        records = data["calibration"]
+        for arm in identities:
+            self.assertEqual(records[arm + "-reference"]["verdicts"], dict(passed=CHECKS + extra, failed=None))
+        for i, mode in enumerate(("wide", "delete", "retry")):
+            record = records["csharp-skip-" + mode]
+            self.assertEqual(record["kind"], "behavior")
+            self.assertEqual(record["verdicts"], dict(passed=CHECKS + extra[:i], failed=extra[i],
+                                                      reason=("document A", "document C", "document A")[i]))
+        for arm in ("parent", "candidate"):
+            record = records[arm]
+            self.assertEqual(record["source"], records[arm + "-reference"]["source"])
+            self.assertEqual((record["kind"], record["exitCode"], record["diagnostic"]),
+                             ("runtime", 134, "Out of memory."))
+        libs = data["replay"]["relations"]
+        self.assertEqual(libs["parent"]["after"], libs["candidate"]["after"])
+
+    def test_fresh_grouped(self):
+        """Verify paired orders, SQL paths and layout without prescribing a timing winner."""
+        report = read_json(CASE / "fresh-grouped.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        baseline = read_json(CASE / "grouped-sustained.json")["conditions"]
+        self.assertEqual(data["revision"], baseline["revisions"]["candidate"])
+        for path, digest in data["inputs"].items():
+            expected = HISTORY["combinedRunner"]["sha256"] if path == "compare.py" else sha(CASE / path)
+            self.assertEqual(digest, expected)
+        for arm in ("upsert", "insert"):
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(data["cases"][arm + "_" + mode], baseline["cases"]["candidate_" + mode])
+        rows = data["runs"]
+        self.assertEqual(len(rows), 12)
+        self.assertCountEqual([r["arm"] for r in rows[::2]], ["upsert", "insert"] * 3)
+        for index, row in enumerate(rows):
+            self.assertEqual(row["round"], index // 2)
+            self.assertNotEqual(row["arm"], rows[index ^ 1]["arm"])
+            self.assertEqual(row["storage"], dict(version=4, rows=2048, memberships=28736))
+            self.assertEqual(row["verified"], 2048)
+            cost = row["dependency"]
+            self.assertEqual((cost["calls"], cost["rows"]), (103, 2048))
+            self.assertEqual("on conflict" in cost["query"], row["arm"] == "upsert")
+
+    def test_six_arm_authors(self):
+        """Verify frozen submissions, identical paired starts, charged tokens and ordered check prefixes."""
+        root = CASE / "authors/results"
+        evidence = read_json(root / "results.json")
+        self.assertEqual(evidence["limit"], 60000)
+        self.assertEqual(evidence["revisions"], read_json(CASE / "typescript-sdk.json")["conditions"]["revisions"])
+        for path, digest in evidence["inputs"].items():
+            archived = {**HISTORY["beforeReaders"]["inputs"], **HISTORY["authorPilot"]["inputs"]}
+            self.assertEqual(archived.get(path, sha(CASE / path)), digest)
+        paired = {}
+        providers = {"gpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
+        arms = ("csharp", "parent", "candidate", "conventional", "effect", "alchemy")
+        self.assertCountEqual([(r["arm"], r["provider"]) for r in evidence["runs"]],
+                              [(arm, provider) for arm in arms for provider in providers])
+        for row in evidence["runs"]:
+            arm = row["arm"]
+            self.assertEqual(row["model"], providers[row["provider"]])
+            identity = tuple(row[key] for key in ("inputs", "prompt", "initial", "image", "gradeImages"))
+            self.assertEqual(paired.setdefault(arm, identity), identity)
+            self.assertEqual(row["source"], sha(root / row["filename"]))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertGreater(row["charged"], 0)
+            self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
+            self.assertEqual(row["charged"] >= evidence["limit"], row["stop"] == "token-budget")
+            if row["kind"] in ("passed", "behavior"):
+                failed = row["verdicts"]["failed"]
+                self.assertEqual(row["kind"], "passed" if failed is None else "behavior")
+                self.assertEqual(row["verdicts"]["passed"], CHECKS if failed is None else CHECKS[:CHECKS.index(failed)])
+            else:
+                self.assertIn(row["kind"], ("typescript", "build", "runtime", "unsupported", "restore"))
+                self.assertIsNone(row["verdicts"])
+
+    def test_dependency_layouts(self):
+        """Verify the baseline, owner equivalence and all six storage rounds without timing thresholds."""
+        report = read_json(CASE / "dependencies.json")
+        self.assertTrue(report["passed"])
+        data = report["conditions"]
+        self.assertEqual(data["revision"], read_json(CASE / "scan-comparison.json")["conditions"]["revisions"]["candidate"])
+        paths = ("dependencies.py", "dependencies.sql", "compare.py", "benchmark/Program.cs",
+                 "qualified.json", "scan-comparison.json")
+        self.assertEqual(data["inputs"], fixed_baseline_inputs(paths))
+        checks = {"fixture", "selectivity", "reverse", "distinct-pairs", "cascade", "rollback", "orphan"}
+        checks.update(f"{name}-{i}" for name in ("all-keys", "changed") for i in range(7))
+        self.assertEqual(data["checks"], dict.fromkeys(checks, True))
+        # Each reverse lookup ends with an empty page. The rebuild scans 512 roots in pages of 20.
+        calls = dict(insert=26, single=2, group=5, all=27, changed=1, unchanged=1)
+        inserts = dict(edges=5696, owners=512)
+        expected = {(i, layout, op) for i in range(1, 7) for layout in inserts for op in calls}
+        for row in data["runs"]:
+            op = row["operation"]
+            key = row["round"], row["layout"], op
+            self.assertIn(key, expected)
+            expected.remove(key)
+            self.assertEqual(row["calls"], calls[op])
+            count = inserts[row["layout"]] if op == "insert" else int(op == "changed")
+            self.assertEqual(row["fk_calls"], count)
+            self.assertGreater(row["ms"], 0)
+            self.assertGreater(row["plan_ms"], 0)
+            if count:
+                self.assertGreater(row["fk_ms"], 0)
+        self.assertFalse(expected)
+
+    def test_diagnostics(self):
+        """Cross-check traced SQL counts against the original untraced workloads."""
+        for experiment in ("postgres", "joins", "fresh", "joins-review"):
+            fixed = experiment == "joins-review"
+            series = experiment if fixed else f"{experiment}-comparison"
+            timed = read_json(CASE / f"{series}.json")["conditions"]
+            traced = read_json(CASE / f"{experiment}-diagnostics.json")["conditions"]
+            self.assertTrue(traced["diagnostics"])
+            self.assertEqual(timed["revisions"], traced["revisions"])
+            self.check_schedule(traced, ("parent", "candidate"))
+            for path, digest in traced["inputs"].items():
+                if path == "compare.py":
+                    runner = "fixedBaseline" if fixed else "diagnostics"
+                    self.assertEqual(HISTORY["comparisonRunners"][runner]["sha256"], digest)
+                else:
+                    self.assertEqual(grouped_input(path), digest)
+            expected = {(run["arm"], sample["mode"]): (sample["selects"], sample["rows"])
+                        for run in timed["runs"] for sample in run["samples"]}
+            counts = {}
+            for run in traced["runs"]:
+                for sample in run["samples"]:
+                    key = run["arm"], sample["mode"]
+                    driver = sample["driver"]
+                    self.assertGreater(driver["calls"], 0)
+                    self.assertGreaterEqual(driver["statements"], driver["calls"])
+                    source = sample["source"]
+                    self.assertEqual((source["selects"], source["rows"]), expected[key])
+                    dependency = sample["dependency"]
+                    self.assertGreater(dependency["calls"], 0)
+                    self.assertEqual(dependency["inserted"] > 0,
+                                     sample["mode"] == "rebuild" or
+                                     (experiment == "postgres" and run["arm"] == "parent"))
+                    observed = driver, dependency["calls"], dependency["inserted"]
+                    self.assertEqual(observed, counts.setdefault(key, observed))
+                    for group in (source, dependency):
+                        self.assertGreater(group["planMs"], 0)
+                        self.assertGreater(group["execMs"], 0)
+
+    def check_schedule(self, report, arms, *, same_revision=False):
+        """Require complete obligations, both expected failures and every arm ordering."""
+        cases = read_json(CASE / "qualified.json")["conditions"]["cases"]
+        self.assertEqual(set(report["revisions"]), {"parent", "candidate"})
+        if same_revision:
+            self.assertIn("groupedSource", report)
+            self.assertEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
+        else:
+            self.assertNotEqual(report["revisions"]["parent"], report["revisions"]["candidate"])
+        for arm in report["revisions"]:
+            for mode in ("reference", "drop_type", "drop_move"):
+                self.assertEqual(report["cases"][f"{arm}_{mode}"], cases[f"cohesive_{mode}"])
+        expected = [(i, arm) for i, order in enumerate(permutations(arms)) for arm in order]
+        self.assertEqual([(r["round"], r["arm"]) for r in report["runs"]], expected)
+        for run in report["runs"]:
+            self.assertEqual([s["mode"] for s in run["samples"]], ["rebuild", "single", "group"])
+            if not report.get("diagnostics"):
+                self.assertEqual([s["roots"] for s in run["samples"]], [512, 1, 64])

@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementWorker.cs
++++ b/src/Fulfillment.Application/PaymentSettlementWorker.cs
+@@ -88,7 +88,7 @@
+             SELECT settlement.order_id, payment.reference, capture_key, refund_key, capture_reference
+             FROM public.cohesive_payment_settlements AS settlement
+             JOIN public.cohesive_payment_authorizations AS payment USING (partition_key, order_id)
+-            WHERE (capture_reference = '' OR (refund_requested AND refund_reference = ''))
++            WHERE capture_reference = ''
+                 AND settlement.next_attempt <= clock_timestamp()
+             ORDER BY settlement.next_attempt, settlement.order_id LIMIT 32
+             """);

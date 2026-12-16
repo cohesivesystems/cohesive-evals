@@ -69,6 +69,92 @@ class ProcessorTests(unittest.TestCase):
 class DeliveryRepeatTests(unittest.TestCase):
     """Reject task leaks and dependency substitutions in the repeat's starter files."""
 
+    def test_missing_refund_requires_a_confirmed_capture(self):
+        """A setup failure, an earlier stall or even one processor refund call spoils the control."""
+        from discovery_pair import check_control
+        result = dict(kind="behavioral", assertion="commit-refunds")
+        counts = {"POST captures": 1, "GET refunds": 0, "POST refunds": 0}
+        attempts = dict(committed=1, total=counts)
+        self.assertEqual("commit-refunds", check_control(result, attempts))
+        for grade, calls in [(dict(kind="setup"), attempts), (dict(result, assertion="commit-captures"), attempts),
+                             (result, dict(attempts, committed=0)),
+                             (result, dict(attempts, total={**counts, "POST refunds": 1}))]:
+            with self.subTest(grade=grade, calls=calls), self.assertRaises(ValueError):
+                check_control(grade, calls)
+
+    def test_mixed_fields_require_a_specific_denial_without_processor_traffic(self):
+        """Exclude unrelated host failures, redacted ledgers and denials after payment work."""
+        from discovery_pair import check_ownership_denial
+
+        result = dict(kind="behavioral", assertion="refund-before-capture", expected=409, observed=403)
+        counts = {"GET captures": 0, "POST captures": 0, "GET refunds": 0, "POST refunds": 0}
+        calls = dict(committed=0, total=counts)
+        check_ownership_denial(result, calls)
+        for grade, attempts in [
+            (dict(result, kind="setup"), calls),
+            (dict(result, observed=500), calls),
+            (dict(result, assertion="capture"), calls),
+            (result, dict(calls, committed=1)),
+            (result, dict(calls, total={})),
+            (result, dict(calls, total={**counts, "GET captures": 1})),
+        ]:
+            with self.subTest(grade=grade, attempts=attempts), self.assertRaises(ValueError):
+                check_ownership_denial(grade, attempts)
+
+    def test_restricted_identity_removes_only_the_other_grant(self):
+        """Reject drift in the demo fixture before running a grant control on a copied host."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import restricted_identity
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture = Path("src/Fulfillment.Application/FulfillmentDemoIdentity.cs")
+            source = root / "source"
+            demo = source / fixture
+            demo.parent.mkdir(parents=True)
+            original = 'grants = ["fulfillment.write", "fulfillment.read"]'
+            demo.write_text(original)
+            for grant in ("read", "write"):
+                restricted_identity(source, root / grant, grant)
+                self.assertEqual(f'grants = ["fulfillment.{grant}"]', (root / grant / fixture).read_text())
+                self.assertEqual(original, demo.read_text())
+            demo.write_text(original * 2)
+            with self.assertRaises(ValueError):
+                restricted_identity(source, root / "unexpected", "read")
+            self.assertFalse((root / "unexpected").exists())
+
+    def test_growth_keeps_concurrent_actions_together(self):
+        """Repeated lookups share a bucket. Shell plus MCP results stay unattributed."""
+        from discovery_pair import input_growth
+        lookup = dict(type="mcpToolCall", tool="lookup")
+        shell = dict(type="commandExecution")
+        rows = [dict(actions=[lookup, lookup], inputGrowth=2),
+                dict(actions=[shell, lookup], inputGrowth=5),
+                dict(actions=[lookup], inputGrowth=-3),
+                dict(actions=[], inputGrowth=1)]
+        self.assertEqual(dict(lookup=2, mixed=5, noAction=1), input_growth(rows))
+
+    def test_capability_list_is_the_only_guide_edit(self):
+        """Reject a targeted instruction or reordered topics, even if the example still builds."""
+        from discovery_pair import index_excerpt, with_capabilities
+        old = "# Offline checks with Cohesive\nExample"
+        indexed = with_capabilities(old, "a first\nb second")
+        self.assertEqual("- a first\n- b second", index_excerpt(indexed, old))
+        for invalid in (old, "Use b.\n" + indexed, indexed.replace("- a ", "- z ")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                index_excerpt(invalid, old)
+
+    def test_cli_arms_share_the_same_parent_and_task(self):
+        """Only the MCP refresh instructions and condition name may differ in the packet."""
+        from discovery_pair import PARENT, dispatch_for
+        parent = read_json(REPEAT / PARENT / "dispatch.json")
+        code = dispatch_for("cohesive", parent["source"], "shared")
+        mcp = dispatch_for(PARENT, parent["source"], "shared")
+        self.assertEqual(parent["packet"], mcp["packet"])
+        self.assertEqual(mcp["packet"], code["packet"] + "\nSemantic MCP tools inspect" +
+                         parent["packet"].split("\nSemantic MCP tools inspect")[1])
+        self.assertEqual(mcp, dict(code, packet=mcp["packet"], arm=PARENT))
+
     def test_discovery_repeat_changes_only_the_server(self):
         """Changing the task, permissions or tool inventory would spoil the comparison."""
         pins = read_json(REPEAT / "cohesive-mcp/pins.json")
@@ -79,6 +165,87 @@ class DeliveryRepeatTests(unittest.TestCase):
                 check_tool_change(pins, {**updated, key: "changed"})
         with self.assertRaisesRegex(ValueError, "MCP server"):
             check_tool_change(pins, pins)
+
+    def test_integrated_discovery_rejects_mixed_releases(self):
+        """Reject a different release, manifest or extracted CLI before authoring or audit."""
+        from unittest.mock import patch
+        from discovery_pair import INTEGRATED_RELEASES, tool_pins
+
+        for pair in INTEGRATED_RELEASES:
+            tools = tool_pins(pair)
+            for key in ("tag", "manifest", "cliTree"):
+                def substitute(path):
+                    """Change one tool pin while keeping the application and environment fixed."""
+                    if path == pair / "tools.json":
+                        return {**tools, key: "stale"}
+                    return read_json(path)
+
+                with self.subTest(pair=pair.name, key=key), patch("discovery_pair.read_json", substitute):
+                    with self.assertRaises(ValueError):
+                        tool_pins(pair)
+
+    def test_atomic_example_changes_both_tools_and_preserves_the_lookup_manifest(self):
+        """Prevent mixing a new catalog with stale binaries or application references."""
+        from unittest.mock import patch
+        from discovery_pair import DISCOVERY_ONLY, tool_pins
+
+        for pair, parent in DISCOVERY_ONLY.items():
+            original = tool_pins(parent)
+            current = tool_pins(pair)
+            wrong = {key: original[key] for key in ("cliTree", "serverTree", "serverDll")}
+            wrong["lookupManifest"] = current["manifest"]
+            for key, stale in wrong.items():
+                def substitute(path):
+                    """Replace one discovery pin while preserving the previous trial."""
+                    if path == pair / "tools.json":
+                        return {**current, key: stale}
+                    return read_json(path)
+
+                with self.subTest(pair=pair.name, key=key), patch("discovery_pair.read_json", substitute):
+                    with self.assertRaises(ValueError):
+                        tool_pins(pair)
+
+    def test_receipt_repeat_keeps_the_guide_and_external_dependencies(self):
+        """Reject helpful hints, unrelated package changes and a substituted SDK package."""
+        from discovery_pair import GUIDE, PARENT, RECEIPT_PARENTS, receipt_source
+
+        for pair, parent in RECEIPT_PARENTS.items():
+            previous = read_json(parent / PARENT / "dispatch.json")["source"]
+            updated = read_json(pair / PARENT / "dispatch.json")["source"]
+            receipt_source(previous, updated, pair=pair)
+            external = next(path for path in updated if path.startswith("packages/Npgsql."))
+            sdk = next(path for path in updated if path.startswith("packages/Cohesive.Integrations."))
+            for path in (GUIDE.name, external, sdk, "extra-example.md"):
+                with self.subTest(pair=pair.name, path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                    receipt_source(previous, {**updated, path: "edited"}, pair=pair)
+
+    def test_authorization_upgrade_requires_both_decisions_after_restart(self):
+        """A passed label cannot hide a missing conflict check or a changed provider workload."""
+        from tempfile import TemporaryDirectory
+        from shutil import copytree
+        from discovery_pair import AUTHORIZATION, audit_authorization, dump
+
+        for name, metric in (("upgrade", "conflicts"), ("wire", "declined")):
+            with self.subTest(name=name), TemporaryDirectory() as directory:
+                starter = copytree(AUTHORIZATION / "starter", Path(directory) / "starter")
+                audit_authorization(starter)
+                path = starter / f"{name}.json"
+                dump(path, {**read_json(path), metric: 0})
+                with self.assertRaisesRegex(ValueError, "payment checkpoint"):
+                    audit_authorization(starter)
+
+    def test_authorization_checkpoint_only_changes_the_pinned_source(self):
+        """Reject a restored store or extra edits, even with the correct guide and tools."""
+        from discovery_pair import AUTHORIZATION, CONTEXT, PARENT, receipt_source, tool_pins
+
+        prior = read_json(CONTEXT / PARENT / "dispatch.json")["source"]
+        updated = read_json(AUTHORIZATION / PARENT / "dispatch.json")["source"]
+        self.assertEqual(tool_pins(CONTEXT), tool_pins(AUTHORIZATION))
+        store = "src/Fulfillment.Application/PaymentAuthorizationStore.cs"
+        self.assertNotIn(store, updated)
+        for path in (store, "src/Fulfillment.Application/PaymentStorage.cs", "tests/verify-payment-authorization.py"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unexpected SDK"):
+                receipt_source(prior, {**updated, path: prior[store] if path == store else "edited"}, pair=AUTHORIZATION)
 
     def test_conventional_must_match_exactly(self):
         """Even project changes are out of scope for the conventional starter."""
@@ -98,3 +265,63 @@ class DeliveryRepeatTests(unittest.TestCase):
                 with self.subTest(arm=arm, path=path):
                     with self.assertRaisesRegex(ValueError, "Unexpected SDK"):
                         check_upgrade(arm, source, {**upgraded, path: "different"})
+
+
+class ReceiptControlTests(unittest.TestCase):
+    """Require positive evidence of receipt rejection after an upgrade."""
+
+    def setUp(self):
+        """Model a committed refund, a subsequent lookup and a parked matching key."""
+        self.result = dict(kind="behavioral", assertion="refund-restored", observed=[
+            200, dict(state="RefundPending", captureReference="cap", refundReference=None)])
+        before = {"POST captures": 1, "POST refunds": 1, "GET refunds": 1}
+        self.calls = dict(beforeUpgrade=before, total={**before, "GET refunds": 2}, committed=2,
+                          delivery=dict(Attempts=1, Parked=True, Eligible=True, HasPinnedKey=True, KeyMatches=True))
+
+    def test_only_matching_parked_receipt_counts(self):
+        """Rule out idle workers, wrong-key parking and setup failures."""
+        from discovery_pair import require_wrong_source
+
+        require_wrong_source(self.result, self.calls)
+        for field in self.calls["delivery"]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                changed = {**self.calls["delivery"], field: False}
+                require_wrong_source(self.result, dict(self.calls, delivery=changed))
+        with self.assertRaises(ValueError):
+            require_wrong_source(dict(kind="infrastructure"), self.calls)
+
+    def test_recovery_requires_lookup_without_a_duplicate_post(self):
+        """A deduplicated second POST or a lookup made before replacement is insufficient."""
+        from discovery_pair import require_wrong_source
+
+        for field, value in (("POST refunds", 2), ("GET refunds", 1)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                total = {**self.calls["total"], field: value}
+                require_wrong_source(self.result, dict(self.calls, total=total))
+        with self.assertRaises(ValueError):
+            require_wrong_source(self.result, dict(self.calls, committed=3))
+
+    def test_creation_replay_rejects_a_different_submission_before_relocking(self):
+        """The creation patch applies only to the frozen settlement-06 MCP tree."""
+        from tempfile import TemporaryDirectory
+        from discovery_pair import CREATION, PARENT, build_receipt_replay
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            with self.assertRaisesRegex(ValueError, "frozen submission"):
+                build_receipt_replay(PARENT, root, root / "feed", root / "work", artifacts=CREATION)
+            self.assertFalse((root / "work").exists())
+
+    def test_capture_upgrade_requires_a_new_capture_lookup(self):
+        """A refund lookup or a lookup before the crash cannot recover a lost capture reply."""
+        from discovery_pair import check_movements
+
+        before = {"POST captures": 1, "GET captures": 1, "POST refunds": 0, "GET refunds": 0}
+        total = {"POST captures": 1, "GET captures": 2, "POST refunds": 1, "GET refunds": 1}
+        calls = dict(committed=2, beforeUpgrade=before, total=total)
+        check_movements(calls, 1, 1, "capture")
+        for field, value in (("GET captures", 1), ("POST captures", 2)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_movements(dict(calls, total={**total, field: value}), 1, 1, "capture")
+        with self.assertRaises(ValueError):
+            check_movements(calls, 1, 1, "refund")

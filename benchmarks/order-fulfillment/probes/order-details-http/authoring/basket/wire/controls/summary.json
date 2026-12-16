@@ -1,0 +1,3278 @@
+{
+  "width": {
+    "sdk": "f553d5ca83049b37619d570be86ae2eb176390da",
+    "calls": 442368,
+    "setupPlans": {
+      "first": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "second": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "third": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      }
+    },
+    "batched": {
+      "p50": {
+        "medianUs": {
+          "raw": 71.2495,
+          "direct": 70.3955,
+          "pruned": 70.042,
+          "csharp": 70.083
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0202217896874601,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 1.3957499999999996
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9982643503800255,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.12449999999999761
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9895463080132384,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.738749999999996
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9977352100981546,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.1557499999999976
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "raw": 183.10399999999998,
+          "direct": 185.83350000000002,
+          "pruned": 188.375,
+          "csharp": 154.58350000000002
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0232238254298986,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 2.7704999999999984
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0794284731523192,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 14.040999999999997
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9671848090183728,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -6.707999999999998
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9889421048559347,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.8335000000000008
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "raw": 182.604109375,
+          "direct": 187.298796875,
+          "pruned": 189.90560937499998,
+          "csharp": 157.388609375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0310813362469715,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 3.8196562500000084
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.090978218247082,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 16.399734374999987
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9795466284719124,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -3.3749843749999826
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.986740444126197,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -2.725281250000009
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "raw": 0.375,
+          "direct": 0.375,
+          "pruned": 0.375,
+          "csharp": 0.36475
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "raw": 1.225984375,
+          "direct": 1.683625,
+          "pruned": 0.9596093749999999,
+          "csharp": 0.88090625
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.1065173365759964,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.19134374999999992
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.3573887890590322,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.38079687500000003
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9912805342697801,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.0007812500000000666
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.7814808258766487,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.20307812500000005
+        }
+      },
+      "medianSubmit": {
+        "medianUs": {
+          "raw": 7.6665,
+          "direct": 7.5,
+          "pruned": 7.6455,
+          "csharp": 7.583
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0166749341731407,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.125
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9919574532592219,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.0625
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.994595250712062,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.04150000000000009
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.005792337963414,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.04150000000000009
+        }
+      },
+      "nearP99Submit": {
+        "medianUs": {
+          "raw": 16.04746875,
+          "direct": 17.38928125,
+          "pruned": 16.21871875,
+          "csharp": 12.91340625
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0894159200714033,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 1.0501562500000006
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9962387252476422,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.01821874999999995
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9742846118884212,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.44210937500000114
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9894969745574873,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.26228124999999913
+        }
+      },
+      "medianAwait": {
+        "medianUs": {
+          "raw": 61.1665,
+          "direct": 60.5835,
+          "pruned": 60.479,
+          "csharp": 60.562
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0196299616099067,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 1.1557499999999976
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9989812210773867,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.06199999999999761
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9940095284507777,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.3852499999999992
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9985554229249168,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.08299999999999841
+        }
+      },
+      "nearP99Await": {
+        "medianUs": {
+          "raw": 162.648421875,
+          "direct": 162.28387500000002,
+          "pruned": 168.4415,
+          "csharp": 140.36256250000002
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0289514531802035,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 3.088593750000001
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.066771194172754,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 8.882703124999999
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9520923408825177,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -6.955734374999999
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9869397675025761,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -2.177734375
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "raw": 0.791,
+          "direct": 0.708,
+          "pruned": 0.541,
+          "csharp": 0.708
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0658822822822822,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.04249999999999998
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9021800720288116,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.08200000000000007
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.7178095238095239,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.20900000000000007
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.7655367231638419,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.16625
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "raw": 1.93684375,
+          "direct": 1.7720781250000002,
+          "pruned": 1.541578125,
+          "csharp": 1.434375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0953147226622093,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.14774999999999994
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9474902171621825,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.09501562499999983
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.7031083565903113,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.5182499999999999
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.773373845966083,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.3769218750000002
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "raw": 0.583,
+          "direct": 0.583,
+          "pruned": 0.583,
+          "csharp": 0.583
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.9990774907749078,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.0005000000000000004
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "raw": 2.278625,
+          "direct": 1.91271875,
+          "pruned": 2.614609375,
+          "csharp": 1.667890625
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.064163242036532,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.10806250000000006
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.1968416857463287,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.29351562499999995
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.8952680994203828,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.21815625
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9546523923217537,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.11589062499999997
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "raw": 69.1665,
+          "direct": 68.5,
+          "pruned": 68.25,
+          "csharp": 68.1665
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0168745851885106,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 1.1357500000000016
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9993777525038274,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.052250000000000796
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9916029391143837,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.5832499999999996
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.998455656450143,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.1039999999999992
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "raw": 177.56446875,
+          "direct": 181.235546875,
+          "pruned": 185.4850625,
+          "csharp": 154.036390625
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.031775973438016,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 3.8216249999999974
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.086293283006623,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 14.788890625
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.976150922487961,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -3.428984375000013
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9922381373442671,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.611875000000012
+        }
+      }
+    },
+    "interleaved": {
+      "p50": {
+        "medianUs": {
+          "raw": 71.45824999999999,
+          "direct": 70.9375,
+          "pruned": 70.40625,
+          "csharp": 69.4375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0296801354107554,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 2.041499999999999
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9932880621404587,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.4585000000000008
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9919465741447564,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.59375
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9969669081119101,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.21875
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "raw": 191.167,
+          "direct": 197.3955,
+          "pruned": 194.1045,
+          "csharp": 178.41649999999998
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0183593592557565,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 2.916499999999999
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.984513839327265,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -2.4380000000000024
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9940883743005107,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.3120000000000118
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9956232978290407,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.9990000000000094
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "raw": 194.479140625,
+          "direct": 197.039671875,
+          "pruned": 196.02284375,
+          "csharp": 181.690140625
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0119170789405052,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 2.3652031249999936
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9803585944702872,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -3.177625000000006
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9828236390252225,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -3.2070625000000064
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.0039835657911935,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.7943437499999959
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "raw": 0.4165,
+          "direct": 0.4165,
+          "pruned": 0.417,
+          "csharp": 0.375
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0262985487898342,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.01075000000000001
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "raw": 0.8893125,
+          "direct": 0.923203125,
+          "pruned": 1.03775,
+          "csharp": 0.917328125
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.112378332774226,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.06640625
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0542984799967092,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.04373437500000005
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.1476896611144694,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.127546875
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9764861089024938,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.02273437500000003
+        }
+      },
+      "medianSubmit": {
+        "medianUs": {
+          "raw": 7.7295,
+          "direct": 7.625,
+          "pruned": 7.646,
+          "csharp": 7.4585
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0409406893533917,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.3125
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9841252206785831,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.125
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9864953886693018,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.10449999999999982
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.005319521643928,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.04150000000000009
+        }
+      },
+      "nearP99Submit": {
+        "medianUs": {
+          "raw": 17.442093749999998,
+          "direct": 14.630875,
+          "pruned": 15.4511875,
+          "csharp": 14.84046875
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.165353218771151,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 2.453875
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9595810481497792,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.8307812499999994
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0310867730917193,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.407640625
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.0703659304980073,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 1.2101875000000009
+        }
+      },
+      "medianAwait": {
+        "medianUs": {
+          "raw": 61.187,
+          "direct": 60.854,
+          "pruned": 60.48925,
+          "csharp": 59.53125
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0262030919538856,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.5414999999999992
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9972887007156057,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.1664999999999992
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.996435098988858,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.21774999999999523
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9996821705426358,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.02049999999999841
+        }
+      },
+      "nearP99Await": {
+        "medianUs": {
+          "raw": 171.418546875,
+          "direct": 173.96614062499998,
+          "pruned": 172.7011875,
+          "csharp": 162.52671875
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0112253536509512,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 2.3351874999999893
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9987654119814927,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.24220312500000318
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0040839884603145,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.7720468750000009
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9941968850287175,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.5976093749999905
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "raw": 0.792,
+          "direct": 0.708,
+          "pruned": 0.583,
+          "csharp": 0.708
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.1215409244530279,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.08399999999999996
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.8916363636363636,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.08399999999999996
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.7010804321728691,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.249
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.8118440779610195,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.1255
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "raw": 2.2642968750000003,
+          "direct": 1.7193593749999998,
+          "pruned": 1.153734375,
+          "csharp": 1.7219687499999998
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.2012837045570257,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.49221875000000004
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9485928544811333,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.08920312500000005
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.7221368609859588,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.6554999999999999
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.7815955335743354,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.378234375
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "raw": 0.584,
+          "direct": 0.5834999999999999,
+          "pruned": 0.584,
+          "csharp": 0.583
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "raw": 2.09965625,
+          "direct": 2.196625,
+          "pruned": 2.3756250000000003,
+          "csharp": 2.195328125
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 0.999558435163405,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.0006875000000000631
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9657309558522083,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.05081250000000004
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.1049447499591505,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.15623437499999998
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.003313747582006,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.011718750000000222
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "raw": 69.35425000000001,
+          "direct": 68.90625,
+          "pruned": 68.53075,
+          "csharp": 67.396
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0272317802535658,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 1.8545000000000016
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9945526969960167,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.375
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9954916858880528,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.3227499999999992
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 0.9993913737254845,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.04200000000000159
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "raw": 188.20442187499998,
+          "direct": 191.93559375,
+          "pruned": 191.59506249999998,
+          "csharp": 176.878296875
+        },
+        "rawVsCsharp": {
+          "pairedRatio": 1.0112470080218463,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 2.046890624999989
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9815075726574523,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -2.60546875
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9932110822730538,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.2207031249999858
+        },
+        "prunedVsDirect": {
+          "pairedRatio": 1.004810724348279,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.9947499999999962
+        }
+      }
+    },
+    "backendMedianUs": {
+      "first": {
+        "raw": 10.0,
+        "direct": 10.0,
+        "pruned": 10.0,
+        "csharp": 9.0
+      },
+      "second": {
+        "raw": 15.0,
+        "direct": 15.0,
+        "pruned": 14.0,
+        "csharp": 14.0
+      },
+      "third": {
+        "raw": 10.0,
+        "direct": 10.0,
+        "pruned": 10.0,
+        "csharp": 9.5
+      }
+    }
+  },
+  "features": {
+    "sdk": "f553d5ca83049b37619d570be86ae2eb176390da",
+    "calls": 442368,
+    "setupPlans": {
+      "first": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "second": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "third": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      }
+    },
+    "batched": {
+      "p50": {
+        "medianUs": {
+          "raw": 71.875,
+          "pruned": 72.86425,
+          "unmarked": 72.05199999999999,
+          "unlimited": 72.854
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0050307811379435,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.3542500000000004
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9943074300278583,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.4170000000000016
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0051713378479077,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.3539999999999992
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "raw": 221.10399999999998,
+          "pruned": 256.60450000000003,
+          "unmarked": 213.875,
+          "unlimited": 213.20850000000002
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.02390257577866,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 4.1875
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9594407677169683,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -7.915999999999997
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0244147441844762,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 6.25
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "raw": 222.744828125,
+          "pruned": 256.237625,
+          "unmarked": 214.262375,
+          "unlimited": 214.940109375
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0312557993047857,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 7.703796875000002
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9733546280981094,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -5.810000000000002
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0319971944236597,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 7.135421874999992
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "raw": 0.416,
+          "pruned": 0.417,
+          "unmarked": 0.375,
+          "unlimited": 0.417
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0435015015015017,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.02099999999999999
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "raw": 1.25059375,
+          "pruned": 1.7154375,
+          "unmarked": 1.549390625,
+          "unlimited": 1.4452812499999999
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.291643296982467,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.34123437500000003
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.284595442020902,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.23457812499999997
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0364912360228495,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.05603124999999992
+        }
+      },
+      "medianSubmit": {
+        "medianUs": {
+          "raw": 7.729,
+          "pruned": 7.7705,
+          "unmarked": 7.708,
+          "unlimited": 7.75
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.997432883830261,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.020500000000000185
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.988741324523577,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.08349999999999991
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.9905477624291807,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.07324999999999982
+        }
+      },
+      "nearP99Submit": {
+        "medianUs": {
+          "raw": 17.82096875,
+          "pruned": 21.734296875,
+          "unmarked": 18.9960625,
+          "unlimited": 19.20703125
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0066916161483126,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.0853281250000002
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9754711971066673,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.4843125000000006
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0848866734947538,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 1.2923906250000012
+        }
+      },
+      "medianAwait": {
+        "medianUs": {
+          "raw": 61.969,
+          "pruned": 63.09375,
+          "unmarked": 62.05175,
+          "unlimited": 62.6045
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0124029884548111,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.9065000000000012
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9953803206514342,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.28125
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.004634836017551,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.2707499999999996
+        }
+      },
+      "nearP99Await": {
+        "medianUs": {
+          "raw": 197.1099375,
+          "pruned": 224.59842187499999,
+          "unmarked": 189.951125,
+          "unlimited": 190.81965624999998
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0238955022680043,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 4.375671875000009
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9780010690106706,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -4.788984374999998
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0257980337514114,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 4.867171874999997
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "raw": 0.791,
+          "pruned": 0.542,
+          "unmarked": 0.708,
+          "unlimited": 0.709
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.6972039034803492,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.25
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9423808180535966,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.04200000000000004
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.944,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.04200000000000004
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "raw": 2.866546875,
+          "pruned": 1.9948125,
+          "unmarked": 2.24090625,
+          "unlimited": 2.81840625
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.7169820875592192,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.55615625
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.7943181392419895,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.3809062499999999
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.7858817711329957,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.7005156250000001
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "raw": 0.6045,
+          "pruned": 0.6665000000000001,
+          "unmarked": 0.584,
+          "unlimited": 0.6045
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0532100840336134,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.041000000000000036
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0265486725663715,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.020500000000000018
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "raw": 2.98175,
+          "pruned": 4.01946875,
+          "unmarked": 2.671796875,
+          "unlimited": 3.8613125
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.1931377904510272,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.468890625
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.071379961106599,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.1646875000000002
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.2019820134182972,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.5573906250000001
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "raw": 70.01075,
+          "pruned": 71.125,
+          "unmarked": 70.15625,
+          "unlimited": 70.854
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0081473237840806,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.6667500000000004
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9933559048800552,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.458750000000002
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0033527026691824,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.2607500000000016
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "raw": 216.675765625,
+          "pruned": 248.52474999999998,
+          "unmarked": 208.79362500000002,
+          "unlimited": 207.249390625
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0292001999215623,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 5.670062499999986
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9756348252041509,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -5.163421874999997
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0289457740393062,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 5.881562500000001
+        }
+      }
+    },
+    "interleaved": {
+      "p50": {
+        "medianUs": {
+          "raw": 77.04175000000001,
+          "pruned": 76.10425000000001,
+          "unmarked": 76.37475,
+          "unlimited": 76.57275
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9896398372780197,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.7602499999999992
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.989691995745864,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.7707499999999996
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.9932388794453602,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.5102499999999992
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "raw": 280.709,
+          "pruned": 297.6875,
+          "unmarked": 298.2915,
+          "unlimited": 309.85400000000004
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0388810108581752,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 6.520999999999987
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0047314530005047,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.9164999999999992
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0277279742640641,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 3.749999999999986
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "raw": 287.710890625,
+          "pruned": 303.51104687500003,
+          "unmarked": 307.578140625,
+          "unlimited": 312.302140625
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0284766231332532,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 4.527999999999992
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0014714583615236,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.07484374999999233
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0242496881076846,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 7.425187500000007
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "raw": 0.479,
+          "pruned": 0.5,
+          "unmarked": 0.47950000000000004,
+          "unlimited": 0.5
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "raw": 1.719328125,
+          "pruned": 1.72396875,
+          "unmarked": 1.860671875,
+          "unlimited": 1.70121875
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.8979434490700315,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.09634374999999984
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9839391797045338,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.007984375000000044
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.9384919891034973,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.111875
+        }
+      },
+      "medianSubmit": {
+        "medianUs": {
+          "raw": 8.25,
+          "pruned": 8.146,
+          "unmarked": 8.125,
+          "unlimited": 8.1455
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9863291852841691,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.12450000000000028
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9843827353139123,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.9855497721020496,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.12450000000000028
+        }
+      },
+      "nearP99Submit": {
+        "medianUs": {
+          "raw": 20.927796875,
+          "pruned": 24.367765625,
+          "unmarked": 23.528640625,
+          "unlimited": 23.429734375000002
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9538519517058193,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.8860937499999997
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.00688114454464,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.10340625000000081
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.952971111444455,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.1608281249999992
+        }
+      },
+      "medianAwait": {
+        "medianUs": {
+          "raw": 66.18775,
+          "pruned": 65.42699999999999,
+          "unmarked": 65.687,
+          "unlimited": 65.8955
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9966716949028247,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.2182499999999976
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.992521680577262,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.4585000000000008
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.9972871762045689,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.1667500000000004
+        }
+      },
+      "nearP99Await": {
+        "medianUs": {
+          "raw": 250.70107812499998,
+          "pruned": 268.91417187499997,
+          "unmarked": 275.188859375,
+          "unlimited": 270.12559375
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0516375249808438,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 11.247406249999983
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.012786941473443,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 2.624999999999986
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.046078983649931,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 11.043624999999984
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "raw": 0.896,
+          "pruned": 0.625,
+          "unmarked": 0.7915000000000001,
+          "unlimited": 0.791
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.6910779610194902,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.2909999999999999
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.8604143947655398,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.8571428571428571,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "raw": 3.73571875,
+          "pruned": 2.667359375,
+          "unmarked": 2.7004843750000003,
+          "unlimited": 3.29690625
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.7006198260739128,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.7708593750000001
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.822924202085177,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.36003125000000014
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.017455020289741,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.06564062499999967
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "raw": 0.7295,
+          "pruned": 0.709,
+          "unmarked": 0.7295,
+          "unlimited": 0.7295
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "raw": 3.8476875,
+          "pruned": 3.903609375,
+          "unmarked": 3.5156875000000003,
+          "unlimited": 4.401671875
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0737870603878061,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.15164062500000008
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9624372463536364,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.1406718749999999
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.048592746504122,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.1678750000000001
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "raw": 74.80199999999999,
+          "pruned": 74.05225,
+          "unmarked": 74.22925000000001,
+          "unlimited": 74.51075
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 0.9939995550979102,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.4375
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 0.9925539536221355,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.5210000000000008
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 0.9952856834003874,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.3642499999999984
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "raw": 275.4140625,
+          "pruned": 294.6335,
+          "unmarked": 298.7175,
+          "unlimited": 302.02464062499996
+        },
+        "prunedVsRaw": {
+          "pairedRatio": 1.0374450597340028,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 8.277906250000001
+        },
+        "unmarkedVsRaw": {
+          "pairedRatio": 1.0025708797898312,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.3073593750000043
+        },
+        "unlimitedVsRaw": {
+          "pairedRatio": 1.0327756829934682,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 8.031296874999995
+        }
+      }
+    },
+    "backendMedianUs": {
+      "first": {
+        "raw": 11.0,
+        "pruned": 10.0,
+        "unmarked": 11.0,
+        "unlimited": 10.0
+      },
+      "second": {
+        "raw": 10.0,
+        "pruned": 10.0,
+        "unmarked": 10.0,
+        "unlimited": 10.499999999999998
+      },
+      "third": {
+        "raw": 11.0,
+        "pruned": 11.0,
+        "unmarked": 10.0,
+        "unlimited": 11.0
+      }
+    }
+  },
+  "layout": {
+    "sdk": "f553d5ca83049b37619d570be86ae2eb176390da",
+    "calls": 442368,
+    "setupPlans": {
+      "first": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "second": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      },
+      "third": {
+        "sdk": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        },
+        "schema": {
+          "scan": "Index Only Scan",
+          "index": "orders_pkey",
+          "condition": "((tenant = $2) AND (id = $1))",
+          "discarded": 0
+        }
+      }
+    },
+    "batched": {
+      "p50": {
+        "medianUs": {
+          "raw": 64.208,
+          "clone": 64.146,
+          "direct": 63.40625,
+          "narrow": 62.5935
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9970476516611164,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.1872499999999988
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9937321984556167,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.3957499999999996
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9956767909387498,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.3130000000000024
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9905243929940615,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.6045000000000016
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9883064242154823,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.7397500000000008
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9890921770078893,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.7079999999999984
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "raw": 121.7295,
+          "clone": 127.9375,
+          "direct": 135.8125,
+          "narrow": 122.3125
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9902174880828585,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -1.3125000000000142
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0653543100683387,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 6.500500000000002
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0401383769563144,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 6.396000000000001
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9708144312981949,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -3.25
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9773833721491538,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -2.8125
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0163078706648545,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 2.791499999999999
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "raw": 128.203125,
+          "clone": 134.02407812500002,
+          "direct": 142.453125,
+          "narrow": 126.39654687500001
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9948515853740761,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.692687499999991
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.067383209056697,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 8.362015625000012
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0374576729910223,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 6.153671874999986
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9936894685014226,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.6966250000000045
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9848212296361802,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -3.6374218750000296
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0097977250514418,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 1.8001406249999974
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "raw": 0.271,
+          "clone": 0.292,
+          "direct": 0.2915,
+          "narrow": 0.2915
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0761027397260274,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.04099999999999998
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.042,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.02049999999999999
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "raw": 0.595046875,
+          "clone": 0.77075,
+          "direct": 0.812421875,
+          "narrow": 0.7212812500000001
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.3326982713903734,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.16028125000000004
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.2233672642373623,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.16718749999999996
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0990103695282385,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.075578125
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.8482805195551144,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.102875
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.7153843171468839,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.23898437499999997
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9556757889922625,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.021437499999999998
+        }
+      },
+      "medianSubmit": {
+        "medianUs": {
+          "raw": 6.84325,
+          "clone": 6.833,
+          "direct": 6.729,
+          "narrow": 6.625
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9939057351635506,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.04150000000000009
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9922345456466192,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.05224999999999991
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9944183006535947,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.041999999999999815
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9936803461713707,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.041999999999999815
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9975882352941177,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.020500000000000185
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9874716981132076,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.08349999999999991
+        }
+      },
+      "nearP99Submit": {
+        "medianUs": {
+          "raw": 11.268296875,
+          "clone": 12.345078125,
+          "direct": 13.178453125,
+          "narrow": 13.427734375
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0178863791400143,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.4321875000000004
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0143910079636336,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.2696562500000006
+        },
+        "directVsClone": {
+          "pairedRatio": 1.028881633930299,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.34568750000000037
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9648015415151027,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.5982812499999994
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9828292311185093,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.4610000000000003
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0411473816333332,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.48367187499999975
+        }
+      },
+      "medianAwait": {
+        "medianUs": {
+          "raw": 55.427,
+          "clone": 55.3125,
+          "direct": 54.78125,
+          "narrow": 54.333
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9979254029492312,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.1144999999999996
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.995535587267245,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.2607500000000016
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9960143631336462,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.23000000000000398
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9914722791032806,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.46875
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9931299710153074,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.3755000000000024
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9909169948130738,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.5105000000000004
+        }
+      },
+      "nearP99Await": {
+        "medianUs": {
+          "raw": 115.412828125,
+          "clone": 119.931015625,
+          "direct": 125.334015625,
+          "narrow": 113.90178125
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9841503677423362,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.6464062499999983
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.069183047349235,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 7.7870468750000015
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0251094400715672,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 4.402937500000014
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9804221589447208,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -2.053328124999993
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0100947191871175,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 1.5997499999999931
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0033783046172722,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.4303281250000097
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "raw": 0.6455,
+          "clone": 0.584,
+          "direct": 0.584,
+          "narrow": 0.458
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9328,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.04200000000000004
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9328,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.04200000000000004
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.7634792603698151,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.16599999999999998
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.7807899543378995,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.16599999999999998
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.6871721796759278,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.20800000000000002
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "raw": 1.007265625,
+          "clone": 1.1302343750000001,
+          "direct": 1.0728593750000002,
+          "narrow": 0.753859375
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0557755180870965,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.05015625000000007
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9142131589794055,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.07946875000000003
+        },
+        "directVsClone": {
+          "pairedRatio": 0.8899103296828281,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.1296250000000001
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.7693022591015464,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.22659374999999993
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.6698838597386947,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.4830625
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.7373231372775133,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.27665625000000005
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "raw": 0.417,
+          "clone": 0.417,
+          "direct": 0.4165,
+          "narrow": 0.417
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "raw": 1.0840156250000001,
+          "clone": 1.209640625,
+          "direct": 1.342484375,
+          "narrow": 1.35684375
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0887035055094803,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.07878125000000002
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.110136009634957,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.09443750000000001
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0232047364584433,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.044499999999999984
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.907516918526142,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.15032812499999992
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9000321212249895,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.12103124999999992
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9994565591522206,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.0006875000000000075
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "raw": 62.61475,
+          "clone": 62.51075,
+          "direct": 61.75,
+          "narrow": 61.219
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9974677410311903,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.15625
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9927201720991764,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.4480000000000004
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9948700030554616,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.3125
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9930541171347536,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.427500000000002
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9922257471942859,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.4795000000000016
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9919176778852665,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.5105000000000004
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "raw": 125.840515625,
+          "clone": 131.4778125,
+          "direct": 139.38146875,
+          "narrow": 123.944796875
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9948317443373422,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.4948593749999972
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0584108812275947,
+          "faster": 5,
+          "pairs": 18,
+          "deltaUs": 7.695296875000004
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0390168455820903,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 6.279312500000003
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9928511617230371,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.8013750000000002
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9915462993934707,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.2888593750000013
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0115899577137397,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 1.3054531249999926
+        }
+      }
+    },
+    "interleaved": {
+      "p50": {
+        "medianUs": {
+          "raw": 65.55225,
+          "clone": 65.3545,
+          "direct": 65.26050000000001,
+          "narrow": 65.031
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9999721720004182,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.0005000000000023874
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9978754311184974,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.1352499999999992
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9979032665220524,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.1460000000000008
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9969675970507161,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.1982500000000016
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9928327973167586,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.4894999999999996
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9928770188317997,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.4797500000000028
+        }
+      },
+      "p99": {
+        "medianUs": {
+          "raw": 137.083,
+          "clone": 141.438,
+          "direct": 137.0,
+          "narrow": 150.39600000000002
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9761444595250435,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -5.104499999999987
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9993262393544325,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.3335000000000008
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0221047520668172,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 3.396000000000001
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9923647000388489,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.167500000000004
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0140739355447548,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 2.041499999999999
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0138264387452147,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 2.646000000000001
+        }
+      },
+      "nearP99Total": {
+        "medianUs": {
+          "raw": 142.920484375,
+          "clone": 141.527375,
+          "direct": 142.037109375,
+          "narrow": 145.693984375
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.989858957183837,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -2.1230781249999993
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0019353257837638,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.02228124999999892
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9990476037931765,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.302734375
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9944003063662685,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.294937499999996
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0069604853914813,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.7812187500000007
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.012643212574119,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 2.6437656250000003
+        }
+      },
+      "medianSetup": {
+        "medianUs": {
+          "raw": 0.3125,
+          "clone": 0.3335,
+          "direct": 0.3335,
+          "narrow": 0.3125
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 0,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Setup": {
+        "medianUs": {
+          "raw": 0.7655937500000001,
+          "clone": 0.6315625,
+          "direct": 0.766328125,
+          "narrow": 0.775953125
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.8419874310766385,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.11971875000000001
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9942330819491898,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.0038906250000000364
+        },
+        "directVsClone": {
+          "pairedRatio": 1.1153997757022962,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.06181250000000005
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9448867092674365,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.035718749999999994
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0668618018239424,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 0.04220312499999998
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.888923430552883,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.07284375000000001
+        }
+      },
+      "medianSubmit": {
+        "medianUs": {
+          "raw": 7.021,
+          "clone": 6.9375,
+          "direct": 6.896,
+          "narrow": 6.896
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9882810002192588,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.08300000000000018
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.982404155861736,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9893753200204813,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.08300000000000018
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 1.00263090349076,
+          "faster": 3,
+          "pairs": 18,
+          "deltaUs": 0.020500000000000185
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9939995748573858,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.041999999999999815
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9824891865494629,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        }
+      },
+      "nearP99Submit": {
+        "medianUs": {
+          "raw": 14.593125,
+          "clone": 11.50453125,
+          "direct": 14.27340625,
+          "narrow": 12.15821875
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9505396774185972,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.6574999999999989
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0081936934077937,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.03565624999999972
+        },
+        "directVsClone": {
+          "pairedRatio": 1.1065797585933903,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 1.0547812500000004
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.955669191704879,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.4394687500000005
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0735778660006856,
+          "faster": 6,
+          "pairs": 18,
+          "deltaUs": 1.2069374999999996
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9716927403815466,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.32685937499999795
+        }
+      },
+      "medianAwait": {
+        "medianUs": {
+          "raw": 56.4375,
+          "clone": 56.45825,
+          "direct": 56.354,
+          "narrow": 56.32325
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0001896672958068,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.010249999999999204
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0003628354800167,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.02049999999999841
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9992053975866926,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.0417500000000004
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9980975178411668,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.1039999999999992
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9961336779258055,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.2295000000000016
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9970630368009089,
+          "faster": 14,
+          "pairs": 18,
+          "deltaUs": -0.15625
+        }
+      },
+      "nearP99Await": {
+        "medianUs": {
+          "raw": 129.53390625,
+          "clone": 125.89453125,
+          "direct": 127.26567187500001,
+          "narrow": 131.897703125
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9882754907874429,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.9127343749999994
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9859822645072742,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -1.5904531250000034
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9852800191687238,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -3.1743906250000222
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 1.0016371230641712,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.30068750000002353
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0053982665657673,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.7434374999999989
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.003460211970076,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 1.0813750000000013
+        }
+      },
+      "medianRead": {
+        "medianUs": {
+          "raw": 0.7084999999999999,
+          "clone": 0.625,
+          "direct": 0.625,
+          "narrow": 0.5
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.8785427455524706,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.08399999999999996
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.8740629685157421,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.08400000000000007
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 4,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.7936535162950258,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.7866329683498203,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.125
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.6874062968515742,
+          "faster": 18,
+          "pairs": 18,
+          "deltaUs": -0.22899999999999998
+        }
+      },
+      "nearP99Read": {
+        "medianUs": {
+          "raw": 1.264359375,
+          "clone": 1.5911093749999998,
+          "direct": 1.436859375,
+          "narrow": 1.061234375
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.8628413666336181,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.15170312499999994
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9304159441677973,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.07676562499999995
+        },
+        "directVsClone": {
+          "pairedRatio": 1.1123854729076732,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.09303125000000001
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.7936901318682852,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.28115625
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.8538649400712377,
+          "faster": 13,
+          "pairs": 18,
+          "deltaUs": -0.16279687499999995
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.7377819769386338,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.35612499999999997
+        }
+      },
+      "medianFinish": {
+        "medianUs": {
+          "raw": 0.417,
+          "clone": 0.4375,
+          "direct": 0.4375,
+          "narrow": 0.4375
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 1.0,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.0,
+          "faster": 1,
+          "pairs": 18,
+          "deltaUs": 0.0
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0,
+          "faster": 2,
+          "pairs": 18,
+          "deltaUs": 0.0
+        }
+      },
+      "nearP99Finish": {
+        "medianUs": {
+          "raw": 1.19196875,
+          "clone": 1.35165625,
+          "direct": 1.105484375,
+          "narrow": 1.070953125
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9925506350651768,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.011140625000000015
+        },
+        "directVsRaw": {
+          "pairedRatio": 1.0168839644551881,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 0.013671874999999944
+        },
+        "directVsClone": {
+          "pairedRatio": 1.0409550001407446,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": 0.06256250000000002
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9992385567467996,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.0026562500000001377
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9662387829548921,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -0.03903125000000007
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9719386582086671,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.025437500000000002
+        }
+      },
+      "medianExecute": {
+        "medianUs": {
+          "raw": 63.72925,
+          "clone": 63.729,
+          "direct": 63.5935,
+          "narrow": 63.47925
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 1.000973279765697,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 0.0625
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9993597216391233,
+          "faster": 12,
+          "pairs": 18,
+          "deltaUs": -0.0417500000000004
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9972967356066271,
+          "faster": 15,
+          "pairs": 18,
+          "deltaUs": -0.1769999999999996
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9985314127768259,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -0.0934999999999988
+        },
+        "narrowVsClone": {
+          "pairedRatio": 0.9944034728667497,
+          "faster": 16,
+          "pairs": 18,
+          "deltaUs": -0.3857500000000016
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 0.9963097119065333,
+          "faster": 17,
+          "pairs": 18,
+          "deltaUs": -0.2497499999999988
+        }
+      },
+      "nearP99Execute": {
+        "medianUs": {
+          "raw": 139.9283125,
+          "clone": 138.507125,
+          "direct": 139.143859375,
+          "narrow": 143.264296875
+        },
+        "cloneVsRaw": {
+          "pairedRatio": 0.9934061697520946,
+          "faster": 11,
+          "pairs": 18,
+          "deltaUs": -1.41731249999998
+        },
+        "directVsRaw": {
+          "pairedRatio": 0.9982244872861195,
+          "faster": 9,
+          "pairs": 18,
+          "deltaUs": -0.3426249999999982
+        },
+        "directVsClone": {
+          "pairedRatio": 0.9936315575604204,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.2083437499999974
+        },
+        "narrowVsDirect": {
+          "pairedRatio": 0.9936180870305746,
+          "faster": 10,
+          "pairs": 18,
+          "deltaUs": -1.4752968750000122
+        },
+        "narrowVsClone": {
+          "pairedRatio": 1.008752365045464,
+          "faster": 8,
+          "pairs": 18,
+          "deltaUs": 1.7565156249999987
+        },
+        "narrowVsRaw": {
+          "pairedRatio": 1.0142595600656457,
+          "faster": 7,
+          "pairs": 18,
+          "deltaUs": 3.5649531250000024
+        }
+      }
+    },
+    "backendMedianUs": {
+      "first": {
+        "raw": 10.0,
+        "clone": 10.0,
+        "direct": 10.0,
+        "narrow": 10.0
+      },
+      "second": {
+        "raw": 10.0,
+        "clone": 9.0,
+        "direct": 10.0,
+        "narrow": 9.0
+      },
+      "third": {
+        "raw": 11.0,
+        "clone": 10.0,
+        "direct": 10.0,
+        "narrow": 10.0
+      }
+    }
+  }
+}

@@ -18,7 +18,7 @@ from cohesive_evals.order_details.placement import IMAGE, address, runner
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.postgres import IMAGE as POSTGRES
 from cohesive_evals.postgres import verification_run
-from cohesive_evals.runtime import capture
+from cohesive_evals.runtime import capture, run
 
 CASES = (
     "basket",
@@ -46,11 +46,14 @@ class WrongResult(ValueError):
         super().__init__(assertion)
 
 
-def sources(folder):
+def sources(folder, patches=()):
     """Pin the probe separately from each candidate SDK export."""
-    return {
+    files = {
         file.name: sha(file) for file in sorted(folder.glob("*.cs*")) if file.is_file()
     }
+    for patch in patches:
+        files[patch.name] = sha(patch)
+    return files
 
 
 def execute(linux, database, client, *arguments, env=()):
@@ -76,8 +79,17 @@ def execute(linux, database, client, *arguments, env=()):
     return data
 
 
-def collect(source, sdk, work, *, revision="HEAD"):
+def collect(source, sdk, work, *, revision="HEAD", patches=()):
     """Build committed sources and launch a fresh process and database per trial."""
+    result = collect_trials(source, sdk, work, revision, patches, TRIALS)
+    dump(result / "summary.json", summarize(result, source, patches=patches))
+    return result
+
+
+def collect_trials(
+    source, sdk, work, revision, patches, names, *arguments, sdk_patches=()
+):
+    """Archive the native client, fixture provenance and raw samples for one fixed trial schedule."""
     revision = capture(
         "git",
         "rev-parse",
@@ -87,39 +99,128 @@ def collect(source, sdk, work, *, revision="HEAD"):
         cwd=sdk,
     )
     export_sdk(sdk, revision, work / "sdk")
-    client = build(source, work)
+    for sdk_patch in sdk_patches:
+        run("git", "apply", sdk_patch, cwd=work / "sdk")
+    client = build(source, work, patch=patches)
+    inputs = (*patches, *sdk_patches)
+    return capture_trials(source, client, work, revision, inputs, names, *arguments)
+
+
+def binaries(client):
+    """Identify every managed assembly shipped alongside this exact executable."""
+    return {file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))}
+
+
+def capture_trial(client, work, dump_path, index, *arguments):
+    """Run one indexed native client against a fresh database and archive checked samples."""
+    with (
+        runner("direct", []) as linux,
+        verification_run(work, "order-matrix", WrongResult) as database,
+    ):
+        data = execute(
+            linux, database, client, str(index), str(COUNT), str(ROUNDS), *arguments
+        )
+        data["postgresImage"] = database.image_id
+        data["runtimes"] = capture(
+            "docker", "exec", linux.name, "dotnet", "--list-runtimes"
+        ).splitlines()
+        data["client"] = sha(client)
+        dump_path.write_bytes(
+            gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
+        )
+
+
+def capture_trials(source, client, work, revision, patches, names, *arguments):
+    """Run one already built matrix binary in fresh processes and databases."""
     result = work / "results"
     result.mkdir()
     manifest = {
         "sdk": revision,
-        "sources": sources(source),
+        "sources": sources(source, patches),
         "postgres": POSTGRES,
         "linux": IMAGE,
-        "binaries": {
-            file.name: sha(file) for file in sorted(client.parent.glob("*.dll"))
-        },
+        "binaries": binaries(client),
     }
-    for index, name in enumerate(TRIALS):
+    for index, name in enumerate(names):
         print("Native operations", name, flush=True)
-        with (
-            runner("direct", []) as linux,
-            verification_run(work / name, "order-matrix", WrongResult) as database,
-        ):
-            data = execute(linux, database, client, str(index), str(COUNT), str(ROUNDS))
-            data["postgresImage"] = database.image_id
-            data["runtimes"] = capture(
-                "docker", "exec", linux.name, "dotnet", "--list-runtimes"
-            ).splitlines()
-            data["client"] = sha(client)
-            dump_path = result / f"{name}.json.gz"
-            dump_path.write_bytes(
-                gzip.compress(json.dumps(data, separators=(",", ":")).encode(), mtime=0)
-            )
+        capture_trial(
+            client, work / name, result / f"{name}.json.gz", index, *arguments
+        )
     manifest["trials"] = {
         file.name: sha(file) for file in sorted(result.glob("*.json.gz"))
     }
     dump(result / "inputs.json", manifest)
-    dump(result / "summary.json", summarize(result, source))
+    return result
+
+
+def reuse_patches(source):
+    """Identify the conventional command-reuse control for collection and replay."""
+    return (source.parent / "writes/commands/reuse.patch",)
+
+
+SINGLE_WRITE_CONTROLS = {
+    "write-reuse": (),
+    "write-result": ("result.patch",),
+    "write-typed": ("typed.patch",),
+    "write-typed-result": ("result.patch", "typed.patch"),
+}
+
+
+PAIR_PATCHES = (*SINGLE_WRITE_CONTROLS["write-typed-result"], "pair.patch")
+WRITER_CONTROLS = {
+    **SINGLE_WRITE_CONTROLS,
+    "write-pair": PAIR_PATCHES,
+    "write-pair-unfenced": (*PAIR_PATCHES, "unfenced.patch"),
+}
+
+
+def writer_patches(source, study):
+    """Resolve a conventional writer variant from its ordered source changes."""
+    folder = source.parent / "writes/result"
+    return (
+        *reuse_patches(source),
+        *(folder / name for name in WRITER_CONTROLS[study]),
+    )
+
+
+def repeat_matrix(source, original, work, baseline):
+    """Rerun all nine operations only if the supplied client matches the saved build."""
+    inputs = read_json(baseline / "inputs.json")
+    patches = repeat_patches(source, inputs)
+    replay(baseline, source, patches=patches)
+    # Each writer control runs beside the original SDK DLLs copied into shared.
+    client = (
+        original / "shared/matrix.dll"
+        if patches[:1] == reuse_patches(source)
+        else build_output(original / source.name)
+    )
+    if binaries(client) != inputs["binaries"]:
+        raise ValueError("Changed matrix binaries")
+    return capture_trials(source, client, work, inputs["sdk"], patches, TRIALS)
+
+
+def repeat_patches(source, inputs):
+    """Resolve the query or writer variant from its exact source digests."""
+    writers = (writer_patches(source, study) for study in WRITER_CONTROLS)
+    for patches in ((), authoring_patches(source, "authoring"), *writers):
+        if inputs["sources"] == sources(source, patches):
+            return patches
+    raise ValueError("Unexpected matrix variant")
+
+
+def repeat_summary(folder, source, baseline):
+    """Recheck source and assembly identity and require fresh measurements in the same runtime."""
+    inputs = read_json(baseline / "inputs.json")
+    patches = repeat_patches(source, inputs)
+    current = read_json(folder / "inputs.json")
+    if any(current[key] != inputs[key] for key in ("sdk", "binaries", "sources")):
+        raise ValueError("Matrix repeat changed build")
+    if set(inputs["trials"].values()) & set(current["trials"].values()):
+        raise ValueError("Reused an existing trial")
+    previous = replay(baseline, source, patches=patches)
+    result = summarize(folder, source, patches=patches)
+    if any(previous[key] != result[key] for key in ("strategies", "runtime")):
+        raise ValueError("Changed matrix repeat context")
     return result
 
 
@@ -163,28 +264,41 @@ def batches(data, index):
         )
 
 
-def summarize(folder, source):
+def summarize(folder, source, *, patches=()):
     """Check the pinned inputs and report within-round ratios independently for each case."""
+    trials = verified_trials(folder, source, patches, TRIALS)
+    first = trials[TRIALS[0]]
+    groups = {name: {reader: [] for reader in READERS} for name in CASES}
+    for index, data in enumerate(trials.values()):
+        for (name, _, reader), values in batches(data, index):
+            groups[name][reader].append(values)
+    return matrix_summary(groups, first)
+
+
+def verified_trials(folder, source, patches, names):
+    """Verify all hashes and require identical execution settings across independent processes."""
     manifest = read_json(folder / "inputs.json")
     if (
-        manifest["sources"] != sources(source)
+        manifest["sources"] != sources(source, patches)
         or manifest["linux"] != IMAGE
         or manifest["postgres"] != POSTGRES
         or not re.fullmatch("[0-9a-f]{40}", manifest["sdk"])
         or manifest["trials"]
-        != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in TRIALS}
+        != {f"{name}.json.gz": sha(folder / f"{name}.json.gz") for name in names}
     ):
         raise ValueError("Changed native operation inputs")
-    groups = {name: {reader: [] for reader in READERS} for name in CASES}
-    trials = read_trials(folder)
-    first = trials[TRIALS[0]]
-    for index, data in enumerate(trials.values()):
+    trials = read_trials(folder, names)
+    first = trials[names[0]]
+    for data in trials.values():
         if data["client"] != manifest["binaries"]["matrix.dll"] or any(
             data[k] != first[k] for k in ("postgresImage", "runtimes", "strategies")
         ):
             raise ValueError("Changed runtime or projection strategy")
-        for (name, _, reader), values in batches(data, index):
-            groups[name][reader].append(values)
+    return trials
+
+
+def matrix_summary(groups, first):
+    """Compute per-case paired ratios and retain the original runtime and projection choices."""
     summary = {}
     for name, rows in groups.items():
         summary[name] = {}
@@ -208,11 +322,51 @@ def summarize(folder, source):
     }
 
 
-def replay(folder, source):
-    """Fail offline if a stored report diverges from the raw trials."""
-    result = summarize(folder, source)
+def replay(folder, source, *, patches=()):
+    """Fail offline if the archived inputs, client patches or raw trials diverge from the report."""
+    result = summarize(folder, source, patches=patches)
     if result != read_json(folder / "summary.json"):
         raise ValueError("Stale native operation report")
+    return result
+
+
+AUTHORING_PATCHES = {
+    "authoring-direct": ("queries.patch",),
+    "authoring": ("queries.patch", "exact.patch"),
+}
+
+
+def authoring_patches(source, study):
+    """Keep the direct page variant separate from the matching projection and column mapping."""
+    return tuple(
+        source.parent / "authoring" / name for name in AUTHORING_PATCHES[study]
+    )
+
+
+def collect_authoring(source, sdk, work, baseline, *, study):
+    """Use the verified control's SDK and change only the read declarations."""
+    replay(baseline, source)
+    return collect(
+        source,
+        sdk,
+        work,
+        revision=read_json(baseline / "inputs.json")["sdk"],
+        patches=authoring_patches(source, study),
+    )
+
+
+def authoring_summary(folder, source, baseline, *, study):
+    """Require the same SDK, compiled strategies and regression budgets for both APIs."""
+    control = replay(baseline, source)
+    original = read_json(baseline / "inputs.json")
+    candidate = read_json(folder / "inputs.json")
+    if candidate["sdk"] != original["sdk"]:
+        raise ValueError("Authoring comparison changed SDK")
+    result = summarize(folder, source, patches=authoring_patches(source, study))
+    expected = dict.fromkeys(("basket", "detail", "bins", "page"), True)
+    if control["strategies"] != expected or result["strategies"] != expected:
+        raise ValueError("Authoring comparison lost compiled projections")
+    regression_checks(control, result)
     return result
 
 
@@ -396,6 +550,11 @@ def collect_untiered(source, original, work, baseline):
         raise ValueError(
             "Use the untiered subdirectory of the retained profile as --work"
         )
+    return repeat_profiles(source, original, work, settings=UNTIERED)
+
+
+def repeat_profiles(source, original, work, *, settings=()):
+    """Repeat a verified allocation probe only with its original client and adapter."""
     client = build_output(original / "profile" / source.name)
     analyzer = build_output(original / "profile/Stacks")
     for label in READERS:
@@ -404,14 +563,14 @@ def collect_untiered(source, original, work, baseline):
             sha(client) != prior["client"]
             or sha(client.parent / "Cohesive.Adapters.Postgres.dll") != prior["adapter"]
         ):
-            raise ValueError("Changed retained binaries")
-        capture = capture_allocations(work, client, analyzer, label, settings=UNTIERED)
+            raise ValueError("Changed allocation probe binaries")
+        capture = capture_allocations(work, client, analyzer, label, settings=settings)
         dump(
             work / f"{label}.json",
             {
                 **capture,
-                **{key: prior[key] for key in CAPTURE_PINS},
-                "settings": list(UNTIERED),
+                **{key: prior[key] for key in CAPTURE_PINS if key in prior},
+                **({"settings": list(settings)} if settings else {}),
             },
         )
     return work

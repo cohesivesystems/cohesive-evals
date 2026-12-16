@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import author_session as driver
+from cohesive_evals.runtimes import node
 from freeze_session import freeze
 from grade_release import serve
 
@@ -162,6 +163,25 @@ class SessionServicesTests(unittest.TestCase):
                 finally:
                     log.unlink()
 
+    def test_freeze_needs_explicit_source_only_after_snapshot_failure(self):
+        """Preserve finished code and usage without manufacturing a resumable application checkpoint."""
+        source = self.root / "input"
+        source.mkdir()
+        session = self.root / "completed"
+        (session / "work").mkdir(parents=True)
+        (session / "dispatch.json").write_text('{"source": {}}')
+        (session / "session.json").write_text('{"stop": "completed"}')
+        (session / "events.jsonl").touch()
+        (session / "work/application.cs").write_text("class Application {}")
+        with self.assertRaises(FileNotFoundError):
+            freeze(source, session, self.root / "full")
+        frozen = self.root / "source-only"
+        freeze(source, session, frozen, source_only=True)
+        self.assertIn("+class Application {}", (frozen / "submission.patch").read_text())
+        self.assertFalse((frozen / "checkpoint.json").exists())
+        self.assertFalse((frozen / "database.dump").exists())
+        self.assertEqual((session / "session.json").read_bytes(), (frozen / "session.json").read_bytes())
+
     def test_freeze_retains_all_service_outputs(self):
         """Every optional service artifact survives a freeze without changing participant files."""
         source = self.root / "source"
@@ -234,6 +254,22 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
 class HostShutdownTests(unittest.TestCase):
     """Exercise the disposal script with a simulated worker and no real signals."""
 
+    def test_runtime_and_site_launch(self):
+        """Keep Node's entry point and use the selected partner port for readiness and cleanup."""
+        with patch("grade_release.command") as command:
+            command.return_value.returncode = 0
+            with serve("test", runtime=node("dist/server.js", "/node_modules")):
+                pass
+            self.assertEqual(command.call_args_list[0].args[5:], ("/tmp/web", "node", "dist/server.js"))
+            command.reset_mock()
+            with serve("test", port=5091, site="west"):
+                pass
+            launch, ready, cleanup = command.call_args_list
+            self.assertEqual(launch.args[5], "/tmp/web-5091")
+            self.assertEqual(launch.args[-4:], ("--urls", "http://127.0.0.1:5091", "--PartnerSite", "west"))
+            self.assertIn("127.0.0.1:5091/", ready.args[-1])
+            self.assertEqual(cleanup.args[-1], launch.args[5])
+
     def test_worker_shutdown(self):
         """An ignored TERM triggers KILL while an already exited worker needs no further signal."""
         with patch("grade_release.command") as command:
@@ -257,6 +293,6 @@ class HostShutdownTests(unittest.TestCase):
         """
         for state, expected in (("gone", ["term"]), ("running", ["term", "forced"])):
             with self.subTest(state=state):
-                result = subprocess.run(["sh", "-c", script + cleanup.args[-1]], text=True,
+                result = subprocess.run(["sh", "-c", script + cleanup.args[3], *cleanup.args[4:]], text=True,
                                         env={"after_term": state}, capture_output=True, check=True, timeout=2)
                 self.assertEqual(result.stdout.splitlines(), expected)

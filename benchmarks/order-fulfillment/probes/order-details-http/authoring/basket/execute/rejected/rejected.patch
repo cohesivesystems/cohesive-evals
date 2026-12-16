@@ -1,0 +1,41 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -49,13 +49,15 @@
+             LIMIT 65
+             """;
+-        var padded = compact.PadRight(command.Sql.Length);
+-        string[] names = ["raw", "compact", "padded", "csharp"];
+-        string[] statements = [command.Sql, compact, padded, Reads.Conventional];
+-        Func<Task<Basket?>>[] readers = [
+-            () => sdk.BasketById(false, "o1", command.Sql),
+-            () => sdk.BasketById(false, "o1", compact),
+-            () => sdk.BasketById(false, "o1", padded),
+-            () => sdk.BasketById(false, "o1")
+-        ];
++        // Remove one feature at a time on this fixed fixture only.
++        string MatchLength(string text) => text.PadRight(compact.Length);
++        var unlimited = MatchLength(compact.Replace("LIMIT 65", ""));
++        var unmarked = MatchLength(compact.Replace(",l.present", "")
++            .Replace("(SELECT id,order_id,units,(1=1) AS present FROM public.lines)", "public.lines"));
++        var ordinary = MatchLength(compact.Replace(" COLLATE \"C\"", "")
++            .Replace(" AND o.id = $1", "").Replace(" AND o.tenant = $2", ""));
++        string[] names = ["compact", "unlimited", "unmarked", "ordinary"];
++        string[] statements = [compact, unlimited, unmarked, ordinary];
++        var readers = statements.Select(sql =>
++            (Func<Task<Basket?>>)(() => sdk.BasketById(false, "o1", sql))).ToArray();
+         var orders = (from a in names from b in names where b != a
+                       from c in names where c != a && c != b
+@@ -118,5 +120,5 @@
+                 if (await find.ExecuteScalarAsync() is not string name)
+                     throw new InvalidDataException($"Missing generic plan for {names[i]}");
+-                var argsSql = names[i] == "csharp" ? "('o1')" : "('o1','local')";
++                var argsSql = "('o1','local')";
+                 explain[i] = "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) EXECUTE "
+                     + quote.QuoteIdentifier(name) + argsSql;
+@@ -138,5 +140,5 @@
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version = server,
+             strategies = new { sdk = sdk.BasketEvidence, schema = schema.BasketEvidence },
+-            backend, variants = new { compact, padded, csharp = Reads.Conventional },
++            backend, variants = new { compact, unlimited, unmarked, ordinary },
+             commands = new { sdk = command.Sql, schema = admitted.Sql },
+             plans = new { sdk = JsonSerializer.Deserialize<JsonElement>(command.Plan),

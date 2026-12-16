@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PaymentSettlementStore.cs
++++ b/src/Fulfillment.Application/PaymentSettlementStore.cs
+@@ -109,7 +109,7 @@
+                 COALESCE(capture_reference, authorization_reference), capture_reference IS NOT NULL
+             FROM public.cohesive_payment_settlements
+             WHERE next_attempt <= clock_timestamp()
+-                AND (capture_reference IS NULL OR (refund_key IS NOT NULL AND refund_reference IS NULL))
++                AND capture_reference IS NULL
+             ORDER BY next_attempt, order_id LIMIT 16
+             """);
+         await using var reader = await command.ExecuteReaderAsync(ct);

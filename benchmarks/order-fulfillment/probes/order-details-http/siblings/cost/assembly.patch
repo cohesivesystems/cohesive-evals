@@ -1,0 +1,38 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresQueryRowsReader.cs
+@@ -302,7 +302,10 @@
+                 using var buffer = projection.BeginBuffer();
+                 await PostgresNpgsqlExecution.ProjectNestedAsync<TResult>(runtime.DataSource, transaction, invocation,
+                     buffer, token, session ?? pooled, runtime.UsesUtf8 && transaction is null, restored).ConfigureAwait(false);
+-                if (buffer.TryProject(token, out var value, out var rejection)) return value;
++                SiblingClock.Start();
++                var projected = buffer.TryProject(token, out var value, out var rejection);
++                SiblingClock.Stop();
++                if (projected) return value;
+                 return reader.AssembleFallback(buffer.Snapshot(), rejection);
+             }
+             var execute = transaction is null ? executeCommand : PostgresNpgsqlExecution.CreateTransactionExecutor(
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresNestedProjection.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresNestedProjection.cs
+@@ -351,6 +351,7 @@
+             children[index] = index == collections.Length - 1 ? admitted : admitted.ToArray();
+         }
+         token.ThrowIfCancellationRequested();
++        SiblingClock.Admitted();
+         result = construct(rows[0], children);
+         return true;
+     }
+--- /dev/null
++++ b/src/adapters/Cohesive.Adapters.Postgres/SiblingClock.cs
+@@ -0,0 +1,11 @@
++namespace Cohesive.Adapters.Postgres;
++
++// One serial client per process. A missing mark fails per-call validation.
++public static class SiblingClock
++{
++    public static long Begin, Ready, End;
++
++    public static void Start() => Begin = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static void Admitted() => Ready = System.Diagnostics.Stopwatch.GetTimestamp();
++    public static void Stop() => End = System.Diagnostics.Stopwatch.GetTimestamp();
++}

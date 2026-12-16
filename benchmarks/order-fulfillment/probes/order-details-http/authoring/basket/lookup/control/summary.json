@@ -1,0 +1,118 @@
+{
+  "sdk": "9d946c1b3da236e5c9169c131f31640f816b48d5",
+  "calls": 442368,
+  "plans": {
+    "first": {
+      "sdk": {
+        "scan": "Seq Scan",
+        "index": null,
+        "condition": null,
+        "discarded": 1024
+      },
+      "schema": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $2) AND (id = $1))",
+        "discarded": 0
+      }
+    },
+    "second": {
+      "sdk": {
+        "scan": "Seq Scan",
+        "index": null,
+        "condition": null,
+        "discarded": 1024
+      },
+      "schema": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $2) AND (id = $1))",
+        "discarded": 0
+      }
+    },
+    "third": {
+      "sdk": {
+        "scan": "Seq Scan",
+        "index": null,
+        "condition": null,
+        "discarded": 1024
+      },
+      "schema": {
+        "scan": "Index Only Scan",
+        "index": "orders_pkey",
+        "condition": "((tenant = $2) AND (id = $1))",
+        "discarded": 0
+      }
+    }
+  },
+  "batched": {
+    "medianUs": {
+      "sdk": 154.04125,
+      "schema": 130.91675,
+      "raw": 146.14600000000002,
+      "csharp": 124.08324999999999
+    },
+    "vsCsharp": {
+      "sdk": {
+        "pairedRatio": 1.2626327004183233,
+        "faster": 0,
+        "pairs": 18
+      },
+      "schema": {
+        "pairedRatio": 1.0725202027155747,
+        "faster": 2,
+        "pairs": 18
+      },
+      "raw": {
+        "pairedRatio": 1.2183501217264576,
+        "faster": 0,
+        "pairs": 18
+      }
+    },
+    "sdkVsRaw": {
+      "pairedRatio": 1.0360739041133948,
+      "faster": 0,
+      "pairs": 18
+    },
+    "schemaVsSdk": {
+      "pairedRatio": 0.8495112971746681,
+      "faster": 18,
+      "pairs": 18
+    }
+  },
+  "interleaved": {
+    "medianUs": {
+      "sdk": 164.0,
+      "schema": 144.33325,
+      "raw": 156.59375,
+      "csharp": 131.13575
+    },
+    "vsCsharp": {
+      "sdk": {
+        "pairedRatio": 1.2398394723070627,
+        "faster": 0,
+        "pairs": 18
+      },
+      "schema": {
+        "pairedRatio": 1.0951409959789093,
+        "faster": 0,
+        "pairs": 18
+      },
+      "raw": {
+        "pairedRatio": 1.177310980116907,
+        "faster": 0,
+        "pairs": 18
+      }
+    },
+    "sdkVsRaw": {
+      "pairedRatio": 1.0525248980883268,
+      "faster": 0,
+      "pairs": 18
+    },
+    "schemaVsSdk": {
+      "pairedRatio": 0.8719369409572024,
+      "faster": 18,
+      "pairs": 18
+    }
+  }
+}

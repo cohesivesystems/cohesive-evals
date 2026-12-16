@@ -1,0 +1,29 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -14,19 +14,13 @@
+     reference: receipt => receipt.Reference);
+ Console.WriteLine("Capture effect registered.");
+ 
+-try
+-{
+-    _ = settlement.RequestEffect(processor.Refund,
+-        key: row => row.RefundKey, input: row => new(row.CaptureReference),
+-        record: transitions.CompleteRefund, receipt: row => row.RefundReference,
+-        reference: receipt => receipt.Reference);
+-}
+-catch (NotSupportedException ex) when (ex.Message.Contains("combines state and input", StringComparison.Ordinal))
+-{
+-    Console.WriteLine(ex.Message);
+-    return;
+-}
+-throw new InvalidOperationException("Recheck mixed state and receipt guard support.");
++var refund = settlement.RequestEffect(processor.Refund,
++    key: row => row.RefundKey, input: row => new(row.CaptureReference),
++    record: transitions.CompleteRefund, receipt: row => row.RefundReference,
++    reference: receipt => receipt.Reference);
++if (refund.Definition.Conditions.Length != 3)
++    throw new InvalidOperationException("Expected request, capture and refund state checks.");
++Console.WriteLine("Refund effect registered with three state conditions.");
+ 
+ public sealed record Capture(string AuthorizationReference);
+ public sealed record Refund(string CaptureReference);

@@ -1,0 +1,138 @@
+--- a/src/Fulfillment.Application/Fulfillment.Application.csproj
++++ b/src/Fulfillment.Application/Fulfillment.Application.csproj
+@@ -1,6 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><AssemblyName>Fulfillment.Application</AssemblyName><RootNamespace>Fulfillment.Application</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="Npgsql" Version="[10.0.3]" /></ItemGroup><ItemGroup>
+ <PackageReference Include="Elastic.Clients.Elasticsearch" Version="[8.19.13]" />
+ <PackageReference Include="Cohesive.Adapters.Postgres.Services" Version="[0.1.0-eval.8ffeb203]" />
++<PackageReference Include="Cohesive.Adapters.Postgres.Integrations" Version="[0.1.0-eval.8ffeb203]" />
+ <PackageReference Include="Cohesive.Integrations" Version="[0.1.0-eval.8ffeb203]" />
+ <PackageReference Include="Cohesive.Adapters.AspNet" Version="[0.1.0-eval.8ffeb203]" />
+ <PackageReference Include="Cohesive.Analyzers" Version="[0.1.0-eval.8ffeb203]" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+--- a/src/Fulfillment.Application/Program.cs
++++ b/src/Fulfillment.Application/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.Postgres.Integrations;
+ using Fulfillment.Application;
+ using Npgsql;
+ using System.Text.Json.Serialization;
+@@ -24,10 +25,14 @@
+ builder.Services.AddSingleton<PaymentAuthorizationStore>();
+ builder.Services.AddHttpClient("payment-processor", client => client.BaseAddress =
+         new Uri(builder.Configuration["PaymentProcessor:BaseAddress"] ?? "http://127.0.0.1:8282/"))
+-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
++    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
++    .AddHttpMessageHandler(() => new PartnerJsonContentHandler());
+ builder.Services.AddHostedService<PaymentAuthorizationWorker>();
+ builder.Services.AddSingleton<PaymentSettlementStore>();
+-builder.Services.AddHostedService<PaymentSettlementWorker>();
++builder.Services.AddSingleton(provider => provider.GetRequiredService<PaymentSettlementStore>().Delivery(
++    provider.GetRequiredService<IHttpClientFactory>().CreateClient("payment-processor"),
++    provider.GetRequiredService<ILogger<PostgresDeliveryWorker>>()));
++builder.Services.AddHostedService(provider => provider.GetRequiredService<PostgresDeliveryWorker>());
+ builder.Services.AddHostedService<PickingImportWorker>();
+ builder.Services.AddHostedService(provider => provider.GetRequiredService<OperationQueue>());
+ builder.Services.AddSingleton<WarehouseConsumerStore>();
+@@ -66,6 +71,13 @@
+ }
+ if (migrate)
+ {
++    // The previous worker used the same durable keys and capture-before-refund ordering.
++    var worker = app.Services.GetRequiredService<PostgresDeliveryWorker>();
++    var database = app.Services.GetRequiredService<NpgsqlDataSource>();
++    await using var pin = database.CreateCommand(worker.KeyBackfillSql);
++    pin.Parameters.AddWithValue(FulfillmentStoragePolicy.LocalPartition);
++    if (await pin.ExecuteScalarAsync() is not 0L)
++        throw new InvalidOperationException("Reconcile missing settlement keys before starting delivery.");
+     await app.DisposeAsync();
+     return;
+ }
+--- /dev/null
++++ b/src/Fulfillment.Application/SettlementProcessor.cs
+@@ -0,0 +1,40 @@
++using Cohesive.Adapters.Postgres.Integrations;
++using Cohesive.Integrations.Authoring;
++using Cohesive.Transitions.Authoring;
++
++namespace Fulfillment.Application;
++
++internal sealed record CapturePayment(string AuthorizationReference);
++internal sealed record RefundPayment(string CaptureReference);
++
++internal sealed class SettlementProcessor : IntegrationModel<CapturePayment>
++{
++    readonly RequestHandle<CapturePayment, SettlementReceipt> capture;
++    readonly RequestHandle<RefundPayment, SettlementReceipt> refund;
++
++    public SettlementProcessor() : base("payment-settlement-processor", "1")
++    {
++        capture = Request<CapturePayment>("capture").Result<SettlementReceipt>("captured")
++            .Recovery(Recovery("keyed-capture").StableRequestIdentity().ReconcileAmbiguousOutcomes()
++                .ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
++        refund = Request<RefundPayment>("refund").Result<SettlementReceipt>("refunded")
++            .Recovery(Recovery("keyed-refund").StableRequestIdentity().ReconcileAmbiguousOutcomes()
++                .ReusePriorDisposition().RetainEvidenceFor(TimeSpan.FromDays(1)));
++    }
++
++    public void Bind(PostgresDeliveryRoutes<PaymentSettlement> routes, HttpClient client,
++        DomainEntity<PaymentSettlement> settlements, PaymentSettlementTransitions transitions)
++    {
++        var collect = settlements.RequestEffect(capture,
++            key: row => row.CaptureKey, input: row => new(row.AuthorizationReference),
++            record: transitions.RecordCapture, receipt: row => row.CaptureReference,
++            reference: receipt => receipt.Reference);
++        var reimburse = settlements.RequestEffect(refund,
++            key: row => row.RefundKey, input: row => new(row.CaptureReference),
++            record: transitions.RecordRefund, receipt: row => row.RefundReference,
++            reference: receipt => receipt.Reference);
++
++        routes.Bind(collect, capture.BindIdempotentJson(client, "captures", "captures/by-key"));
++        routes.Bind(reimburse, refund.BindIdempotentJson(client, "refunds", "refunds/by-key"));
++    }
++}
+--- a/src/Fulfillment.Application/packages.lock.json
++++ b/src/Fulfillment.Application/packages.lock.json
+@@ -17,6 +17,17 @@
+           "Cohesive.Processes": "0.1.0-eval.8ffeb203",
+           "Cohesive.Relations": "0.1.0-eval.8ffeb203",
+           "Cohesive.Storage": "0.1.0-eval.8ffeb203"
++        }
++      },
++      "Cohesive.Adapters.Postgres.Integrations": {
++        "type": "Direct",
++        "requested": "[0.1.0-eval.8ffeb203, 0.1.0-eval.8ffeb203]",
++        "resolved": "0.1.0-eval.8ffeb203",
++        "contentHash": "vorV3co/ZBv9Itqfdpbj7So8Mv5O9ifET3AyEY47LRY9orPnJBfWBIASO4HPVIC4fSg/hlkbml2732e72ZV7MQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.8ffeb203",
++          "Cohesive.Integrations": "0.1.0-eval.8ffeb203",
++          "Npgsql": "10.0.3"
+         }
+       },
+       "Cohesive.Adapters.Postgres.Services": {
+--- a/tests/Fulfillment.Tests/packages.lock.json
++++ b/tests/Fulfillment.Tests/packages.lock.json
+@@ -66,6 +66,16 @@
+           "Cohesive.Relations.Infra": "0.1.0-eval.8ffeb203"
+         }
+       },
++      "Cohesive.Adapters.Postgres.Integrations": {
++        "type": "Transitive",
++        "resolved": "0.1.0-eval.8ffeb203",
++        "contentHash": "vorV3co/ZBv9Itqfdpbj7So8Mv5O9ifET3AyEY47LRY9orPnJBfWBIASO4HPVIC4fSg/hlkbml2732e72ZV7MQ==",
++        "dependencies": {
++          "Cohesive.Adapters.Postgres": "0.1.0-eval.8ffeb203",
++          "Cohesive.Integrations": "0.1.0-eval.8ffeb203",
++          "Npgsql": "10.0.3"
++        }
++      },
+       "Cohesive.Adapters.Postgres.Services": {
+         "type": "Transitive",
+         "resolved": "0.1.0-eval.8ffeb203",
+@@ -287,6 +297,7 @@
+         "type": "Project",
+         "dependencies": {
+           "Cohesive.Adapters.AspNet": "[0.1.0-eval.8ffeb203, 0.1.0-eval.8ffeb203]",
++          "Cohesive.Adapters.Postgres.Integrations": "[0.1.0-eval.8ffeb203, 0.1.0-eval.8ffeb203]",
+           "Cohesive.Adapters.Postgres.Services": "[0.1.0-eval.8ffeb203, 0.1.0-eval.8ffeb203]",
+           "Cohesive.Analyzers": "[0.1.0-eval.8ffeb203, 0.1.0-eval.8ffeb203]",
+           "Cohesive.Integrations": "[0.1.0-eval.8ffeb203, 0.1.0-eval.8ffeb203]",

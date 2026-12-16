@@ -1,0 +1,168 @@
+{
+  "models": {
+    "gpt": "gpt-6.2-sol",
+    "claude": "claude-sonnet-5-5"
+  },
+  "images": {
+    "postgres:17.10-alpine3.24": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+    "mongo:8.0": "sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908",
+    "mcr.microsoft.com/dotnet/sdk@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2": "sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2"
+  },
+  "execServer": "f8fa755640761ebe3d235b3c0e2f71fabbce008194595e7ec3f5a1126ebcf93d",
+  "runs": [
+    {
+      "stage": 7,
+      "arm": "Conventional",
+      "provider": "gpt",
+      "stop": "completed",
+      "seconds": 442.921,
+      "openingUncached": 881,
+      "shellBytes": 28596,
+      "missingOutputs": 0,
+      "uncached": 15577,
+      "cached": 391936,
+      "output": 21059,
+      "charged": 36636,
+      "commands": 14,
+      "fileChanges": 3,
+      "added": 221,
+      "removed": 97,
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "e81f569809400eb244a823aa5ef07324ca34d1ef50a17d078bad00da08a825dc",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "originalKind": "passed",
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      }
+    },
+    {
+      "stage": 7,
+      "arm": "Conventional",
+      "provider": "claude",
+      "stop": "completed",
+      "seconds": 61.8,
+      "openingUncached": 3674,
+      "shellBytes": 10623,
+      "missingOutputs": 0,
+      "uncached": 16523,
+      "cached": 14684,
+      "output": 9339,
+      "charged": 25862,
+      "commands": 2,
+      "fileChanges": 0,
+      "added": 130,
+      "removed": 50,
+      "initial": "50ffc178c4b737874a3b2fbb52a5df8371a50941c209469f69ae289e8587201e",
+      "source": "b6a6b5eb28ea70d59463dee9a65537da9686b94d84eb041a9c06965fab6263c4",
+      "inputs": "19cead148f7db136ef91cadb232ddd0a5c309878dae554a46cb0f54d108b30c6",
+      "prompt": "b07262fd331b24583ed17fba701c4bd19ffa47ef0d72a4c5814ea152e5cfefcb",
+      "originalKind": "behavior",
+      "kind": "behavior",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections"
+        ],
+        "failed": "shared",
+        "reason": "refresh bounds"
+      }
+    },
+    {
+      "stage": 7,
+      "arm": "Cohesive",
+      "provider": "gpt",
+      "stop": "token-budget",
+      "seconds": 216.007,
+      "firstGuideOutput": 13,
+      "openingUncached": 2796,
+      "shellBytes": 241199,
+      "missingOutputs": 0,
+      "uncached": 54137,
+      "cached": 941824,
+      "output": 9021,
+      "charged": 63158,
+      "commands": 33,
+      "fileChanges": 1,
+      "added": 39,
+      "removed": 4,
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "aa2707c93737bd7035be4af805ab398619baf9e6980a0811a031e170fc39464d",
+      "inputs": "67d08861eadcc665793a39108b6a5ee535e454c2499cf17e0b938ae4a436f8bb",
+      "prompt": "8b3260ffb7bb72a48e9487708524dd971f38ea728abb6716a028201d6defe5ec",
+      "originalKind": "passed",
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      }
+    },
+    {
+      "stage": 7,
+      "arm": "Cohesive",
+      "provider": "claude",
+      "stop": "completed",
+      "seconds": 39.332,
+      "openingUncached": 2475,
+      "shellBytes": 9082,
+      "missingOutputs": 0,
+      "uncached": 10822,
+      "cached": 85579,
+      "output": 4382,
+      "charged": 15204,
+      "commands": 10,
+      "fileChanges": 0,
+      "added": 32,
+      "removed": 2,
+      "initial": "1288a2679aed5c4ac5b690429ff5d573d48ca72c8d30a00e69ef466181e80f85",
+      "source": "08f3ceb9f3655e3c475831208ac9f6f98d4505ad1409ca05e18e6072478e986a",
+      "inputs": "67d08861eadcc665793a39108b6a5ee535e454c2499cf17e0b938ae4a436f8bb",
+      "prompt": "8b3260ffb7bb72a48e9487708524dd971f38ea728abb6716a028201d6defe5ec",
+      "originalKind": "passed",
+      "kind": "passed",
+      "verdicts": {
+        "passed": [
+          "page",
+          "collections",
+          "shared",
+          "late",
+          "chain",
+          "reassign",
+          "move",
+          "retry",
+          "recovery",
+          "overflow",
+          "rebuild"
+        ],
+        "failed": null
+      }
+    }
+  ],
+  "package": "5362b29aaa02d20501f77bc846a55236c67c7ffa2e543c507502aa437e2784a8"
+}

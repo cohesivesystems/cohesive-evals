@@ -1,5 +1,61 @@
 # Order Details over HTTP
 
+## Typed query authoring
+
+The [same-process basket comparison](authoring/basket/README.md) isolates the original p50 alert. Across 884,736 reads, the concise declaration differed by at most 0.13% in the two aggregate comparisons. Both fresh matrix pairs cleared the original regression checks.
+
+[Compare explicit and concise C# declarations](authoring/README.md) on the same pinned SDK. The matched version produced identical SQL and fingerprints for four readers. The report preserves both direct runs and a basket p50 alert against the second control.
+
+## Short PostgreSQL page reads
+
+[Two passes through all six loading orders](page-tail/rotation/README.md) checked 5,308,416 repeated-tenant calls and did not reproduce the earlier p99 increase. In separate instrumented trials the candidate spent 97.5% of its mean tail time in `ExecuteReaderAsync`.
+
+[The positioned decoder](page-tail/README.md) at SDK `f3c13a03` reduced eight-row loop p50 by 4.8% and p99 by 4.4%. Whole-page p99 varied by workload and rotation. Allocation remained 35.9% below hand-written C#.
+
+## Bounded PostgreSQL UTF-8 decoding
+
+[Decoding from pooled buffers](page-buffer/README.md) at SDK `7a561c6c` saved 3,039–3,270 B per single-row page for text above 8 KiB. At 8,193 bytes, the SDK allocated 4.1% less than C# for ASCII and 8.5% less for multibyte text.
+
+## PostgreSQL stream reader allocation
+
+[The constructor profile](page-reader/README.md) at merged SDK `fda77784` measured 3,280 B per streamed text field above 8 KiB. The SDK allocated about 2.2 KB more per single-row page than C# at 8,193 bytes.
+
+## Medium and large PostgreSQL text
+
+[The UTF-8 size sweep](page-sizes/README.md) found an allocation regression above 8 KiB on SDK `391d19e9`. Restoring the pooled segment decoder in `17eb5c86` brought all six larger cases within 0.04% of the merged SDK. At exactly 8 KiB allocation fell 15.9% for ASCII and 25.5% for multibyte text.
+
+## Npgsql column stream length
+
+[Reusing the stream length](page-stream/README.md) at SDK `391d19e9` reduced row-loop p50 by 4.9% with repeated tenants and 4.7% with distinct tenants. Whole-page p99 changed +0.66% and −0.11%, respectively, against the merged SDK. Neither workload showed a consistent end-to-end gain. The native matrix measured 36.0% fewer bytes per page than C#.
+
+## Distinct text in pooled pages
+
+[Testing pages without repeated strings](page-wire/README.md) compared merged SDK `dadc2ea6` with `36bad54a`. Whole-page p99 changed by +0.25% in 216 paired rounds. Column stream access took the largest share of distinct ID acquisition time in all three diagnostic trials.
+
+## Repeated text in pooled pages
+
+[Sharing adjacent text within a page](page-fields/README.md) at SDK `4d008731` cut pooled allocation to 1,638 B/page (36.0% below C#) and reduced row-loop p99 by 3.2%. Whole-page p99 was effectively unchanged against `36bad54a` (+0.10%) and 1.65% above C# across six interleaved trials with normal resets.
+
+## Returning pooled pages
+
+[Single-consumer reads](return-path/README.md) at SDK `644ae72c` reduced whole-page p99 by 1.9% against `ReadAsync` with equivalent wrappers, leaving a 1.5% gap to C#. Direct ValueTask forwarding allocated 1,473 B/page (42.5% below C#), but p99 rose 1.1% against direct Task forwarding.
+
+## Pooled page DTO construction
+
+[Compiling DTO constructors into the page loop](page-project/README.md) at SDK `fe4ddf34` reduced median construction time by 23.1%. Full-page p50 fell 0.29% and p99 rose 0.58% against `fff4a042`, with the p99 direction reversing between runs. Pooled p99 was 2.2% above C# and the matrix measured 31% fewer bytes per page.
+
+## Pooled page row decoding
+
+[Deferring row continuations until I/O is needed](page-finish/README.md) at SDK `fff4a042` reduced row-loop p99 by 10.9% across 108 paired rounds. Whole-page p99 was essentially unchanged against `26569643` and 2.1% behind C# in six interleaved trials. Pooled allocation held at 1,763 B/page with normal resets.
+
+## Pooled page tail latency
+
+[Bounded decoding and ordered page projections](page-cost/README.md) at SDK `26569643` brought pooled p99 within 3.1% of C# across 216 interleaved rounds. P99 fell 1.46% against `6691cf69`, with the improvement concentrated in the repeat. Allocation stayed at 1,763 B/page with normal connection resets.
+
+## Pooled page reads
+
+[Reusing one idle command](pool-read/README.md) at SDK `6691cf69` reduced pooled allocation 38.4% to 1,763 B/page. Interleaving SDKs on the same pool improved p99 by 2.7%, leaving a 4.3% gap to C#. Reset traffic added latency for both readers. Separate-process p99 comparisons varied.
+
 ## Short UTF-8 fields
 
 [Reading short text through the column stream](text-read/README.md) at SDK `9134a25a` kept allocation at 1,373 B/page. The interleaved comparison improved p50 by 0.7% and p99 by 1.3% versus `94685fae`. The separate pooled and retained trials showed wider gaps to C#.
