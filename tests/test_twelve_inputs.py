@@ -1269,6 +1269,90 @@ class TwelveInputTests(unittest.TestCase):
         """Require every high-fanout profile to preserve the original workload and phase coverage."""
         self.check_skew_schedule("fanout-profile.json", 40, varied=True, metered=True)
 
+    def test_payload_costs(self):
+        """Require verified page counts, pinned hosts and alternating payload-only controls."""
+        prior = read_json(CASE / "fanout-profile.json")
+        report = read_json(CASE / "payload-costs.json")
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["postgresImageId"], prior["postgresImageId"])
+        data = report["conditions"]
+        for key in ("revision", "linuxImageId", "mongoImageId"):
+            self.assertEqual(data[key], prior["conditions"][key])
+        inputs = dict(prior["conditions"]["inputs"])
+        for name in ("PayloadProbe.cs", "payload_costs.py"):
+            inputs[name] = sha(CASE / name)
+        self.assertEqual(data["inputs"], inputs)
+        order = [("conventional", 400), ("conventional", 800), ("compiled", 800), ("compiled", 400)]
+        for row, expected in zip(data["runs"], order, strict=True):
+            self.assertEqual((row["arm"], row["size"]), expected)
+            self.assertEqual(row["roots"], 4451)
+            self.assertEqual(row["pages"], (4451 + row["size"] - 1) // row["size"])
+            self.assertGreater(row["bytes"], 0)
+            self.assertTrue(0 <= row["idle"] <= 100)
+            self.assertGreater(row["wallMs"], 0)
+            writes = {3, 5} if row["arm"] == "conventional" else {16}
+            self.assertEqual({c["statement"] for c in row["writes"]}, writes)
+            for cost in row["writes"]:
+                self.assertEqual(cost["calls"], row["pages"])
+                self.assertEqual(cost["rows"], row["roots"])
+                self.assertGreater(cost["planMs"], 0)
+                self.assertGreater(cost["execMs"], 0)
+            self.assertEqual(len(row["runs"]), 16)
+            for index, sample in enumerate(row["runs"]):
+                pair, position = divmod(index, 2)
+                self.assertEqual(sample["pair"], pair)
+                self.assertEqual(sample["parse"], bool((pair + position) % 2))
+                self.assertGreater(sample["ms"], 0)
+                self.assertGreaterEqual(sample["plan"], 0)
+                self.assertGreaterEqual(sample["exec"], 0)
+
+    def test_fanout_store_profile(self):
+        """Check provider overlap, write coverage and statement counters for the large rename."""
+        self.check_skew_schedule("store-profile.json", 40, varied=True, metered=True)
+        data = read_json(CASE / "store-profile.json")["conditions"]
+        for row in data["runs"]:
+            for arm, result in row["results"].items():
+                for sample in result["samples"]:
+                    if sample["mode"] != "busy":
+                        self.assertNotIn("stores", sample)
+                        self.assertNotIn("server", sample)
+                        continue
+                    self.check_store_spans(sample, arm)
+
+    def check_store_spans(self, sample, arm):
+        """Require every read and write page and ensure all driver spans fit their outer clocks."""
+        pages = (4451 + sample["page"] - 1) // sample["page"]
+        counts = {"reverse": pages + 1, "commit": 1, "sql.roots": pages,
+                  "mongo.facilities": pages, "mongo.preferences": pages, "mongo.profiles": pages}
+        if arm == "compiled":
+            counts.update({"sql.tables": 2 * pages, "upsert": pages})
+            writes = {16}
+        else:
+            for name in ("sql.stops", "sql.shipments", "sql.tracking_events", "sql.dispatch_notes",
+                         "delete", "insert"):
+                counts[name] = pages
+            writes = {3, 5}
+        spans = sample["stores"]
+        calls = spans["calls"]
+        self.assertEqual({k: v["count"] for k, v in calls.items()}, counts)
+        for name in ("sqlOnly", "mongoOnly", "overlap"):
+            self.assertGreaterEqual(spans[name], 0)
+        covered = spans["sqlOnly"] + spans["mongoOnly"] + spans["overlap"]
+        self.assertLessEqual(covered, sample["phases"]["source"]["ms"] + 0.001)
+        sql = sum(v["ms"] for k, v in calls.items() if k.startswith("sql."))
+        self.assertAlmostEqual(sql, spans["sqlOnly"] + spans["overlap"], places=4)
+        write = sum(v["ms"] for k, v in calls.items() if k in ("delete", "insert", "upsert"))
+        self.assertLessEqual(write, sample["phases"]["write"]["ms"] + 0.001)
+        statements = {c["statement"]: c for c in sample["server"]}
+        for index in writes:
+            self.assertEqual(statements[index]["calls"], pages)
+            self.assertEqual(statements[index]["rows"], 4451)
+        for counter, total in (("calls", "calls"), ("walBytes", "wal"), ("rows", "rows"), ("execMs", "sqlMs")):
+            self.assertAlmostEqual(sum(c[counter] for c in statements.values()), sample[total], places=5)
+        for cost in statements.values():
+            for key in ("hits", "reads", "dirtied", "walBytes", "execMs"):
+                self.assertGreaterEqual(cost[key], 0)
+
     def test_fanout_trials(self):
         """Check rotated variants against the previously verified workload and exact child counts."""
         self.check_reader_trials("fanout-trials.json", ["control", "reuse", "larger", "both", "detail"], 10)
@@ -1400,6 +1484,9 @@ class TwelveInputTests(unittest.TestCase):
         if metered:
             for name in ("fanout_profile.py", "fanout-pages.json", "linux_phases.py", "LinuxPhases.cs",
                          "indexed_sources.py", "retirement.json"):
+                inputs[name] = sha(CASE / name)
+        if archive == "store-profile.json":
+            for name in ("store_profile.py", "StoreTimeline.cs"):
                 inputs[name] = sha(CASE / name)
         self.assertEqual(data["inputs"], inputs)
         for key in ("revision", "linuxImageId", "mongoImageId"):

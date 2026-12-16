@@ -10,6 +10,8 @@ The [36-trial authoring comparison](authors/repeated/README.md) reports token us
 
 How much application code does it take to keep four ordered child collections and several shared lookups current? This extends the [materialized Load Search case](../README.md) using the [SDK's twelve-input graph](https://github.com/cohesivesystems/cohesive/blob/90f30c6b76508fb2ea66ec524404e3a97407c6e2/src/Cohesive.Relations.Tests/LoadSearchPageTests.cs) on real databases. The references both passed the [recorded qualification](qualified.json).
 
+The [source and persistence profile](#source-acquisition-and-document-persistence) found about 22 ms of JSONB conversion overhead on both sides. Cohesive had less overlap between SQL and MongoDB reads.
+
 The [compiled scalar check experiment](#compiled-scalar-output-checks) reduced projection CPU by 18–23%, with mixed results through commit.
 
 The [compiled reader profile](#compiled-projection-readers) measured about 2.6 ms in output validation per large rename, the largest component inside the reader.
@@ -128,6 +130,80 @@ The [six-arm authoring pilot](authors/README.md) compares GPT and Claude submiss
 
 See the [combined SDK results](#combined-sdk-results) for the three optimizations together and the [sustained update comparison](#sustained-updates-after-analyze) for results on reused databases.
 
+
+## Source acquisition and document persistence
+
+**The extra time is concentrated between reading source rows and producing documents.** Cohesive finished source acquisition 3.9–4.6 ms earlier and spent 1.2–3.4 ms less in document writes. By the time the DTOs were ready, Cohesive had spent 13.4–15.5 ms more than conventional C#. The total difference through commit was about 15 ms. Conventional C# builds several lookups during acquisition. Compare through DTO construction to include that work on both sides.
+
+### Large rename on 4,451 roots
+
+Mean milliseconds across 40 matched renames per size. Each cell lists conventional C# / Cohesive. The row through DTOs includes source acquisition, binding and projection. Reverse lookup, serialization, writes and commit are separate. The full rename also includes transaction setup, version checks and other control work.
+
+| Measurement | 400 roots/page | 800 roots/page |
+|---|---:|---:|
+| Reverse lookup including cursor exhaustion | 7.26 / 9.85 | 5.01 / 7.47 |
+| Source acquisition | 62.31 / 58.39 | 50.59 / 46.00 |
+| Acquisition through DTOs | 64.26 / 79.72 | 52.86 / 66.30 |
+| Client CPU through DTOs | 40.06 / 67.96 | 31.74 / 56.82 |
+| Document writes, excluding commit | 82.82 / 79.45 | 77.18 / 76.00 |
+| Commit | 2.33 / 1.65 | 1.70 / 1.66 |
+| Full rename | 160.84 / 175.68 | 140.90 / 156.23 |
+
+Under the [CPU headroom filter](#load-controls-and-reproduction), 24 pairs at 400 and 27 at 800 qualified. The elapsed gap through DTO construction was still 12.5 and 13.3 ms. The complete rename took 144.6 / 158.3 ms at 400 and 131.7 / 146.7 ms at 800.
+
+### Where reads overlap
+
+The [driver timeline](StoreTimeline.cs) measures each provider until it finishes reading and materializing its rows. The first three rows partition the union of provider intervals. Time with multiple MongoDB calls active counts once. The outer acquisition clock also includes small gaps between calls. The final two rows measure different scopes and are not additive.
+
+| Mean ms per rename | 400 roots/page | 800 roots/page |
+|---|---:|---:|
+| PostgreSQL active alone | 45.86 / 44.27 | 41.19 / 37.78 |
+| PostgreSQL and MongoDB active together | 15.27 / 2.38 | 9.30 / 0.93 |
+| MongoDB active alone | 1.04 / 11.48 | 0.00 / 7.16 |
+| PostgreSQL source statement execution | 38.27 / 30.57 | 35.94 / 28.32 |
+| Root driver call including joined fields where applicable | 15.53 / 6.61 | 10.59 / 4.94 |
+
+C# joins forward fields into the root read, reads stops and overlaps the remaining SQL collections with the three MongoDB providers. The SDK batches seven independent SQL traversals together. Its next batch reads equipment types alongside MongoDB. This leaves little SQL work to overlap with the name lookups. MongoDB-only time bounds the possible saving from perfect overlap at the measured durations. An experiment could split the first SQL batch after carriers, customers, equipment and stops, then start MongoDB while reading the remaining collections and equipment types. Preserve the same dependency checks and measure whether the schedule affects both latency and CPU.
+
+### What the write clock includes
+
+The persistence phase includes conventional delete plus insert or the SDK upsert, with the same write-monitor trigger. The earlier aggregate `writeMs` field counted only insert or upsert on the server. These figures include the delete using the stored per-statement evidence. WAL includes the trigger's writes. PostgreSQL buffer reads can hit the operating system cache.
+
+| Mean per rename | 400 roots/page | 800 roots/page |
+|---|---:|---:|
+| PostgreSQL write execution, ms | 48.63 / 46.68 | 46.17 / 45.63 |
+| Write wall time less execution, ms | 34.19 / 32.77 | 31.01 / 30.37 |
+| Write WAL, MiB | 5.19 / 4.63 | 4.13 / 5.12 |
+| Source shared blocks read | 5,091 / 4,207 | 4,643 / 3,944 |
+| Write shared blocks dirtied | 632 / 736 | 611 / 732 |
+
+### Replaying the exact payloads
+
+A separate run enabled PostgreSQL planning counters. After each verified rename, the [replay](PayloadProbe.cs) sent the original serialized strings over the same connection in a new transaction. One command checked the text byte length. Another cast the same text parameter to JSONB and checked the array length. Each ran once per page, without changing documents. The first pair warmed up the connection. Eight more pairs alternated order.
+
+| Diagnostic | 400 roots/page | 800 roots/page |
+|---|---:|---:|
+| Actual write planning, ms | 23.64 / 25.92 | 22.43 / 22.99 |
+| Actual write execution, ms | 49.22 / 47.27 | 48.96 / 43.79 |
+| Actual write wall time, ms | 78.39 / 77.94 | 75.56 / 70.13 |
+| Serialized payload, MiB | 2.16 / 2.27 | 2.16 / 2.26 |
+| Text byte length, ms | 2.54 / 2.66 | 2.34 / 2.26 |
+| JSONB array length, ms | 24.21 / 24.28 | 24.33 / 24.68 |
+| JSONB replay planning, ms | 21.52 / 21.71 | 21.96 / 22.37 |
+
+The JSONB replay added 21.6–22.4 ms per rename, mostly charged to planning in this configuration. This is consistent with conversion accounting for much of the apparent write gap on both sides. Planning also includes other work. The replay uses scalar queries, and changing the plan strategy could move conversion into execution. These timings do not establish a saving from preparing statements. Each arm and size has one live write observation here and eight replays of its payload. The first C# diagnostic averaged 57% host idle. Use the main matched profile for comparisons between implementations.
+
+### Store profile reproduction
+
+Two mirrored batches on pinned Linux images used default .NET worker settings, four concurrent SDK reads and 100,000 skewed loads. The [main profile](store-profile.json) verified 20 publications and 1,120 individual changes. The [payload diagnostic](payload-costs.json) verified two additional publications and 28 changes. It used opposite size orders for the two arms. An initial payload-only check motivated rerunning with the live write planning counters retained. The table uses the latter run. Instrumentation stays in disposable copies of SDK 109ba501 and the application hosts.
+
+Use the same directories as the [phase profile](#phase-measurements). The [summary](store_summary.py) reads both archives. The frozen statement IDs are in the [statement list](current-overlap.json).
+
+```sh
+python3.13 twelve/store_profile.py /tmp/store-profile "$retirement_build" /tmp/full-first "$sdk"
+python3.13 twelve/payload_costs.py /tmp/payload-costs "$retirement_build" /tmp/full-first "$sdk"
+python3.13 twelve/store_summary.py
+```
 
 ## Compiled scalar output checks
 
