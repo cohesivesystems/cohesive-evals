@@ -129,3 +129,40 @@ class CompactTrials(DiscoveryTrials):
                     else:
                         self.assertGreater(snippet["characters"], 0)
                         self.assertEqual(len(snippet["sha256"]), 64)
+
+
+class DeliveryReplay(unittest.TestCase):
+    """Check the post-session delivery replay separately from the author trials."""
+
+    evidence = RUN / "compact"
+    replay = evidence / "replay"
+
+    def test_delivery_replay(self):
+        """Pin the original grades and allow recovery POST counts to vary without changing commitments."""
+        pins = read_json(self.replay / "sdk.json")
+        results = read_json(self.replay / "checks.json")
+        self.assertEqual(read_json(self.evidence / "sdk.json")["revision"][:8], pins["previous"])
+        self.assertEqual(NATIVE, set(results))
+        for arm, record in results.items():
+            with self.subTest(arm=arm):
+                original = self.evidence / arm / "checks.json"
+                self.assertEqual(sha(original), record["checksSha256"])
+                self.assertEqual(pins["trees"][arm], record["tree"])
+                self.assertEqual(len(SCENARIOS), record["passed"])
+                self.assertEqual(["offline", "membership", "supervised"], record["authorSuites"])
+                expected = read_json(original)["scenarios"]["approval_recovery"]
+                self.assertGreaterEqual(record["approval"]["postAttempts"], 1)
+                expected["postAttempts"] = record["approval"]["postAttempts"]
+                self.assertEqual(expected, record["approval"])
+
+    def test_registration_controls(self):
+        """A failed build or generic timeout cannot count as the intended setup rejection."""
+        controls = read_json(self.replay / "controls.json")
+        for name, reason in (("original-guard", "direct flag or empty text comparison"),
+                             ("clear-recovery-key", "overwrites retained provider key 'RecoveryKey'")):
+            with self.subTest(control=name):
+                result = controls[name]
+                self.assertEqual("passed", result["build"])
+                self.assertEqual("rejected", result["registration"])
+                self.assertIn("partner-reservation/complete-recovery", result["cause"])
+                self.assertIn(reason, result["cause"])

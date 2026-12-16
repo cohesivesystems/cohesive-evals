@@ -1,6 +1,6 @@
 # Two-person approval on the participant grant SDK
 
-[Approval examples with unchanged starters](discovery/README.md) · [Grouped examples with inline starter comments](compact/README.md)
+[Approval examples with unchanged starters](discovery/README.md) · [Grouped examples with inline starter comments](compact/README.md) · [Delivery guard replay](compact/replay/README.md)
 
 Only the [MCP submission](cohesive-mcp/submission.patch#L290-L303) used the new APIs. It bound the authenticated caller with `PostAs` and `IActorCommand`. Its [approval Process](cohesive-mcp/submission.patch#L181-L213) returns early on a matching retry. On first acceptance, `ParticipantGrant.On` checks the persisted proposer's current write grant before recording approval and queuing recovery in one transaction.
 
