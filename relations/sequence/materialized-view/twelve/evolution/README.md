@@ -2,6 +2,8 @@
 
 **COH-166 · stages 8–14**
 
+The [updated SDK rerun](pilot/inline/FINDINGS.md) covers 52 fresh sessions. GPT completed both cumulative chains. Claude’s Cohesive chain failed when adding composite lookups. See the separate diagnostic scores for conventional SQL variants.
+
 The [authoring pilot](pilot/FINDINGS.md) completed all 52 sessions. It reports original and diagnostic grades separately.
 
 Does maintaining a working application become cheaper as its relationships change? Measure the effort to deliver each correct change and how often earlier behavior breaks. The [earlier study](../authors/LOC.md) found shorter Cohesive submissions. The [reader experiment](../authors/readers/README.md) saw every edit pass. Neither establishes what happens after several changes to the same code.

@@ -125,6 +125,47 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertNotIn(turn["name"], seen)
             seen.add(turn["name"])
 
+    def test_inline_rerun(self):
+        """Match the rerun to its schedule, sealed starters, submissions and separate replay."""
+        folder = HERE / "pilot/inline"
+        manifest = read_json(folder / "manifest.json")
+        primary = read_json(folder / "results/results.json")
+        replay = read_json(folder / "replay.json")
+        self.assertEqual(manifest["schedule"], self.pilot["schedule"])
+        self.assertEqual(primary["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(primary["qualification"], sha(HERE / "qualified-current.json"))
+        conditions = read_json(HERE / "qualified-current.json")["conditions"]
+        self.assertEqual(manifest["sdk"], conditions["sdk"])
+        self.assertEqual(manifest["probe"], read_json(HERE / "pilot/recheck.json")["probe"])
+        self.assertNotEqual(replay["probe"], manifest["probe"])
+        self.assertEqual(len(replay["controls"]), 10)
+        self.assertTrue(all(r["kind"] == "passed" and r["reopened"] for r in replay["controls"]))
+        submitted = {}
+        diagnostics = iter(replay["runs"])
+        for entry, row in zip(manifest["schedule"], primary["runs"], strict=True):
+            name, stage, arm = entry["name"], entry["stage"], entry["arm"]
+            self.assertEqual(name, row["name"])
+            submitted[name] = sha(folder / "results" / (name + ".cs"))
+            self.assertEqual(submitted[name], row["source"])
+            starter = manifest["packets"][arm + str(stage)]["work/Search.cs"]
+            self.assertEqual(starter, conditions["cases"][arm.lower() + str(stage - 1)]["source"])
+            self.assertEqual(row["initial"], submitted.get(entry["previous"], starter))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            checks = conditions["cases"][arm.lower() + str(stage)]["passed"]
+            scores = [row]
+            if stage >= 10:
+                scores.append(next(diagnostics))
+            for score in scores:
+                self.assertEqual((score["name"], score["source"]), (name, row["source"]))
+                if score["kind"] == "passed":
+                    self.assertEqual(score["passed"], len(checks))
+                    self.assertTrue(score["reopened"])
+                elif score["kind"] == "behavior":
+                    self.assertEqual(score["failed"], checks[score["passed"]])
+                else:
+                    self.assertIn(score["kind"], ("runtime", "unsupported", "build", "readback"))
+        self.assertIsNone(next(diagnostics, None))
+
     def test_live_receipts(self):
         """Require a sealed source for every slot and preserve cumulative ancestry at budget stops."""
         directory = HERE / "pilot/results"
