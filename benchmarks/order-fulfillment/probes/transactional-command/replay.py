@@ -56,10 +56,13 @@ def verify(work, folder, image, report):
         print("tests" if tests else "grade", "passed", flush=True)
 
 
-def atomic(root, output, feed, *, prepared=False):
+def atomic(root, output, feed, *, prepared=False, declarative=False):
     """Stage clean compact starters and qualify a separate reference copy without author calls."""
     campaign = HERE.parents[1] / "campaigns/atomic-01"
-    release = campaign.with_name("atomic-02") if prepared else campaign
+    typed = campaign.with_name("atomic-02")
+    release = typed if prepared else campaign
+    if declarative:
+        release = campaign.with_name("atomic-03")
     manifest = release / "dependency-manifest.json"
     plan = read_json(CANCELLATION)
     image = plan["images"]["dotnet"]
@@ -83,13 +86,19 @@ def atomic(root, output, feed, *, prepared=False):
     work = output / "qualification/cohesive-compact/remainder/work"
     shutil.copytree(folder / "fixture", work)
     apply(work, campaign / "remainder.patch")
-    if prepared:
+    if prepared or declarative:
         prior = read_json(campaign / "results.json")
         if prior["patch"] != report["patch"]:
             raise ValueError("Original cancellation reference changed")
         report["before"] = sizes(work)
-        report["hostPatch"] = sha(release / "host.patch")
-        apply(work, release / "host.patch")
+        report["hostPatch"] = sha(typed / "host.patch")
+        apply(work, typed / "host.patch")
+    if declarative:
+        if report["hostPatch"] != read_json(typed / "results.json")["hostPatch"]:
+            raise ValueError("Prepared host changed")
+        report["before"] = sizes(work)
+        report["cancellationPatch"] = sha(release / "cancellation.patch")
+        apply(work, release / "cancellation.patch")
     report["application"] = sizes(work)
     report["source"] = digest(work)
     verify(work, folder, image, report)
@@ -97,7 +106,8 @@ def atomic(root, output, feed, *, prepared=False):
     with TemporaryDirectory() as temp:
         fault = Path(temp) / "work"
         shutil.copytree(work, fault)
-        rollback(fault, folder, image, "new StockQuantity(rows[0].Remaining)")
+        quantity = "reservation.Remaining" if declarative else "rows[0].Remaining"
+        rollback(fault, folder, image, f"new StockQuantity({quantity})")
     report["rejectedCreditRollback"] = "passed"
     record(output / "results.json", report)
 
@@ -139,11 +149,14 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--atomic-feed", type=Path, help="Use the pinned atomic SDK and a fresh output directory")
-    parser.add_argument("--prepared", action="store_true", help="Compare the typed host against the original atomic reference")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--declarative", action="store_true", help="Qualify singleton reads and declarative HTTP responses")
+    mode.add_argument("--prepared", action="store_true", help="Compare the typed host against the original atomic reference")
     args = parser.parse_args()
-    if args.prepared and not args.atomic_feed:
-        parser.error("--prepared requires --atomic-feed")
+    if (args.prepared or args.declarative) and not args.atomic_feed:
+        parser.error("Host comparisons require --atomic-feed")
     if args.atomic_feed:
-        atomic(args.root.resolve(), args.output.resolve(), args.atomic_feed.resolve(), prepared=args.prepared)
+        atomic(args.root.resolve(), args.output.resolve(), args.atomic_feed.resolve(),
+               prepared=args.prepared, declarative=args.declarative)
     else:
         replay(args.root.resolve(), args.output)
