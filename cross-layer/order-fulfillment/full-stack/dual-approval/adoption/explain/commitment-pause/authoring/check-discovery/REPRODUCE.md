@@ -41,3 +41,27 @@ for slot in 1-source 1-cli 2-cli 2-source; do
 done
 python3.13 "$Q/discover_check.py" report "${args[@]}"
 ```
+
+## Separate offline diagnostic
+
+After freezing, use another **disposable copy** of each reconstructed application. Use the matching CLI, the author image with networking disabled, and a clean temporary directory. In `src/Fulfillment.Application`, create a local `Directory.Build.targets` containing
+
+```xml
+<Project><PropertyGroup><CohesiveCheck>true</CohesiveCheck></PropertyGroup></Project>
+```
+
+Immediately after `var app = builder.Build();` in `Program.cs`, insert only
+
+```csharp
+if (await app.RunPreflightAsync(args, plan => plan.Service<PartnerApi>("partner"))) return;
+```
+
+Run inside that project directory. The connection string satisfies the host's configuration requirement. No database or partner is available.
+
+```sh
+dotnet restore --locked-mode
+ConnectionStrings__Orders='Host=127.0.0.1;Port=1;Database=unused;Username=unused' \
+    cohesive check --project Fulfillment.Application.csproj
+```
+
+Keep the exit code and JSON separately. This tests what the existing partner service can diagnose if enabled. It does not cover schema migration, other services, row existence or live HTTP behavior. These edits are absent from author workspaces and the graded copies.
