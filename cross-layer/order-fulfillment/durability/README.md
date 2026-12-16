@@ -3,6 +3,10 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [standalone Lean/Rust qualification](lean-rust/README.md) runs the same
+recovery oracle against the PostgreSQL workflow journal. It is separate from
+the paired Durable Task comparison below.
+
 ```sh
 python3 durability/build.py
 python3 durability/verify.py

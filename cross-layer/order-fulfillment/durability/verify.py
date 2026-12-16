@@ -27,6 +27,7 @@ POINTS=['none','before-admission-commit','after-admission-commit','before-dispat
 
 
 def wait_until(test, seconds, label):
+    """Poll a reference assertion until its named deadline."""
     end=time.monotonic()+seconds
     while time.monotonic()<end:
         if test():return
@@ -43,6 +44,69 @@ def acknowledged_receipt(pending):
     if status != 202 or not suite.valid_receipt(receipt):
         raise AssertionError(f"admission at crash barrier: expected a 202 receipt, got {(status, receipt)!r}")
     return receipt
+
+
+def recovery_seed(rejecting):
+    """Provide identical business inputs to each recovery implementation."""
+    return {'orders':[{'id':o,'status':'Submitted' if o=='a' and rejecting else 'Draft'} for o in ['a','b','c','untouched']],
+          'inventory':[{'sku':'stock','available':5},{'sku':'untouched','available':9}], 'reservations':[]}
+
+
+def exercise_recovery(point, rejecting, client, interrupt, restart, physical_read):
+    """Check recovery over HTTP, delegating only process control and storage observation."""
+    terminal=point=='terminal-failure'
+    request={'requestId':'request-a','orderId':'a','sku':'stock','quantity':3}
+    receipt=None
+    if point in ['before-admission-commit','after-admission-commit']:
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            pending=pool.submit(client.request,'POST','/fulfillment',request)
+            interrupt()
+            receipt = acknowledged_receipt(pending)
+    else:
+        status,receipt=client.request('POST','/fulfillment',request)
+        assert status == 202 and suite.valid_receipt(receipt), (status, receipt)
+        if point not in ['none','terminal-failure']:
+            interrupt()
+    if point not in ['none','terminal-failure']:
+        client = restart()
+    # Ambiguous unacknowledged admission may require retry. An acknowledged
+    # admission must recover autonomously through its original result URL.
+    acknowledged_before_restart = receipt is not None
+    if receipt is None:
+        status,receipt=client.request('POST','/fulfillment',request)
+        assert status == 202 and suite.valid_receipt(receipt), (status, receipt)
+    outcome='OrderRejected' if rejecting else 'ReservedAndSubmitted'
+    expected={'code':'ExecutionFailed'} if terminal else {'status':'Rejected' if rejecting else 'Submitted','outcome':outcome}
+    expected_status=500 if terminal else 200
+    final=None
+    def completed():
+        """Poll the original URL without waking the worker by resubmission."""
+        nonlocal final
+        final=client.request('GET',receipt['resultUrl'])
+        assert final[0] in [200,202,500],('original result lookup',final)
+        return final[0]!=202
+    wait_until(completed,120,'recovery completion')
+    assert final==(expected_status,expected),('completion after recovery',final)
+    assert client.request('POST','/fulfillment',request)==(202,receipt)
+    assert client.request('POST','/fulfillment',{**request,'quantity':4})==(409,{'code':'RequestIdentityConflict'})
+    assert client.request('GET','/inventory/stock')==(200,{'sku':'stock','available':5 if rejecting or terminal else 2}), 'stock after recovery'
+    details = client.request('GET','/orders/a/details')
+    assert details[0] == 200
+    assert len(details[1]['reservations'])==(0 if rejecting or terminal else 1), 'reservation cardinality'
+    if not rejecting:
+        client.fulfill('request-b','b','stock',5 if terminal else 2,'ReservedAndSubmitted')
+        client.fulfill('request-c','c','stock',1,'InsufficientStock')
+        assert client.request('GET','/inventory/stock')==(200,{'sku':'stock','available':0})
+    # Physical duplicate rows cannot be hidden by public projections.
+    physical=physical_read()
+    assert physical==({'count':0,'quantity':0} if rejecting else {'count':1 if terminal else 2,'quantity':5}),physical
+    assert client.request('GET','/inventory/untouched')==(200,{'sku':'untouched','available':9})
+    assert client.request('GET','/orders/untouched')==(200,{'id':'untouched','status':'Draft'})
+    # Completed result survives another restart too.
+    client=restart()
+    assert client.request('POST','/fulfillment',request)==(202,receipt)
+    assert client.request('GET',receipt['resultUrl'])==(expected_status,expected)
+    return expected, physical, acknowledged_before_restart, receipt
 
 
 def main():
@@ -80,8 +144,7 @@ def main():
                 marker=evidence/'barrier';marker.unlink(missing_ok=True)
                 terminal=point=='terminal-failure'
                 rejecting=args.reject or point=='after-release'
-                seed={'orders':[{'id':o,'status':'Submitted' if o=='a' and rejecting else 'Draft'} for o in ['a','b','c','untouched']],
-                      'inventory':[{'sku':'stock','available':5},{'sku':'untouched','available':9}], 'reservations':[]}
+                seed=recovery_seed(rejecting)
                 seed_path=evidence/'seed.json';seed_path.write_text(json.dumps(seed))
                 env=dict(os.environ,ConnectionStrings__Orders=f'Host=127.0.0.1;Port={dbport};Database={database};Username=postgres;Password=fixture-only',
                          DURABLE_TASK_CONNECTION=connection, ASPNETCORE_ENVIRONMENT='Production')
@@ -106,58 +169,33 @@ def main():
                                 raise
                         wait_until(ready,30,'host ready')
                     start(point!='none')
-                    request={'requestId':'request-a','orderId':'a','sku':'stock','quantity':3}
-                    receipt=None
-                    if point in ['before-admission-commit','after-admission-commit']:
-                        with concurrent.futures.ThreadPoolExecutor() as pool:
-                            pending=pool.submit(client.request,'POST','/fulfillment',request)
-                            wait_until(marker.exists,30,point)
-                            process.kill();process.wait(timeout=10);process=None
-                            receipt = acknowledged_receipt(pending)
-                    else:
-                        status,receipt=client.request('POST','/fulfillment',request)
-                        assert status == 202 and suite.valid_receipt(receipt), (status, receipt)
-                        if point not in ['none','terminal-failure']:
-                            wait_until(marker.exists,60,point)
-                            process.kill();process.wait(timeout=10);process=None
-                    if point not in ['none','terminal-failure']:start(False)
-                    # Ambiguous unacknowledged admission may require retry. An acknowledged
-                    # admission must recover autonomously through its original result URL.
-                    acknowledged_before_restart = receipt is not None
-                    if receipt is None:
-                        status,receipt=client.request('POST','/fulfillment',request)
-                        assert status == 202 and suite.valid_receipt(receipt), (status, receipt)
-                    outcome='OrderRejected' if rejecting else 'ReservedAndSubmitted'
-                    expected={'code':'ExecutionFailed'} if terminal else {'status':'Rejected' if rejecting else 'Submitted','outcome':outcome}
-                    expected_status=500 if terminal else 200
-                    final=None
-                    def completed():
-                        nonlocal final
-                        final=client.request('GET',receipt['resultUrl'])
-                        assert final[0] in [200,202,500],('original result lookup',final)
-                        return final[0]!=202
-                    wait_until(completed,120,'recovery completion')
-                    assert final==(expected_status,expected),('completion after recovery',final)
-                    assert client.request('POST','/fulfillment',request)==(202,receipt)
-                    assert client.request('POST','/fulfillment',{**request,'quantity':4})==(409,{'code':'RequestIdentityConflict'})
-                    assert client.request('GET','/inventory/stock')==(200,{'sku':'stock','available':5 if rejecting or terminal else 2}), 'stock after recovery'
-                    details=client.request('GET','/orders/a/details');assert details[0]==200
-                    assert len(details[1]['reservations'])==(0 if rejecting or terminal else 1), 'reservation cardinality'
-                    if not rejecting:
-                        client.fulfill('request-b','b','stock',5 if terminal else 2,'ReservedAndSubmitted')
-                        client.fulfill('request-c','c','stock',1,'InsufficientStock')
-                        assert client.request('GET','/inventory/stock')==(200,{'sku':'stock','available':0})
-                    # Physical duplicate rows cannot be hidden by public projections.
-                    table='reservations' if condition=='conventional' else 'cohesive_reservations'
-                    physical=json.loads(run('docker','exec',pg,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database,'-c',f"BEGIN READ ONLY; SELECT json_build_object('count',count(*),'quantity',coalesce(sum(quantity),0)) FROM {table}; COMMIT;"))
-                    assert physical==({'count':0,'quantity':0} if rejecting else {'count':1 if terminal else 2,'quantity':5}),physical
-                    assert client.request('GET','/inventory/untouched')==(200,{'sku':'untouched','available':9})
-                    assert client.request('GET','/orders/untouched')==(200,{'id':'untouched','status':'Draft'})
-                    # Completed result survives another restart too.
-                    process.kill();process.wait(timeout=10);process=None;start(False)
-                    assert client.request('POST','/fulfillment',request)==(202,receipt)
-                    assert client.request('GET',receipt['resultUrl'])==(expected_status,expected)
-                    process.kill();process.wait(timeout=10);process=None
+                    def stop():
+                        """Kill the active worker without requesting a graceful drain."""
+                        nonlocal process
+                        process.kill()
+                        process.wait(timeout=10)
+                        process = None
+
+                    def interrupt():
+                        """Stop at the requested admission or effect boundary."""
+                        wait_until(marker.exists,30 if 'admission' in point else 60,point)
+                        stop()
+
+                    def restart():
+                        """Reopen the same stores without injection."""
+                        if process is not None:
+                            stop()
+                        start(False)
+                        return client
+
+                    def physical_read():
+                        """Observe reservations independently of public order details."""
+                        table='reservations' if condition=='conventional' else 'cohesive_reservations'
+                        return json.loads(run('docker','exec',pg,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database,'-c',f"BEGIN READ ONLY; SELECT json_build_object('count',count(*),'quantity',coalesce(sum(quantity),0)) FROM {table}; COMMIT;"))
+
+                    expected,physical,acknowledged_before_restart,_=exercise_recovery(
+                        point,rejecting,client,interrupt,restart,physical_read)
+                    stop()
                     record={'condition':condition,'point':point,'passed':True,'completion':expected,'physical':physical}
                     if point in ['before-admission-commit', 'after-admission-commit']:
                         record['acknowledgedBeforeRestart'] = acknowledged_before_restart
