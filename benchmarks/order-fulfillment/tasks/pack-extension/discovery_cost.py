@@ -92,13 +92,13 @@ def inspect_session(root, row):
         "processes",
         "presenceErrors",
     )
-    if "discovery" in row:
+    if "discovery" in row or match_panel.CURRENT:
         keys += ("hints", "exampleReturns")
     return {"cohort": row.get("discovery", root.name), "repeat": row["repeat"], **{k: counts[k] for k in keys}}
 
 
 if __name__ == "__main__":
-    if match_panel.PAIRED:
+    if match_panel.PAIRED or match_panel.CURRENT:
         transcripts.write_csv(
             match_panel.DEST / "discovery.csv",
             [inspect_session(match_panel.ROOT, row) for row in match_panel.ROWS],

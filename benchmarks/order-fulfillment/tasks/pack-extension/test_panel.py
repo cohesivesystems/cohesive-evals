@@ -67,10 +67,27 @@ class FrozenPanelTests(unittest.TestCase):
         for name in set(historical) | set(candidate):
             if name.endswith((".csproj", "packages.lock.json")) or name.startswith("packages/Cohesive."):
                 continue
+            if match_panel.CURRENT and name == match_panel.HELPER:
+                self.assertNotIn(name, historical)
+                self.assertEqual(candidate[name], panel.sha(match_panel.SNAPSHOT))
+                continue
             if match_panel.SUB and name == match_panel.SCENARIO.FIXTURE:
                 self.assertNotEqual(historical[name], candidate[name])
                 continue
             self.assertEqual(historical[name], candidate[name], name)
+
+    def test_current_starter(self):
+        """Keep compact discovery and the async overload in the new default only."""
+        import match_panel
+
+        current = match_panel.DEST.parent / "pack-extension-05"
+        plan = panel.read_json(current / "freeze.json")
+        files = panel.read_json(current / "cohesive-inputs.json")
+        self.assertEqual(files[match_panel.HELPER], panel.sha(match_panel.SNAPSHOT))
+        self.assertEqual(plan["catalogRevision"][:8], "e55ce398")
+        self.assertEqual(plan["manifest"], panel.sha(current / "dependency-manifest.json"))
+        self.assertEqual(plan["starter"], plan["control"]["control"]["starter"])
+        self.assertEqual(len(plan["control"]["checks"]), 38)
 
     def test_lookup_pages(self):
         """Count complete empty lookup pages, excluding truncated responses and unrelated JSON."""

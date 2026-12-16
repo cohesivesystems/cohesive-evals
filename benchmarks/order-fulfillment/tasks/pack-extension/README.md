@@ -39,11 +39,24 @@ python3.13 "$task/panel.py" report
 
 The grader can also follow the runner concurrently. It waits for all 20 checkpoints. Reusing a completed slot skips authoring. Inspect a partial session before restarting. Keep transcripts, database archives and submitted source private.
 
+## Current compact starter
+
+The [qualified starter](../../campaigns/pack-extension-05/README.md) is the default for `match_panel.py`. It includes the test-only string array comparison overload, the runnable atomic POST in CLI discovery and an SDK with opt-in conflict retries. Stage the 28-package closure with the roots below at a8bfd322, version 0.1.0-eval.a8bfd322, under .benchmark-runs/atomic-current/release/packages. Keep its manifest alongside the packages directory. Supply a Release publish directory from the CLI at e55ce398. Use archived binaries for exact hashes.
+
+```sh
+export PACK_SDK=current
+python3.13 "$task/match_panel.py" stage "$CLI_DIRECTORY"
+python3.13 "$task/match_panel.py" qualify
+```
+
+Qualification runs the starter suite, CLI lookups and the database control without starting model sessions. The run and report actions below are separate. Select the explicit historical variant to replay an older freeze.
+
 ## Cohesive bounded cardinality follow-up
 
 [Comparison #299](../../campaigns/pack-extension-02/README.md) reuses the historical Cohesive slots and checkpoints. The [follow-up runner](match_panel.py) works under .benchmark-runs/match-961. Stage the exact private packages under release/packages with dependency-manifest.json alongside that directory. The CLI directory contains the Release publish output for Cohesive.Sdk.Cli at 0c4efa50. Restore both historical project locks with the SDK upgrade helper. In a disposable checkout with the prerequisites above, run the following steps.
 
 ```sh
+export PACK_SDK=match
 python3.13 "$task/match_panel.py" stage "$CLI_DIRECTORY"
 python3.13 "$task/match_panel.py" qualify
 # Paid authoring, five new sessions only.

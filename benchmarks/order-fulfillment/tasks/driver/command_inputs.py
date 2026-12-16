@@ -1,17 +1,28 @@
 """Stage independent map and test treatments from transfer-03 archives without author calls."""
 import argparse
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 from sdk_release import upgrade
-from transfer import COMMANDS, DOTNET, HERE, MATCHED, digest, grade, read_json, record, sha
+from transfer import (
+    COMMANDS,
+    DOTNET,
+    HERE,
+    MATCHED,
+    digest,
+    grade,
+    read_json,
+    record,
+    sha,
+)
 
 CAMPAIGN = HERE.parents[1] / "campaigns/transfer-04"
+SNAPSHOT = HERE.parent / "sku-substitution/comparison/SnapshotComparison.cs"
 FACTORS = {"baseline": (False, False), "map": (True, False),
            "fixture": (False, True), "both": (True, True)}
 
 
-def stage_compact(work, parent, starter, released, *, fixture=True):
+def stage_compact(work, parent, starter, released, *, fixture=True, historical=False):
     """Create an author workspace with runnable checks unless explicitly staging a control."""
     shutil.copytree(parent, work, ignore=shutil.ignore_patterns("tests"))
     tests = Path("tests/Fulfillment.Tests")
@@ -19,6 +30,8 @@ def stage_compact(work, parent, starter, released, *, fixture=True):
         shutil.copytree(starter / tests, work / tests)
         return
     shutil.copytree(CAMPAIGN / "fixture", work / tests)
+    if not historical:
+        shutil.copyfile(SNAPSHOT, work / tests / SNAPSHOT.name)
     for name in ("Fulfillment.Tests.csproj", "packages.lock.json"):
         shutil.copyfile(released / tests / name, work / tests / name)
 
@@ -45,11 +58,11 @@ def prepare(root, qualified, feed=None):
         shutil.copyfile(arm / task / "database.dump", snapshot)
         if sha(snapshot) != evidence[task]["databaseSha256"]:
             raise ValueError("Business checkpoint drift")
-        record(folder / "checkpoint.json", dict(databaseSha256=sha(snapshot)))
-        pin = plan["independent"][task] = dict(database=sha(snapshot), sources={})
+        record(folder / "checkpoint.json", {"databaseSha256": sha(snapshot)})
+        pin = plan["independent"][task] = {"database": sha(snapshot), "sources": {}}
         for kind in ("plain", "fixture"):
             work = folder / kind
-            stage_compact(work, parent, starter, released, fixture=kind == "fixture")
+            stage_compact(work, parent, starter, released, fixture=kind == "fixture", historical=True)
             pin["sources"][kind] = digest(work)
     if plan != read_json(COMMANDS):
         raise ValueError("The original transfer-04 inputs changed")

@@ -1,12 +1,30 @@
 """Check the matched sequence, parent isolation and comparable effort metrics without model calls."""
+import unittest
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 from command_inputs import stage_compact
-from transfer import (CALIBRATION, CANCELLATION, COMMANDS, MATCHED, PARENT, PLAN, RESTART, checkpoint, command_packet, digest, initial, read_json,
-                      record, request, schedule, sizes, verify_restart, workspace_base)
+from transfer import (
+    CALIBRATION,
+    CANCELLATION,
+    COMMANDS,
+    MATCHED,
+    PARENT,
+    PLAN,
+    RESTART,
+    checkpoint,
+    command_packet,
+    digest,
+    initial,
+    read_json,
+    record,
+    request,
+    schedule,
+    sizes,
+    verify_restart,
+    workspace_base,
+)
 
 
 class TransferTests(unittest.TestCase):
@@ -76,7 +94,11 @@ class TransferTests(unittest.TestCase):
             work = root / "starter"
             stage_compact(work, source, source, source)
             self.assertEqual({p.name for p in (work / tests).iterdir()},
-                             {"Fulfillment.Tests.csproj", "packages.lock.json", "Program.cs", "ApplicationProcess.cs"})
+                             {"Fulfillment.Tests.csproj", "packages.lock.json", "Program.cs",
+                              "ApplicationProcess.cs", "SnapshotComparison.cs"})
+            frozen = root / "historical"
+            stage_compact(frozen, source, source, source, historical=True)
+            self.assertFalse((frozen / tests / "SnapshotComparison.cs").exists())
             self.assertIn("TransitionAssurance.Prepare", (work / tests / "Program.cs").read_text())
 
     def test_matched(self):
@@ -98,7 +120,7 @@ class TransferTests(unittest.TestCase):
             root = Path(tmp)
             shared = root / "dotnet/cohesive"
             shared.mkdir(parents=True)
-            plan = dict(sources={"cohesive": digest(shared)})
+            plan = {"sources": {"cohesive": digest(shared)}}
             for arm in ("cohesive", "cohesive-mcp"):
                 self.assertEqual(initial(root, arm, plan), shared)
             (shared / "different.cs").touch()
@@ -119,8 +141,8 @@ class TransferTests(unittest.TestCase):
                 archive = root / "qualification" / arm / "starter.dump"
                 archive.parent.mkdir(parents=True)
                 archive.write_bytes(b"seed")
-                plan = dict(sources={arm: digest(inputs)}, starterDatabases={arm: sha(archive)})
-                row = dict(arm=arm, task="partial-release")
+                plan = {"sources": {arm: digest(inputs)}, "starterDatabases": {arm: sha(archive)}}
+                row = {"arm": arm, "task": "partial-release"}
                 folder = root / "slot"
                 folder.mkdir()
                 checkpoint(root, row, plan, folder, root / "first", None, runtime)
@@ -137,7 +159,7 @@ class TransferTests(unittest.TestCase):
             row = list(schedule(read_json(PLAN)))[1]
             prior = root / "transfer" / row["id"].replace("remainder", "partial-release")
             prior.mkdir(parents=True)
-            record(prior / "result.json", dict(grade="behavioral"))
+            record(prior / "result.json", {"grade": "behavioral"})
             folder = root / "transfer" / row["id"] / "stage/evidence" / row["arm"]
             self.assertIsNone(checkpoint(root, row, {}, folder, None, None, None))
 
@@ -150,7 +172,7 @@ class TransferTests(unittest.TestCase):
                 file = root / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text("one\n  \ntwo\n")
-            self.assertEqual(sizes(root), dict(production=6, tests=2))
+            self.assertEqual(sizes(root), {"production": 6, "tests": 2})
 
     def test_report_incomplete(self):
         """A blocked child and a pending child never enter the effort denominator."""

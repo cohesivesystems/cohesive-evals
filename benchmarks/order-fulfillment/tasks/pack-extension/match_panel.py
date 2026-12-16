@@ -11,11 +11,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import panel
+from command_inputs import SNAPSHOT
 from sdk_release import upgrade
 
 from cohesive_evals.evidence import dump, read_json, sha
 
-VARIANT = os.environ.get("PACK_SDK", "match")
+VARIANT = os.environ.get("PACK_SDK", "current")
+CURRENT = VARIANT == "current"
+HELPER = "tests/Fulfillment.Tests/SnapshotComparison.cs"
 SUB = VARIANT == "substitution"
 PAIRED = SUB or VARIANT == "compact"
 SCENARIO = None
@@ -23,6 +26,7 @@ if SUB:
     import substitution as SCENARIO
 
 RUN, CAMPAIGN, REVISION = {
+    "current": ("atomic-current", "pack-extension-05", "a8bfd322a122c94dc5d52201de417ada7140d8ef"),
     "substitution": (
         "substitution",
         "sku-substitution-01",
@@ -47,7 +51,7 @@ RUN, CAMPAIGN, REVISION = {
 ROOT = panel.PRIVATE / RUN
 DEST = panel.HERE.parents[1] / "campaigns" / CAMPAIGN
 BASE = read_json(panel.HERE / "freeze.json")
-CONTROL = BASE["arms"]["cohesive"]
+CONTROL = dict(BASE["arms"]["cohesive"])
 ROWS = [r for r in BASE["schedule"] if r["arm"] == "cohesive"]
 if SUB:
     CONTROL = dict(CONTROL, instructions=SCENARIO.instructions(panel.STYLE["cohesive"]))
@@ -67,9 +71,11 @@ if read_json(DEST / "dependency-manifest.json")["sourceRevision"] != REVISION:
 def stage(cli, compact=None):
     """Upgrade a pristine copy using the verified private release and offline project locks."""
     source = panel.ROOT / "cohesive"
-    if panel.t.digest(source / "starter") != CONTROL["control"]["starter"]:
+    if panel.t.digest(source / "starter") != BASE["arms"]["cohesive"]["control"]["starter"]:
         raise ValueError("Historical starter changed")
     shutil.copytree(source / "starter", WORK)
+    if CURRENT:
+        shutil.copyfile(SNAPSHOT, WORK / HELPER)
     if SUB:
         fixture = WORK / SCENARIO.FIXTURE
         fixture.write_bytes(SCENARIO.fixture(fixture.read_bytes()))
@@ -92,13 +98,20 @@ def pins():
     for name in set(panel.t.files(old)) | set(panel.t.files(WORK)):
         if name.startswith("packages/Cohesive.") or Path(name).name == "packages.lock.json":
             continue
-        original = (old / name).read_bytes()
+        original = (SNAPSHOT if CURRENT and name == HELPER else old / name).read_bytes()
         if SUB and name == SCENARIO.FIXTURE:
             original = SCENARIO.fixture(original)
         if name.endswith(".csproj"):
             original = original.replace(b"689adb2b", REVISION[:8].encode())
         if original != (WORK / name).read_bytes():
             raise ValueError(name)
+    if CURRENT:
+        if sha(WORK / HELPER) != sha(SNAPSHOT):
+            raise ValueError("Missing or modified snapshot helper")
+        CONTROL.update(
+            size=panel.t.sizes(WORK),
+            control={**BASE["arms"]["cohesive"]["control"], "starter": panel.t.digest(WORK)},
+        )
     if SUB:
         inherited = BASE["arms"]["cohesive"]["control"]
         observations = read_json(WORK.parent / "positive.json")
@@ -126,6 +139,8 @@ def pins():
     ):
         raise ValueError("Baseline parity check failed")
     treatment = {}
+    if CURRENT:
+        treatment = {"catalogRevision": "e55ce398674e3935611dfc867f813083f3704498", "control": CONTROL}
     if PAIRED:
         modified = ROOT / "compact/tools/Cohesive.Sdk.Cli"
         before, after = panel.t.files(CLI), panel.t.files(modified)
@@ -158,14 +173,26 @@ def qualify():
         raise ValueError(result[:1000])
     if VARIANT == "guarded" and "if (match.Row.Units < 0)" not in json.loads(result)["guidance"]:
         raise ValueError("Stale CLI example")
-    if PAIRED:
-        for tools in (ROOT, ROOT / "compact"):
+    if CURRENT or PAIRED:
+        for tools in ((ROOT,) if CURRENT else (ROOT, ROOT / "compact")):
             binary = tools / "tools/Cohesive.Sdk.Cli/Cohesive.Sdk.Cli.dll"
             for symbol in ("Process.Atomic", "ProcessQuery", "PrepareAtomic", "MapAtomicPost"):
                 page = subprocess.check_output(["dotnet", binary, "lookup", symbol], cwd=WORK, text=True)
-                if ("learn atomic-post" in page) != (tools != ROOT):
+                if ("learn atomic-post" in page) != (CURRENT or tools != ROOT):
                     raise ValueError(f"Unexpected discovery guidance for {symbol}")
-    if SUB:
+    if CURRENT:
+        def lookup(symbol):
+            """Read a packaged lookup page for the default CLI and SDK."""
+            return json.loads(subprocess.check_output(
+                ["dotnet", CLI / "Cohesive.Sdk.Cli.dll", "lookup", symbol], cwd=WORK, text=True
+            ))
+
+        for symbol in ("ProcessQuery", "DomainModelDsl.Source"):
+            if "using Cohesive.Transitions.Authoring;" not in lookup(symbol).get("guidance", ""):
+                raise ValueError(f"Missing domain source import for {symbol}")
+        if not lookup("WithConflictRetries")["items"]:
+            raise ValueError("Missing PostgreSQL retry API")
+    if CURRENT or SUB:
         tests = panel.grade(WORK, panel.image("cohesive"), arm="cohesive", tests=True, root=ROOT)
         if tests["kind"] != "passed":
             raise ValueError(tests)
