@@ -38,7 +38,7 @@ APPROVAL = {
 }
 
 
-def inspect(tool, root, identity, expected, *, changed=None):
+def inspect(tool, root, identity, expected, *, changed=None, pages=None):
     """Grade first-page facts and snapshot-pinned traversal. CLI failures remain setup errors."""
     snapshot = None
     sizes = []
@@ -67,6 +67,8 @@ def inspect(tool, root, identity, expected, *, changed=None):
                 raise AssertionError(f"{identity}: missing changed path")
         if not facts or snapshot != page["snapshotId"] or count != page["total"]:
             raise AssertionError(f"{identity}: inconsistent continuation")
+        if pages is not None:
+            (pages / f"{offset}.json").write_bytes(raw)
         offset += len(facts)
         if offset == count and page["nextOffset"] is None:
             break
@@ -76,7 +78,7 @@ def inspect(tool, root, identity, expected, *, changed=None):
             "firstPage": first, "totalFacts": count}
 
 
-def load_search(tool, template, scratch, trial, arm):
+def load_search(tool, template, scratch, trial, arm, pages=None):
     """Compile an archived relation copy and check the declared primary and tie-break order."""
     source = LOAD / "authors/blind/inputs" / str(trial) / f"{arm}.cs"
     root = scratch / f"{trial}-{arm}"
@@ -94,7 +96,10 @@ def load_search(tool, template, scratch, trial, arm):
     subprocess.run(["dotnet", "run", "--no-restore", "-v:q"], cwd=root, check=True, timeout=90)
     order = "Id ordinal" if trial == 3 else "Sequence ascending then Id ordinal"
     fact = f"collection Stops order {order}"
-    result = inspect(tool, root, "LoadSearch", [fact])
+    if pages is not None:
+        pages = pages / f"{trial}-{arm}"
+        pages.mkdir(parents=True)
+    result = inspect(tool, root, "LoadSearch", [fact], pages=pages)
     orders = [line for line in result.pop("firstPage") if line.startswith("collection Stops order ")]
     if orders != [fact]:
         raise AssertionError(f"{trial}-{arm}: conflicting stop order")
@@ -135,6 +140,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("feed", "template", "source", "report"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--pages", type=Path, help="Save original Load Search CLI pages by offset")
     args = parser.parse_args()
     checked(args.feed / "dependency-manifest.json", MANIFEST)
     checked(args.feed / "development-tools.sha256", TOOLS)
@@ -146,7 +152,7 @@ def main():
         pins = HERE.parents[1] / "participant-grants/compact/timing-trial/pins/cohesive-mcp.json"
         if tool_digest(template / "Development") != read_json(pins)["exporterSha256"]:
             raise ValueError("Unexpected workspace exporter")
-        loads = [load_search(tool, template, scratch, trial, arm)
+        loads = [load_search(tool, template, scratch, trial, arm, args.pages)
                  for trial in (1, 2, 3) for arm in ("parent", "candidate")]
         later = approval(tool, template, args.source.resolve(), scratch / "approval")
         dump(args.report, {"manifest": MANIFEST, "tools": TOOLS, "exporter": tool_digest(template / "Development"),
