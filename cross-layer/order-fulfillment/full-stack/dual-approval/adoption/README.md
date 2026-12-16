@@ -1,6 +1,6 @@
 # Can the author use the SDK correctly?
 
-[Rubric](RUBRIC.md) · [Product request](../task.md) · [Shared inputs](pins/common.json) · [Reproduce](REPRODUCE.md)
+[Rubric](RUBRIC.md) · [Product request](../task.md) · [Shared inputs](pins/common.json) · [Reproduce](REPRODUCE.md) · [Preflight](preflight/README.md)
 
 GPT delegated all seven production responsibilities to Cohesive and passed all 14 independent scenarios. Claude selected many of the same APIs but the application failed registration. Two small changes on a separate copy got all five new scenarios passing. Neon never received a model response. This is a check of the rubric and the authoring experience with one attempt per controller. It cannot rank models.
 
