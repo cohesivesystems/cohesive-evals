@@ -272,3 +272,50 @@ class FrozenPanelTests(unittest.TestCase):
         self.assertEqual([{key: str(value) for key, value in row.items()} for row in actual], expected)
         with self.assertRaises(ValueError):
             probe.exposure(rows + rows)
+
+    def test_command_pairs(self):
+        """Require five balanced pairs with the same packet, image, database and grading schedule."""
+        import command_panel as comparison
+
+        plan = panel.read_json(comparison.DEST / "freeze.json")
+        probe = panel.read_json(comparison.probe.DEST / "replay.json")
+        self.assertEqual(plan["parent"], panel.read_json(comparison.layout.DEST / "freeze.json")["parent"])
+        self.assertEqual(plan["probe"], panel.sha(comparison.probe.DEST / "replay.json"))
+        self.assertEqual(plan["schedule"], comparison.ROWS)
+        self.assertEqual(len({row["id"] for row in comparison.ROWS}), 10)
+        self.assertEqual(plan["batchSize"] % 2, 0)
+        self.assertCountEqual([r["repeat"] for r in comparison.ROWS[::2]], range(1, 6))
+        for left, right in zip(comparison.ROWS[::2], comparison.ROWS[1::2], strict=True):
+            self.assertEqual(left["repeat"], right["repeat"])
+            self.assertEqual({left["cell"], right["cell"]}, {"original", "host"})
+        original, host = (plan["cells"][key] for key in comparison.CELLS)
+        self.assertEqual(original["size"], probe["migration"])
+        self.assertEqual(host["size"], probe["starter"])
+        self.assertEqual(host["control"]["starter"], probe["starterDigest"])
+        self.assertNotEqual(original["control"]["starter"], host["control"]["starter"])
+        self.assertEqual(original["instructions"], panel.packet("cohesive"))
+        self.assertEqual(original["instructions"], host["instructions"])
+        self.assertEqual(original["checks"], host["checks"])
+        self.assertEqual(len(host["checks"]), 38)
+        for field in ("image", "database", "missingRoute"):
+            self.assertEqual(original["control"][field], host["control"][field])
+
+    def test_host_deltas(self):
+        """Require exact host minus original deltas and a full set of distinct repeats."""
+        import csv
+
+        import command_panel as comparison
+
+        with (comparison.DEST / "starter-usage.csv").open() as stream:
+            attempts = [
+                {k: v if k in ("cell", "arm") else float(v) if k == "seconds" else int(v) for k, v in row.items()}
+                for row in csv.DictReader(stream)
+            ]
+        with (comparison.DEST / "differences.csv").open() as stream:
+            expected = list(csv.DictReader(stream))
+        actual = comparison.differences(list(reversed(attempts)))
+        self.assertEqual([{k: str(v) for k, v in row.items()} for row in actual], expected)
+        for row in actual:
+            self.assertEqual(row["totalProduction"] - row["production"], 46)
+        with self.assertRaises(ValueError):
+            comparison.differences(attempts[:-1] + [attempts[0]])

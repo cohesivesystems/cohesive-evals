@@ -111,3 +111,19 @@ PACK_SDK=current python3.13 "$task/command_probe.py"
 ```
 
 This replays the application and participant tests without calling a model. The probe stages an explicit list of starter files in a temporary copy. Keep [ExtendPack.cs](command-host/ExtendPack.cs) out of every author workspace. It is a reference port used only by the evaluator. The overlay is experimental and leaves the default starter unchanged.
+
+## Command host comparison
+
+[Evaluation #325](../../campaigns/pack-extension-08/README.md) uses the verified starter from #324 and a control with only its migration patch. Both use the original instructions. The reference port stays outside both workspaces. The full replay requires the current SDK and CLI archive, its five original dispatch records, the pinned images and the matching execution helper. The original Linux helper comes from the [0.177.1 release](https://github.com/openai/codex/releases/tag/rust-v0.177.1). Verify its SHA-256 against the binary field in [the original freeze](freeze.json). The controlling CLI is 0.177.3.
+
+```sh
+export PACK_SDK=current
+export PACK_EXEC_SERVER="$PWD/.benchmark-runs/command-325/v1771/codex-exec-server-aarch64-unknown-linux-musl"
+python3.13 "$task/command_panel.py" qualify
+# Ten paid sessions in two batches, with complete pairs in each batch
+python3.13 "$task/command_panel.py" run
+python3.13 "$task/command_panel.py" report
+python3.13 "$task/command_panel.py" audit
+```
+
+Use a fresh directory for qualification. The last two commands can be rerun on the saved panel without model access. The audit needs the private transcripts. Review the first production writes before setting FIRST_EDIT for a different run. Differences are host minus original within each repeat.
