@@ -1,5 +1,56 @@
 # Native order placement
 
+## Inventory contention and stale retries
+
+**Coordinating each local stock read and commit eliminated stale retries among eight callers sharing one SKU.** This is an opt-in scheduling policy. It substantially reduced p99 and allocation under contention, at the cost of a higher p50. It leaves the transaction, process definition, evidence and database concurrency checks unchanged.
+
+### Where time went
+
+The [diagnostic driver](stale.patch) on SDK [7d32e8c8](https://github.com/cohesivesystems/cohesive/commit/7d32e8c80f7e27fae29fd2baec7ef232bd01deda) timed each revision read and each entire `Commit` call. A stale attempt read a revision that another transaction advanced before the debit. The commit interval includes the transaction, locking stock read, order lookup, process decisions and completion. The [prior database profile](#shared-sku-latency-and-throughput) measured the locking read separately. Those overlapping measurements cannot be added.
+
+[Profile of 27,648 timed orders](stale/summary.json), eight clients on one SKU below. Each percentage is the median of 36 batch fractions. For the full batch we divided summed phase time by summed request time. For the tail we used the phase time of the actual latency-ranked p99 request. The remainder includes successful reads, successful commits, readback and loop overhead.
+
+| Implementation | Stale retries | Retries at p99 | Stale revision reads | Stale commits | Stale commits at p99 |
+|---|---:|---:|---:|---:|---:|
+| SDK | 15,194 | 82 | 3.4% | 78.2% | 95.2% |
+| C# | 15,148 | 82.5 | 3.7% | 78.2% | 94.8% |
+
+### Scope and controls
+
+The [scheduling driver](admission.patch) uses [KeyedAsyncLock](https://github.com/cohesivesystems/cohesive/blob/dd7353f6ff3de08b3944c1f066021fb846f9e6ea/src/Cohesive.Storage/KeyedAsyncLock.cs) from SDK [dd7353f6](https://github.com/cohesivesystems/cohesive/commit/dd7353f6ff3de08b3944c1f066021fb846f9e6ea). Callers share a lock instance and key by tenant and SKU. Each attempt acquires the lease before reading the expected revision, releases after commit or failure, then retries or reads back the order outside the lease. Waiting and acquisition are timed. Callers can wait without occupying a database connection. Separate keys remain independent. Queue order has no fairness guarantee.
+
+For example, the SDK worker scopes a single attempt like this.
+
+```csharp
+Outcome outcome;
+using (await gate.AcquireAsync(("local", request.Sku)))
+{
+    var stock = await store.ReadStock(request.Sku)
+        ?? throw new InvalidDataException("Missing SKU");
+    outcome = await store.Commit(request with { Expected = stock.Revision });
+}
+// Keep the existing stale retry limit, failure handling and order readback here.
+```
+
+C# gets the same scheduling policy with preallocated `SemaphoreSlim` instances for the known fixture keys. Zero groups bypasses coordination for both arms. One group shares a single coordinator among all clients. Two groups split workers by parity, sharing the database and connection pool while coordinating independently. This exercises uncoordinated writes inside a single process. Separate hosts can still conflict. All variants retain the explicit stale result, invalid input, missing stock, replay, duplicate, rollback, conflict and last-unit race checks without a gate. Every timed batch verifies exact inventory and revision, tenant isolation and the order, reservation and outbox rows.
+
+Eight runs on the same SDK checked **221,184 timed orders**. We reused one binary per evidence policy. The full trace variant materializes process evidence on every attempt. The second outcome pass reversed the launch order. The table shows eight clients sharing one SKU. Each row covers 4,608 placements per implementation. Retries are totals. All other values are medians over 36 batches, including each batch's p99. Comparisons between policies use separate launches. SDK/C# ratios in the linked reports are paired within rounds.
+
+| Gate groups | SDK retries | SDK retries at p99 | SDK p50 ms | SDK p99 ms | C# p99 ms | SDK orders/s | C# orders/s | SDK B/order | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [None](optimistic/summary.json) | 13,952 | 81 | 1.09 | 134.94 | 123.16 | 804 | 904 | 124,513 | 32,871 |
+| [One](admitted/summary.json) | 0 | 0 | 6.11 | 9.32 | 7.45 | 1,196 | 1,467 | 48,119 | 15,491 |
+| [Two](split/summary.json) | 2,304 | 16 | 3.18 | 57.80 | 48.72 | 1,168 | 1,565 | 61,319 | 18,426 |
+| [None, repeat](optimistic-repeat/summary.json) | 14,517 | 82.5 | 1.24 | 144.18 | 126.90 | 750 | 862 | 128,285 | 32,568 |
+| [One, repeat](admitted-repeat/summary.json) | 0 | 0 | 5.86 | 9.19 | 7.36 | 1,295 | 1,513 | 48,103 | 15,498 |
+| [Two, repeat](split-repeat/summary.json) | 2,304 | 16 | 3.04 | 59.48 | 46.81 | 1,227 | 1,563 | 61,317 | 18,426 |
+| [None, full trace](read-optimistic/summary.json) | 15,054 | 85 | 1.57 | 173.05 | 149.58 | 627 | 750 | 145,456 | 32,583 |
+| [One, full trace](read-admitted/summary.json) | 0 | 0 | 6.39 | 9.02 | 7.43 | 1,191 | 1,469 | 52,596 | 15,500 |
+
+With one gate, SDK p99 fell **93.1% and 93.6%**, throughput rose **48.8% and 72.7%** and allocation fell **61.4% and 62.5%**. The median order took longer because competing workers now wait before the version read. Two independent groups retained 2,304 retries per pass. Even a single local coordinator still needs the stale check when another writer can change stock. With gates on both implementations, paired SDK throughput reached 83.9% and 84.5% of C#, with p99 at 1.20× and 1.23× C#.
+
+At eight independent keys the extra coordination raised SDK allocation from 48,159 to 48,313 B/order and from 48,169 to 48,319 on repeat. This keeps most of the previous trace savings relative to about 49,950 B/order before trace compaction. Full evidence access at independent keys used 52,789 B/order versus 52,666 without the gate. All timing results are specific to this workload and machine.
+
 ## Shared-SKU latency and throughput
 
 **The earlier shared-SKU slowdown did not reproduce under normal benchmark settings.** With eight clients sharing one inventory row, the new process trace used 4.6% fewer bytes per order in a direct SDK comparison. Batch p99 fell 2.3% and throughput fell 0.35%. Both timing changes were smaller than the typical differences between identical binaries. We kept the trace optimization in [#952](https://github.com/cohesivesystems/cohesive/pull/952) unchanged. There is still a gap to C# and a separate slowdown when profiling PostgreSQL.
@@ -688,7 +739,7 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 1,990,656 across all 72 runs. The separate shared-SKU experiment adds 55,296 timed orders.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 2,239,488 across all 81 runs, including the attempt profile and eight scheduling runs. The separate shared-SKU experiment adds 55,296 timed orders.
 
 Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](blocks/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later outcome-only candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
@@ -715,6 +766,13 @@ python3.13 -B -m cohesive_evals.order_contention "$probe" --sdk "$COHESIVE_SDK" 
 ```
 
 The direct comparison exports both pinned SDKs automatically. It changes only the driver in a disposable build and saves all layouts to `$work/direct/results`.
+
+To reproduce the stale profile and all eight scheduling runs, use two fresh directories. The scheduling command builds each client once. It then launches each workload from the same binaries. The uncoordinated control and the coordinated treatment both use the new SDK to isolate the policy.
+
+```sh
+python3.13 -B -m cohesive_evals.order_placement "$probe" --stale --sdk "$COHESIVE_SDK" --revision 7d32e8c80f7e27fae29fd2baec7ef232bd01deda --work "$work/stale"
+python3.13 -B -m cohesive_evals.order_placement "$probe" --admission --sdk "$COHESIVE_SDK" --revision dd7353f6ff3de08b3944c1f066021fb846f9e6ea --work "$work/admission"
+```
 
 For the deferred trace comparison use `27b3aede80db0ea16008b4ea8b86c62ebc591ffc` as control. Run both commands per revision. To reproduce the diagnostics replace `--read-evidence` with `--blocks`, `--trace-reads`, `--storage` or `--profile`, each in a fresh directory. Only `--blocks` and `--storage` modify the diagnostic export. The archive reuses the `storage` and `read-storage` control binaries, profile, trace-read and object counters. The control buffer counter and all eight timing runs are fresh. Use `matrix.capture_trials` to repeat the same builds in reverse order.
 

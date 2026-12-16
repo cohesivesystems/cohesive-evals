@@ -102,21 +102,59 @@ def batch_metrics(row, clients, skus, frequency):
     }
 
 
-def summarize(folder, source, patches=()):
+ATTEMPT_PHASES = ("staleRead", "staleCommit", "finalRead", "finalCommit")
+
+
+def attempt_shares(row):
+    """Validate attempt intervals and attribute client time and the p99 request separately."""
+    ticks = row["ticks"]
+    if any(len(row[key]) != len(ticks) for key in ATTEMPT_PHASES):
+        raise ValueError("Incomplete attempt profile")
+    for i, duration in enumerate(ticks):
+        phases = [row[key][i] for key in ATTEMPT_PHASES]
+        if (
+            any(type(value) is not int or value < 0 for value in phases)
+            or sum(phases) > duration
+            or any(
+                bool(row[key][i]) != bool(row["retries"][i])
+                for key in ("staleRead", "staleCommit")
+            )
+            or not row["finalRead"][i]
+            or not row["finalCommit"][i]
+        ):
+            raise ValueError("Invalid attempt profile")
+    tail = ticks.index(percentile(ticks))
+    return {
+        key: {"all": sum(row[key]) / sum(ticks), "p99": row[key][tail] / ticks[tail]}
+        for key in ATTEMPT_PHASES
+    }
+
+
+def summarize(folder, source, patches=(), *, admission=None):
     """Recompute paired costs and throughput from independent, hash-verified trials."""
     trials = matrix.verified_trials(folder, source, patches, TRIALS)
     manifest = read_json(folder / "inputs.json")
     if len(set(manifest["trials"].values())) != len(TRIALS):
         raise ValueError("Repeated placement trial")
     groups = {name: {arm: [] for arm in matrix.READERS} for name, _, _ in SCENARIOS}
+    profile = any(patch.name == "stale.patch" for patch in patches)
     for index, trial in enumerate(TRIALS):
-        for name, arm, metrics in batches(trials[trial], index):
+        data = trials[trial]
+        if data.get("groups") != admission:
+            raise ValueError("Changed admission group count")
+        for row, (name, arm, metrics) in zip(
+            data["samples"], batches(data, index), strict=True
+        ):
+            if profile:
+                metrics["shares"] = attempt_shares(row)
             groups[name][arm].append(metrics)
     report = matrix.matrix_summary(groups, trials[TRIALS[0]])
     report["sdk"] = manifest["sdk"]
     report["placements"] = (
         len(TRIALS) * len(trials[TRIALS[0]]["samples"]) * matrix.COUNT
     )
+    if admission is not None:
+        report["admissionGroups"] = admission
     for name, arms in groups.items():
         rates = {
             key: [row["ordersPerSecond"] for row in rows] for key, rows in arms.items()
@@ -132,12 +170,23 @@ def summarize(folder, source, patches=()):
         case["retries"] = {
             key: sum(row["retries"] for row in rows) for key, rows in arms.items()
         }
+        if profile:
+            case["medianAttemptShares"] = {
+                arm: {
+                    phase: {
+                        scope: median(row["shares"][phase][scope] for row in rows)
+                        for scope in ("all", "p99")
+                    }
+                    for phase in ATTEMPT_PHASES
+                }
+                for arm, rows in arms.items()
+            }
     return report
 
 
-def replay(folder, source, patches=()):
+def replay(folder, source, patches=(), *, admission=None):
     """Reject stale summaries even when their compressed observations are intact."""
-    report = summarize(folder, source, patches)
+    report = summarize(folder, source, patches, admission=admission)
     if report != read_json(folder / "summary.json"):
         raise ValueError("Stale placement summary")
     return report
@@ -803,6 +852,71 @@ def evidence_patches(probe):
     return (probe / "read-evidence.patch",)
 
 
+# Each driver is built once. Switch only the number of independent coordination
+# groups at launch, including zero for the ungated control on that same driver.
+ADMISSION_REVISION = "dd7353f6ff3de08b3944c1f066021fb846f9e6ea"
+ADMISSION_RUNS = (
+    ("optimistic", 0, False),
+    ("admitted", 1, False),
+    ("split", 2, False),
+    ("read-optimistic", 0, True),
+    ("read-admitted", 1, True),
+    ("split-repeat", 2, False),
+    ("admitted-repeat", 1, False),
+    ("optimistic-repeat", 0, False),
+)
+
+
+def admission_patches(probe, read_evidence):
+    """Keep the same admission driver for both evidence consumption policies."""
+    return (probe / "admission.patch",) + (
+        evidence_patches(probe) if read_evidence else ()
+    )
+
+
+def collect_admission(probe, sdk, work, revision):
+    """Compile both clients once, then change scheduling only via the launch argument."""
+    source = probe / "matrix"
+    clients = {}
+    for read, label in ((False, "ordinary"), (True, "trace")):
+        root = work / label
+        root.mkdir()
+        export_sdk(sdk, revision, root / "sdk")
+        clients[read] = build(source, root, patch=admission_patches(probe, read))
+    for name, groups, read in ADMISSION_RUNS:
+        directory = work / name
+        directory.mkdir()
+        patches = admission_patches(probe, read)
+        folder = matrix.capture_trials(
+            source, clients[read], directory, revision, patches, TRIALS, str(groups)
+        )
+        result = summarize(folder, source, patches, admission=groups)
+        dump(folder / "summary.json", result)
+        print(f"Verified {name} with {result['placements']:,} placements on {revision}")
+
+
+def replay_admission(probe, baseline):
+    """Match the stale profile to the baseline and compare each policy on identical builds."""
+    profile = replay(probe / "stale", probe / "matrix", (probe / "stale.patch",))
+    if profile["sdk"] != baseline["sdk"] or profile["runtime"] != baseline["runtime"]:
+        raise ValueError("Unmatched attempt profile")
+    reports = {"stale": profile}
+    binaries = {}
+    for name, groups, read in ADMISSION_RUNS:
+        folder = probe / name
+        patches = admission_patches(probe, read)
+        report = replay(folder, probe / "matrix", patches, admission=groups)
+        build = read_json(folder / "inputs.json")["binaries"]
+        if (
+            build != binaries.setdefault(read, build)
+            or report["runtime"] != baseline["runtime"]
+            or report["sdk"] != ADMISSION_REVISION
+        ):
+            raise ValueError("Unmatched admission benchmark")
+        reports[name] = report
+    return reports
+
+
 def replay_study(probe):
     """Require common runtimes, independent trials and matching profiles for every SDK."""
     runs = {name: replay(probe / name, probe / "matrix") for name, _, _ in RUNS}
@@ -822,6 +936,7 @@ def replay_study(probe):
         ):
             raise ValueError("Unmatched evidence reader")
         runs[name] = report
+    runs.update(replay_admission(probe, runs["blocks"]))
     files = [
         digest
         for name in runs
@@ -923,6 +1038,16 @@ def main():
     parser.add_argument("--work", type=Path, help="New disposable collection directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
+        "--admission",
+        action="store_true",
+        help="Run the shared-SKU scheduling study with both evidence policies",
+    )
+    mode.add_argument(
+        "--stale",
+        action="store_true",
+        help="Measure stale and successful attempt phases",
+    )
+    mode.add_argument(
         "--costs",
         action="store_const",
         const=TRANSITION,
@@ -985,6 +1110,8 @@ def main():
     source = probe / "matrix"
     if (
         not args.profile
+        and not args.stale
+        and not args.admission
         and not args.read_evidence
         and not args.costs
         and args.work is None
@@ -1002,7 +1129,7 @@ def main():
     if work.is_relative_to(probe):
         parser.error("Use a disposable directory outside the probe")
     work.mkdir()
-    if args.profile or args.costs:
+    if args.profile or args.costs or args.admission:
         revision = capture(
             "git",
             "rev-parse",
@@ -1011,6 +1138,9 @@ def main():
             f"{args.revision}^{{commit}}",
             cwd=args.sdk.resolve(),
         )
+        if args.admission:
+            collect_admission(probe, args.sdk.resolve(), work, revision)
+            return
         if args.costs:
             folder = collect_costs(
                 probe, args.sdk.resolve(), work, revision, args.costs
@@ -1028,6 +1158,8 @@ def main():
         )
     else:
         patches = evidence_patches(probe) if args.read_evidence else ()
+        if args.stale:
+            patches = (probe / "stale.patch",)
         folder = matrix.collect_trials(
             source, args.sdk.resolve(), work, args.revision, patches, TRIALS
         )

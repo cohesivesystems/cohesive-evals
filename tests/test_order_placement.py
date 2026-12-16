@@ -20,6 +20,76 @@ NATIVE = PROBE / "native"
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
 
+    def test_stale_attempt_attribution(self):
+        """Charge the p99 order its own stale transactions, including repeated failures."""
+        row = {
+            "ticks": list(range(228, 100, -1)),
+            "retries": [4, 2] + [0] * 126,
+            "staleRead": [5, 9] + [0] * 126,
+            "staleCommit": [100, 61] + [0] * 126,
+            "finalRead": [1] * 128,
+            "finalCommit": [30] * 128,
+        }
+        shares = order_placement.attempt_shares(row)
+        self.assertEqual(shares["staleCommit"]["all"], 161 / sum(row["ticks"]))
+        self.assertEqual(shares["staleCommit"]["p99"], 61 / 227)
+        for field, value in (
+            ("retries", 0),
+            ("staleRead", 0),
+            ("staleCommit", -1),
+            ("finalRead", 225),
+        ):
+            with self.subTest(field=field):
+                values = row[field].copy()
+                values[1] = value
+                with self.assertRaisesRegex(ValueError, "Invalid attempt"):
+                    order_placement.attempt_shares({**row, field: values})
+
+    def test_admission_requires_matching_group_count(self):
+        """Reject a no-gate archive relabeled as coordinated, even with valid file hashes."""
+        with self.assertRaisesRegex(ValueError, "group count"):
+            order_placement.summarize(
+                PROBE / "optimistic",
+                PROBE / "matrix",
+                (PROBE / "admission.patch",),
+                admission=1,
+            )
+
+    def test_admission_does_not_bypass_external_conflicts(self):
+        """Independent lock instances still need retries, and one local owner avoids them."""
+        reports = order_placement.replay_admission(
+            PROBE, order_placement.read_json(PROBE / "blocks/summary.json")
+        )
+        for name in (
+            "optimistic",
+            "optimistic-repeat",
+            "split",
+            "split-repeat",
+            "read-optimistic",
+        ):
+            self.assertTrue(
+                all(
+                    n > 0
+                    for n in reports[name]["cases"]["contended"]["retries"].values()
+                )
+            )
+        for name, control in (
+            ("admitted", "optimistic"),
+            ("admitted-repeat", "optimistic-repeat"),
+            ("read-admitted", "read-optimistic"),
+        ):
+            coordinated = reports[name]["cases"]["contended"]
+            baseline = reports[control]["cases"]["contended"]
+            self.assertEqual(coordinated["retries"], {"sdk": 0, "csharp": 0})
+            self.assertLess(coordinated["bytes"]["sdk"], baseline["bytes"]["sdk"])
+            # Retain the prior trace savings even on independent keys with no retries to remove.
+            prior = "read-sku-control" if name.startswith("read-") else "sku-control"
+            old = order_placement.read_json(PROBE / prior / "summary.json")
+            self.assertLess(
+                reports[name]["cases"]["parallel"]["bytes"]["sdk"],
+                old["cases"]["parallel"]["bytes"]["sdk"],
+            )
+
     def test_shared_sku_crossover(self):
         """Check both layouts and keep the statement profiler out of primary timing."""
         report = order_contention.replay(PROBE)
