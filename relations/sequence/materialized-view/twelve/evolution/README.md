@@ -2,7 +2,9 @@
 
 **COH-166 · stages 8–14**
 
-The [updated SDK rerun](pilot/inline/FINDINGS.md) covers 52 fresh sessions. GPT completed both cumulative chains. Claude’s Cohesive chain failed when adding composite lookups. See the separate diagnostic scores for conventional SQL variants.
+The [unified registration rerun](pilot/names/FINDINGS.md) completed 52 sessions. All eight final applications passed after SQL observation corrections. Cohesive used 11.1% fewer charged tokens overall, with opposite results for GPT and Claude.
+
+The [earlier inline projection rerun](pilot/inline/FINDINGS.md) covers 52 fresh sessions. GPT completed both cumulative chains. Claude’s Cohesive chain failed when adding composite lookups. See the separate diagnostic scores for conventional SQL variants.
 
 The [authoring pilot](pilot/FINDINGS.md) completed all 52 sessions. It reports original and diagnostic grades separately.
 

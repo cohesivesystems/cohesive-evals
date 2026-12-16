@@ -1,0 +1,99 @@
+using Npgsql;
+
+using var probe = new Probe();
+int count = 0;
+void Check(bool condition, string name)
+{
+    if (!condition) throw new Exception($"Unexpected observation for {name}");
+    count++;
+}
+
+void Observe(string sql, params object[] args)
+{
+    probe.Reset();
+    using var cmd = new NpgsqlCommand(sql);
+    foreach (var arg in args) cmd.Parameters.Add(new NpgsqlParameter { Value = arg });
+    probe.Observe(cmd.CommandText, cmd.Parameters);
+}
+
+const string aliases = """
+    SELECT f.name FROM public.facility_aliases f
+    JOIN jsonb_to_recordset($1::jsonb) p(customer_id text, facility_id text)
+    ON (f.customer_id,f.facility_id)=(p.customer_id,p.facility_id)
+    """;
+const string exact = """[{"customer_id":"d","facility_id":"Y"},{"customer_id":"c","facility_id":"X"}]""";
+const string crossed = """[{"customer_id":"c","facility_id":"Y"},{"customer_id":"d","facility_id":"X"}]""";
+bool Accepted(string json, string suffix, string sql = aliases)
+{
+    Observe(sql + suffix, json);
+    bool accepted = false;
+    void Require(bool result, string _) => accepted = result;
+    // Insert the unchanged EV-10-1 pair assertion here.
+    return accepted;
+}
+Check(Accepted(exact, " limit 101"), "reordered exact pairs");
+Check(!Accepted(crossed, " limit 101"), "crossed pairs");
+Check(!Accepted(exact, ""), "unbounded pairs");
+Check(!Accepted(exact, " limit 100"), "missing pair overflow row");
+
+const string quotedSql = """
+    select a.name from facility_aliases a
+    join jsonb_to_recordset($1::jsonb) pair("CustomerId" text, "FacilityId" text)
+    on a.customer_id=pair."CustomerId" and a.facility_id=pair."FacilityId"
+    """;
+string Quoted(string json) => json.Replace("customer_id", "CustomerId").Replace("facility_id", "FacilityId");
+Check(Accepted(Quoted(exact), " limit 101", quotedSql), "quoted pairs");
+Check(!Accepted(Quoted(crossed), " limit 101", quotedSql), "crossed quoted pairs");
+Check(!Accepted(Quoted(exact), "", quotedSql), "unbounded quoted pairs");
+Check(!Accepted(Quoted(exact), " limit 100", quotedSql), "quoted overflow row");
+
+string[] owners = ["L7", "L8"];
+foreach (var suffix in new[] { " limit 101", " limit 100", "", " limit 1010" })
+{
+    Observe("select id from equipment_assignments where load_id=any($1)" + suffix, (object)owners);
+    Check(probe.AssignmentPages.Single().SequenceEqual(owners) &&
+        (probe.Unknown.Count == 0) == (suffix == " limit 101"), "assignment" + suffix);
+}
+
+const string flat = """
+    select id from (select distinct l.id from generate_series(1, cardinality($1::text[]), 2) n
+    join loads l on l.customer_id=($1::text[])[n]
+    join stops s on l.id=s.load_id and s.facility_id=($1::text[])[n+1]) hits
+    where id>$2 order by id
+    """;
+const string array = """
+    select distinct l.id from unnest($1::text[]) requested(k)
+    join customers c on c.id=requested.k join loads l on c.id=l.customer_id
+    where l.id > $2 order by l.id
+    """;
+foreach (var query in new[] { flat, array })
+{
+    Observe(query + " limit $3", owners, "L1", 2);
+    Check(probe.ReverseLimits.SequenceEqual([2]) && probe.Unknown.Count == 0 && probe.Roots.Count == 0, query);
+    Observe(query + " limit $3", owners, "L1", 3);
+    Check(probe.ReverseLimits.Single() > 2, "oversized reverse page");
+    foreach (var suffix in new[] { "", " limit 500" })
+    {
+        Observe(query + suffix, owners, "L1", 2);
+        Check(probe.Unknown.Count == 1 && probe.ReverseLimits.Count == 0, "missing reverse bound" + suffix);
+    }
+}
+const string outer = "select root from (select id as root from loads) r where root>$1 order by root collate \"C\"";
+Observe(outer + " limit $2", "L2", 2);
+Check(probe.Unknown.Count == 0 && probe.ReverseLimits.SequenceEqual([2]), "collated cursor");
+Observe(outer, "L2", 2);
+Check(probe.Unknown.Count == 1, "unbounded collated cursor");
+foreach (var filter in new[] { "", " and not s.cancelled" })
+{
+    var pairScan = "select distinct l.id from loads l join customers u on u.id=l.customer_id join stops s on s.load_id=l.id" + filter +
+        " join unnest($1::text[],$2::text[]) p(c,f) on p.c=l.customer_id and p.f=s.facility_id where l.id>$3 order by l.id";
+    Observe(pairScan+" limit $4", owners, owners, "L1", 2);
+    Check(probe.Unknown.Count == 0 && probe.ReverseLimits.SequenceEqual([2]) && probe.Roots.Count == 0, "paired reverse scan");
+    Observe(pairScan+" limit $4", owners, owners, "L1", 4);
+    Check(probe.ReverseLimits.SequenceEqual([4]), "excess reverse limit");
+    Observe(pairScan+" limit $4", owners, Array.Empty<string>(), "L1", 2);
+    Check(probe.Unknown.Count==1, "unequal pair arrays");
+    Observe(pairScan, owners, owners, "L1", 2);
+    Check(probe.Unknown.Count==1, "missing reverse limit");
+}
+Console.WriteLine($"{count} observer controls passed");

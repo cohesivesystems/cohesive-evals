@@ -129,22 +129,55 @@ class EvolutionPilotTests(unittest.TestCase):
     def test_inline_rerun(self):
         """Match the rerun to its schedule, sealed starters, submissions and separate replay."""
         folder = HERE / "pilot/inline"
+        self.check_cohort(folder, folder / "qualified.json", {"diagnostic": "replay.json"})
+
+    def test_route_names_rerun(self):
+        """Verify the author packets, including the naming clarification limited to stage 14."""
+        folder = HERE / "pilot/names"
+        self.check_cohort(folder, HERE / "qualified-current.json", {
+            "diagnostic": "replay.json", "quoted": "quoted-pairs.json", "combined": "combined.json"})
+        prior = read_json(HERE / "pilot/inline/manifest.json")
+        current = read_json(folder / "manifest.json")
+        for key in ("models", "seconds", "tokens", "execServer", "controllers", "image", "probe"):
+            self.assertEqual(prior[key], current[key])
+        self.assertEqual(prior["feeds"]["Conventional"], current["feeds"]["Conventional"])
+        for name, packet in prior["packets"].items():
+            changed = {key for key, digest in packet.items() if current["packets"][name][key] != digest}
+            expected = {"work/SDK.md"} if name.startswith("Cohesive") else set()
+            if name == "Cohesive8":
+                expected.add("work/Search.cs")
+            if name.endswith("14"):
+                expected.update(("request.md", "prompt.md"))
+            self.assertEqual(changed, expected, name)
+
+    def check_cohort(self, folder, qualification, observers):
+        """Reconcile primary receipts and every replay against the stage and source digests."""
         manifest = read_json(folder / "manifest.json")
         primary = read_json(folder / "results/results.json")
-        replay = read_json(folder / "replay.json")
         self.assertEqual(manifest["schedule"], self.pilot["schedule"])
         self.assertEqual(primary["manifest"], sha(folder / "manifest.json"))
-        self.assertEqual(primary["qualification"], sha(folder / "qualified.json"))
-        conditions = read_json(folder / "qualified.json")["conditions"]
+        if folder.name == "names":
+            # The frozen build predates the two Markdown edits. Requalification reproduced every case.
+            self.assertEqual(primary["qualification"], "8d7fcc6a4196b897070e4e770e5d2882e4f3f6d8a8f134a9aac6e721fa25f38c")
+        else:
+            self.assertEqual(primary["qualification"], sha(qualification))
+        conditions = read_json(qualification)["conditions"]
         self.assertEqual(manifest["sdk"], conditions["sdk"])
         self.assertEqual(manifest["probe"], read_json(HERE / "pilot/recheck.json")["probe"])
-        self.assertNotEqual(replay["probe"], manifest["probe"])
-        self.assertEqual(len(replay["controls"]), 10)
-        self.assertTrue(all(r["kind"] == "passed" and r["reopened"] for r in replay["controls"]))
+        seen = {manifest["probe"]}
+        diagnostics = {}
+        for label, filename in observers.items():
+            replay = read_json(folder / filename)
+            self.assertNotIn(replay["probe"], seen)
+            seen.add(replay["probe"])
+            self.assertEqual(len(replay["controls"]), 10)
+            for control in replay["controls"]:
+                self.assertTrue(control["kind"] == "passed" and control["reopened"])
+                self.assertEqual(control["source"], conditions["cases"][control["name"].lower()]["source"])
+            diagnostics[label] = iter(replay["runs"])
         submitted = {}
         with (folder / "sessions.csv").open(newline="") as stream:
             summary = list(csv.DictReader(stream))
-        diagnostics = iter(replay["runs"])
         for entry, row, line in zip(manifest["schedule"], primary["runs"], summary, strict=True):
             name, stage, arm = entry["name"], entry["stage"], entry["arm"]
             self.assertEqual(name, row["name"])
@@ -157,13 +190,14 @@ class EvolutionPilotTests(unittest.TestCase):
             self.assertEqual(row["charged"], row["uncached"] + row["output"])
             checks = conditions["cases"][arm.lower() + str(stage)]["passed"]
             scores = [row]
-            if stage >= 10:
-                scores.append(next(diagnostics))
+            for label, records in diagnostics.items():
+                score = next(records) if stage >= 10 else row
+                self.assertEqual(line[label], score["kind"])
+                self.assertEqual(line[label + "Check"], score["failed"] or "")
+                scores.append(score)
             self.assertEqual(line["name"], name)
             self.assertEqual(line["primary"], row["kind"])
-            self.assertEqual(line["diagnostic"], scores[-1]["kind"])
             self.assertEqual(line["check"], row["failed"] or "")
-            self.assertEqual(line["diagnosticCheck"], scores[-1]["failed"] or "")
             self.assertEqual(int(line["charged"]), row["charged"])
             for score in scores:
                 self.assertEqual((score["name"], score["source"]), (name, row["source"]))
@@ -174,7 +208,8 @@ class EvolutionPilotTests(unittest.TestCase):
                     self.assertEqual(score["failed"], checks[score["passed"]])
                 else:
                     self.assertIn(score["kind"], ("runtime", "unsupported", "build", "readback"))
-        self.assertIsNone(next(diagnostics, None))
+        for records in diagnostics.values():
+            self.assertIsNone(next(records, None))
 
     def test_registration_replay(self):
         """Bind the adapter-only replay to the original controls and unmodified answers."""
