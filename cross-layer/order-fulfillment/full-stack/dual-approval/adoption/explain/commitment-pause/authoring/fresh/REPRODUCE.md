@@ -35,7 +35,7 @@ With the newly staged `U` and the same Python path, the committed patches recons
 
 ```sh
 export U Q
-python3.13 - <<'PY'
+python3.13 - <<'PYTHON'
 import gzip
 import os
 from pathlib import Path

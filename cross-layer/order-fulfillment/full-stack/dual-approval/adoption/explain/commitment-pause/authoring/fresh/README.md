@@ -37,9 +37,9 @@ All eight turns across both studies hit the 60,000-token limit. Final charges in
 
 Only 1-source added a regression script. The author syntax-checked it but did not exercise it against live dependencies. Both first-pair authors refreshed the export successfully. Those two authors and 2-source ran the existing application tests successfully. No author submitted a handoff, so all received 0/5 for documented dependency tracing.
 
-### What to test next
+### Post-session diagnostics
 
-The two applications that ran live each solved a problem the other missed. Both passed the lost-reply upgrade, including one partner commit through two migrations. Neither used the SDK’s partition initialization. Test whether `cohesive check` can flag a missing policy row at a second partition and a refusal branch following strict `Transition`. Use unrelated work for the positive and negative controls, including a legitimate strict transition. Keep any new hints out of the business ticket.
+The [preflight replay](check/README.md) checks the missing second-site policy and the unreachable refusal branch on copies of these trees. It uses a later SDK. The original scores and the authors' access to tooling remain unchanged.
 
 ## Controls
 

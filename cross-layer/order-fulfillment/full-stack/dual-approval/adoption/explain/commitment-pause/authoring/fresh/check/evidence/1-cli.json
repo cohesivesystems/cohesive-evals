@@ -1,0 +1,40 @@
+{
+  "tree": "93f5d662d6b124d584984041d39e453288e66d953525f48364a2bffd06979c44",
+  "revision": "6004aac16b5c804f60e45a7065c41ea3682e4717",
+  "scope": {
+    "kind": "behavioral",
+    "assertion": "reserve.202",
+    "expected": [
+      202,
+      null
+    ],
+    "observed": [
+      409,
+      null
+    ]
+  },
+  "preflight": {
+    "exit": 1,
+    "build": "passed",
+    "checks": [
+      {
+        "name": "partner",
+        "status": "passed",
+        "code": null,
+        "message": null
+      },
+      {
+        "name": "policy-local",
+        "status": "passed",
+        "code": null,
+        "message": null
+      },
+      {
+        "name": "policy-other",
+        "status": "failed",
+        "code": "postgres.partitionRowMissing",
+        "message": "Required PartnerCommitmentPolicy row is absent in the checked partition. Initialize each partition before serving, including when schema preparation is skipped. Use AddPostgresPartition with Ensure or InitializePartitionAsync for plain mappings."
+      }
+    ]
+  }
+}
