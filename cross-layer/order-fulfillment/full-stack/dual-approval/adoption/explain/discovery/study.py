@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import random
 import shutil
 import subprocess
@@ -63,15 +64,69 @@ def original(args, number):
     return path
 
 
-def controls(args):
-    """Confirm each expected failure and the complete clean reference before assigning authors."""
+# Each comment describes the scope of a reader, without prescribing an expected value.
+EXAMPLES = {
+    "PartnerReservationEndpoints.cs": (
+        '        var service = Service.Define(new("partner"),',
+        "        // Inspect operations and required grants with `cohesive explain partner`."),
+    "PartnerRecovery.cs": (
+        '[Process("partner/approve-recovery",',
+        "// Inspect branches and transaction requirements with `cohesive explain partner/approve-recovery`."),
+    "PartnerReservation.cs": (
+        "    internal static Transition<PartnerReservation, RecoverPartner, bool> DefineRecovery(",
+        "    // Inspect guards and assignments with `cohesive explain partner-reservation/recover`."),
+    "PartnerDelivery.cs": (
+        "        var recover = rows.RequestEffect(inventory.Recover,",
+        "        // Inspect the retry policy with `cohesive explain partner-inventory/requests/recover`."),
+}
+
+
+def annotate(project, *, remove=False):
+    """Insert or remove one whole comment per declaration. Reject ambiguous and repeated edits."""
+    for filename, (anchor, comment) in EXAMPLES.items():
+        path = project / filename
+        source = path.read_bytes()
+        plain = anchor.encode()
+        example = (comment + "\n" + anchor).encode()
+        if source.count(plain) != 1 or source.count(example) != int(remove):
+            raise ValueError(f"Unexpected declaration in {filename}")
+        before, after = (example, plain) if remove else (plain, example)
+        path.write_bytes(source.replace(before, after))
+
+
+def baseline_tree(path, inline):
+    """Compare the entire application with #334 after reversing just the four comments."""
+    if not inline:
+        return tool_digest(path)
+    with TemporaryDirectory() as scratch:
+        copy = Path(scratch) / "app"
+        shutil.copytree(path, copy)
+        annotate(copy / PROJECT, remove=True)
+        return tool_digest(copy)
+
+
+def prepare(args):
+    """Create all four original trees before staging or grading them in separate jobs."""
     if tool_digest(args.source) != read_json(PANEL / "gpt/public.json")["submittedTree"]:
         raise ValueError("Unexpected approval submission")
+    previous = read_json(HERE / "pins.json")
+    for number in CASES:
+        source = original(args, number)
+        if tool_digest(source) != previous["cases"][str(number)]["original"]:
+            raise ValueError("Different original application")
+        if args.inline:
+            annotate(source / PROJECT)
+
+
+def controls(args):
+    """Require the same counterexamples and a full clean reference run."""
+    if not (args.root / "original").exists():
+        prepare(args)
     for number in (1, 3, 4, 2):
         case = CASES[number]
         folder = args.root / "controls" / str(number)
         folder.mkdir(parents=True)
-        source = original(args, number)
+        source = args.root / "original" / str(number)
         results = grade(source, args.archive, [case[3]] if case else SCENARIOS, folder)
         if case:
             finding = results[case[3]]
@@ -152,7 +207,7 @@ def preflight(args):
             # The historical all-green tree permits dispatch during the independent recheck.
             # Final reconciliation requires all fresh scenario grades too.
             reference = read_json(PANEL / "gpt/checks.json")
-            if (tool_digest(args.root / "original/2") != reference["tree"]
+            if (baseline_tree(args.root / "original/2", args.inline) != reference["tree"]
                     or any(reference["scenarios"][k]["kind"] != "passed" for k in SCENARIOS)):
                 raise ValueError("Unqualified reference")
         # Check CLI facts only. No inspection of the exported IR or help in the packet.
@@ -167,9 +222,27 @@ def preflight(args):
                 raise ValueError(f"Reader omitted {fact}")
         metadata[str(number)] = dict(tree=tree, snapshot=answers[0]["snapshotId"],
                                      original=tool_digest(args.root / "original" / str(number)))
-    return dict(model=MODEL, digest=CLI, binary=EXEC, image=IMAGE, cases=metadata,
+    pins = dict(model=MODEL, digest=CLI, binary=EXEC, image=IMAGE, cases=metadata,
                 prompt=sha(HERE / "task.md"), budget=CALIBRATION.limit, seconds=SECONDS,
                 order=assignment(), controller=subprocess.check_output(["codex", "--version"], text=True).strip())
+
+
+    if args.inline:
+        previous = read_json(HERE / "pins.json")
+        if pins != dict(previous, cases=metadata):
+            raise ValueError("Controller, budget or task differs from #334")
+        for key, case in metadata.items():
+            original_pin = previous["cases"][key]
+            path = args.root / "original" / key
+            if (baseline_tree(path, True) != original_pin["original"]
+                    or case["snapshot"] == original_pin["snapshot"]):
+                raise ValueError(f"Unverified inline comparison on {key}")
+    return pins
+
+
+def evidence_dir(args):
+    """Keep historical and inline assignments and reports separate."""
+    return HERE / "inline" if args.inline else HERE
 
 
 def packet():
@@ -202,7 +275,7 @@ async def run_one(args, block, number):
 
 async def launch(args):
     """Refuse drift or repeated launches. Retain failed slots without replacing authors."""
-    if preflight(args) != read_json(HERE / "pins.json"):
+    if preflight(args) != read_json(evidence_dir(args) / "pins.json"):
         raise ValueError("Changed environment")
     (args.root / "sessions").mkdir()
     for block, numbers in enumerate(assignment(), 1):
@@ -239,7 +312,7 @@ def replay(args):
     """Run the 14 live checks once per distinct submitted application tree, with explicit cache provenance."""
     cache = args.root / "graded"
     cache.mkdir(exist_ok=True)
-    clean = tool_digest(args.source)
+    clean = tool_digest(args.root / "original/2")
     for folder in sorted((args.root / "frozen").iterdir()):
         target = prepare_replay(args, folder.name)
         digest = tool_digest(target)
@@ -252,7 +325,7 @@ def replay(args):
 
 def pin(args):
     """Record a development assignment separately from dispatch."""
-    dump(HERE / "pins.json", preflight(args))
+    dump(evidence_dir(args) / "pins.json", preflight(args))
 
 
 def start(args):
@@ -261,8 +334,9 @@ def start(args):
 
 
 if __name__ == "__main__":
-    actions = dict(install=install, controls=controls, stage=stage, pin=pin, start=start, replay=replay)
+    actions = dict(install=install, prepare=prepare, controls=controls, stage=stage, pin=pin, start=start, replay=replay)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inline", action="store_true")
     parser.add_argument("step", choices=actions)
     for name in ("root", "source", "template", "archive", "feed", "binary"):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
