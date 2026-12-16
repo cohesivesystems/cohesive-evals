@@ -1,13 +1,24 @@
 """Collect or replay native placement batches from stock read through committed order read."""
 
 import argparse
+import gzip
+import json
+import re
+from collections import Counter
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals.evidence import dump, read_json
+from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
-from cohesive_evals.order_details.load import percentile
+from cohesive_evals.order_details.build import export_sdk
+from cohesive_evals.order_details.load import (
+    build,
+    checked_traffic,
+    percentile,
+    read_trials,
+)
 from cohesive_evals.paired import TRIALS, compare
+from cohesive_evals.runtime import capture
 
 SCENARIOS = (("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1))
 CHECKS = (
@@ -129,6 +140,126 @@ def replay(folder, source):
     return report
 
 
+def save_profile(folder, arm, record):
+    """Store only aggregate allocation sites in the shared compressed trial format."""
+    raw = json.dumps(record, separators=(",", ":")).encode()
+    (folder / f"{arm}.json.gz").write_bytes(gzip.compress(raw, mtime=0))
+
+
+def collect_profiles(probe, sdk, work, revision):
+    """Collect separate, marked eight-client processes for the SDK and C# control."""
+    source = probe / "matrix"
+    patch = probe / "profile.patch"
+    analyzer_source = probe.parent / "order-details-http/cpu/Stacks"
+    export_sdk(sdk, revision, work / "sdk")
+    client = build(source, work, patch=patch)
+    analyzer = build(analyzer_source, work)
+    folder = work / "results"
+    folder.mkdir()
+    for arm in matrix.READERS:
+        record = matrix.capture_allocations(work, client, analyzer, arm)
+        record.update(
+            sdk=revision,
+            client=sha(client),
+            analyzer=sha(analyzer),
+            patch=sha(patch),
+            sources=matrix.sources(source),
+        )
+        save_profile(folder, arm, record)
+    return folder
+
+
+def profile_summary(folder, probe, revision):
+    """Validate marked profiles and report exclusive sampled bytes per placement."""
+    records = read_trials(folder, matrix.READERS)
+    if any(
+        len({r[key] for r in records.values()}) != 1 for key in ("client", "analyzer")
+    ):
+        raise ValueError("Unmatched placement profile binaries")
+    result = {}
+    for arm, record in records.items():
+        if (
+            record["reader"] != arm
+            or record["count"] != matrix.PROFILE_CALLS
+            or record["clients"] != 8
+            or record["skus"] != 8
+            or record["sdk"] != revision
+            or record["patch"] != sha(probe / "profile.patch")
+            or record["sources"] != matrix.sources(probe / "matrix")
+            or record["allocated"] <= 0
+            or any(
+                not re.fullmatch("[0-9a-f]{64}", record[key])
+                for key in ("client", "analyzer")
+            )
+        ):
+            raise ValueError("Changed placement profile inputs")
+        sites = record["sites"]
+        traffic = checked_traffic(sites, record["allocated"])
+        # The analyzer keeps one nearest recognized frame per tick, so these groups
+        # are disjoint. Weight approximates allocation traffic, not object size.
+        groups = Counter()
+        for site in sites:
+            name = site["site"]
+            if name.startswith("Cohesive.Execution.ExecutionSourceMap."):
+                group = "sourceMap"
+            elif name.startswith(
+                "Cohesive.Processes.Execution.ProcessReferenceInterpreter+"
+            ):
+                group = "interpreter"
+            elif name.startswith("Cohesive.Transitions."):
+                group = "transitions"
+            elif name.startswith("Npgsql."):
+                group = "npgsql"
+            else:
+                group = "other"
+            groups[group] += site["weight"]
+        result[arm] = {
+            "bytes": record["allocated"] / record["count"],
+            "samples": sum(site["samples"] for site in sites),
+            "coverage": traffic / record["allocated"],
+            "sampledBytesPerOrder": {
+                k: v / record["count"] for k, v in sorted(groups.items())
+            },
+        }
+    return {
+        "sdk": revision,
+        "profiles": result,
+        "hashes": {arm: sha(folder / f"{arm}.json.gz") for arm in matrix.READERS},
+    }
+
+
+def replay_study(probe):
+    """Require both baseline runs and the candidate to use the same fixture and matched profiles."""
+    runs = {
+        name: replay(probe / name, probe / "matrix")
+        for name in ("native", "repeat", "resumed")
+    }
+    if (
+        runs["native"]["sdk"] != runs["repeat"]["sdk"]
+        or runs["native"]["sdk"] == runs["resumed"]["sdk"]
+        or any(run["runtime"] != runs["native"]["runtime"] for run in runs.values())
+    ):
+        raise ValueError("Unmatched order placement revisions or runtimes")
+    files = [
+        digest
+        for name in runs
+        for digest in read_json(probe / name / "inputs.json")["trials"].values()
+    ]
+    if len(set(files)) != len(files):
+        raise ValueError("Reused placement trials")
+    for name, diagnostic in (
+        ("native", "profile"),
+        ("resumed", "profile"),
+        ("resumed", "profile-repeat"),
+    ):
+        folder = probe / name / diagnostic
+        if profile_summary(folder, probe, runs[name]["sdk"]) != read_json(
+            folder / "summary.json"
+        ):
+            raise ValueError("Stale placement allocation profile")
+    return runs
+
+
 def main():
     """Replay the checked-in study or collect in a fresh directory with a pinned SDK."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -138,24 +269,52 @@ def main():
     )
     parser.add_argument("--revision", help="SDK commit to export")
     parser.add_argument("--work", type=Path, help="New disposable collection directory")
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="Collect marked allocation stacks separately from timing",
+    )
     args = parser.parse_args()
     probe = args.probe.resolve()
     source = probe / "matrix"
-    if args.work is None and args.sdk is None and args.revision is None:
-        result = replay(probe / "native", source)
+    if (
+        not args.profile
+        and args.work is None
+        and args.sdk is None
+        and args.revision is None
+    ):
+        for name, result in replay_study(probe).items():
+            print(
+                f"Verified {name} with {result['placements']:,} placements on {result['sdk']}"
+            )
+        return
+    if not args.work or not args.sdk or not args.revision:
+        parser.error("Fresh runs require --work, --sdk and --revision together")
+    work = args.work.resolve()
+    if work.is_relative_to(probe):
+        parser.error("Use a disposable directory outside the probe")
+    work.mkdir()
+    if args.profile:
+        revision = capture(
+            "git",
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            f"{args.revision}^{{commit}}",
+            cwd=args.sdk.resolve(),
+        )
+        folder = collect_profiles(probe, args.sdk.resolve(), work, revision)
+        result = profile_summary(folder, probe, revision)
+        print(
+            f"Verified {matrix.PROFILE_CALLS:,} profiled placements per arm on {revision}"
+        )
     else:
-        if not args.work or not args.sdk or not args.revision:
-            parser.error("Fresh runs require --work, --sdk and --revision together")
-        work = args.work.resolve()
-        if work.is_relative_to(probe):
-            parser.error("Use a disposable directory outside the probe")
-        work.mkdir()
         folder = matrix.collect_trials(
             source, args.sdk.resolve(), work, args.revision, (), TRIALS
         )
         result = summarize(folder, source)
-        dump(folder / "summary.json", result)
-    print(f"Verified {result['placements']:,} placements on {result['sdk']}")
+        print(f"Verified {result['placements']:,} placements on {result['sdk']}")
+    dump(folder / "summary.json", result)
 
 
 if __name__ == "__main__":

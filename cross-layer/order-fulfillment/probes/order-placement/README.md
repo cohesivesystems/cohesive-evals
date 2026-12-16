@@ -1,26 +1,49 @@
 # Native order placement
 
-How much does a complete placement cost when a customer reserves one SKU and immediately reads back the committed order? On [Cohesive 152ffb73](https://github.com/cohesivesystems/cohesive/commit/152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6), eight independent clients allocated **317 KB per order** with the atomic process and **15 KB** with hand-written Npgsql. Both completed without retries. The allocation gap is already present with one client.
+With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 125,926 bytes per order** (60.3%). Hand-written Npgsql allocated 15,337 bytes in the candidate run. The median paired allocation ratio fell from **20.84× to 8.21×**. There were zero retries in this comparison.
 
-## Results
+## What changed
 
-Each cell shows **Cohesive / C#** medians across 36 batches per implementation. KB uses 1,000 managed bytes. The second table reports medians of within-round ratios, which can differ from dividing the first table's medians.
+One successful placement makes two point reads and four transitions inside the atomic process. The [original driver](https://github.com/cohesivesystems/cohesive/blob/152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6/src/Cohesive.Processes/Execution/ProcessReferenceInterpreter.Async.cs) restarted the reducer after each host operation. It reused the physical results, but seven passes reconstructed the prefix of the same execution, including trace events, source references, expressions and scheduling decisions.
 
-| Clients / SKUs | Orders/s | p50 ms | p99 ms | KB/order | Total stale retries |
+The [new driver](https://github.com/cohesivesystems/cohesive/blob/dbf10dece83d2b0ac8ad4a16ae068cfa0c6d696e/src/Cohesive.Processes/Execution/ProcessReferenceInterpreter.Async.cs) suspends one private reducer at each call, applies the returned evidence and continues in token order. The synchronous and asynchronous ports share the scheduler. The placement client, isolation level, retry policy and assertions are unchanged.
+
+## Native results
+
+Ratios divide Cohesive by C# within each paired round and take the median over 36 rounds. Higher throughput and lower costs are better. The [original baseline](native/summary.json) and [fresh repeat](repeat/summary.json) use [152ffb73](https://github.com/cohesivesystems/cohesive/commit/152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6). The [candidate](resumed/summary.json) uses [dbf10dec](https://github.com/cohesivesystems/cohesive/commit/dbf10dece83d2b0ac8ad4a16ae068cfa0c6d696e). The collection order was original, candidate, then repeat.
+
+| Clients / SKUs | Original bytes ratio | Repeat bytes ratio | Candidate bytes ratio | Throughput, original → candidate | p50, original → candidate | p99, original → candidate |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 / 1 | 20.77× | 20.77× | 8.08× | 0.66× → 0.76× | 1.58× → 1.31× | 1.35× → 1.32× |
+| 8 / 8 | 20.84× | 20.81× | 8.21× | 0.68× → 0.79× | 1.51× → 1.24× | 1.59× → 1.33× |
+| 8 / 1 | 21.61× | 22.13× | 11.28× | 0.64× → 0.68× | 1.53× → 1.49× | 1.82× → 1.54× |
+
+Candidate medians below show **Cohesive / C#**. Dividing these medians can give a different number from the median paired ratio. Retries are totals.
+
+| Clients / SKUs | Bytes/order | Orders/s | p50 ms | p99 ms | Stale retries |
 |---|---:|---:|---:|---:|---:|
-| 1 / 1 | 394 / 565 | 2.43 / 1.64 | 4.61 / 3.29 | 315 / 15 | 0 / 0 |
-| 8 / 8 | 2,731 / 4,135 | 2.61 / 1.75 | 5.32 / 3.22 | 317 / 15 | 0 / 0 |
-| 8 / 1 | 182 / 313 | 5.50 / 3.25 | 597 / 322 | 733 / 34 | 16,356 / 16,249 |
+| 1 / 1 | 122,476 / 15,166 | 747 / 944 | 1.28 / 1.00 | 2.50 / 1.95 | 0 / 0 |
+| 8 / 8 | 125,926 / 15,337 | 3,761 / 4,827 | 1.91 / 1.53 | 3.38 / 2.49 | 0 / 0 |
+| 8 / 1 | 372,517 / 33,073 | 352 / 512 | 2.75 / 1.91 | 322.93 / 209.67 | 16,018 / 15,182 |
 
-| Clients / SKUs | Throughput | p50 | p99 | Allocation |
-|---|---:|---:|---:|---:|
-| 1 / 1 | 0.66× | 1.58× | 1.35× | 20.77× |
-| 8 / 8 | 0.68× | 1.51× | 1.59× | 20.84× |
-| 8 / 1 | 0.64× | 1.53× | 1.82× | 21.61× |
+For eight independent clients the candidate's trial allocation ratios were 8.204×, 8.216× and 8.211×. The repeat measured 317,866 SDK bytes per order. Its paired p50 and p99 were 1.45× and 1.64×. Absolute latency varied across processes, including for C#. Only the arms within each run were paired. The results support the allocation reduction more strongly than a precise latency gain.
 
-On one shared SKU, each client retries a stale revision immediately. Some clients repeatedly lose the race. The order at each batch's p99 took a median **94.5 retries** for Cohesive and **75** for C#. This is a contention stress case. With just 128 orders per batch, nearest-rank p99 is the second slowest observation. Treat it as a diagnostic of this retry policy.
+On one shared SKU, each client immediately retries a stale revision. In the candidate run the order at each batch's p99 took a median **95 retries** for Cohesive and **82** for C#. Each batch contains 128 orders, so nearest-rank p99 is the second slowest observation. Long waits remain under contention.
 
-The [summary](native/summary.json) includes trial-level ratios for latency and allocations. The three independent 8 / 8 allocation ratios are 20.83×, 20.87× and 20.82×. The next step is to profile the uncontended path, separating stock and order reads from process execution, transition evaluation and persistence. These observations do not attribute bytes to individual components.
+## Allocation profiles
+
+The [diagnostic patch](profile.patch) marks a separate 16,384-order batch per implementation and revision with eight clients on independent SKUs. Two 128-order warmups precede each marked interval. All placements, table contents and zero retries are checked. The [stack analyzer](../order-details-http/cpu/Stacks/AllocationStacks.cs) assigns each EventPipe tick to one recognized frame. These weights estimate allocation traffic at sampled sites. They are distinct from inclusive call-tree costs and exact object sizes.
+
+| Managed bytes per SDK placement | [Original](native/profile/summary.json) | [Resumed](resumed/profile/summary.json) |
+|---|---:|---:|
+| Process counter | 323,282 | 125,748 |
+| Interpreter sites, sampled | 174,039 | 47,573 |
+| Source map sites, sampled | 64,089 | 15,322 |
+| Transition sites, sampled | 25,029 | 25,088 |
+| Npgsql sites, sampled | 11,913 | 9,708 |
+| Other sites, sampled | 50,508 | 28,971 |
+
+Interpreter and source map sites account for about **175 KB of the 198 KB** reduction in the diagnostic counter. Sampled totals were within 1.4% of process counters across the four profiles. A [fresh CLI repeat](resumed/profile-repeat/summary.json) measured 126,646 SDK bytes and 15,938 C# bytes. The uninstrumented runs above determine the headline results. The remaining 111 KB per order above C# warrants a closer look at scheduling and source resolution within the single pass.
 
 ## What runs
 
@@ -31,9 +54,9 @@ The [summary](native/summary.json) includes trial-level ratios for latency and a
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders**.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 82,944 including both baseline runs and the candidate.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](native/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. This initial baseline sets no speed threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](native/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. The archive test requires every candidate trial to use less than half the lowest baseline allocation ratio in the eight-client, eight-SKU case. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -48,6 +71,11 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision 152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6 \
+  --sdk "$COHESIVE_SDK" --revision dbf10dece83d2b0ac8ad4a16ae068cfa0c6d696e \
   --work "$work/native"
+python3.13 -B -m cohesive_evals.order_placement "$probe" --profile \
+  --sdk "$COHESIVE_SDK" --revision dbf10dece83d2b0ac8ad4a16ae068cfa0c6d696e \
+  --work "$work/profile"
 ```
+
+To collect the baseline, substitute `152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6` in both commands using a fresh directory. Only aggregate allocation sites and counts are archived. The local work directory retains diagnostic traces.

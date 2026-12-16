@@ -80,3 +80,29 @@ class PlacementTests(unittest.TestCase):
             (folder / "first.json.gz").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "Changed native"):
                 order_placement.replay(folder, PROBE / "matrix")
+
+    def test_single_pass_allocation(self):
+        """Check both baselines, the saved candidate and allocation-site provenance."""
+        reports = order_placement.replay_study(PROBE)
+        for report in reports.values():
+            self.assertEqual(report["placements"], 27_648)
+            self.assertEqual(
+                report["cases"]["parallel"]["retries"], {"sdk": 0, "csharp": 0}
+            )
+        candidate = reports["resumed"]["cases"]["parallel"]["bytes"]
+        for baseline in ("native", "repeat"):
+            control = reports[baseline]["cases"]["parallel"]["bytes"]
+            self.assertLess(max(candidate["trials"]), min(control["trials"]) / 2)
+
+    def test_mismatched_profile(self):
+        """Reject mixed SDK versions and a sample that cannot cover measured traffic."""
+        source = NATIVE / "profile"
+        with self.assertRaisesRegex(ValueError, "Changed placement profile"):
+            order_placement.profile_summary(source, PROBE, "f" * 40)
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(source, Path(root) / "profile")
+            record = read_trials(folder, ("sdk",))["sdk"]
+            record["sites"] = record["sites"][:1]
+            order_placement.save_profile(folder, "sdk", record)
+            with self.assertRaisesRegex(ValueError, "do not cover"):
+                order_placement.profile_summary(folder, PROBE, record["sdk"])
