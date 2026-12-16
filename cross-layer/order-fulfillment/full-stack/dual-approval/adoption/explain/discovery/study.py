@@ -226,7 +226,6 @@ def preflight(args):
                 prompt=sha(HERE / "task.md"), budget=CALIBRATION.limit, seconds=SECONDS,
                 order=assignment(), controller=subprocess.check_output(["codex", "--version"], text=True).strip())
 
-
     if args.inline:
         previous = read_json(HERE / "pins.json")
         if pins != dict(previous, cases=metadata):
