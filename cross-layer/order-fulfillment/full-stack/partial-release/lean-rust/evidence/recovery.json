@@ -1,0 +1,299 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "build": {
+      "runtime": "3d5afafe5582ffc6651ad9ed829ccf6328e1a45f",
+      "sourceArchive": "81a49a7c983464f84ddc140af18e3ba6c8d80aa555fb9ad4ecc2f90115a6165a",
+      "lock": "f231a191a13764625a264a11544e77c35fc9b93f31e8912749e4292d8da0f241",
+      "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+      "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "z3": "Z3 version 4.13.4 - 64 bit",
+      "compiler": "d74a6df020a89faee1708293a1595710d6e907436661f3677b7dbfdccb765964",
+      "hashes": {
+        "Shipping.lean": "60a99a068e00f5267eb0424872b0256aa812abeab2408b015f6731eb413ccda4",
+        "Offline.lean": "b726a6b99bb63cd4ed3d82744f2d14169a750f826db147f36570beeb7de2942a",
+        "shipping.rs": "9fd53c9e89a8bc929ae5e3587dc46ae92a24befe660050a96cc81368cd1f26a5",
+        "sequences.rs": "11dcb8b549c6a8cebcd45dc23fd7e23bebbd5c29ff2c8fad80e31047c7138142",
+        "baseline.patch": "5d34fc6c0aa6abcc85809baea0331da45097da6347394e66ad167a5d95774df5",
+        "lifecycle.py": "3327ea0835d53e4b6f49ee2633d487751b87447a389e3aa025c0d6e9f1bb1571",
+        "offline.cohesive": "5cea942d96eed7574f3db13071b11d09fa5950f60b7152077937eabf3ab7036c",
+        "sequences": "044c5f595b37f5b022da1bc9ded98204c2ee95bb872f9659219d4a33007dab8e",
+        "Allowance.lean": "7664ed24aba79db9b8b7acead5c5d9de16d78da4e1af52846b69c2cb4dce130c",
+        "release.patch": "44f57709edd6edb736c3c6c83afd36949599f2aff9cc2a4ec8535b9c93d281c9",
+        "release.py": "c77412e7ec192c2b8857198e3fbcc90a9fe01730499f492144c04271155ed500",
+        "production": "0b316a6fceaf1a8266bc722003643da89577902c2008ba55fdd879c3b2ff9fd1",
+        "probe": "d6920ad51a8c0f6c0ac474ced810897fe97bcd12e0f1681c3e8d3e92c381f139",
+        "mutant": "a696c147fdac211e3b21897addb16743264b83d2a7eb3958b494430df71a66a3",
+        "durable.cohesive": "70b4a836cc9b7b2b859b79c263454154e4d2b85ab5cfa6e599622de7ea3c79aa",
+        "build.log": "8a26e713f9e547839fb3493fcb6c0d9bccfb5abb7811673f93e25284a6e75bd4",
+        "barriers.patch": "ff4dcd9f5d0fffa9a8851dbbaafdf0a631695806edee190adb6d0e53eb85e2db",
+        "mutations.patch": "95669b84cba9f2184349c5d1f9e8076b34e86dcaae1b6046d9e4228dfd3a5e56",
+        "prepare.py": "d9fb2fda955daa957e5070cfb8234376b5627f612794294bc887fe96da728f2c"
+      }
+    },
+    "verifier": {
+      "cross-layer/order-fulfillment/durability/lean-rust/qualify.py": "03617eabec4620bfd30a608f81eed1d15b6e90b846125dbcbb07fa254ffb2956",
+      "cross-layer/order-fulfillment/durability/verify.py": "9129aa633653d20a32b9463e5133dfd4ec3090703c307fc398128240d79d92c9",
+      "cross-layer/order-fulfillment/verification/invariants.py": "c4ca79d0cabd59265886d5c35ff8071daecbab0516f9db70e359326fc72b2fcd",
+      "cross-layer/order-fulfillment/conditions/conventional/tests/contract_tests.py": "105e51c18dc7872fd3665367026dfea9c25d7a88aeb41df7e7646d6af77c87a3",
+      "cross-layer/order-fulfillment/durability/pilot/capacity.py": "449a4d18086d09b98b99cbc0cef5f51cfe5ff0b91546bbc3f8fc924a354ad992",
+      "cross-layer/order-fulfillment/durability/pilot/conventional/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "cross-layer/order-fulfillment/durability/pilot/cohesive/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "cohesive_evals/http_client.py": "f0ee168563d88b6bb448d4f96fe7f8f0a7a5541fee7dc7a828b998da9efffec7",
+      "cohesive_evals/postgres.py": "2f79ba2372a15d35a7f86064c9921a976628dbf9c4dfc8b022288cb67bdfb159",
+      "cohesive_evals/runtime.py": "b5ac5f4121ed03bd58aa3112e9a3c81eff2ae5756f51cc095092c1312a6a26ee",
+      "cohesive_evals/evidence.py": "cfa0b1a0b5c270e24fdb000747d119c9be89796bcee2f36431f881bdab675c50"
+    },
+    "recovery": [
+      {
+        "point": "none",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": null,
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "before-admission-commit",
+        "acknowledged": false,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-admission-commit",
+        "acknowledged": false,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "before-dispatch",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-reserve",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-submit",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-reservation",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-release",
+        "acknowledged": true,
+        "completion": {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        },
+        "physical": {
+          "count": 0,
+          "quantity": 0
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/release"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/release"
+        ]
+      },
+      {
+        "point": "before-result-commit",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "terminal-failure",
+        "acknowledged": true,
+        "completion": {
+          "code": "ExecutionFailed"
+        },
+        "physical": {
+          "count": 1,
+          "quantity": 5
+        },
+        "committedBeforeKill": null,
+        "retainedEffects": []
+      }
+    ],
+    "mutations": [
+      {
+        "mutation": "resume-only-on-post",
+        "point": "before-dispatch",
+        "assertion": "Deadline exceeded: recovery completion"
+      },
+      {
+        "mutation": "terminal-failure-pending",
+        "point": "terminal-failure",
+        "assertion": "Deadline exceeded: recovery completion"
+      },
+      {
+        "mutation": "lost-admission-on-restart",
+        "point": "before-dispatch",
+        "assertion": "('original result lookup', (404, None))"
+      },
+      {
+        "mutation": "missing-reservation",
+        "point": "after-reserve",
+        "assertion": "reservation cardinality"
+      },
+      {
+        "mutation": "skipped-compensation",
+        "point": "after-reserve",
+        "assertion": "stock after recovery"
+      },
+      {
+        "mutation": "duplicate-reservation",
+        "point": "after-reserve",
+        "assertion": "reservation cardinality"
+      }
+    ],
+    "regression": {
+      "checks": 52,
+      "observations": "bf1a72224eeacd3bf85cceeb335cc367214d7e1c197f5ff4abad31a52a54f155",
+      "workloads": [
+        {
+          "seed": 17,
+          "commands": 60
+        },
+        {
+          "seed": 83,
+          "commands": 60
+        },
+        {
+          "seed": 251,
+          "commands": 60
+        }
+      ]
+    },
+    "capacity": {
+      "identities": 1000,
+      "retainedAtCapacity": true,
+      "emptyOverflow": true
+    }
+  }
+}

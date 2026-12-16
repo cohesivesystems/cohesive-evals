@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import partial
 import json
 from pathlib import Path
 import secrets
@@ -57,6 +58,19 @@ def http(name, operation="shipping", quantity=None, key="legacy"):
 
 def exercise(name, migrate):
     """Compare each command response and persisted read, and restart midway through the release example."""
+    @contextmanager
+    def open_host():
+        """Apply the participant migration on every launch and bind its HTTP transport."""
+        if migrate:
+            command(name, "dotnet", DLL, *migrate)
+        with serve(name):
+            yield partial(http, name)
+
+    return exercise_host(open_host)
+
+
+def exercise_host(open_host):
+    """Drive the same carried-order scenario through any restarting HTTP fixture."""
     actual = Order()
     checks = []
     failures = []
@@ -75,19 +89,17 @@ def exercise(name, migrate):
     for i, sequence in enumerate([[("release-quantity", 2), ("ship", 1), ("ship", 2)],
             [("release-quantity", 0), ("release-quantity", -1), ("release-quantity", 2147483647),
              ("unpack", None), ("pack", None), ("hold", None), ("ship", 1), ("release", None), ("ship", 2)]]):
-        if migrate:
-            command(name, "dotnet", DLL, *migrate)
-        with serve(name):
-            equal(f"open-{i}", http(name), (200, view()))
+        with open_host() as request:
+            equal(f"open-{i}", request(), (200, view()))
             for index, (op, qty) in enumerate(sequence):
                 expected, actual = step(actual, op, qty)
-                status, body = http(name, op, qty)
+                status, body = request(op, qty)
                 label = f"{i}.{index}.{op}"
                 equal(label + ".status", status, expected)
                 if expected == 200 and op not in ("pack", "unpack"):
                     equal(label + ".body", body, view())
-                equal(label + ".persisted", http(name), (200, view()))
-            equal(f"missing-{i}", http(name, "release-quantity", 1, "missing")[0], 404)
+                equal(label + ".persisted", request(), (200, view()))
+            equal(f"missing-{i}", request("release-quantity", 1, "missing")[0], 404)
     return dict(kind="behavioral" if failures else "passed", passed=checks, failures=failures)
 
 

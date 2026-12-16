@@ -1,0 +1,282 @@
+--- a/lean/Examples/Shared/Shipping.lean
++++ b/lean/Examples/Shared/Shipping.lean
+@@ -1,5 +1,5 @@
+ import Cohesive.Portable
+-import Examples.Shared.Order
++import Examples.Shared.Allowance
+
+ /-! Commands for the starting shipping lifecycle. The hold survives unpacking.
+ Only the last successful shipment can leave zero units. -/
+@@ -33,25 +33,13 @@
+ def HoldSetting := shape { held : flag }
+
+ def changeHold : Transition Order HoldSetting ShippingResult :=
+-  transition "orders/change-hold" 1 fun order input => do
++  transition "orders/change-hold" 2 fun order input => do
+     require order.status == .packed else .notPacked
+     set held := input.held
++    set released := 0
+     return .accepted
+
+-def Shipment := shape { quantity : integer }
+-
+-def shipOrder : Transition Order Shipment ShippingResult :=
+-  transition "orders/ship" 1 fun order input => do
+-    require order.status == .packed && order.held == false else .notShippable
+-    require 1 <= input.quantity && input.quantity <= order.remaining else .notShippable
+-    set remaining := order.remaining - input.quantity
+-    if input.quantity == order.remaining then {
+-      set status := .shipped
+-      return .accepted
+-    } else {
+-      return .accepted
+-    }
+-
+-def shippingState := query Order "orders/shipping" 1 {
+-  select { id := entity.id, status := entity.status, held := entity.held, remaining := entity.remaining }
++def shippingState := query Order "orders/shipping" 2 {
++  select { id := entity.id, status := entity.status, held := entity.held,
++           remaining := entity.remaining, released := entity.released }
+ }
+--- a/lean/Examples/Shared/Order.lean
++++ b/lean/Examples/Shared/Order.lean
+@@ -6,14 +6,14 @@
+ open scoped Cohesive.Entity
+
+ /-- Both direct submission and reservation references use this exact revision. -/
+-def Order := entitySchema "example/order" 5 {
++def Order := entitySchema "example/order" 6 {
+   id : text, partition : text, status : enumeration OrderStatus,
+-  held : flag, remaining : integer
++  held : flag, remaining : integer, released : integer
+ } identifiedBy id partitionedBy partition
+
+ /-- Public order view shared by OrderService and Store. The partition is
+ part of the lookup key and stays out of the response. -/
+-def orderSummary := query Order "orders/summary" 2 {
++def orderSummary := query Order "orders/summary" 3 {
+   select {
+     id := entity.id
+     status := entity.status
+--- a/lean/Examples/Shared/Store.lean
++++ b/lean/Examples/Shared/Store.lean
+@@ -17,17 +17,18 @@
+ the empty ID when it commits a new order in the local partition. -/
+ def draft : IR.Create Order where
+   id := "orders/create"
+-  revision := 2
++  revision := 3
+   initial := row{ id := "", partition := "local", status := OrderStatus.member "draft",
+-                  held := false, remaining := 1 }
++                  held := false, remaining := 1, released := 0 }
+
+ /-- Register the shared order summary once. The fulfillment workflow can
+ check for an order through the same query served by both public adapters.
+ The schema and operation ownership follow from the Order root. -/
+ def orders := entityModule Order {
+-  invariant := transitionExpr% 0 <= entity.remaining &&
+-    (entity.remaining == 0) == (entity.status == .shipped)
+-  transitions := [submit, cancelOrder, packOrder, unpackOrder, changeHold, shipOrder]
++  invariant := transitionExpr% 0 <= entity.released && entity.released <= entity.remaining &&
++    (entity.held == true || entity.released == 0) &&
++    ((entity.remaining == 0) == (entity.status == .shipped))
++  transitions := [submit, cancelOrder, packOrder, unpackOrder, changeHold, grant, shipOrder]
+   queries := [orderSummary, shippingState]
+   creates := [draft]
+ }
+@@ -37,7 +38,8 @@
+   .jsonLines "draft" draft, .jsonLines "order" orderSummary,
+   .jsonLines "submit" submit, .jsonLines "cancel" cancelOrder,
+   .jsonLines "pack" packOrder, .jsonLines "unpack" unpackOrder,
+-  .jsonLines "changeHold" changeHold, .jsonLines "ship" shipOrder,
++  .jsonLines "changeHold" changeHold, .jsonLines "releaseQuantity" grant,
++  .jsonLines "ship" shipOrder,
+   .jsonLines "shipping" shippingState ]
+
+ abbrev maxUnits := Int32.maxValue.toInt
+--- a/lean/Examples/Benchmark.lean
++++ b/lean/Examples/Benchmark.lean
+@@ -87,13 +87,13 @@
+ }
+
+ def matching := CatalogQuery.mk "fulfillment/matching" 1 location% matchingPlan
+-def submitted := CatalogQuery.mk "fulfillment/submitted" 2 location% submittedPlan
+-def details := CatalogQuery.mk "fulfillment/details" 2 location% detailsPlan
++def submitted := CatalogQuery.mk "fulfillment/submitted" 3 location% submittedPlan
++def details := CatalogQuery.mk "fulfillment/details" 3 location% detailsPlan
+
+ /-- A failed compensation is an execution failure. A confirmed rejection
+ only returns OrderRejected once the release has committed. -/
+ def fulfill : Workflow Request Outcome :=
+-  workflow "fulfillment/submit" 3 fun input => do
++  workflow "fulfillment/submit" 4 fun input => do
+     require exists orderSummary(input.orderId) else .missing
+     require exists byId(input.orderId) else do
+       require exists stockSummary(input.sku) else .unknown
+@@ -127,13 +127,13 @@
+     .jsonLines "details" details, .jsonLines "fulfill" process,
+     .jsonLines "reservation" byId ]
+
+-def service := serviceFor 4 fulfill
++def service := serviceFor 5 fulfill
+
+ /-- Same business steps, with durable acceptance as part of the workflow contract. -/
+ def durableFulfill : Workflow Request Outcome :=
+-  { fulfill with revision := 4, durability := .required }
++  { fulfill with revision := 5, durability := .required }
+
+-def durableService := serviceFor 6 durableFulfill
++def durableService := serviceFor 7 durableFulfill
+
+ #guard service.checkLinks.isOk
+ #guard durableService.checkLinks.isOk
+--- a/lean/Examples/DurableFulfillment.lean
++++ b/lean/Examples/DurableFulfillment.lean
+@@ -16,8 +16,8 @@
+ #guard (realize service journalInfra).diagnostics.isEmpty
+ #guard (realize durableService localInfra).diagnostics ==
+   [.workflowDurabilityUnavailable ⟨durableFulfill.id, durableFulfill.revision⟩]
+-#guard (realize (serviceFor 7 { durableFulfill with revision := 5, recovery := .restartAttempt })
+-  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 5⟩]
++#guard (realize (serviceFor 8 { durableFulfill with revision := 6, recovery := .restartAttempt })
++  journalInfra).diagnostics == [.unsupportedAttemptPolicy ⟨durableFulfill.id, 6⟩]
+ #guard (realize durableService { journalInfra with processes := .postgresJournal "other" }).diagnostics ==
+   [.schedulerUnavailable]
+ #guard (realize durableService { journalInfra with admission := localInfra.admission }).diagnostics ==
+--- a/lean/Examples/Offline.lean
++++ b/lean/Examples/Offline.lean
+@@ -6,7 +6,7 @@
+
+ def offline : Application where
+   id := "fulfillment/lifecycle"
+-  revision := 1
++  revision := 2
+   partition := "local"
+   repository := .atomicReceipts
+   entities := [orders]
+--- a/rust/examples/fulfillment/seed.rs
++++ b/rust/examples/fulfillment/seed.rs
+@@ -45,7 +45,7 @@
+             return Err("expected positive remaining quantity".into());
+         }
+         let body = json!({"id":o.id,"status":o.status,"partition":part,
+-                          "held":false,"remaining":remaining});
++                          "held":false,"remaining":remaining,"released":0});
+         rows.push(("order", o.id, body));
+     }
+     for i in seed.inventory {
+--- a/rust/examples/fulfillment/shipping.rs
++++ b/rust/examples/fulfillment/shipping.rs
+@@ -17,6 +17,10 @@
+     Shipping,
+ }
+
++fn problem(status: Code, code: &str) -> Response {
++    reply(status, json!({"status":status.as_u16(), "code":code}))
++}
++
+ async fn apply(host: Host, id: String, method: &str, input: Json, view: View) -> Response {
+     let decision = match host.pg.command(method, &id, input).await {
+         Ok(Some(value)) => value,
+@@ -24,6 +28,17 @@
+         Err(reason) => return failed(reason),
+     };
+     if decision["applied"] != true {
++        if matches!(method, "ship" | "releaseQuantity") {
++            let Some(code) = decision["outcome"].as_str() else {
++                return failed("expected a shipping rejection code".into());
++            };
++            let status = if code.ends_with(".InvalidQuantity") {
++                Code::BAD_REQUEST
++            } else {
++                Code::CONFLICT
++            };
++            return problem(status, code);
++        }
+         return reply(Code::CONFLICT, json!({"code":decision["outcome"]}));
+     }
+     let order = &decision["after"];
+@@ -31,6 +46,7 @@
+     if matches!(view, View::Shipping) {
+         body["held"] = order["held"].clone();
+         body["remaining"] = order["remaining"].clone();
++        body["released"] = order["released"].clone();
+     }
+     reply(Code::OK, body)
+ }
+@@ -40,9 +56,10 @@
+     quantity: i32,
+ }
+
+-async fn ship(
+-    State(host): State<Host>,
+-    Path(id): Path<String>,
++async fn quantity_command(
++    host: Host,
++    id: String,
++    method: &str,
+     headers: HeaderMap,
+     body: Bytes,
+ ) -> Response {
+@@ -55,15 +72,15 @@
+     if !media.eq_ignore_ascii_case("application/json")
+         && !media.to_ascii_lowercase().ends_with("+json")
+     {
+-        return Code::UNSUPPORTED_MEDIA_TYPE.into_response();
++        return problem(Code::UNSUPPORTED_MEDIA_TYPE, "http.unsupportedMediaType");
+     }
+     let Ok(input) = serde_json::from_slice::<Shipment>(&body) else {
+-        return Code::BAD_REQUEST.into_response();
++        return problem(Code::BAD_REQUEST, "http.invalidJson");
+     };
+     apply(
+         host,
+         id,
+-        "ship",
++        method,
+         json!({"quantity":input.quantity}),
+         View::Shipping,
+     )
+@@ -71,12 +88,18 @@
+ }
+
+ pub(super) fn routes() -> Router<Host> {
+-    let mut router = Router::new()
+-        .route(
+-            "/orders/{id}/shipping",
+-            get(|State(h), Path(id)| point(h, "shipping", id)),
+-        )
+-        .route("/orders/{id}/ship", post(ship));
++    let mut router = Router::new().route(
++        "/orders/{id}/shipping",
++        get(|State(h), Path(id)| point(h, "shipping", id)),
++    );
++    for (path, method) in [("ship", "ship"), ("release-quantity", "releaseQuantity")] {
++        router = router.route(
++            &format!("/orders/{{id}}/{path}"),
++            post(move |State(h), Path(id), headers: HeaderMap, body: Bytes| {
++                quantity_command(h, id, method, headers, body)
++            }),
++        );
++    }
+     for method in ["submit", "cancel", "pack", "unpack"] {
+         router = router.route(
+             &format!("/orders/{{id}}/{method}"),
+--- a/rust/examples/sequences.rs
++++ b/rust/examples/sequences.rs
+@@ -17,7 +17,14 @@
+         .nth(1)
+         .ok_or("expected offline application")?;
+     let bytes = std::fs::read(artifact).map_err(|e| e.to_string())?;
+-    let batch: Batch = serde_json::from_reader(std::io::stdin()).map_err(|e| e.to_string())?;
++    let mut batch: Batch = serde_json::from_reader(std::io::stdin()).map_err(|e| e.to_string())?;
++    // Legacy offline fixtures predate the new allowance.
++    batch
++        .initial
++        .as_object_mut()
++        .ok_or("expected order")?
++        .entry("released")
++        .or_insert(json!(0));
+     let id = batch.initial["id"].as_str().ok_or("missing order ID")?;
+     let mut traces = Vec::new();
+     for sequence in batch.sequences {
