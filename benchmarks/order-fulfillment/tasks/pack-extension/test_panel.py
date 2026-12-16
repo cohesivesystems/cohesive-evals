@@ -60,7 +60,8 @@ class FrozenPanelTests(unittest.TestCase):
         self.assertEqual(plan["baseline"], panel.sha(panel.HERE / "freeze.json"))
         self.assertEqual(plan["schedule"], match_panel.ROWS)
         self.assertEqual({row["arm"] for row in match_panel.ROWS}, {"cohesive"})
-        self.assertCountEqual([row["repeat"] for row in match_panel.ROWS], range(1, 6))
+        if match_panel.VARIANT != "compact":
+            self.assertCountEqual([row["repeat"] for row in match_panel.ROWS], range(1, 6))
         historical = panel.read_json(match_panel.DEST.parent / "pack-extension-01/cohesive-inputs.json")
         candidate = panel.read_json(match_panel.DEST / "cohesive-inputs.json")
         for name in set(historical) | set(candidate):
@@ -77,3 +78,19 @@ class FrozenPanelTests(unittest.TestCase):
 {"items":[],"total":0,"indexedPackages":28}
 """
         self.assertEqual([page["total"] for page in responses(output)], [0])
+
+    def test_compact_plan(self):
+        """Each pair must share the SDK and have independent, unique author slots."""
+        destination = panel.HERE.parents[1] / "campaigns/pack-extension-04"
+        plan = panel.read_json(destination / "freeze.json")
+        self.assertEqual(plan["manifest"], panel.sha(destination / "dependency-manifest.json"))
+        self.assertEqual(len(set(plan["discovery"])), 2)
+        self.assertNotEqual(plan["cli"], plan["compactCli"])
+        rows = plan["schedule"]
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(len({row["id"] for row in rows}), 10)
+        self.assertCountEqual([row["repeat"] for row in rows[::2]], range(1, 6))
+        for first, second in zip(rows[::2], rows[1::2]):
+            self.assertEqual(first["repeat"], second["repeat"])
+            self.assertEqual({first["discovery"], second["discovery"]}, {"existing", "compact"})
+            self.assertEqual({first["arm"], second["arm"]}, {"cohesive"})

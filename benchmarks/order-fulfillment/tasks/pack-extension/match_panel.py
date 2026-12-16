@@ -18,6 +18,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 VARIANT = os.environ.get("PACK_SDK", "match")
 RUN, CAMPAIGN, REVISION = {
     "match": ("match-961", "pack-extension-02", "0c4efa508575147a028247aa02a975127f32a05a"),
+    "compact": ("compact-cli", "pack-extension-04", "bb813398352c8accb5ba4c4c2049e8a30f04706b"),
     "guarded": ("guard-964", "pack-extension-03", "7f516b1b848332b164152c00103531afaa4b11f2"),
 }[VARIANT]
 ROOT = panel.PRIVATE / RUN
@@ -25,6 +26,11 @@ DEST = panel.HERE.parents[1] / "campaigns" / CAMPAIGN
 BASE = read_json(panel.HERE / "freeze.json")
 CONTROL = BASE["arms"]["cohesive"]
 ROWS = [r for r in BASE["schedule"] if r["arm"] == "cohesive"]
+if VARIANT == "compact":
+    ROWS = [
+        {**row, "arm": "cohesive", "discovery": row["arm"]}
+        for row in panel.blocks(["codex"], ["pack-extension"], ["existing", "compact"], 5, 306)
+    ]
 WORK = ROOT / "cohesive/starter"
 CLI = ROOT / "tools/Cohesive.Sdk.Cli"
 MANIFEST = sha(DEST / "dependency-manifest.json")
@@ -32,7 +38,7 @@ if read_json(DEST / "dependency-manifest.json")["sourceRevision"] != REVISION:
     raise ValueError("Wrong SDK release")
 
 
-def stage(cli):
+def stage(cli, compact=None):
     """Upgrade a pristine copy using the verified private release and offline project locks."""
     source = panel.ROOT / "cohesive"
     if panel.t.digest(source / "starter") != CONTROL["control"]["starter"]:
@@ -41,6 +47,10 @@ def stage(cli):
     for name in ("database.dump", "checkpoint.json"):
         shutil.copyfile(source / name, WORK.parent / name)
     shutil.copytree(cli, CLI)
+    if VARIANT == "compact":
+        target = ROOT / "compact/tools/Cohesive.Sdk.Cli"
+        shutil.copytree(CLI, target)
+        shutil.copyfile(compact / "Cohesive.Sdk.Discovery.dll", target / "Cohesive.Sdk.Discovery.dll")
     feed = ROOT / "release/packages"
     shutil.copyfile(feed.parent / "dependency-manifest.json", feed / "dependency-manifest.json")
     upgrade(WORK, feed, "689adb2b", MANIFEST, include_tests=True)
@@ -71,7 +81,20 @@ def pins():
         or read_json(WORK.parent / "positive.json") != CONTROL["checks"]
     ):
         raise ValueError("Baseline parity check failed")
+    treatment = {}
+    if VARIANT == "compact":
+        modified = ROOT / "compact/tools/Cohesive.Sdk.Cli"
+        before, after = panel.t.files(CLI), panel.t.files(modified)
+        delta = {name for name in set(before) | set(after) if before.get(name) != after.get(name)}
+        if delta != {"Cohesive.Sdk.Discovery.dll"}:
+            raise ValueError("Expected only a discovery assembly change")
+        treatment = {
+            "compactCli": panel.t.digest(modified),
+            "catalogRevision": "eaecb3cc114bbd83ad83bd0048a7b0a6ad00dbc9",
+            "discovery": [before["Cohesive.Sdk.Discovery.dll"], after["Cohesive.Sdk.Discovery.dll"]],
+        }
     return {
+        **treatment,
         "baseline": sha(panel.HERE / "freeze.json"),
         "revision": REVISION,
         "manifest": MANIFEST,
@@ -90,6 +113,13 @@ def qualify():
         raise ValueError(result[:1000])
     if VARIANT == "guarded" and "if (match.Row.Units < 0)" not in json.loads(result)["guidance"]:
         raise ValueError("Stale CLI example")
+    if VARIANT == "compact":
+        for tools in (ROOT, ROOT / "compact"):
+            binary = tools / "tools/Cohesive.Sdk.Cli/Cohesive.Sdk.Cli.dll"
+            for symbol in ("Process.Atomic", "ProcessQuery", "PrepareAtomic", "MapAtomicPost"):
+                page = subprocess.check_output(["dotnet", binary, "lookup", symbol], cwd=WORK, text=True)
+                if ("learn atomic-post" in page) != (tools != ROOT):
+                    raise ValueError(f"Unexpected discovery guidance for {symbol}")
     panel.control("cohesive", root=ROOT)
     DEST.mkdir(parents=True, exist_ok=True)
     dump(DEST / "freeze.json", pins())
@@ -98,12 +128,23 @@ def qualify():
 
 async def run():
     """Launch one isolated session per historical slot and collect independent failures."""
-    results = await asyncio.gather(
-        *(panel.dispatch(row, root=ROOT, tools=ROOT) for row in ROWS), return_exceptions=True
-    )
-    for result in results:
-        if isinstance(result, BaseException):
-            raise result
+    # Keep each concurrent pair together. At most three pairs share the host.
+    for offset in range(0, len(ROWS), 6):
+        if pins() != read_json(DEST / "freeze.json"):
+            raise ValueError("Input drift")
+        batch = ROWS[offset : offset + 6]
+        results = await asyncio.gather(
+            *(
+                panel.dispatch(
+                    row, root=ROOT, tools=ROOT / "compact" if row.get("discovery") == "compact" else ROOT
+                )
+                for row in batch
+            ),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
 
 def assess(row):
@@ -111,14 +152,18 @@ def assess(row):
 
     def configuration(root):
         """Return all dispatch fields except the versioned source manifest."""
-        dispatch = read_json(root / row["id"] / "session/dispatch.json")
+        slot = f"codex-pack-extension-{row['repeat']}-cohesive" if root == panel.ROOT else row["id"]
+        dispatch = read_json(root / slot / "session/dispatch.json")
         dispatch.pop("source")
         return dispatch
 
     if configuration(panel.ROOT) != configuration(ROOT):
         raise ValueError("Historical dispatch mismatch")
     panel.assess(row, root=ROOT)
-    return panel.summarize(row, CONTROL, root=ROOT)
+    metrics = panel.summarize(row, CONTROL, root=ROOT)
+    if VARIANT == "compact":
+        metrics["discovery"] = row["discovery"]
+    return metrics
 
 
 def report():
@@ -133,7 +178,7 @@ def report():
 
 if __name__ == "__main__":
     if sys.argv[1] == "stage":
-        stage(Path(sys.argv[2]))
+        stage(Path(sys.argv[2]), Path(sys.argv[3]) if VARIANT == "compact" else None)
     elif sys.argv[1] == "qualify":
         qualify()
     elif pins() != read_json(DEST / "freeze.json"):

@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from collections import Counter
 
 import match_panel
@@ -48,6 +49,10 @@ def inspect_session(root, row):
             labels[number] = "other"
             continue
         labels[number] = "catalog" if category(command) == "catalog" else "combined"
+        if "learn atomic-post" in output:
+            counts["hints"] += 1
+        if "class Gate : QueryModel" in output:
+            counts["exampleReturns"] += 1
         counts["cliCommands"] += 1
         counts["cliBytes"] += size
         for response in responses(output):
@@ -87,10 +92,18 @@ def inspect_session(root, row):
         "processes",
         "presenceErrors",
     )
-    return {"cohort": root.name, "repeat": row["repeat"], **{k: counts[k] for k in keys}}
+    if "discovery" in row:
+        keys += ("hints", "exampleReturns")
+    return {"cohort": row.get("discovery", root.name), "repeat": row["repeat"], **{k: counts[k] for k in keys}}
 
 
 if __name__ == "__main__":
+    if match_panel.VARIANT == "compact":
+        transcripts.write_csv(
+            match_panel.DEST / "discovery.csv",
+            [inspect_session(match_panel.ROOT, row) for row in match_panel.ROWS],
+        )
+        sys.exit(0)
     roots = [panel.PRIVATE / name for name in ("match-961", "guard-964")]
     transcripts.write_csv(
         DEST / "discovery.csv", [inspect_session(root, row) for root in roots for row in match_panel.ROWS]

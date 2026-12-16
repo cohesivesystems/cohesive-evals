@@ -56,3 +56,20 @@ The immutable packages were built with packaging/build-packages.py at the pinned
 ## Guarded projections and discovery costs
 
 [Evaluation #303](../../campaigns/pack-extension-03/README.md) uses the same follow-up runner and package roots. Set `export PACK_SDK=guarded` for all four steps above. Use SDK revision 7f516b1b, version 0.1.0-eval.7f516b1b, its matching Release CLI and the private directory .benchmark-runs/guard-964. The runner checks the versioned manifest in the campaign, verifies the direct field example in CLI guidance and uses the original database bytes. With both private cohorts available, run `python3.13 "$task/discovery_cost.py"` to regenerate the discovery audit without launching any paid sessions.
+
+## Matched CLI comparison
+
+[Evaluation #306](../../campaigns/pack-extension-04/README.md) uses the same private package feed in both arms. Prepare the same package roots as above at bb813398 with version 0.1.0-eval.bb813398 under .benchmark-runs/compact-cli/release. The control is the Release CLI from bb813398. The treatment overlays just Cohesive.Sdk.Discovery.dll from the CLI build with the changes in eaecb3cc. Use the archived binaries for byte-for-byte verification. A fresh build may have different assembly metadata.
+
+In a disposable checkout with the prerequisites above, run the following commands from repository root. Qualification writes the campaign freeze. The runner shuffles matched pairs, keeping both members in the same concurrent batch.
+
+```sh
+export PACK_SDK=compact
+python3.13 "$task/match_panel.py" stage "$CONTROL_CLI" "$EXAMPLE_CLI"
+python3.13 "$task/match_panel.py" qualify
+# Ten paid sessions. No historical author attempts are reused.
+python3.13 "$task/match_panel.py" run
+python3.13 "$task/match_panel.py" report
+python3.13 "$task/discovery_cost.py"
+unset PACK_SDK
+```
