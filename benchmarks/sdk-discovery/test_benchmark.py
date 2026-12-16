@@ -3,9 +3,11 @@
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import unittest
 from zipfile import ZipFile
 
+from atomic_reader import EXPECTED, evaluate
 from benchmark import ARMS, MARKERS, RESTART, ROOT, TASKS, inspect_source, stage, verify
 from cohesive_evals.evidence import dump, sha
 from prepare import verify_packages
@@ -136,3 +138,25 @@ class DiscoveryTests(unittest.TestCase):
         log.write_text('{"method":"item/completed","params":{"item":{"type":"commandExecution","command":"cohesive find stock"}}}\n'
                        '{"method":"item/completed","params":{"item":{"type":"mcpToolCall","tool":"learn"}}}\n')
         self.assertEqual(activity(log), {"catalog": 1, "mcp.learn": 1})
+
+    def test_atomic_reader(self):
+        """Reversed writes and false rollback claims fail independently of syntax and trace freshness."""
+        log = self.root / "events.jsonl"
+        trace = dict(snapshotId="same", changedInputs=[])
+        answer = dict(EXPECTED, transitions=list(reversed(EXPECTED["transitions"])), provesRollback=True)
+        call = dict(type="mcpToolCall", status="completed", tool="trace_post", result=dict(structuredContent=trace))
+        message = dict(type="agentMessage", text=json.dumps(answer))
+
+        def grade():
+            """Write one synthetic trace and collect its reader diagnostics."""
+            log.write_text("".join(json.dumps(dict(method="item/completed", params=dict(item=item))) + "\n"
+                                   for item in [call, message]))
+            return evaluate(log)
+
+        self.assertEqual(grade()["wrong"], ["transitions", "provesRollback"])
+        message["text"] = "missing answer"
+        self.assertTrue(grade()["formatError"])
+        message["text"] = json.dumps(EXPECTED)
+        self.assertEqual(grade()["wrong"], [])
+        trace["changedInputs"] = ["service.json"]
+        self.assertTrue(grade()["traceError"])

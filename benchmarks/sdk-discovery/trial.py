@@ -53,11 +53,13 @@ def schedule(models, seed, repeats=3, config=None):
         yield dict(row, controller=spec["model"], effort=effort, budget=budget)
 
 
-def sidecar(inputs, work):
+def sidecar(inputs, work, *, workspace=None):
     """Expose the locked package snapshot when present, keeping old sessions reproducible."""
     name = "Cohesive.Adapters.Mcp.Development"
     snapshot = inputs / "packages.json"
-    if snapshot.exists():
+    if workspace is not None:
+        mounts = ["-v", f"{work}:/work:ro"]
+    elif snapshot.exists():
         # Mount only declared inputs. Docker cannot add a file under a read-only parent bind.
         mounts = ["-v", f"{snapshot}:/work/packages.json:ro",
                   "-v", f"{work / 'packages'}:/work/packages:ro",
@@ -69,7 +71,7 @@ def sidecar(inputs, work):
         "--user", "1654:1654", "--tmpfs", "/tmp", "-e", "DOTNET_CLI_HOME=/tmp",
         "-v", f"{inputs}/tools/{name}:/server:ro",
         *mounts, SDK, "dotnet", f"/server/{name}.dll", "/work",
-        "packages.json" if snapshot.exists() else "absent.json"])
+        workspace or ("packages.json" if snapshot.exists() else "absent.json")])
 
 
 def activity(path):

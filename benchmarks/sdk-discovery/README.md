@@ -9,6 +9,8 @@ an improvement transfers to a running application.
 [Qualification #247](https://github.com/cohesivesystems/cohesive-evals/issues/247) ·
 [Matched screen #248](https://github.com/cohesivesystems/cohesive-evals/issues/248)
 
+See also the [source-free atomic cancellation reader](evidence/atomic-reader-01/) for CLI and MCP route tracing.
+
 ## Frozen first panel
 
 See the [fulfillment tasks](domains/order-fulfillment/tasks) and [screen configuration](../../experiments/sdk-discovery-v1.json).
