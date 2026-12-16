@@ -74,14 +74,14 @@ class PlacementTests(unittest.TestCase):
 
     def test_state_studies_replay(self):
         """Check each library swap, including both duplicate-worker schedules."""
-        for study in (
-            order_allocations.FIELDS,
-            order_allocations.VALIDATION,
-            order_allocations.PROPERTIES,
+        for study, expected in (
+            (order_allocations.FIELDS, 593920),
+            (order_allocations.VALIDATION, 593920),
+            (order_allocations.PROPERTIES, 856064),
+            (order_allocations.UPDATES, 856064),
         ):
             with self.subTest(study=study.folder):
                 reports = order_allocations.replay(PROBE, study)
-                expected = 856064 if study == order_allocations.PROPERTIES else 593920
                 self.assertEqual(
                     sum(run["orders"] for run in reports.values()), expected
                 )
@@ -91,6 +91,41 @@ class PlacementTests(unittest.TestCase):
                         self.assertTrue(
                             all(row["attemptsPerOrder"] == 1 for row in launch.values())
                         )
+
+    def test_update_intervals_do_not_double_count_reads(self):
+        """A byte inside a nested original read must be removed from the parent interval."""
+        record = read_json(PROBE / "transition-updates/before-updates/counters.json")
+        debit = record["results"]["debit"]
+        count = record["count"]
+        report = order_placement.update_traffic(record["results"], count)
+        costs = report["bytesPerOrder"]
+        self.assertEqual(costs["Read"] + costs["Original"], debit["Read"] / count)
+        self.assertEqual(
+            costs["Evaluate"] + costs["Operands"] + costs["Typed"],
+            debit["Evaluate"] / count,
+        )
+        self.assertEqual(
+            sum(costs.values()) + report["unattributed"], debit["Total"] / count
+        )
+
+    def test_update_intervals_reject_impossible_measurements(self):
+        """Reject missing sets, impossible nesting, corrupted totals and updates on creates."""
+        record = read_json(PROBE / "transition-updates/before-updates/counters.json")
+        rows = record["results"]
+        debit = rows["debit"]
+        for name, changes in (
+            ("debit", {"Sets": debit["Sets"] - 1}),
+            ("submit", {"Calls": 1}),
+            ("hold", {"Total": 1}),
+            ("enqueue", {"Read": False}),
+            ("debit", {"Original": debit["Read"] + 1}),
+            ("debit", {"Typed": debit["Evaluate"]}),
+            ("debit", {"Total": debit["Candidate"]}),
+        ):
+            with self.subTest(name=name, changes=changes):
+                sample = {**rows, name: {**rows[name], **changes}}
+                with self.assertRaisesRegex(ValueError, name):
+                    order_placement.update_traffic(sample, record["count"])
 
     def test_role_reversal_checks_loaded_libraries(self):
         """Replaying the original samples under reversed labels must fail on worker hashes."""

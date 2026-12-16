@@ -128,7 +128,20 @@ PROPERTIES = FIELDS._replace(
     reversed_waves=("reversed", "reversed-repeat"),
     controls=(*FIELDS.controls, ("default-repeat", "0"), ("default-confirm", "0")),
 )
-STUDIES = {study.folder: study for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES)}
+UPDATES = VALIDATION._replace(
+    folder="transition-updates",
+    control="clr-properties/handoff",
+    pair=VALIDATION.pair._replace(
+        baseline=PROPERTIES.pair.candidate,
+        candidate="e1a339d44fd6c8b2b2dec3dfa58f7f7466a48d38",
+    ),
+    baseline_only=(placement.UPDATE_TRAFFIC,),
+    reversed_waves=PROPERTIES.reversed_waves,
+    controls=PROPERTIES.controls,
+)
+STUDIES = {
+    study.folder: study for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES, UPDATES)
+}
 
 
 def replica_effects(launches):

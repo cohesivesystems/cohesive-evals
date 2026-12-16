@@ -484,6 +484,13 @@ PROJECTION_TRAFFIC = CounterProbe(
     sdk_patch="clr-properties/traffic-sdk.patch",
 )
 TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
+UPDATE_TRAFFIC = CounterProbe(
+    "updates",
+    TRANSITION.template,
+    TRANSITION.assembly,
+    patch="transition-updates/updates.patch",
+    sdk_patch="transition-updates/updates-sdk.patch",
+)
 LOCKS = CounterProbe(
     "locks",
     "LockReads.cs.in",
@@ -732,6 +739,51 @@ def projection_traffic(rows, count):
     }
 
 
+def update_traffic(rows, count):
+    """Validate the two inventory sets and partition nested counters into disjoint costs."""
+    if not isinstance(rows, dict) or set(rows) != {
+        "debit",
+        "submit",
+        "hold",
+        "enqueue",
+    }:
+        raise ValueError("Incomplete transition update measurements")
+    intervals = ("Read", "Evaluate", "Prior", "Patch", "Candidate", "Changes", "Trace")
+    keys = {"Calls", "Sets", "Original", "Operands", "Typed", "Total", *intervals}
+    for name, row in rows.items():
+        # The three creations initialize the subject without executing any update.
+        expected = 2 * count if name == "debit" else 0
+        if (
+            not isinstance(row, dict)
+            or set(row) != keys
+            or any(type(n) is not int or n < 0 for n in row.values())
+            or row["Calls"] != expected
+            or row["Sets"] != expected
+            or (not expected and any(row.values()))
+            or (expected and not all(row[key] for key in intervals))
+            or row["Original"] > row["Read"]
+            or row["Operands"] + row["Typed"] > row["Evaluate"]
+            or sum(row[key] for key in intervals) > row["Total"]
+        ):
+            raise ValueError(f"Invalid update counters for {name}")
+
+    debit = rows["debit"]
+    parts = {key: debit[key] for key in intervals}
+    # ReadOriginal executes both when fetching the prior value and while
+    # evaluating the expression. Each counter belongs to its enclosing interval.
+    parts["Original"] = debit["Original"]
+    parts["Read"] -= debit["Original"]
+    for key in ("Operands", "Typed"):
+        parts[key] = debit[key]
+        parts["Evaluate"] -= debit[key]
+    return {
+        "updates": debit["Calls"],
+        "bytesPerOrder": {key: value / count for key, value in parts.items()},
+        "total": debit["Total"] / count,
+        "unattributed": (debit["Total"] - sum(parts.values())) / count,
+    }
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
@@ -754,6 +806,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == UPDATE_TRAFFIC:
+        return {**identity, **update_traffic(rows, kind.count)}
     if kind == PROJECTION_TRAFFIC:
         return {**identity, **projection_traffic(rows, kind.count)}
     if kind == VALIDATION_ARRAYS:

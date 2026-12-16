@@ -1,5 +1,104 @@
 # Native order placement
 
+## Transition update execution
+
+Reusing pending changes saved **about 385 bytes per order** across 32 paired comparisons. Shared-SKU allocation fell from 2.40–2.41× C# in the preceding study to **2.37–2.38×**. Timing controls showed no consistent regression. The single-group p99 and throughput gains from revision handoff persisted. Two writer groups still showed a p99 penalty.
+
+### Where the two writes allocate
+
+The inventory debit subtracts the quantity from available stock and advances the revision. The order, reservation and outbox transitions initialize new state without issuing updates. We checked each result and revision before measuring 16,384 decisions per transition after 1,024 warmups on .NET 10.0.13, macOS arm64. A [single-threaded driver](transition-updates/updates.patch) applied [allocation counters](transition-updates/updates-sdk.patch) to a disposable copy of the baseline. No instrumentation entered the native timing binaries.
+
+The [raw counters](transition-updates/before-updates/counters.json) recorded 32,768 sets. Across the two writes, expression evaluation cost 761 B including operand reads and typed validation. Retrieving the prior values cost 344 B including the original observation reads. The [breakdown](transition-updates/before-updates/summary.json) subtracts those nested intervals from their parents. Costs below are per order, rounded independently.
+
+| Update work | Bytes |
+|---|---:|
+| Pending-write dictionary | 336 |
+| Expression evaluation outside reads and typed validation | 304 |
+| Original reads during expression evaluation | 296 |
+| Recording patch trace events | 240 |
+| Original reads to establish prior values | 232 |
+| Typed result wrapping and validation | 160 |
+| Prior value wrapping | 160 |
+| Executed patches and their operations | 160 |
+| Resolving the target and prior value outside original reads | 112 |
+| Change detection and commit list | 88 |
+| Total | 2,089 |
+
+The dictionary was the largest individual interval. [SDK e1a339d4](https://github.com/cohesivesystems/cohesive/commit/e1a339d44fd6c8b2b2dec3dfa58f7f7466a48d38) reads up to four changed patches directly from the commit list. A no-op must satisfy later candidate reads without generating another original read, so it triggers indexing even though it stays out of the commit list. Larger lists, overlapping paths and whole-state reconstruction use the index. Ordinary writes, machine assignments and derived fields all record through the same method.
+
+### Uninstrumented results
+
+| Bytes per order | [56ad2baf](transition-updates/before-transition/counters.json) | [e1a339d4](transition-updates/after-transition/counters.json) |
+|---|---:|---:|
+| Inventory decision | 4,289 | 3,905 |
+| All four decisions, including inventory | 8,499 | 8,114 |
+| Applying all four projections | 1,840 | 1,840 |
+| Creation validation within projection | 192 | 192 |
+
+The inventory decision saved about **384 bytes (9.0%)**. The dictionary explains 336 bytes. In the baseline Release assembly, `ReadCandidate` begins by allocating a compiler-generated closure capturing `FieldPath` for a descendant filter. Calling its constructor directly with `newobj` 16,384 times measured 24 bytes per object using the thread allocation counter. Moving that filter to `ReadIndexedCandidate` removes both captures from the two-set path, accounting for the remaining 48 bytes.
+
+In separate Linux allocation profiles, eight clients shared one SKU. Each implementation ran 16,384 measured orders per SDK revision. Cohesive went from [33,002](transition-updates/before/summary.json) to [32,514 B/order](transition-updates/after/summary.json) and C# from 13,895 to 13,747. EventPipe coverage was 100.4–100.8% of process counters. The nearest `ExecuteUpdate` frame accounted for about 885 → 663 sampled bytes per order. Nested frames are attributed separately, so those estimates cover less work than the direct counters. Binary operator capability lookup now leads the sampled model and transition methods at about 872 bytes per order.
+
+Serialized execution evidence matched for all four transitions across eight deterministic placements ([before](transition-updates/before-storage/summary.json), [after](transition-updates/after-storage/summary.json)). The complete process trace matched for 128 orders ([before](transition-updates/before-trace-reads/summary.json), [after](transition-updates/after-trace-reads/summary.json)). First access allocated 4,472 bytes, repeated access zero.
+
+### Matched workers
+
+The [first wave](transition-updates/warm/summary.json), [repeat](transition-updates/repeat/summary.json), [reversed wave](transition-updates/reversed/summary.json) and [reversed repeat](transition-updates/reversed-repeat/summary.json) used one driver and stock Npgsql. We varied only `Cohesive.Transitions.dll` and the process-wide socket setting. Workers [reported the loaded library hash](validation-buffers/transitions.patch). Each launch rotated four workers through eight warmup batches and 32 measured batches of 128 orders. Reversed waves exchanged the library assignments within each socket setting. [Combined results](transition-updates/combined.json) give each launch equal weight. Batch p99 uses the median of each worker’s batch percentiles. Pooled p99 uses all 4,096 placements per worker per launch.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Updates only, default | −0.4% | −4.1% | −3.9% | +0.3% | −1.2% |
+| Updates only, inline | −1.2% | +0.8% | +2.3% | +3.4% | −1.2% |
+| Inline only, e1a339d4 | −16.0% | −13.6% | −14.8% | +23.6% | +2.2% |
+| Inline only, 56ad2baf | −17.9% | −18.9% | −11.3% | +18.8% | +2.2% |
+| e1a339d4 inline vs 56ad2baf default | −16.1% | −17.7% | −15.4% | +21.9% | +1.0% |
+
+Both socket policies saved about **385 B/order (1.2%)**, with lower allocation in all 32 matched comparisons. Timing depended on worker assignment. With default sockets, pooled p99 moved from −6.3% in the first eight launches to +1.3% after reversal. With inline completions it moved from +11.7% to −5.5%. Across all 16 launches the new library lowered pooled p99 in ten default and seven inline comparisons. Throughput increased in eight default and nine inline comparisons.
+
+On the new SDK, switching from default sockets to inline completions improved throughput in all 16 launches and pooled p99 in 14. This remains a process-wide opt-in setting. Its cost was about 721 additional bytes per order.
+
+### Fixed socket controls
+
+We repeated the comparison with two copies of each build, all four workers on the same socket setting. Each launch contributed one ratio of the new workers’ mean to the old workers’ mean. The table shows medians across launches. Spread is the median larger-to-smaller ratio minus one within each pair of identical builds. The aggregate default row uses 12 launch ratios and 24 same-build pairs.
+
+| Duplicate control | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Default](transition-updates/replicas-default/summary.json) | −8.9% | 6.9% | −1.2% | 9.3% | −1.2% |
+| [Default repeat](transition-updates/default-repeat/summary.json) | −0.8% | 10.4% | +3.2% | 6.9% | −1.2% |
+| [Default confirmation](transition-updates/default-confirm/summary.json) | +6.5% | 6.2% | +1.2% | 5.6% | −1.2% |
+| All 12 default launches | −0.7% | 7.1% | +0.7% | 7.4% | −1.2% |
+| [Inline](transition-updates/replicas/summary.json) | −1.9% | 7.2% | +2.8% | 9.8% | −1.1% |
+
+All 16 control launches saw lower allocation. Median allocation spread between identical workers was 0.03% on default sockets and 0.05% inline. The timing changes were smaller than typical same-build variation in both aggregate comparisons. These runs show no repeatable p99 or throughput penalty from the update change. They cannot rule out small effects.
+
+### Native results against C#
+
+Each schedule checked 55,296 orders across one client, independent stock and shared stock, both implementations and both gate policies. The table shows medians with revision handoff enabled. Percentages below use the median of within-round ratios. In the reversed default run, for example, the two throughput medians suggest an SDK lead, but the paired ratios put the SDK 9.6% behind.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](transition-updates/handoff/summary.json) | 5.58 | 9.45 | 1,322 | 32,276 | 5.24 | 9.51 | 1,362 | 13,614 |
+| [Default, reversed](transition-updates/handoff-repeat/summary.json) | 7.21 | 13.21 | 1,057 | 32,260 | 7.52 | 10.80 | 994 | 13,614 |
+| [Inline](transition-updates/inline-handoff/summary.json) | 5.55 | 9.96 | 1,362 | 32,988 | 4.17 | 7.69 | 1,694 | 13,859 |
+| [Inline, reversed](transition-updates/inline-handoff-repeat/summary.json) | 4.29 | 6.11 | 1,782 | 33,011 | 3.17 | 5.15 | 2,399 | 13,859 |
+| [Full trace, default](transition-updates/read-handoff/summary.json) | 5.02 | 6.94 | 1,526 | 36,742 | 4.37 | 6.20 | 1,757 | 13,619 |
+| [Two groups, default](transition-updates/handoff-split/summary.json) | 3.38 | 67.99 | 1,130 | 42,230 | 2.74 | 52.87 | 1,465 | 16,590 |
+
+Against hand-written C# with the same socket policy, allocation was **2.37× on default sockets and 2.38× inline**. Across the two default schedules p99 was 8.7–14.1% higher and throughput 5.2–9.6% lower. With both clients inline, p99 was 18.7–25.3% higher and throughput 21.2–23.1% lower.
+
+Compared with the ordinary SDK gate on this same revision, handoff reduced shared-SKU p99 by **12.1–22.0%** and increased throughput by **18.1–24.9%** in those four schedules. Reading the full trace on default sockets also retained both gains (−14.3% p99 and +15.6% throughput). None of those five schedules needed a retry for shared stock.
+
+With two independent writer groups, handoff incurred 2,304 SDK retries. Throughput rose 2.7% but p99 worsened 7.1% relative to the ordinary gate. The single-group latency benefit did not carry over to this contention pattern. The [forced stale hint](transition-updates/force-conflict/inputs.json) was rejected and the fresh retry committed.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) checks 331,776 native schedule orders, 262,144 matched-worker orders and 262,144 duplicate-worker orders. The 65,536 profiled orders, forced conflict, warmups and allocation counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study transition-updates
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study transition-updates --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/transition-updates"
+```
+
+
 ## CLR property conversion
 
 **Shallow CLR projection saved 528 bytes per set of order inputs.** The SDK allocated 1.6% less per placement in both socket configurations. Revision handoff retained its p99 and throughput advantages. A timing concern remains for default workers interleaved with inline workers. It did not reproduce consistently with all workers on the default setting.
