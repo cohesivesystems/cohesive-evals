@@ -3,6 +3,9 @@
 Read the candidate [protocol supplement](protocol.md). This directory is
 maintainer-only and must not enter participant workspaces.
 
+The [paired Lean/Rust and conventional .NET replay](lean-rust-paired) applies the
+matched recovery, committed-effect and contention grades to fixed implementations.
+
 The [token efficiency comparison](concurrency-07) tests compact documentation and shell output limits across 24 fresh turns.
 
 The [trusted caller preview](concurrency-06) compares a tested restart example and the updated ASP.NET adapter with discovery alone.
