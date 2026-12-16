@@ -101,6 +101,50 @@ class PlacementTests(unittest.TestCase):
         for control in ("prepared", "prepared-repeat"):
             self.assertLess(max(ratios["decision"]), min(ratios[control]))
 
+        for control in ("decision", "decision-repeat"):
+            self.assertLess(max(ratios["interpreter"]), min(ratios[control]))
+
+    def test_trace_costs(self):
+        """Require comparable events and separate the populated control from placement."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "trace-costs" / "summary.json")
+            for name in ("decision", "interpreter")
+        )
+        self.assertEqual(before["events"], after["events"])
+        count = sum(before["events"].values())
+        self.assertLess(after["local"], before["local"])
+        self.assertGreater(after["interaction"], after["local"])
+        self.assertAlmostEqual(
+            before["order"] - after["order"],
+            count * (before["local"] - after["local"]),
+            delta=1,
+        )
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(
+                PROBE / "decision" / "trace-costs", Path(root) / "costs"
+            )
+            path = folder / "counters.json"
+            counters = order_placement.read_json(path)
+            counters["results"]["events"]["OperationCompleted"] -= 1
+            order_placement.dump(path, counters)
+            with self.assertRaisesRegex(ValueError, "Invalid trace costs"):
+                order_placement.cost_summary(
+                    folder, PROBE, before["sdk"], order_placement.TRACE
+                )
+
+    def test_interpreter_sites(self):
+        """Account for each interpreter tick once, excluding the separate scheduler."""
+        for name in ("decision", "interpreter"):
+            profile = order_placement.read_json(
+                PROBE / name / "profile" / "summary.json"
+            )["profiles"]["sdk"]
+            sites = profile["interpreterBytesByMethod"]
+            self.assertIn("Engine.AddTrace", sites)
+            self.assertNotIn("Engine.ReplaceToken", sites)
+            self.assertAlmostEqual(
+                sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
+            )
+
     def test_decision_controls(self):
         """Check where allocations fell without assuming independent controls add up."""
         before, after = (

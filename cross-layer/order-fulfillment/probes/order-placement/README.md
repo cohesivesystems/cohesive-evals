@@ -1,6 +1,50 @@
 # Native order placement
 
-With eight clients on independent SKUs, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 82,487 bytes per order** across three changes (74.0%). Hand-written Npgsql allocated 15,320 bytes in the latest run. The paired allocation ratio fell from **20.84× to 8.21× to 5.87× to 5.39×**. No independent placement retried.
+With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 79,674 bytes per order** across four changes (74.9%). Hand-written Npgsql used 15,343 bytes in the latest run. Median paired allocation ratios fell from **20.84× to 8.21× to 5.87× to 5.39× to 5.19×**.
+
+## Process trace events
+
+Of the [25,543 sampled bytes per order](decision/profile/summary.json) attributed to the interpreter outside scheduling, `Engine.AddTrace` was the largest site at 7,157 bytes. All ticks at this site reported `ProcessTraceEvent`. This was also the largest site on the [preceding revision](prepared/profile/summary.json) at 7,840 bytes. [SDK 6ac2eea2](https://github.com/cohesivesystems/cohesive/commit/6ac2eea2e6208f0b26835041032857c37cdaef30) shares an immutable empty record for seven optional interaction fields. Every event is still created eagerly with its sequence, source references and evidence. A supplied field is retained even when invalid for the event kind, so validation can reject it.
+
+| Sampled bytes per order, Linux | [7f5ecf78](decision/profile/summary.json) | [6ac2eea2](interpreter/profile/summary.json) |
+|---|---:|---:|
+| Interpreter outside scheduling | 25,543 | 21,516 |
+| AddTrace | 7,157 | 4,769 |
+| ExecuteTransition | 3,337 | 3,078 |
+| CompleteDecision | 2,232 | 2,414 |
+| ExecuteToken | 1,874 | 1,750 |
+
+The method rows are part of the first row. The summaries group EventPipe ticks by nearest recognized method, combining overloads. The new profile ran separately from timing and overlapped local tests. Sampling varied even at unchanged methods. Use direct counters for attribution.
+
+The [trace diagnostic](TraceCosts.cs.in) captures a successful placement using a [diagnostic copy of the store](trace.patch), verifies all four tables, and reconstructs the 32 observed events from their evaluated arguments. Both revisions returned 11 node entries, 10 token advances, six operation completions, four branch selections and one terminal event. The thread counter covers only the constructors after 1,024 warmups, repeated 16,384 times on macOS arm64 with .NET 10.0.13. No list growth, database operations or expression evaluation enter that counter.
+
+| Constructor bytes | [Control](decision/trace-costs/summary.json) | [Candidate](interpreter/trace-costs/summary.json) |
+|---|---:|---:|
+| One local event | 208 | 128 |
+| All 32 events per placement | 6,656 | 4,096 |
+| One synthetic event with emission and fingerprint | 208 | 232 |
+
+The local event reduction accounts for **2,560 bytes per order**, close to the observed native saving of **2,577 bytes (3.1%)**. A populated event costs an extra 24 bytes. Workloads dominated by interaction events may allocate more. The placement workload measures the local case.
+
+### Fresh native comparison
+
+The [fresh 7f5ecf78 control](decision-repeat/summary.json) and [6ac2eea2 candidate](interpreter/summary.json) each ran three independent Linux trials. Arrows compare their median within-round Cohesive/C# ratios across 36 pairs per scenario. The revisions ran in separate launches. Higher throughput is better.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 5.23× → 5.06× | 1.22× → 1.22× | 1.24× → 1.25× | 0.83× → 0.82× |
+| 8 / 8 | 5.35× → 5.19× | 1.19× → 1.19× | 1.34× → 1.30× | 0.83× → 0.82× |
+| 8 / 1 | 7.21× → 6.89× | 1.61× → 1.61× | 1.48× → 1.46× | 0.69× → 0.69× |
+
+Candidate medians show Cohesive / C#. Retries are totals.
+
+| Clients / SKUs | Bytes/order | Orders/s | p50 ms | p99 ms | Stale retries |
+|---|---:|---:|---:|---:|---:|
+| 1 / 1 | 76,808 / 15,163 | 1,300 / 1,572 | 0.74 / 0.60 | 1.42 / 1.18 | 0 / 0 |
+| 8 / 8 | 79,674 / 15,343 | 5,128 / 6,296 | 1.44 / 1.21 | 2.40 / 1.85 | 0 / 0 |
+| 8 / 1 | 225,167 / 32,698 | 693 / 989 | 1.49 / 0.93 | 163.46 / 113.15 | 16,008 / 14,480 |
+
+Eight independent clients used 82,251 bytes per SDK order on the control. Trial allocation ratios of 5.357×, 5.362× and 5.344× fell to 5.185×, 5.183× and 5.197×. The remaining difference is about 64 KB per order. The p99 ratios overlap across trials and absolute SDK p99 moved from 2.36 to 2.40 ms. These measurements support an allocation reduction with no clear latency win. On one hot SKU the candidate's p99 order incurred a median 95 retries for Cohesive and 84 for C#.
 
 ## Transition decisions
 
@@ -101,9 +145,9 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 193,536 across all seven runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 248,832 across all nine runs.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](decision/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients the test requires every resumed trial to use less than half the lowest original allocation ratio, and every prepared trial to improve on both resumed runs. Every decision trial must also beat all six prepared trials on allocation ratio. Timing has no threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](interpreter/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients the test requires every resumed trial to use less than half the lowest original allocation ratio, and every prepared trial to improve on both resumed runs. Every decision trial must also beat all six prepared trials on allocation ratio. Each interpreter trial must beat both decision runs on allocation ratio. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -118,14 +162,14 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision 7f5ecf78e3d7a43298ef59ffa32bd44a47a0bd7e \
+  --sdk "$COHESIVE_SDK" --revision 6ac2eea2e6208f0b26835041032857c37cdaef30 \
   --work "$work/native"
 python3.13 -B -m cohesive_evals.order_placement "$probe" --profile \
-  --sdk "$COHESIVE_SDK" --revision 7f5ecf78e3d7a43298ef59ffa32bd44a47a0bd7e \
+  --sdk "$COHESIVE_SDK" --revision 6ac2eea2e6208f0b26835041032857c37cdaef30 \
   --work "$work/profile"
-python3.13 -B -m cohesive_evals.order_placement "$probe" --costs \
-  --sdk "$COHESIVE_SDK" --revision 7f5ecf78e3d7a43298ef59ffa32bd44a47a0bd7e \
+python3.13 -B -m cohesive_evals.order_placement "$probe" --trace-costs \
+  --sdk "$COHESIVE_SDK" --revision 6ac2eea2e6208f0b26835041032857c37cdaef30 \
   --work "$work/costs"
 ```
 
-For the previous revision use `0fc79ef8ce12774da1e832b41707e844ad090442` for all three commands in a fresh directory. The host counters use the local runtime, so compare matching architectures and .NET versions. For earlier timing and profile runs, use `dbf10dece83d2b0ac8ad4a16ae068cfa0c6d696e`. To collect the baseline, substitute `152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6` in the first two commands using a fresh directory. Only aggregate allocation sites and counts are archived. The local work directory retains diagnostic traces.
+For the fresh control substitute `7f5ecf78e3d7a43298ef59ffa32bd44a47a0bd7e` in a new directory. To reproduce the earlier transition study use `--costs` in place of `--trace-costs` on that control and `0fc79ef8ce12774da1e832b41707e844ad090442` for all three commands in a fresh directory. The host counters use the local runtime, so compare matching architectures and .NET versions. For earlier timing and profile runs, use `dbf10dece83d2b0ac8ad4a16ae068cfa0c6d696e`. To collect the baseline, substitute `152ffb73f5bcd32c2415a58ea3b31bc95f03d8c6` in the first two commands using a fresh directory. Only aggregate allocation sites and counts are archived. The local work directory retains diagnostic traces.

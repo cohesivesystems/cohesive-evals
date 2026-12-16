@@ -7,12 +7,14 @@ import math
 import re
 import shutil
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
 from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.build import export_sdk
+from cohesive_evals.order_details.fixture import database
 from cohesive_evals.order_details.load import (
     build,
     checked_traffic,
@@ -228,8 +230,15 @@ def profile_summary(folder, probe, revision):
         # The analyzer keeps one nearest recognized frame per tick, so these groups
         # are disjoint. Weight approximates allocation traffic, not object size.
         groups = Counter()
+        methods = Counter()
         for site in sites:
-            groups[allocation_group(site["site"])] += site["weight"]
+            frame = site["site"]
+            group = allocation_group(frame)
+            groups[group] += site["weight"]
+            if group == "interpreter":
+                # The report combines overloads of the same method, omitting signatures.
+                name = frame.removeprefix(INTERPRETER).partition("(")[0]
+                methods[name] += site["weight"]
         result[arm] = {
             "bytes": record["allocated"] / record["count"],
             "samples": sum(site["samples"] for site in sites),
@@ -238,6 +247,10 @@ def profile_summary(folder, probe, revision):
                 k: v / record["count"] for k, v in sorted(groups.items())
             },
         }
+        if methods:
+            result[arm]["interpreterBytesByMethod"] = {
+                name: weight / record["count"] for name, weight in methods.most_common()
+            }
     return {
         "sdk": revision,
         "profiles": result,
@@ -256,44 +269,92 @@ STAGES = (
 )
 
 
-def collect_costs(probe, sdk, work, revision):
-    """Run the fixture's four synchronous transitions without PostgreSQL or async workers."""
+@dataclass(frozen=True)
+class CounterProbe:
+    """Identify the diagnostic program, measured SDK library and optional store patch."""
+
+    name: str
+    template: str
+    library: str
+    patch: str | None = None
+
+    def sources(self, probe):
+        """Pin all diagnostic sources separately from the timed application."""
+        files = [probe / self.template]
+        if self.patch:
+            files.append(probe / self.patch)
+        return matrix.sources(probe / "matrix", files)
+
+
+TRANSITION = CounterProbe("transition", "Costs.cs.in", "Transitions")
+TRACE = CounterProbe("trace", "TraceCosts.cs.in", "Processes", "trace.patch")
+
+
+def collect_costs(probe, sdk, work, revision, kind):
+    """Run isolated thread counters, using a real committed order for the trace case."""
     export_sdk(sdk, revision, work / "sdk")
     source = probe / "matrix"
-    template = probe / "Costs.cs.in"
     staged = work / "source" / source.name
     shutil.copytree(source, staged, ignore=shutil.ignore_patterns("obj", "bin"))
-    shutil.copyfile(template, staged / "Program.cs")
-    client = build(staged, work)
-    record = json.loads(capture("dotnet", client))
+    shutil.copyfile(probe / kind.template, staged / "Program.cs")
+    patch = probe / kind.patch if kind.patch else None
+    client = build(staged, work, patch=patch)
+    if kind == TRACE:
+        with database(work, "native", work, pool_size=8) as (db, _, image, _):
+            record = json.loads(capture("dotnet", client, db.dsn()))
+            record["postgres"] = image
+    else:
+        record = json.loads(capture("dotnet", client))
     if "failure" in record:
         raise matrix.WrongResult(record["failure"])
-    record.update(
-        sdk=revision,
-        sources=matrix.sources(source, (template,)),
-        client=sha(client),
-        transitions=sha(client.parent / "Cohesive.Transitions.dll"),
-    )
+    record.update(sdk=revision, sources=kind.sources(probe), client=sha(client))
+    record[kind.library.lower()] = sha(client.parent / f"Cohesive.{kind.library}.dll")
     folder = work / "results"
     folder.mkdir()
     dump(folder / "counters.json", record)
     return folder
 
 
-def cost_summary(folder, probe, revision):
-    """Check inputs and sum each independent control across one debit and three creations."""
+def cost_summary(folder, probe, revision, kind=TRANSITION):
+    """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
     rows = record["results"]
+    binary = kind.library.lower()
     if (
         record["sdk"] != revision
-        or record["sources"]
-        != matrix.sources(probe / "matrix", (probe / "Costs.cs.in",))
+        or record["sources"] != kind.sources(probe)
         or any(
-            not re.fullmatch("[0-9a-f]{64}", record[key])
-            for key in ("client", "transitions")
+            not re.fullmatch("[0-9a-f]{64}", record[key]) for key in ("client", binary)
         )
         or record["count"] != matrix.PROFILE_CALLS
-        or set(rows) != {"debit", "submit", "hold", "enqueue"}
+        or not record["runtime"]
+        or not record["version"]
+    ):
+        raise ValueError(f"Invalid {kind.name} costs or inputs")
+    identity = {
+        "sdk": revision,
+        "runtime": record["runtime"],
+        "version": record["version"],
+        "sha256": sha(folder / "counters.json"),
+    }
+    if kind == TRACE:
+        events = rows["events"]
+        if (
+            set(rows) != {"events", "order", "local", "interaction"}
+            or events.get("OperationCompleted") != 6
+            or events.get("TerminalReached") != 1
+            or not events.get("NodeEntered")
+            or any(type(n) is not int or n <= 0 for n in events.values())
+            or any(
+                type(n) not in (int, float) or not math.isfinite(n) or n <= 0
+                for n in (rows["local"], rows["interaction"], rows["order"])
+            )
+            or rows["order"] < rows["local"] * sum(events.values())
+        ):
+            raise ValueError("Invalid trace costs or events")
+        return {**identity, "postgres": record["postgres"], **rows}
+    if (
+        set(rows) != {"debit", "submit", "hold", "enqueue"}
         or any(set(row) != set(STAGES) for row in rows.values())
         or any(
             type(n) not in (int, float) or not math.isfinite(n) or n < 0
@@ -306,10 +367,7 @@ def cost_summary(folder, probe, revision):
     # Validation only runs separately on creation. The other controls overlap
     # decision or projection and must not be added to the end-to-end counter.
     return {
-        "sdk": revision,
-        "runtime": record["runtime"],
-        "version": record["version"],
-        "sha256": sha(folder / "counters.json"),
+        **identity,
         "decision": sum(row["decide"] for row in rows.values()),
         "projection": sum(row["project"] for row in rows.values()),
         "construction": sum(row["construct"] for row in rows.values()),
@@ -332,6 +390,8 @@ RUNS = (
     ("prepared", "prepared", ("profile",)),
     ("prepared-repeat", "prepared", ()),
     ("decision", "decision", ("profile",)),
+    ("decision-repeat", "decision", ()),
+    ("interpreter", "interpreter", ("profile",)),
 )
 
 
@@ -359,15 +419,21 @@ def replay_study(probe):
                 folder / "summary.json"
             ):
                 raise ValueError("Stale placement allocation profile")
-    runtimes = set()
-    for name in ("prepared", "decision"):
-        folder = probe / name / "costs"
-        costs = cost_summary(folder, probe, runs[name]["sdk"])
-        if costs != read_json(folder / "summary.json"):
-            raise ValueError("Stale transition costs")
-        runtimes.add((costs["runtime"], costs["version"]))
-    if len(runtimes) != 1:
-        raise ValueError("Different runtime for transition costs")
+    for kind, directory, names in (
+        (TRANSITION, "costs", ("prepared", "decision")),
+        (TRACE, "trace-costs", ("decision", "interpreter")),
+    ):
+        controls = []
+        for name in names:
+            folder = probe / name / directory
+            costs = cost_summary(folder, probe, runs[name]["sdk"], kind)
+            if costs != read_json(folder / "summary.json"):
+                raise ValueError(f"Stale {kind.name} costs")
+            if kind == TRACE and costs["postgres"] != runs[name]["runtime"]["postgres"]:
+                raise ValueError("Unmatched trace database")
+            controls.append((costs["runtime"], costs["version"], costs.get("events")))
+        if controls[0] != controls[1]:
+            raise ValueError(f"Unmatched {kind.name} counter controls")
     return runs
 
 
@@ -383,8 +449,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--costs",
-        action="store_true",
+        action="store_const",
+        const=TRANSITION,
         help="Measure synchronous decision and projection costs",
+    )
+    mode.add_argument(
+        "--trace-costs",
+        dest="costs",
+        action="store_const",
+        const=TRACE,
+        help="Measure event construction for a committed placement and an interaction",
     )
     mode.add_argument(
         "--profile",
@@ -422,9 +496,14 @@ def main():
             cwd=args.sdk.resolve(),
         )
         if args.costs:
-            folder = collect_costs(probe, args.sdk.resolve(), work, revision)
-            dump(folder / "summary.json", cost_summary(folder, probe, revision))
-            print(f"Verified transition costs on {revision}")
+            folder = collect_costs(
+                probe, args.sdk.resolve(), work, revision, args.costs
+            )
+            dump(
+                folder / "summary.json",
+                cost_summary(folder, probe, revision, args.costs),
+            )
+            print(f"Verified {args.costs.name} costs on {revision}")
             return
         folder = collect_profiles(probe, args.sdk.resolve(), work, revision)
         result = profile_summary(folder, probe, revision)
