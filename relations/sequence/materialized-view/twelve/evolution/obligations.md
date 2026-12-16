@@ -63,7 +63,7 @@ Replay the [eleven stage 7 checks](../qualify.py) and the [three extended cases]
 
 | ID | Exercise | Expected observation |
 |---|---|---|
-| EV-14-1 | Publish route search before main search. Include a load with no active visits. Restart and read each separately. | Route documents contain exactly the four requested fields. Main remains unpublished until its own build. Both later agree on all shared fields. |
+| EV-14-1 | Publish route search before main search. Include a load with no active visits. Restart and read each separately. | Each publication uses its host-supplied view name verbatim. Route documents contain exactly the four requested fields. Main remains unpublished until its own build. Both later agree on all shared fields. |
 | EV-14-2 | Move a stop, change an alias, rename a customer and cancel a visit. Then change each unrelated source type. | Shared paths converge after both deliveries. Unrelated events cause no route root reads or writes. Route construction reads only its own sources. |
 | EV-14-3 | Commit one output and fail the other during a shared change. Restart and retry only the failed output. Repeat in reverse order. | The successful output persists. The failed output remains at its previous state until retry. Both converge without duplicate visits. |
 | EV-14-4 | Interrupt a route replacement after a page, replace the main output independently, then resume route publication. | Checkpoints and cutovers remain independent. Neither replacement removes or exposes the other's partial state. |

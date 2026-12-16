@@ -50,6 +50,8 @@ A note reassignment follows both shipment owners. A shipment move, deletion or r
 
 Dispatchers need a smaller second document. Add a separately named RouteSearch with the same constructor and lifecycle as Search. Its GetAsync returns a nullable RouteDocument(Id, Reference, CustomerName, Stops). Stops uses the same Visit shape and rules as the main document. Include every load, even with no visible visits. Keep Search and its existing output unchanged.
 
+The host supplies a distinct `name` to each constructor. Both Search and RouteSearch must use that exact string as the durable view name for publication, checkpoints, recovery and reads. Preserve case and punctuation. Do not add a prefix or suffix. For example, if the host passes `routes`, the published view must be named `routes`.
+
 The host initializes, backfills and reads each output independently. It delivers each change to both outputs separately. RouteSearch handles load, customer, stop, facility and alias events. All other source types are no-ops for this output. A customer event still counts when only a field omitted from RouteDocument changed. RouteSearch must not read unrelated sources or require a published main document.
 
 Each output has its own durable publication, recovery and transaction boundary. A successful delivery to one output may precede a failed delivery to the other. After retry, both must agree on all shared fields. No cross-output transaction or shared implementation is required.
