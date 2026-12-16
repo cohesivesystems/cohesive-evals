@@ -105,10 +105,32 @@ class PlacementTests(unittest.TestCase):
             "finalization",
             "commands",
             "repository",
+            "locked",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
                 self.assertLess(max(ratios[after]), min(ratios[before]))
+
+    def test_lock_reads(self):
+        """Require the absent order lookup and a returned row per inventory lock."""
+        stock = {
+            "sql": 'SELECT id FROM "public"."stock" FOR UPDATE',
+            "calls": 2,
+            "rows": 2,
+        }
+        order = {"sql": "SELECT id FROM orders FOR UPDATE", "calls": 1, "rows": 0}
+        self.assertEqual(
+            order_placement.lock_counts([order, stock]), {"stock": 2, "orders": 1}
+        )
+        for rows in (
+            [stock],
+            [stock, stock, order],
+            [stock, dict(order, rows=1)],
+            [dict(stock, calls=1), order],
+            [dict(stock, sql="SELECT id FROM stock"), order],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                order_placement.lock_counts(rows)
 
     def test_setup_stage(self):
         """Preserve attribution across helper extraction without matching unrelated frames."""

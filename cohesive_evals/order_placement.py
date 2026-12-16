@@ -8,6 +8,7 @@ import re
 import shutil
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from statistics import median
 
@@ -22,6 +23,7 @@ from cohesive_evals.order_details.load import (
     read_trials,
 )
 from cohesive_evals.paired import TRIALS, compare
+from cohesive_evals.postgres import verification_run
 from cohesive_evals.runtime import capture
 
 SCENARIOS = (("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1))
@@ -346,6 +348,8 @@ class CounterProbe:
     template: str
     library: str
     patch: str | None = None
+    count: int = matrix.PROFILE_CALLS
+    server_args: tuple[str, ...] | None = None
 
     def sources(self, probe):
         """Pin all diagnostic sources separately from the timed application."""
@@ -356,11 +360,20 @@ class CounterProbe:
 
 
 TRANSITION = CounterProbe("transition", "Costs.cs.in", "Transitions")
-TRACE = CounterProbe("trace", "TraceCosts.cs.in", "Processes", "trace.patch")
+LOCKS = CounterProbe(
+    "locks",
+    "LockReads.cs.in",
+    "Adapters.Postgres",
+    count=1,
+    server_args=("-c", "shared_preload_libraries=pg_stat_statements"),
+)
+TRACE = CounterProbe(
+    "trace", "TraceCosts.cs.in", "Processes", "trace.patch", server_args=()
+)
 
 
 def collect_costs(probe, sdk, work, revision, kind):
-    """Run isolated thread counters, using a real committed order for the trace case."""
+    """Run isolated diagnostics, enabling server statistics only for the lock check."""
     export_sdk(sdk, revision, work / "sdk")
     source = probe / "matrix"
     staged = work / "source" / source.name
@@ -368,8 +381,14 @@ def collect_costs(probe, sdk, work, revision, kind):
     shutil.copyfile(probe / kind.template, staged / "Program.cs")
     patch = probe / kind.patch if kind.patch else None
     client = build(staged, work, patch=patch)
-    if kind == TRACE:
-        with database(work, "native", work, pool_size=8) as (db, _, image, _):
+    if kind.server_args is not None:
+        native = partial(verification_run, server_args=kind.server_args)
+        with database(work, "native", work, pool_size=8, native=native) as (
+            db,
+            _,
+            image,
+            _,
+        ):
             record = json.loads(capture("dotnet", client, db.dsn()))
             record["postgres"] = image
     else:
@@ -384,6 +403,30 @@ def collect_costs(probe, sdk, work, revision, kind):
     return folder
 
 
+def lock_counts(statements):
+    """Count the two fixture lookups and check stock hits versus order misses."""
+    counts = {}
+    for statement in statements:
+        sql = " ".join(statement["sql"].lower().replace('"', "").split())
+        calls = statement["calls"]
+        table = sql.partition(" from ")[2].partition(" ")[0].removeprefix("public.")
+        if (
+            not sql.startswith("select ")
+            or not sql.endswith("for update")
+            or table not in ("stock", "orders")
+            or table in counts
+            or type(calls) is not int
+            or calls < 1
+            or type(statement["rows"]) is not int
+            or statement["rows"] != (calls if table == "stock" else 0)
+        ):
+            raise ValueError("Unexpected locking read")
+        counts[table] = calls
+    if set(counts) != {"stock", "orders"}:
+        raise ValueError("Missing locking read")
+    return counts
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
@@ -395,7 +438,7 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         or any(
             not re.fullmatch("[0-9a-f]{64}", record[key]) for key in ("client", binary)
         )
-        or record["count"] != matrix.PROFILE_CALLS
+        or record["count"] != kind.count
         or not record["runtime"]
         or not record["version"]
     ):
@@ -406,6 +449,11 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == LOCKS:
+        if set(rows) != set(matrix.READERS):
+            raise ValueError("Incomplete lock diagnostic")
+        counts = {arm: lock_counts(statements) for arm, statements in rows.items()}
+        return {**identity, "postgres": record["postgres"], "reads": counts}
     if kind == TRACE:
         events = rows["events"]
         if (
@@ -469,6 +517,10 @@ RUNS = (
     ("repository", "repository", ("profile",)),
     ("repository-repeat", "repository", ()),
     ("commands-repeat", "commands", ()),
+    ("repository-control", "repository", ()),
+    ("locked", "locked", ()),
+    ("locked-repeat", "locked", ()),
+    ("repository-control-repeat", "repository", ()),
 )
 
 
@@ -499,6 +551,7 @@ def replay_study(probe):
     for kind, directory, names in (
         (TRANSITION, "costs", ("prepared", "decision")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
+        (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
         controls = []
         for name in names:
@@ -506,8 +559,20 @@ def replay_study(probe):
             costs = cost_summary(folder, probe, runs[name]["sdk"], kind)
             if costs != read_json(folder / "summary.json"):
                 raise ValueError(f"Stale {kind.name} costs")
-            if kind == TRACE and costs["postgres"] != runs[name]["runtime"]["postgres"]:
-                raise ValueError("Unmatched trace database")
+            if (
+                kind.server_args is not None
+                and costs["postgres"] != runs[name]["runtime"]["postgres"]
+            ):
+                raise ValueError(f"Unmatched {kind.name} database")
+            if kind == LOCKS:
+                expected = {"stock": 1, "orders": 1}
+                if costs["reads"] != {
+                    "csharp": expected,
+                    "sdk": {**expected, "stock": 2}
+                    if name == "repository-control"
+                    else expected,
+                }:
+                    raise ValueError("Unexpected placement lock counts")
             controls.append((costs["runtime"], costs["version"], costs.get("events")))
         if controls[0] != controls[1]:
             raise ValueError(f"Unmatched {kind.name} counter controls")
@@ -536,6 +601,13 @@ def main():
         action="store_const",
         const=TRACE,
         help="Measure event construction for a committed placement and an interaction",
+    )
+    mode.add_argument(
+        "--lock-reads",
+        dest="costs",
+        action="store_const",
+        const=LOCKS,
+        help="Count locking reads for a committed order on a disposable PostgreSQL server",
     )
     mode.add_argument(
         "--profile",
@@ -580,7 +652,7 @@ def main():
                 folder / "summary.json",
                 cost_summary(folder, probe, revision, args.costs),
             )
-            print(f"Verified {args.costs.name} costs on {revision}")
+            print(f"Verified {args.costs.name} counters on {revision}")
             return
         folder = collect_profiles(probe, args.sdk.resolve(), work, revision)
         result = profile_summary(folder, probe, revision)

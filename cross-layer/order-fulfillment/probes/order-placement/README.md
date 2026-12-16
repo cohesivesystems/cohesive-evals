@@ -1,6 +1,53 @@
 # Native order placement
 
-With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 61,848 bytes per order** (80.5%). Hand-written Npgsql used 15,339 bytes in the first combined run. The median paired allocation ratio fell from 20.84× to **4.03×**. The remaining difference is about **46.5 KB per order**.
+With eight independent clients, [Cohesive #952](https://github.com/cohesivesystems/cohesive/pull/952) reduced managed allocation from **317,340 to 60,857 bytes per order** (80.8%). Hand-written Npgsql used 15,336 bytes in the first run with locked state reuse. The median paired allocation ratio fell from 20.84× to **3.97×**. The remaining difference is about **45.5 KB per order**.
+
+## Reusing locked inventory
+
+[SDK 2b9da91e](https://github.com/cohesivesystems/cohesive/commit/2b9da91e0e27e3f8551da1b01cf10145b00d64e4) avoids a second inventory round trip inside the atomic process. The [process](matrix/SdkStore.cs) locks inventory, checks for an existing order and debits inventory when the order is absent. An unrelated miss leaves the first lock intact. Only the same registered entity, tenant and exact identity can reuse the full snapshot. Every transition discards the slot before any potential write, including writes to another table that might fire a trigger. The debit still authorizes the resource, checks the expected revision and writes with the original `xmin`. Retries start fresh. The initial stock read outside the transaction and the final order readback are unchanged.
+
+### Server-side check
+
+We ran [one verified commit per implementation](LockReads.cs.in) on each revision, separately from timing. A disposable PostgreSQL instance loaded `pg_stat_statements` and cleared its counters before each commit. The host client recorded the normalized locking SQL, calls and returned rows, then verified the persisted batch. The table shows calls to `SELECT … FOR UPDATE`.
+
+| Revision | SDK stock | SDK orders | C# stock | C# orders |
+|---|---:|---:|---:|---:|
+| [b610809f](repository-control/lock-reads/counters.json) | 2 | 1 | 1 | 1 |
+| [2b9da91e](locked/lock-reads/counters.json) | 1 | 1 | 1 | 1 |
+
+Each stock query returned one row per call. Both order lookups found no prior order. This check covers a successful first placement. It does not estimate retry frequency or time spent on each statement.
+
+### Native comparison
+
+The [fresh control](repository-control/summary.json) ran before [locked state reuse](locked/summary.json). Each arrow compares their median within-round SDK/C# ratios over 36 pairs per scenario. Lower allocation and latency are better. Higher throughput is better.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 4.04× → 3.98× | 1.22× → 1.14× | 1.23× → 1.17× | 0.81× → 0.89× |
+| 8 / 8 | 4.03× → 3.97× | 1.19× → 1.09× | 1.27× → 1.23× | 0.83× → 0.90× |
+| 8 / 1 | 5.32× → 4.66× | 1.51× → 1.08× | 1.49× → 1.11× | 0.68× → 0.90× |
+
+The first comparison saved **998 B/order (1.6%)** for independent clients, from 61,855 to 60,857 B/order. There were no retries in either independent scenario. The following medians are Cohesive / C# on the first candidate launch, with totals for stale retries. Ratios above use paired rounds and can differ from ratios of these medians.
+
+| Clients / SKUs | Bytes/order | Orders/s | p50 ms | p99 ms | Stale retries |
+|---|---:|---:|---:|---:|---:|
+| 1 / 1 | 60,304 / 15,163 | 1,277 / 1,478 | 0.73 / 0.63 | 1.47 / 1.27 | 0 / 0 |
+| 8 / 8 | 60,857 / 15,336 | 5,438 / 6,022 | 1.36 / 1.28 | 2.35 / 1.92 | 0 / 0 |
+| 8 / 1 | 153,294 / 32,626 | 800 / 888 | 1.11 / 1.03 | 138.23 / 124.99 | 13,783 / 14,531 |
+
+### Reverse-order check
+
+We ran [locked state reuse](locked-repeat/summary.json) again before [the control](repository-control-repeat/summary.json). The arrows still show control → candidate. All four launches together cover **110,592 checked placements** in 12 trials.
+
+| Clients / SKUs | Allocation | p50 | p99 | Throughput |
+|---|---:|---:|---:|---:|
+| 1 / 1 | 4.05× → 3.98× | 1.27× → 1.12× | 1.23× → 1.18× | 0.81× → 0.88× |
+| 8 / 8 | 4.03× → 3.97× | 1.19× → 1.10× | 1.23× → 1.27× | 0.83× → 0.89× |
+| 8 / 1 | 5.24× → 4.80× | 1.48× → 1.12× | 1.58× → 1.18× | 0.68× → 0.84× |
+
+With eight independent clients, the p50 gap narrowed from 18.8–19.5% to **8.5–9.9%**. The p99 comparison reversed direction, so there is no consistent independent-client tail improvement. With eight clients sharing one SKU, the p99 gap narrowed from **49–58% to 11–18%**. The SDK also retried less under contention. Timing includes retries, and host speed varied across launches.
+
+The independent-client repeat saved 1,006 B/order, from 61,864.69 to 60,858.25. C# used 15,343 B/order. With one shared SKU, SDK retries fell from 16,040 to 13,783 in the first comparison and from 15,910 to 14,529 in the repeat. The median retry count on the SDK p99 order fell from 95 and 94 to 80.5 in both candidate launches. The corresponding C# p99 counts were 83.5 and 79.5 for the controls, then 83.5 and 83 for the candidates. The shared-SKU allocation change includes the cost of those different retry counts.
 
 ## PostgreSQL repository commands and asynchronous operations
 
@@ -243,9 +290,9 @@ The prepared revision left a gap of about 74 KB per uninstrumented order. Transi
 
 ## Measurement and replay
 
-The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 470,016 across all 17 runs.
+The [driver](matrix/Program.cs) runs directly between Linux containers on Docker on macOS, with .NET 10.0.13 and PostgreSQL 17.10. Each trial starts a new process and database. Two warmup rounds precede 12 measured rounds, rotating the scenarios and alternating which implementation runs first. Three trials × 12 rounds × three scenarios × two implementations × 128 placements give **27,648 timed orders** per run, or 580,608 across all 21 runs.
 
-Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](repository/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
+Timing includes retries and readback. Throughput divides completed orders by batch wall time. Allocation divides the process-wide managed allocation delta by completed orders, including worker overhead. Setup, request generation, table resets and post-batch assertions are outside timing. The [manifest](locked/inputs.json) records source, runtime, binary and trial identities. CI replays the archived evidence and checks for inconsistent input or a stale summary. For eight independent clients every resumed trial must use less than half the lowest original allocation ratio. Each later candidate trial must beat every trial from the previous SDK revision, including repeats. Timing has no threshold.
 
 Run from the eval repository root with Python 3.13.
 
@@ -260,14 +307,16 @@ For fresh collection, use Docker and the .NET 10 SDK. Set `COHESIVE_SDK` to a Gi
 ```sh
 work=$(mktemp -d)
 python3.13 -B -m cohesive_evals.order_placement "$probe" \
-  --sdk "$COHESIVE_SDK" --revision b610809fc5a108661bb4791266f988a06d61cdad \
+  --sdk "$COHESIVE_SDK" --revision 2b9da91e0e27e3f8551da1b01cf10145b00d64e4 \
   --work "$work/native"
-python3.13 -B -m cohesive_evals.order_placement "$probe" --profile \
-  --sdk "$COHESIVE_SDK" --revision b610809fc5a108661bb4791266f988a06d61cdad \
-  --work "$work/profile"
+python3.13 -B -m cohesive_evals.order_placement "$probe" --lock-reads \
+  --sdk "$COHESIVE_SDK" --revision 2b9da91e0e27e3f8551da1b01cf10145b00d64e4 \
+  --work "$work/locks"
 ```
 
-Use `aaac941d77a45944c9ddbf05e49bacdbf871b374` for command reuse alone and `19d0f0efe7fcec26d03d06fbb992e6f91aeadbf4` for the fresh control. The first three timing runs were control, commands and combined. Both allocation profiles followed. The two timing repeats ran combined first and commands second. Use a new work directory for every collection.
+Use `b610809fc5a108661bb4791266f988a06d61cdad` for the matching control. The second command runs a single checked commit per arm from the host against a separate PostgreSQL container. Each timing repeat uses the first command with a new work directory.
+
+For the earlier repository comparison, run the timing command and use `--profile` separately on each candidate. Use `aaac941d77a45944c9ddbf05e49bacdbf871b374` for command reuse alone and `19d0f0efe7fcec26d03d06fbb992e6f91aeadbf4` for the fresh control. The first three timing runs were control, commands and combined. Both allocation profiles followed. The two timing repeats ran combined first and commands second. Use a new work directory for every collection.
 
 For the earlier binding-only run use `a872f1788fabb8cab0ebdf1518904a1ce3686d2d`. For its control use `6ac2eea2e6208f0b26835041032857c37cdaef30`. Repeat the commands with a fresh work directory for each revision.
 
