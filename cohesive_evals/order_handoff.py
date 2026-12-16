@@ -187,13 +187,13 @@ def paired_summary(trials, run):
     }
 
 
-def summarize(probe, folder, run):
+def summarize(probe, folder, run, *, revision=REVISION):
     """Check source and trial hashes, runtime and SDK, then recompute the full report."""
     trials = matrix.verified_trials(
         folder, probe / "matrix", patches(probe, run), TRIALS
     )
     manifest = read_json(folder / "inputs.json")
-    version = placement.ADMISSION_REVISION if run is None else REVISION
+    version = placement.ADMISSION_REVISION if run is None else revision
     runtime = read_json(probe / "admitted/summary.json")["runtime"]
     first = trials[TRIALS[0]]
     if (
@@ -210,7 +210,7 @@ def summarize(probe, folder, run):
     }
 
 
-def verify_conflict(probe, folder):
+def verify_conflict(probe, folder, *, revision=REVISION):
     """Require an intervening C# write, stale SDK rejection and verified fresh retry."""
     trials = matrix.verified_trials(
         folder, probe / "matrix", (probe / "force-conflict.patch",), TRIALS[:1]
@@ -218,7 +218,7 @@ def verify_conflict(probe, folder):
     data = trials[TRIALS[0]]
     runtime = read_json(probe / "admitted/summary.json")["runtime"]
     if (
-        read_json(folder / "inputs.json")["sdk"] != REVISION
+        read_json(folder / "inputs.json")["sdk"] != revision
         or data["postgresImage"] != runtime["postgres"]
         or data["runtimes"] != runtime["dotnet"]
         or data["strategies"] != {"sdk": "BindAtomic", "csharp": "Npgsql"}
@@ -274,24 +274,30 @@ def collect(probe, sdk, work):
         "1",
     )
     dump(folder / "summary.json", summarize(probe, folder, None))
+    collect_timing(probe, sdk, work, REVISION)
+
+
+def collect_timing(probe, sdk, work, revision):
+    """Test conflicts and run both handoff policies on the given SDK revision."""
+    source = probe / "matrix"
     check = work / "force-conflict"
     check.mkdir()
     verified = matrix.collect_trials(
         source,
         sdk,
         check,
-        REVISION,
+        revision,
         (probe / "force-conflict.patch",),
         TRIALS[:1],
         "force-conflict",
     )
-    verify_conflict(probe, verified)
+    verify_conflict(probe, verified, revision=revision)
     clients = {}
     for run in RUNS:
         if run.trace not in clients:
             root = work / ("trace" if run.trace else "ordinary")
             root.mkdir()
-            export_sdk(sdk, REVISION, root / "sdk")
+            export_sdk(sdk, revision, root / "sdk")
             clients[run.trace] = build(source, root, patch=patches(probe, run))
         root = work / run.name
         root.mkdir()
@@ -299,13 +305,13 @@ def collect(probe, sdk, work):
             source,
             clients[run.trace],
             root,
-            REVISION,
+            revision,
             patches(probe, run),
             TRIALS,
             str(run.groups),
             str(run.reverse),
         )
-        dump(folder / "summary.json", summarize(probe, folder, run))
+        dump(folder / "summary.json", summarize(probe, folder, run, revision=revision))
 
 
 def main():

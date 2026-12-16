@@ -1,5 +1,59 @@
 # Native order placement
 
+## Shared-SKU process execution
+
+Eight clients share one stock row. Saving time inside the transaction helps the other callers waiting to write it. The largest measured SDK cost above hand-written C# was **25.4 µs per order in the process interpreter** outside the six PostgreSQL participant calls. Removing per-operation closures, pooling private asynchronous suspensions and copying ordered bindings directly into immutable snapshots saved about **4.1 KB per order**. The latency and throughput effects were smaller than the variation between duplicate workers.
+
+### Where the time went
+
+The [outer profile](reducer/profile/summary.json) on [f0b8c636](https://github.com/cohesivesystems/cohesive/commit/f0b8c63637c8ec4942823917778c526026dd2147) measured a 94.9 µs paired transaction gap. With [nested timers](reducer/deep/summary.json) the SDK transaction took 602 µs versus 508 µs for C#, a paired gap of 95.8 µs. Each value summarizes 36 batch medians. Differences are paired within rounds, so the medians need not add up.
+
+| Interval inside one attempt | SDK µs | C# µs | Paired excess µs |
+|---|---:|---:|---:|
+| Open and begin | 1.1 | 1.3 | −0.2 |
+| Two locking reads | 142.1 | 132.8 | 9.3 |
+| Four writes | 233.1 | 219.5 | 18.5 |
+| Transition decisions and projection | 16.7 | — | 16.7 |
+| PostgreSQL commit | 153.7 | 149.6 | 4.3 |
+| Remaining work | 49.0 | 5.0 | 44.2 |
+
+Of the 49.0 µs remaining, 25.4 µs elapsed in reduction outside participant calls, 13.9 µs inside participants outside the measured database and preparation steps, and 9.2 µs at the transaction boundary. The 25.4 µs included 5.3 µs evaluating expressions, 2.4 µs inside the measured value validator and 17.5 µs of other work including dispatch, continuations, result checks and token updates. These are elapsed intervals including scheduling. They do not isolate CPU or attribute the whole residual to a single function. The larger wait for a turn (4.21 vs 3.64 ms) amplifies the transaction gap.
+
+The [candidate diagnostic](reducer/after/summary.json) was slower across both implementations. Even unchanged C# went from 508 to 797 µs. We retained the run and used a [separate interleaved diagnostic](reducer/intervals/summary.json) to compare the two SDKs. Reduction was 5.1% shorter and the coordination portion 7.0% shorter, both in four of six launch pairs. Duplicate workers differed by 18.3% and 22.4% respectively. Timers run only on serialized attempts in disposable builds. The instrumented runs do not enter end-to-end estimates.
+
+### Comparing SDK revisions directly
+
+Only `Cohesive.Processes.dll` changed between workers, from f0b8c636 to [dc3ab6e9](https://github.com/cohesivesystems/cohesive/commit/dc3ab6e92e236f8831108d7c1db98b1687f9dd62). Each fresh database had three warm processes, two on the same DLL. All six orders of the three workers ran in each launch. We compared the singleton with the geometric mean of the duplicates in candidate/control order, took the median of the six rounds, then combined opposite duplicate assignments geometrically. Each pass reports the median across six launch pairs. Pooled p99 uses all 768 timed orders per worker in a launch. Duplicate spread is the unsigned ratio of the two same-build workers, a descriptive measure of variation.
+
+| Candidate vs previous SDK | Batch p50 | Batch p99 | Batch orders/s | Pooled p99 | B/order |
+|---|---:|---:|---:|---:|---:|
+| [First](reducer/paired/summary.json) | −1.3% | −1.0% | +3.5% | +1.4% | −8.8% |
+| [Repeat, same binaries](reducer/repeat/summary.json) | +2.4% | +7.0% | −2.9% | −8.2% | −8.8% |
+| [Median of all 12 launch pairs](reducer/combined.json) | +0.2% | +2.8% | −0.2% | −4.9% | −8.8% |
+
+Allocated bytes per order decreased in **12 of 12 pairs**. The two passes disagreed on the direction of every timing metric. Same-build spread was 17.8–17.9% for batch p50 and 30.3–32.5% for batch p99. The experiment did not establish an end-to-end speedup or rule out a small tail regression. The policy comparison below checks how much of the earlier handoff benefit remains.
+
+### Native comparison with C#
+
+Both arms used the same revision handoff policy. These are medians on dc3ab6e9, with order readback included. Both outcome passes used one local coordinator. The repeat reversed the policy schedule.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Outcome](reducer/handoff/summary.json) | 4.79 | 6.49 | 1,607 | 42,357 | 3.99 | 5.52 | 2,000 | 13,621 |
+| [Reversed](reducer/handoff-repeat/summary.json) | 4.70 | 6.40 | 1,637 | 42,360 | 3.66 | 5.37 | 2,120 | 13,620 |
+| [Full trace](reducer/read-handoff/summary.json) | 4.99 | 6.92 | 1,542 | 46,841 | 4.28 | 5.85 | 1,783 | 13,614 |
+| [Two groups](reducer/handoff-split/summary.json) | 2.55 | 48.06 | 1,637 | 54,358 | 2.23 | 42.12 | 1,896 | 16,607 |
+
+On median within-round ratios in the outcome passes, SDK p50 was 20.8–25.3% higher, throughput was 78.5–81.3% of C#, p99 was 18.4–19.4% higher and allocations were 3.11× C#. Compared with the ordinary gate on **the same new SDK**, handoff still lowered p50 by 13.8–14.0% and p99 by 13.5–17.1%, raised throughput by 16.8–17.1% and saved about 3.6% of allocated bytes. Each pass reused 4,572 revisions in 4,608 orders with zero retries. Two independent groups incurred 2,304 SDK retries. The [external conflict check](reducer/force-conflict/first.json.gz) still rejected a stale hint and verified a clean retry. All runs checked stored rows and inventory.
+
+[Replay and collection](../../../../cohesive_evals/order_reduction.py) cover 470,016 timed orders across four native policy runs, three profiles and three crossovers. This excludes warmup and the forced conflict. See [measurement and replay](#measurement-and-replay) for setup.
+
+```sh
+probe=cross-layer/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_reduction "$probe"
+python3.13 -B -m cohesive_evals.order_reduction "$probe" --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/reducer"
+```
+
 ## Shared-SKU median latency
 
 **The local gate trades a long retry tail for a predictable wait.** Eight clients sharing one stock row took turns reading its revision and committing their order. On [SDK dd7353f6](https://github.com/cohesivesystems/cohesive/commit/dd7353f6ff3de08b3944c1f066021fb846f9e6ea), the [phase profile](queue/summary.json) showed 6.73 ms p50 overall, with 5.76 ms median waiting, 0.120 ms reading stock, 0.699 ms in the transaction and 0.107 ms reading back the order. These are medians of batch medians and need not add up. Waiting accounted for 85.6% of summed request time. The [profile](queue.patch) recorded all 27,648 timed orders separately. Uncontended semaphore waits can complete within one clock tick.

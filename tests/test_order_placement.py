@@ -7,7 +7,12 @@ from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from cohesive_evals import order_contention, order_handoff, order_placement
+from cohesive_evals import (
+    order_contention,
+    order_handoff,
+    order_placement,
+    order_reduction,
+)
 from cohesive_evals.order_details.load import read_trials
 
 PROBE = (
@@ -19,6 +24,69 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_reducer_intervals(self):
+        """Subtract nested work once and reject impossible attempts and counter totals."""
+        span = {
+            "Open": 1,
+            "Reads": 10,
+            "Writes": 50,
+            "Insert": 35,
+            "Prepare": 10,
+            "Commit": 8,
+            "Wait": 40,
+            "Attempt": 100,
+            "ReadCalls": 2,
+            "WriteCalls": 4,
+            "Reduce": 88,
+            "Host": 75,
+            "Evaluate": 4,
+            "Validate": 2,
+            "Decision": 6,
+            "Evidence": 1,
+            "Bind": 1,
+            "Decode": 1,
+        }
+        parts = order_reduction.components(span, 145, True, True)
+        self.assertEqual(parts["Reducer"], 13)
+        self.assertEqual(parts["Coordination"], 7)
+        self.assertEqual(parts["Projection"], 4)
+        self.assertEqual(parts["Update"], 15)
+        self.assertEqual(parts["HostOther"], 5)
+        for key, value in (
+            ("ReadCalls", 1),
+            ("WriteCalls", 5),
+            ("Host", 90),
+            ("Insert", 51),
+            ("Decision", 11),
+            ("Wait", 46),
+            ("Evaluate", -1),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_reduction.components({**span, key: value}, 145, True, True)
+
+    def test_reducer_build_comparison(self):
+        """Replay both profiles, independent conflicts, and the direct library comparison."""
+        runs = order_reduction.replay(PROBE)
+        self.assertEqual(sum(r["orders"] for r in runs.values()), 470_016)
+        self.assertEqual(runs["deep"]["instrumented"], 9_216)
+        for name in ("paired", "repeat"):
+            paired = runs[name]["paired"]
+            self.assertEqual(len(paired["batchP50Us"]["byPair"]), 6)
+            self.assertLess(paired["bytesPerOrder"]["candidateOverControl"], 1)
+            self.assertNotIn("batchReducer", paired)
+        self.assertEqual(len(runs["intervals"]["paired"]["batchReducer"]["byPair"]), 6)
+        for name in ("handoff", "handoff-repeat", "read-handoff"):
+            sdk = runs[name]["cases"]["contended"]["sdk"]
+            self.assertEqual(sdk["retries"]["after"], 0)
+            original = order_placement.read_json(PROBE / name / "summary.json")
+            self.assertLess(
+                sdk["bytes"]["after"],
+                original["cases"]["contended"]["sdk"]["bytes"]["after"],
+            )
+        self.assertGreater(
+            runs["handoff-split"]["cases"]["contended"]["sdk"]["retries"]["after"], 0
+        )
 
     def test_queue_profile(self):
         """An uncontended wait can finish within a tick but cannot overlap a database phase."""

@@ -46,9 +46,9 @@ def launches():
             yield label, index, duplicate, (index >= 4) != repeat
 
 
-def layout(duplicate):
+def layout(duplicate, revisions=REVISIONS):
     """Keep the duplicate pair in place and exchange binaries across launches."""
-    other = next(key for key in REVISIONS if key != duplicate)
+    other = next(key for key in revisions if key != duplicate)
     return {"primary": duplicate, "clone": duplicate, "other": other}
 
 
@@ -70,10 +70,10 @@ def inputs(probe, builds):
     }
 
 
-def stage(client, originals, work):
+def stage(client, originals, work, revisions=REVISIONS):
     """Use a common driver and control dependency set, changing just Processes.dll."""
     clients = {}
-    for key, original in zip(REVISIONS, originals, strict=True):
+    for key, original in zip(revisions, originals, strict=True):
         actual = build_output(original / "matrix")
         target = work / key
         shutil.copytree(build_output(originals[0] / "matrix").parent, target)
@@ -140,7 +140,7 @@ def launch(work, clients, index, duplicate, profile):
         folders = {key: linux.install(dll, key) for key, dll in clients.items()}
         workers = {}
         ready = {}
-        for arm, key in layout(duplicate).items():
+        for arm, key in layout(duplicate, clients).items():
             proc = stack.enter_context(worker(linux, folders[key], host, arm, profile))
             ready[arm] = response(proc)
             workers[arm] = proc
@@ -199,11 +199,21 @@ def capture_launches(work, clients, manifest, result, hashes, specs):
     return result
 
 
-def checked_batches(data, index, duplicate, profile, manifest, runtime):
+def checked_batches(
+    data,
+    index,
+    duplicate,
+    profile,
+    manifest,
+    runtime,
+    *,
+    revisions=REVISIONS,
+    coordinated=False,
+):
     """Verify actual loaded DLLs, commands and locks, retaining paired measured rows."""
     if data["postgres"] != runtime["postgres"] or set(data["ready"]) != set(ARMS):
         raise ValueError("Unexpected contention runtime")
-    for arm, key in layout(duplicate).items():
+    for arm, key in layout(duplicate, revisions).items():
         ready = data["ready"][arm]
         if (
             ready["arm"] != arm
@@ -229,7 +239,10 @@ def checked_batches(data, index, duplicate, profile, manifest, runtime):
             raise ValueError("Changed contention schedule")
         metrics = placement.batch_metrics(row, 8, 1, 1_000_000_000)
         attempts = matrix.COUNT + metrics["retries"]
-        if not metrics["retries"]:
+        if coordinated:
+            if metrics["retries"] or row["handoff"] is not True:
+                raise ValueError("Unexpected retry or missing handoff")
+        elif not metrics["retries"]:
             raise ValueError("Expected stale retries")
         metrics["attempts"] = attempts
         metrics["elapsed"] = row["elapsed"]
@@ -273,12 +286,18 @@ def aggregate(rows):
     return result
 
 
-def compare_launch(batches, duplicate):
+def compare_launch(
+    batches,
+    duplicate,
+    *,
+    baseline=REVISIONS[0],
+    batch_metrics=("p99Us", "ordersPerSecond"),
+):
     """Compare the singleton to both duplicate workers, always in candidate/control order."""
 
     def compare(values):
         """Use the established geometric duplicate contrast for one metric."""
-        return crossover.contrast(values, duplicate, float, REVISIONS[0], arms=ARMS)
+        return crossover.contrast(values, duplicate, float, baseline, arms=ARMS)
 
     metrics = {arm: aggregate(rows) for arm, rows in batches.items()}
     effects = {}
@@ -286,7 +305,7 @@ def compare_launch(batches, duplicate):
         ratio, spread = compare({arm: row[key] for arm, row in metrics.items()})
         effects[key] = {"ratio": ratio, "spread": spread}
     # Retain the original per-batch estimators independently from pooled latency.
-    for key in ("p99Us", "ordersPerSecond"):
+    for key in batch_metrics:
         pairs = [
             compare({arm: rows[i][key] for arm, rows in batches.items()})
             for i in range(len(ORDERS))
