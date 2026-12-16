@@ -1,0 +1,128 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -41,15 +41,12 @@
+     await using (var c = await db.OpenConnectionAsync()) version = c.PostgreSqlVersion.ToString();
+
+-    if (args is [_, _, _, _, "update"])
++    if (args is [_, _, _, _, "siblings"])
+     {
+         string[] sdkNames = ["primary", "clone", "single"];
+         var assembly = (from a in sdkNames from b in sdkNames where a != b
+                         from c in sdkNames where a != c && b != c select new[] { a, b, c }).ElementAt(trial);
+-        var writers = assembly.ToDictionary(arm => arm, arm => Writer.Prepare(db, arm));
+-        foreach (var writer in writers.Values) await writer.Rollback();
+-        var conventional = Writer.Bind(db, false);
+-        await conventional.Rollback();
+-        var calls = writers.ToDictionary(p => p.Key, p => p.Value.Update);
+-        calls.Add("csharp", conventional.Update);
++        var readers = assembly.ToDictionary(arm => arm, arm => Reader.Prepare(db, arm));
++        var calls = readers.ToDictionary(p => p.Key, p => (p.Value.Read, p.Value.Verify));
++        calls.Add("csharp", Reader.Bind(db, false));
+         string[] names = [.. sdkNames, "csharp"];
+         var orders = (from a in names from b in names where b != a
+@@ -68,6 +65,4 @@
+                 var allocated = new Dictionary<string, long>();
+                 var pauses = new Dictionary<string, long>();
+-                // Reproduce the original reset per batch. In interleaved mode all
+-                // writers take turns updating the same row between two checks.
+                 if (batched)
+                 {
+@@ -81,23 +76,23 @@
+                 async Task Run(string[] sequence, string label)
+                 {
+-                    var updates = sequence.Select(name => calls[name]).ToArray();
++                    var actions = sequence.Select(name => calls[name]).ToArray();
+                     var times = sequence.Select(name => ticks[name]).ToArray();
+-                    var tokens = new string[count * sequence.Length];
+-                    await writes.Reset();
++                    var results = new Task[count * sequence.Length];
+                     long before = GC.GetTotalAllocatedBytes(true);
+                     long pause = GC.GetTotalPauseDuration().Ticks;
+-                    for (int i = 0; i < tokens.Length; i++)
++                    for (int i = 0; i < results.Length; i++)
+                     {
+                         int arm = i % sequence.Length;
+                         var start = Stopwatch.GetTimestamp();
+-                        tokens[i] = await updates[arm](i + 1);
++                        var read = actions[arm].Read();
++                        await read;
+                         times[arm][i / sequence.Length] = Stopwatch.GetTimestamp() - start;
++                        results[i] = read;
+                     }
+                     long elapsed = GC.GetTotalPauseDuration().Ticks - pause;
+                     allocated[label] = GC.GetTotalAllocatedBytes(true) - before;
+                     pauses[label] = elapsed;
+-                    if (tokens.Distinct().Count() != tokens.Length || tokens.Any(t => !uint.TryParse(t, out _)))
+-                        throw new InvalidDataException("Invalid update tokens");
+-                    await writes.Verify("update", tokens.Length, tokens[^1]);
++                    for (int i = 0; i < results.Length; i++)
++                        actions[i % sequence.Length].Verify(results[i]);
+                 }
+             }
+@@ -106,6 +101,6 @@
+         {
+             trial, count, rounds, warmups = warm, frequency = Stopwatch.Frequency, version,
+-            assembly, samples, strategies = writers.ToDictionary(p => p.Key, _ => "update"),
+-            adapters = writers.ToDictionary(p => p.Key, p => p.Value.Hash)
++            assembly, samples, strategies = readers.ToDictionary(p => p.Key, _ => "siblings"),
++            adapters = readers.ToDictionary(p => p.Key, p => p.Value.Hash)
+         }));
+         return;
+--- a/Writer.cs
++++ b/Writer.cs
+@@ -6,5 +6,5 @@
+ // Share Npgsql and the fixture. Isolate all SDK dependencies, including
+ // Transitions where the typed state projection runs, even for the clone.
+-sealed class Writer(string folder) : AssemblyLoadContext
++sealed class Reader(string folder) : AssemblyLoadContext
+ {
+     protected override Assembly? Load(AssemblyName name) =>
+@@ -12,12 +12,12 @@
+             ? LoadFromAssemblyPath(Path.Combine(folder, name.Name + ".dll")) : null;
+
+-    public static (Func<int, Task<string>> Update, Func<Task> Rollback, string Hash) Prepare(
++    public static (Func<Task> Read, Action<Task> Verify, string Hash) Prepare(
+         NpgsqlDataSource source, string arm)
+     {
+         var path = Path.Combine(AppContext.BaseDirectory, arm == "clone" ? "primary" : arm);
+-        var context = new Writer(path);
+-        var client = context.LoadFromAssemblyPath(typeof(Writer).Assembly.Location);
+-        var factory = client.GetType(nameof(Writer))!.GetMethod(nameof(Bind))!;
+-        var bound = ((Func<int, Task<string>>, Func<Task>))factory.Invoke(null, [source, true])!;
++        var context = new Reader(path);
++        var client = context.LoadFromAssemblyPath(typeof(Reader).Assembly.Location);
++        var factory = client.GetType(nameof(Reader))!.GetMethod(nameof(Bind))!;
++        var bound = ((Func<Task>, Action<Task>))factory.Invoke(null, [source, true])!;
+         var digests = new List<string>();
+         foreach (var file in Directory.GetFiles(path, "Cohesive*.dll").Order(StringComparer.Ordinal))
+@@ -31,8 +31,18 @@
+     }
+
+-    public static (Func<int, Task<string>> Update, Func<Task> Rollback) Bind(NpgsqlDataSource source, bool sdk)
++    public static (Func<Task> Read, Action<Task> Verify) Bind(NpgsqlDataSource source, bool sdk)
+     {
+-        var writes = new Writes(source, new Reads(source));
+-        return (i => writes.Write(sdk, "update", i), () => writes.CheckRollback(sdk));
++        var reads = new Reads(source);
++        if (sdk && !reads.CompiledDetails)
++            throw new InvalidDataException("Expected compiled sibling projection");
++        var items = Enumerable.Range(1, 8).Select(i => new Item($"l{i}", i * 3)).ToArray();
++        Comment[] notes = [new("n1"), new("n2"), new("n3")];
++        void Verify(Task task)
++        {
++            var result = ((Task<Detail?>)task).GetAwaiter().GetResult();
++            if (result?.Id != "o1" || !result.Lines.SequenceEqual(items) || !result.Notes.SequenceEqual(notes))
++                throw new InvalidDataException("Incorrect sibling collections");
++        }
++        return (() => reads.Details(sdk, "o1"), Verify);
+     }
+ }
+--- a/Reads.cs
++++ b/Reads.cs
+@@ -90,4 +90,6 @@
+     }
+
++    public bool CompiledDetails => detail.HasCompiledProjection;
++
+     public object Strategies => new { basket = basket.HasCompiledProjection, detail = detail.HasCompiledProjection, bins = bins.HasCompiledProjection, page = page.HasCompiledProjection };
+

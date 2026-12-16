@@ -904,22 +904,44 @@ class ArchivedComparison(unittest.TestCase):
         matrix.regression_checks(*matrices)
 
     def test_write_tail_replay(self):
-        """Replay each command-reuse study and reject cross-labeled samples."""
+        """Replay each matched crossover and reject cross-labeled samples."""
         source = HERE.parent / "matrix"
         baseline = HERE.parent / "writes"
-        for operation in update_tail.MATCHED_WRITES:
-            with self.subTest(operation=operation):
-                root = (
-                    baseline / "execution" if operation == "transaction" else baseline
-                )
-                folder = root / "latency" / operation
-                report = update_tail.summarize(
-                    folder, source, root, operation=operation
-                )
+        archives = {
+            "insert": (baseline, "latency/insert"),
+            "optimistic": (baseline, "latency/optimistic"),
+            "transaction": (baseline / "execution", "latency/transaction"),
+            "typed-insert": (baseline / "result", "latency/insert"),
+            "siblings": (baseline / "result", "siblings/paired"),
+        }
+        self.assertEqual(set(archives), set(update_tail.MATCHED_STUDIES))
+        for study, (root, relative) in archives.items():
+            with self.subTest(study=study):
+                folder = root / relative
+                report = update_tail.summarize(folder, source, root, study=study)
                 self.assertEqual(read_json(folder / "summary.json"), report)
-        with self.assertRaisesRegex(ValueError, "Changed write operation"):
+        with self.assertRaisesRegex(ValueError, "Changed crossover operation"):
             update_tail.summarize(
-                baseline / "latency/insert", source, baseline, operation="optimistic"
+                baseline / "latency/insert", source, baseline, study="optimistic"
+            )
+
+    def test_sibling_tail_reference(self):
+        """Guard against comparing the read alert with the original write runs."""
+        root = HERE.parent / "writes/result"
+        ratios = update_tail.prior_ratios(HERE.parent / "matrix", root, "siblings")
+        for label, ratio in ratios.items():
+            alert = read_json(root / "latency" / label / "summary.json")
+            self.assertEqual(ratio, alert["cases"]["siblings"]["p99Us"]["pairedRatio"])
+        report = read_json(root / "siblings/paired/summary.json")
+        self.assertEqual(report["operation"], "siblings")
+        self.assertAlmostEqual(
+            report["sensitivity"]["priorNewVsOld"],
+            ratios["candidate"] / ratios["baseline"],
+        )
+
+        with self.assertRaisesRegex(ValueError, "Changed or repeated crossover inputs"):
+            update_tail.summarize(
+                root / "latency/insert", HERE.parent / "matrix", root, study="siblings"
             )
 
     def test_write_tail_matrix_repeats(self):
@@ -935,30 +957,70 @@ class ArchivedComparison(unittest.TestCase):
             repeats.append(result)
         matrix.regression_checks(*repeats)
 
-    def test_write_tail_transaction_repeats(self):
-        """Reject reused trial files or a loss of the transaction allocation saving."""
+    def test_write_tail_matched_repeats(self):
+        """Reject duplicate trials and require lower SDK cost on each investigated operation."""
         source = HERE.parent / "matrix"
-        root = HERE.parent / "writes/execution"
-        seen = set()
-        for name in update_tail.REVISIONS:
-            for study in ("matched", "repeat", "confirm"):
-                seen.update(
-                    read_json(root / name / study / "inputs.json")["trials"].values()
+        writes_root = HERE.parent / "writes"
+        for root, control, studies, operation, repeats in (
+            (
+                writes_root / "execution",
+                "matched",
+                ("matched", "repeat", "confirm"),
+                "transaction",
+                ("latency",),
+            ),
+            (
+                writes_root / "result",
+                "write-typed",
+                matrix.WRITER_CONTROLS,
+                "insert",
+                ("latency", "siblings"),
+            ),
+        ):
+            seen = set()
+            for name in update_tail.REVISIONS:
+                for study in studies:
+                    seen.update(
+                        read_json(root / name / study / "inputs.json")[
+                            "trials"
+                        ].values()
+                    )
+            # The same clients ran again for the sibling study. Keep one
+            # digest set across both follow-ups and both SDK revisions.
+            for repeat in repeats:
+                matrices = []
+                gaps = []
+                for name in update_tail.REVISIONS:
+                    folder = root / repeat / name
+                    report = matrix.repeat_summary(
+                        folder, source, root / name / control
+                    )
+                    self.assertEqual(read_json(folder / "summary.json"), report)
+                    for digest in read_json(folder / "inputs.json")["trials"].values():
+                        self.assertNotIn(digest, seen)
+                        seen.add(digest)
+                    matrices.append(report)
+                    costs = report["cases"][operation]["bytes"]
+                    gaps.append(costs["sdk"] - costs["csharp"])
+                matrix.regression_checks(*matrices)
+                self.assertLess(gaps[1], gaps[0])
+                self.assertLess(
+                    matrices[1]["cases"][operation]["bytes"]["sdk"],
+                    matrices[0]["cases"][operation]["bytes"]["sdk"],
                 )
-        repeats = []
-        gaps = []
-        for name in update_tail.REVISIONS:
-            folder = root / "latency" / name
-            report = matrix.repeat_summary(folder, source, root / name / "matched")
-            self.assertEqual(read_json(folder / "summary.json"), report)
-            for digest in read_json(folder / "inputs.json")["trials"].values():
-                self.assertNotIn(digest, seen)
-                seen.add(digest)
-            repeats.append(report)
-            costs = report["cases"]["transaction"]["bytes"]
-            gaps.append(costs["sdk"] - costs["csharp"])
-        matrix.regression_checks(*repeats)
-        self.assertLess(gaps[1], gaps[0])
+
+    def test_write_tail_rejects_untyped_insert_control(self):
+        """The same insert operation on untyped C# cannot substitute for the typed client."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/result"
+        with self.assertRaisesRegex(ValueError, "Matrix repeat changed build"):
+            matrix.repeat_summary(
+                root / "latency/candidate", source, root / "candidate/write-reuse"
+            )
+        with self.assertRaisesRegex(ValueError, "Changed or repeated crossover inputs"):
+            update_tail.summarize(
+                root.parent / "latency/insert", source, root, study="typed-insert"
+            )
 
     def test_write_tail_duplicate_threshold_and_alignment(self):
         """Compare unsigned duplicate spreads to a relative change in either direction."""
@@ -1132,6 +1194,60 @@ class ArchivedComparison(unittest.TestCase):
                 writes.reuse_summary(
                     folder, HERE.parent / "matrix", root / "candidate/explicit"
                 )
+
+    def test_write_result_controls(self):
+        """Replay each writer combination and distinguish SDK savings from extra C# work."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/result"
+        reports = {}
+        digests = set()
+        for revision in ("baseline", "candidate"):
+            build = root / revision
+            original = build / "explicit"
+            results = {"explicit": matrix.replay(original, source)}
+            for study in matrix.WRITER_CONTROLS:
+                folder = build / study
+                result = writes.reuse_summary(folder, source, original, study=study)
+                self.assertEqual(read_json(folder / "summary.json"), result)
+                results[study] = result
+            for name in results:
+                for digest in read_json(build / name / "inputs.json")[
+                    "trials"
+                ].values():
+                    self.assertNotIn(digest, digests)
+                    digests.add(digest)
+            reports[revision] = results
+
+        before, after = reports["baseline"], reports["candidate"]
+        for study in before:
+            matrix.regression_checks(before[study], after[study])
+            for operation in writes.OPERATIONS:
+                previous = before[study]["cases"][operation]["bytes"]
+                current = after[study]["cases"][operation]["bytes"]
+                self.assertLess(current["sdk"], previous["sdk"])
+
+        for results in reports.values():
+            for operation in ("insert", "update", "optimistic"):
+                costs = {
+                    name: report["cases"][operation]["bytes"]["csharp"]
+                    for name, report in results.items()
+                }
+                self.assertLess(costs["write-typed"], costs["write-reuse"])
+                self.assertLess(costs["write-typed-result"], costs["write-result"])
+                self.assertGreater(costs["write-result"], costs["write-reuse"])
+                self.assertGreater(costs["write-typed-result"], costs["write-typed"])
+
+    def test_write_result_rejects_changed_work(self):
+        """A token-only client cannot stand in for one retaining the snapshot."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "writes/result/candidate"
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            writes.reuse_summary(
+                root / "write-typed",
+                source,
+                root / "explicit",
+                study="write-typed-result",
+            )
 
     def test_write_execution(self):
         """Rebuild allocation reports from raw trials, mapping counters and matched traces."""

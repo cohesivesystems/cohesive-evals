@@ -46,9 +46,9 @@ def build_control(source, original, work, baseline, patches):
     return shared, inputs["sdk"]
 
 
-def collect_reuse(source, original, work, baseline):
-    """Patch only the conventional writer and run it with the original matrix dependencies."""
-    patches = matrix.reuse_patches(source)
+def collect_reuse(source, original, work, baseline, *, study="write-reuse"):
+    """Run one writer control with the original matrix dependencies, rejecting binary drift."""
+    patches = matrix.writer_patches(source, study)
     shared, revision = build_control(source, original, work, baseline, patches)
     return matrix.capture_trials(source, shared, work, revision, patches, TRIALS)
 
@@ -69,7 +69,7 @@ def check_dependencies(source, original, current):
         raise ValueError("Expected only the write matrix client to change")
 
 
-def reuse_summary(folder, source, baseline):
+def reuse_summary(folder, source, baseline, *, study="write-reuse"):
     """Require a fresh patched client with the same SDK, provider and runtime."""
     reference = matrix.replay(baseline, source)
     original = read_json(baseline / "inputs.json")
@@ -77,7 +77,7 @@ def reuse_summary(folder, source, baseline):
     check_dependencies(source, original, current)
     if set(original["trials"].values()) & set(current["trials"].values()):
         raise ValueError("Reused a write matrix trial")
-    patches = matrix.reuse_patches(source)
+    patches = matrix.writer_patches(source, study)
     result = matrix.summarize(folder, source, patches=patches)
     if any(reference[key] != result[key] for key in ("runtime", "strategies")):
         raise ValueError("Changed write matrix runtime or query strategies")

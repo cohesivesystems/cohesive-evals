@@ -1,0 +1,33 @@
+--- a/Writes.cs
++++ b/Writes.cs
+@@ -79,19 +79,16 @@
+             cmd.Connection = connection;
+             cmd.Transaction = tx;
+-            if (cmd.Parameters.Count == 0)
++            Bind<string?>(0, NpgsqlDbType.Text, item.Id);
++            Bind<string?>(1, NpgsqlDbType.Text, item.Tenant);
++            Bind<int?>(2, NpgsqlDbType.Integer, item.Units);
++            Bind<long?>(3, NpgsqlDbType.Bigint, 0L);
++            if (fence is not null) Bind<uint?>(4, NpgsqlDbType.Xid, uint.Parse(fence));
++
++            void Bind<T>(int index, NpgsqlDbType type, T input)
+             {
+-                cmd.Parameters.AddWithValue(item.Id);
+-                cmd.Parameters.AddWithValue(item.Tenant);
+-                cmd.Parameters.AddWithValue(item.Units);
+-                cmd.Parameters.AddWithValue(0L);
+-                if (fence is not null) cmd.Parameters.AddWithValue(NpgsqlDbType.Xid, uint.Parse(fence));
+-            }
+-            else
+-            {
+-                cmd.Parameters[0].Value = item.Id;
+-                cmd.Parameters[1].Value = item.Tenant;
+-                cmd.Parameters[2].Value = item.Units;
+-                cmd.Parameters[3].Value = 0L;
+-                if (fence is not null) cmd.Parameters[4].Value = uint.Parse(fence);
++                if (cmd.Parameters.Count == index)
++                    cmd.Parameters.Add(new NpgsqlParameter<T> { NpgsqlDbType = type, TypedValue = input });
++                else
++                    ((NpgsqlParameter<T>)cmd.Parameters[index]).TypedValue = input;
+             }
+             token = await cmd.ExecuteScalarAsync() is uint id ? id
