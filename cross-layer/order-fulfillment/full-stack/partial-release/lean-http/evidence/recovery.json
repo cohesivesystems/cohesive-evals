@@ -1,0 +1,301 @@
+{
+  "passed": true,
+  "postgresImage": "postgres:17.10-alpine3.24",
+  "postgresImageId": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "conditions": {
+    "build": {
+      "runtime": "63a812b365f0948f492720e2ae33820d909e4b5d",
+      "sourceArchive": "5ebe892da8758f602d0c97ba914d442ba30cbe5f6f82f1eb19bb50d99effd9ca",
+      "lock": "f231a191a13764625a264a11544e77c35fc9b93f31e8912749e4292d8da0f241",
+      "lean": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+      "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+      "z3": "Z3 version 4.13.4 - 64 bit",
+      "compiler": "443160e9e1ebb5c6dc326da6d133137a0937a2fcea984cad4a110eb949795e4c",
+      "hashes": {
+        "full-stack/checkpoint/lean-rust/Shipping.lean": "60a99a068e00f5267eb0424872b0256aa812abeab2408b015f6731eb413ccda4",
+        "full-stack/checkpoint/lean-rust/Offline.lean": "b726a6b99bb63cd4ed3d82744f2d14169a750f826db147f36570beeb7de2942a",
+        "full-stack/checkpoint/lean-rust/sequences.rs": "11dcb8b549c6a8cebcd45dc23fd7e23bebbd5c29ff2c8fad80e31047c7138142",
+        "full-stack/checkpoint/lean-rust/baseline.patch": "5d34fc6c0aa6abcc85809baea0331da45097da6347394e66ad167a5d95774df5",
+        "full-stack/checkpoint/lean-rust/lifecycle.py": "3327ea0835d53e4b6f49ee2633d487751b87447a389e3aa025c0d6e9f1bb1571",
+        "full-stack/partial-release/lean-rust/release.patch": "44f57709edd6edb736c3c6c83afd36949599f2aff9cc2a4ec8535b9c93d281c9",
+        "full-stack/partial-release/lean-rust/release.py": "c77412e7ec192c2b8857198e3fbcc90a9fe01730499f492144c04271155ed500",
+        "full-stack/partial-release/lean-rust/Allowance.lean": "7664ed24aba79db9b8b7acead5c5d9de16d78da4e1af52846b69c2cb4dce130c",
+        "fixture.py": "89841a24f5e4278b1f46831643c0fb1768e6203b7ec6450ec5b8c03174d83b30",
+        "Http.lean": "ab74463ff674f914e20155a743ea13a1c0ec61ad75a210437945ec878edc6c35",
+        "http.patch": "1e59b7f7a4fb59ec2acfe923df2ac4b0c3093db5b4622819798642ab29290184",
+        "offline.cohesive": "5cea942d96eed7574f3db13071b11d09fa5950f60b7152077937eabf3ab7036c",
+        "sequences": "08bc54460f13aae885914b23b256fd5cc0f461d9770653a8ba709bd11e7e694d",
+        "production": "0ec54c27d563536e82d743c55eaaf7aaf56d7cc4f5ecfc7fc782625104b864ba",
+        "probe": "b77d66800999deb91160963fe5a63704da836cf7dea1e053d93a72c08c127905",
+        "mutant": "09c60d8950cd4e28e4c38ea6c5023cf6c0446d33e8476631425777de770dcedf",
+        "durable.cohesive": "d0a796f7d93dc30e84f1da4ec92f2c6384d0834f9d65533d341192da9fbb20c8",
+        "build.log": "f227b2a673e9f8a5850f2ca80c079a1c865885d2e21ddd615e845a31b3ef432f",
+        "barriers.patch": "ff4dcd9f5d0fffa9a8851dbbaafdf0a631695806edee190adb6d0e53eb85e2db",
+        "mutations.patch": "95669b84cba9f2184349c5d1f9e8076b34e86dcaae1b6046d9e4228dfd3a5e56",
+        "prepare.py": "057b2abf96bfc90de42d796eb52fe3314217871cea42c091ad3401cc9f84a7a3"
+      }
+    },
+    "verifier": {
+      "cross-layer/order-fulfillment/durability/lean-rust/qualify.py": "03617eabec4620bfd30a608f81eed1d15b6e90b846125dbcbb07fa254ffb2956",
+      "cross-layer/order-fulfillment/durability/verify.py": "9129aa633653d20a32b9463e5133dfd4ec3090703c307fc398128240d79d92c9",
+      "cross-layer/order-fulfillment/verification/invariants.py": "c4ca79d0cabd59265886d5c35ff8071daecbab0516f9db70e359326fc72b2fcd",
+      "cross-layer/order-fulfillment/conditions/conventional/tests/contract_tests.py": "105e51c18dc7872fd3665367026dfea9c25d7a88aeb41df7e7646d6af77c87a3",
+      "cross-layer/order-fulfillment/durability/pilot/capacity.py": "449a4d18086d09b98b99cbc0cef5f51cfe5ff0b91546bbc3f8fc924a354ad992",
+      "cross-layer/order-fulfillment/durability/pilot/conventional/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "cross-layer/order-fulfillment/durability/pilot/cohesive/evidence/observations.json": "1a09de30b41a2f9270573aa88434c5af1aeb899e4024cce994f43c2b1ba0d355",
+      "cohesive_evals/http_client.py": "f0ee168563d88b6bb448d4f96fe7f8f0a7a5541fee7dc7a828b998da9efffec7",
+      "cohesive_evals/postgres.py": "2f79ba2372a15d35a7f86064c9921a976628dbf9c4dfc8b022288cb67bdfb159",
+      "cohesive_evals/runtime.py": "b5ac5f4121ed03bd58aa3112e9a3c81eff2ae5756f51cc095092c1312a6a26ee",
+      "cohesive_evals/evidence.py": "cfa0b1a0b5c270e24fdb000747d119c9be89796bcee2f36431f881bdab675c50"
+    },
+    "recovery": [
+      {
+        "point": "none",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": null,
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "before-admission-commit",
+        "acknowledged": false,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-admission-commit",
+        "acknowledged": false,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "before-dispatch",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-reserve",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-submit",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-reservation",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "after-release",
+        "acknowledged": true,
+        "completion": {
+          "status": "Rejected",
+          "outcome": "OrderRejected"
+        },
+        "physical": {
+          "count": 0,
+          "quantity": 0
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/release"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/release"
+        ]
+      },
+      {
+        "point": "before-result-commit",
+        "acknowledged": true,
+        "completion": {
+          "status": "Submitted",
+          "outcome": "ReservedAndSubmitted"
+        },
+        "physical": {
+          "count": 2,
+          "quantity": 5
+        },
+        "committedBeforeKill": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ],
+        "retainedEffects": [
+          "fulfillment/reserve",
+          "orders/submit",
+          "fulfillment/record"
+        ]
+      },
+      {
+        "point": "terminal-failure",
+        "acknowledged": true,
+        "completion": {
+          "code": "ExecutionFailed"
+        },
+        "physical": {
+          "count": 1,
+          "quantity": 5
+        },
+        "committedBeforeKill": null,
+        "retainedEffects": []
+      }
+    ],
+    "mutations": [
+      {
+        "mutation": "resume-only-on-post",
+        "point": "before-dispatch",
+        "assertion": "Deadline exceeded: recovery completion"
+      },
+      {
+        "mutation": "terminal-failure-pending",
+        "point": "terminal-failure",
+        "assertion": "Deadline exceeded: recovery completion"
+      },
+      {
+        "mutation": "lost-admission-on-restart",
+        "point": "before-dispatch",
+        "assertion": "('original result lookup', (404, None))"
+      },
+      {
+        "mutation": "missing-reservation",
+        "point": "after-reserve",
+        "assertion": "reservation cardinality"
+      },
+      {
+        "mutation": "skipped-compensation",
+        "point": "after-reserve",
+        "assertion": "stock after recovery"
+      },
+      {
+        "mutation": "duplicate-reservation",
+        "point": "after-reserve",
+        "assertion": "reservation cardinality"
+      }
+    ],
+    "regression": {
+      "checks": 52,
+      "observations": "bf1a72224eeacd3bf85cceeb335cc367214d7e1c197f5ff4abad31a52a54f155",
+      "workloads": [
+        {
+          "seed": 17,
+          "commands": 60
+        },
+        {
+          "seed": 83,
+          "commands": 60
+        },
+        {
+          "seed": 251,
+          "commands": 60
+        }
+      ]
+    },
+    "capacity": {
+      "identities": 1000,
+      "retainedAtCapacity": true,
+      "emptyOverflow": true
+    }
+  }
+}
