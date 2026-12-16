@@ -17,7 +17,45 @@ Each command uses disposable hosts and a fresh database and partner per schedule
 
 ## Frozen applications
 
-To grade an archived submission without inference, reconstruct the starter from `$BASE/inputs/2`, apply its submission patch at the application root and run the same verifier with that copy in place of `$W/reference`. Keep the clean pre-upgrade `$SRC` separate. Application tests are additional evidence and are never the grader.
+Rebuild a submission from the same clean starter without running another model. The [public patches](submissions/) omit the space prefix on empty context lines. Generated export changes are separate gzip-compressed diffs to keep the code reviewable. The test reassembles each submission to verify each original diff hash. All four patches must reconstruct the recorded tree. Keep the old application in `$SRC` for the upgrade schedule.
+
+```sh
+export BASE
+python3.13 - <<'PYTHON'
+import gzip
+import os
+import shutil
+from pathlib import Path
+from trial import HERE, apply, read_json, tool_digest
+
+for row in read_json(HERE / "results.json"):
+    app = Path(os.environ["W"]) / "archived" / row["slot"]
+    shutil.copytree(Path(os.environ["BASE"]) / "inputs/2", app)
+    patches = HERE / "submissions"
+    export = patches / (row["slot"] + ".export.patch.gz")
+    if export.exists():
+        generated = app.with_suffix(".export.patch")
+        generated.write_bytes(gzip.decompress(export.read_bytes()))
+        apply(app, generated)
+    apply(app, patches / (row["slot"] + ".patch"))
+    assert tool_digest(app) == row["tree"]
+PYTHON
+for slot in 1-source 1-cli 2-cli 2-source; do
+  python3.13 "$P/verify_pause.py" "$W/archived/$slot" "$DB" "$SRC" "$W/regraded/$slot"
+done
+```
+
+A build or initial setup failure ends a run. Subsequent schedules are blocked. The author’s own tests are scored separately.
+
+## Approval diagnostic
+
+After reconstructing the archived work, copy the second CLI author’s tree. Apply only the one-call change and run the two schedules separately. The [diagnostic evidence](diagnostic.json) retains both responses and identifies the two trees.
+
+```sh
+cp -R "$W/archived/2-cli" "$W/try-transition"
+git -C "$W/try-transition" apply --no-index < "$P/approval-diagnostic.patch"
+python3.13 "$P/verify_pause.py" "$W/try-transition" "$DB" "$SRC" "$W/probe" pause.approve pause.order.approve
+```
 
 ## Fresh turns
 
