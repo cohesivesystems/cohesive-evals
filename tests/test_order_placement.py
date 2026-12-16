@@ -82,17 +82,33 @@ class PlacementTests(unittest.TestCase):
                 order_placement.replay(folder, PROBE / "matrix")
 
     def test_single_pass_allocation(self):
-        """Check both baselines, the saved candidate and allocation-site provenance."""
+        """Require allocation savings across every trial of each SDK revision."""
         reports = order_placement.replay_study(PROBE)
         for report in reports.values():
             self.assertEqual(report["placements"], 27_648)
             self.assertEqual(
                 report["cases"]["parallel"]["retries"], {"sdk": 0, "csharp": 0}
             )
-        candidate = reports["resumed"]["cases"]["parallel"]["bytes"]
-        for baseline in ("native", "repeat"):
-            control = reports[baseline]["cases"]["parallel"]["bytes"]
-            self.assertLess(max(candidate["trials"]), min(control["trials"]) / 2)
+        ratios = {
+            name: report["cases"]["parallel"]["bytes"]["trials"]
+            for name, report in reports.items()
+        }
+        for control in ("resumed", "resumed-repeat"):
+            for baseline in ("native", "repeat"):
+                self.assertLess(max(ratios[control]), min(ratios[baseline]) / 2)
+            self.assertLess(max(ratios["prepared"]), min(ratios[control]))
+
+    def test_scheduler_sites(self):
+        """Recognize both state-machine versions without charging trace events to scheduling."""
+        group = order_placement.allocation_group
+        engine = "Cohesive.Processes.Execution.ProcessReferenceInterpreter+Engine"
+        for method in (".Run()", "+<RunAsync>d__1.MoveNext()", ".ResolveJoins()"):
+            self.assertEqual(group(engine + method), "scheduler")
+        self.assertEqual(group(engine + ".AddTrace()"), "interpreter")
+        self.assertEqual(
+            group("Cohesive.Execution.ExecutionSourceMap.ParseLocation()"), "sourceMap"
+        )
+        self.assertEqual(group("Unrelated.Engine.ResolveJoins()"), "other")
 
     def test_mismatched_profile(self):
         """Reject mixed SDK versions and a sample that cannot cover measured traffic."""

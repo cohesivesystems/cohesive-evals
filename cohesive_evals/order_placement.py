@@ -169,6 +169,34 @@ def collect_profiles(probe, sdk, work, revision):
     return folder
 
 
+INTERPRETER = "Cohesive.Processes.Execution.ProcessReferenceInterpreter+"
+SCHEDULER_SITES = (
+    "Engine+<RunAsync>",
+    "Engine.Run(",
+    "Engine.AdmitForkBranches(",
+    "Engine.ResolveJoins(",
+    "Engine.ResolvePartitions(",
+    "Engine.CutForDeferredForkAdmission(",
+    "Engine.ReplaceToken(",
+)
+
+
+def allocation_group(site):
+    """Assign one nearest recognized stack frame to a disjoint traffic group."""
+    if site.startswith("Cohesive.Execution.ExecutionSourceMap."):
+        return "sourceMap"
+    if site.startswith(INTERPRETER):
+        # MoveNext includes the compiler's state-machine number, which changes across builds.
+        if site.removeprefix(INTERPRETER).startswith(SCHEDULER_SITES):
+            return "scheduler"
+        return "interpreter"
+    if site.startswith("Cohesive.Transitions."):
+        return "transitions"
+    if site.startswith("Npgsql."):
+        return "npgsql"
+    return "other"
+
+
 def profile_summary(folder, probe, revision):
     """Validate marked profiles and report exclusive sampled bytes per placement."""
     records = read_trials(folder, matrix.READERS)
@@ -199,20 +227,7 @@ def profile_summary(folder, probe, revision):
         # are disjoint. Weight approximates allocation traffic, not object size.
         groups = Counter()
         for site in sites:
-            name = site["site"]
-            if name.startswith("Cohesive.Execution.ExecutionSourceMap."):
-                group = "sourceMap"
-            elif name.startswith(
-                "Cohesive.Processes.Execution.ProcessReferenceInterpreter+"
-            ):
-                group = "interpreter"
-            elif name.startswith("Cohesive.Transitions."):
-                group = "transitions"
-            elif name.startswith("Npgsql."):
-                group = "npgsql"
-            else:
-                group = "other"
-            groups[group] += site["weight"]
+            groups[allocation_group(site["site"])] += site["weight"]
         result[arm] = {
             "bytes": record["allocated"] / record["count"],
             "samples": sum(site["samples"] for site in sites),
@@ -228,16 +243,25 @@ def profile_summary(folder, probe, revision):
     }
 
 
+# Each row identifies a timing archive, the reference run of the same SDK, and
+# any separately collected diagnostic processes. Repeats keep their own raw hashes.
+RUNS = (
+    ("native", "native", ("profile",)),
+    ("repeat", "native", ()),
+    ("resumed", "resumed", ("profile", "profile-repeat")),
+    ("resumed-repeat", "resumed", ()),
+    ("prepared", "prepared", ("profile",)),
+)
+
+
 def replay_study(probe):
-    """Require both baseline runs and the candidate to use the same fixture and matched profiles."""
-    runs = {
-        name: replay(probe / name, probe / "matrix")
-        for name in ("native", "repeat", "resumed")
-    }
-    if (
-        runs["native"]["sdk"] != runs["repeat"]["sdk"]
-        or runs["native"]["sdk"] == runs["resumed"]["sdk"]
-        or any(run["runtime"] != runs["native"]["runtime"] for run in runs.values())
+    """Require common runtimes, independent trials and matching profiles for every SDK."""
+    runs = {name: replay(probe / name, probe / "matrix") for name, _, _ in RUNS}
+    revisions = {reference: runs[reference]["sdk"] for _, reference, _ in RUNS}
+    if len(set(revisions.values())) != len(revisions) or any(
+        runs[name]["sdk"] != revisions[reference]
+        or runs[name]["runtime"] != runs["native"]["runtime"]
+        for name, reference, _ in RUNS
     ):
         raise ValueError("Unmatched order placement revisions or runtimes")
     files = [
@@ -247,16 +271,13 @@ def replay_study(probe):
     ]
     if len(set(files)) != len(files):
         raise ValueError("Reused placement trials")
-    for name, diagnostic in (
-        ("native", "profile"),
-        ("resumed", "profile"),
-        ("resumed", "profile-repeat"),
-    ):
-        folder = probe / name / diagnostic
-        if profile_summary(folder, probe, runs[name]["sdk"]) != read_json(
-            folder / "summary.json"
-        ):
-            raise ValueError("Stale placement allocation profile")
+    for name, _, diagnostics in RUNS:
+        for diagnostic in diagnostics:
+            folder = probe / name / diagnostic
+            if profile_summary(folder, probe, runs[name]["sdk"]) != read_json(
+                folder / "summary.json"
+            ):
+                raise ValueError("Stale placement allocation profile")
     return runs
 
 
