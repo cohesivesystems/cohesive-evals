@@ -86,3 +86,18 @@ python3.13 "$task/match_panel.py" report
 python3.13 "$task/discovery_cost.py"
 unset PACK_SDK
 ```
+
+## Domain layout and file index
+
+[Evaluation #321](../../campaigns/pack-extension-06/README.md) crosses two source layouts with two versions of the instructions. Use the qualified current starter above and its five archived dispatch records. Scoring compares each new dispatch against the same repeat from that archive after adjusting only source hashes and the optional file index. No previous submission contributes to the new scores.
+
+```sh
+export PACK_SDK=current
+python3.13 "$task/layout_panel.py" qualify
+# Paid authoring in 20 fresh slots
+python3.13 "$task/layout_panel.py" run
+python3.13 "$task/layout_panel.py" report
+python3.13 "$task/layout_panel.py" audit
+```
+
+Use a fresh private layout directory for qualification. For the recorded panel, only the last two commands are needed with the original private artifacts. Before auditing a new run, review the first production write event in each unsanitized log and update `FIRST_EDIT`. A shell command can write files and then fail a build. The audit counts the write even in that case.

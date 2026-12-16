@@ -1,4 +1,4 @@
-"""Audit the 20 passing implementations from the four-stack pack extension comparison."""
+"""Audit starter exposure and changes in frozen pack extension submissions."""
 
 import csv
 import json
@@ -117,24 +117,28 @@ def replay_sources(work, patch):
         return sources(target)
 
 
-def audit(root, row):
+def audit(root, row, *, slot_id=None, cutoff=None):
     """Verify one frozen submission and return usage, file exposure and net changes without private text."""
     arm, repeat = row["arm"], int(row["repeat"])
-    slot = root / f"codex-pack-extension-{repeat}-{arm}"
+    slot = root / (slot_id or f"codex-pack-extension-{repeat}-{arm}")
     evidence = slot / "evidence"
     work = root / arm / "starter"
     if panel.t.files(work) != read_json(evidence / "dispatch.json")["source"]:
         raise ValueError("Starter drift")
+    grade = read_json(evidence / "grade.json")
     if (
         sha(evidence / "submission.patch") != row["patch"]
-        or row["grade"] != "passed"
-        or row["checks"] != "38"
+        or panel.phase(grade) != row["grade"]
+        or len(grade.get("checks", [])) != int(row["checks"])
     ):
+        raise ValueError("Submission or grade drift")
+    if slot_id is None and (row["grade"] != "passed" or row["checks"] != "38"):
         raise ValueError("Expected the frozen passing patch")
     # Public evidence omits source output. Read the original private session only.
     with (slot / "session/events.jsonl").open() as stream:
         events = [json.loads(line) for line in stream]
-    cutoff = FIRST_EDIT[arm][repeat - 1]
+    if cutoff is None:
+        cutoff = FIRST_EDIT[arm][repeat - 1]
     verify_edit(events[cutoff - 1])
     intervals = transcripts.intervals(events, {})
     uncached = sum(i["uncached"] for i in intervals)
@@ -186,7 +190,7 @@ def audit(root, row):
         "repeatBytes": sum(repeats.values()),
         "changedFiles": sum(f["changed"] for f in files),
         "production": int(row["production"]),
-        **implementation(arm, repeat, files),
+        **(implementation(arm, repeat, files) if slot_id is None else {}),
     }, files
 
 

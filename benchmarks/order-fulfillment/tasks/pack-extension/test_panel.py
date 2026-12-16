@@ -160,3 +160,68 @@ class FrozenPanelTests(unittest.TestCase):
             self.assertEqual(first["repeat"], second["repeat"])
             self.assertEqual({first["discovery"], second["discovery"]}, {"existing", "compact"})
             self.assertEqual({first["arm"], second["arm"]}, {"cohesive"})
+
+    def test_domain_layout(self):
+        """Verify balanced blocks and ensure each factor changes only its intended surface."""
+        import layout_panel as layout
+
+        plan = panel.read_json(layout.DEST / "freeze.json")
+        parent = layout.DEST.parent / "pack-extension-05/freeze.json"
+        self.assertEqual(plan["parent"], panel.sha(parent))
+        self.assertEqual(plan["schedule"], layout.ROWS)
+        self.assertEqual(len({row["id"] for row in layout.ROWS}), 20)
+        for start in range(0, 20, 4):
+            block = layout.ROWS[start : start + 4]
+            self.assertEqual(len({row["repeat"] for row in block}), 1)
+            self.assertCountEqual([row["cell"] for row in block], layout.CELLS)
+        cells = plan["cells"]
+        self.assertEqual(cells["original"], panel.read_json(parent)["control"])
+        for cell, (split, indexed) in layout.CELLS.items():
+            control = cells[cell]
+            self.assertEqual(control["instructions"], layout.instructions(cell))
+            self.assertEqual("File index for" in control["instructions"], indexed)
+            self.assertEqual(control["checks"], cells["original"]["checks"])
+            self.assertEqual(control["control"], cells["split" if split else "original"]["control"])
+            self.assertEqual(control["size"]["production"], 933 if split else 913)
+        self.assertNotEqual(cells["split"]["control"]["starter"], cells["original"]["control"]["starter"])
+        self.assertEqual(cells["split"]["instructions"], cells["original"]["instructions"])
+
+    def test_layout_partition(self):
+        """Preserve every declaration exactly once, allowing only shared imports and namespace."""
+        import layout_panel as layout
+
+        lines = [f"line {i}\n" for i in range(342)]
+        lines[298] = "/// <summary>Canonical multi-entity fixture\n"
+        parts = layout.split_files("".join(lines))
+        self.assertEqual(len(parts), 3)
+        bodies = []
+        for part in parts.values():
+            contents = part.splitlines(keepends=True)
+            self.assertEqual(contents[:12], lines[:12])
+            bodies.extend(contents[12:])
+        self.assertCountEqual(bodies, lines[12:])
+        with self.assertRaises(ValueError):
+            layout.split_files("".join(lines[1:]))
+
+    def test_layout_differences(self):
+        """Recompute both within-block comparisons from published counters and reject duplicate slots."""
+        import csv
+
+        import layout_panel as layout
+
+        with (layout.DEST / "starter-usage.csv").open() as stream:
+            attempts = [
+                {key: value if key in ("cell", "arm") else int(value) for key, value in row.items()}
+                for row in csv.DictReader(stream)
+            ]
+        with (layout.DEST / "differences.csv").open() as stream:
+            expected = list(csv.DictReader(stream))
+        actual = layout.differences(list(reversed(attempts)))
+        self.assertEqual([{key: str(value) for key, value in row.items()} for row in actual], expected)
+        for row in actual:
+            before = layout.CELLS[row["from"]]
+            after = layout.CELLS[row["to"]]
+            changed = tuple(a != b for a, b in zip(before, after, strict=True))
+            self.assertEqual(changed, (row["factor"] == "split", row["factor"] == "index"))
+        with self.assertRaises(ValueError):
+            layout.differences(attempts[:-1] + [attempts[0]])
