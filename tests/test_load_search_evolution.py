@@ -73,3 +73,54 @@ class EvolutionQualificationTests(unittest.TestCase):
                 position = expected.index(targets[stage])
                 self.assertEqual(control["passed"], expected[:position])
                 self.assertEqual(control["unexecuted"], expected[position + 1:])
+
+
+class EvolutionPilotTests(unittest.TestCase):
+    """Check the frozen author schedule and separation from the grader."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Read the checked-in hashes without importing live model controllers."""
+        cls.pilot = read_json(HERE / "pilot/manifest.json")
+        cls.qualified = read_json(HERE / "qualified.json")["conditions"]
+
+    def test_packets(self):
+        """Pin each independent starter to the preceding pass and only expose public files."""
+        self.assertEqual(self.pilot["sdk"], self.qualified["sdk"])
+        self.assertEqual(len(self.pilot["packets"]), 14)
+        for arm in ("Conventional", "Cohesive"):
+            expected = {"prompt.md", "request.md", "work/Search.cs", "work/Search.csproj",
+                        "work/packages.lock.json", "work/SchemaChanges.cs", "work/Contract.cs"}
+            if arm == "Cohesive":
+                expected.add("work/SDK.md")
+            for stage in range(8, 15):
+                packet = self.pilot["packets"][f"{arm}{stage}"]
+                self.assertEqual(set(packet), expected)
+                cases = self.qualified["cases"]
+                self.assertEqual(packet["work/Search.cs"], cases[f"{arm.lower()}{stage - 1}"]["source"])
+                self.assertEqual(packet["work/Contract.cs"], cases[f"{arm.lower()}{stage}"]["contract"])
+        feeds = self.pilot["feeds"]
+        self.assertEqual(feeds["Conventional"],
+                         {k: v for k, v in feeds["Cohesive"].items() if not k.startswith("lib/")})
+        self.assertFalse(any("Testing" in k or "LoadSearch" in k for k in feeds["Cohesive"]))
+
+    def test_schedule(self):
+        """Count shared starts once and prevent crossover between models, arms or chains."""
+        turns = self.pilot["schedule"]
+        self.assertEqual(len(turns), 52)
+        seen = set()
+        for turn in turns:
+            provider, arm, mode, stage = turn["name"].split("-")
+            self.assertIn(provider, ("gpt", "claude"))
+            self.assertIn(arm, ("Conventional", "Cohesive"))
+            self.assertIn(int(stage), range(8, 15))
+            self.assertEqual((provider, arm, int(stage)), (turn["provider"], turn["arm"], turn["stage"]))
+            self.assertIn(mode, ["shared"] if stage == "8" else ["independent", "cumulative"])
+            if mode == "cumulative":
+                previous = "shared" if stage == "9" else mode
+                self.assertEqual(turn["previous"], f"{provider}-{arm}-{previous}-{int(stage) - 1}")
+                self.assertIn(turn["previous"], seen)
+            else:
+                self.assertIsNone(turn["previous"])
+            self.assertNotIn(turn["name"], seen)
+            seen.add(turn["name"])

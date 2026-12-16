@@ -95,4 +95,4 @@ For a first pilot, use one attempt per model, arm, stage and comparison. Share t
 
 ## Review boundary
 
-The references and scorer are qualified locally. No model sessions have run for this sequence. Before authoring runs, review the SDK revision, freeze the packages and prompts, agree on model and budget settings, and confirm what will be shared externally.
+The references and scorer are qualified locally. No model sessions have run for this sequence. The [pilot inputs](pilot/README.md) are frozen locally. Both freezes reproduced all 14 packet and feed hashes. All 14 qualified solutions built offline and the 52 scheduled handoffs were rehearsed with synthetic submissions. Confirm the proposed models, budgets and external sharing before live dispatch.
