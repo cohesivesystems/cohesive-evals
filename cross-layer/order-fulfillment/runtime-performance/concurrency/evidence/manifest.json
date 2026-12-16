@@ -1,0 +1,505 @@
+{
+  "runtime": "01ded3a067ff43d2459bedd7f8170696aa344db9",
+  "image": "postgres:17.10-alpine3.24",
+  "image_id": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "cpu": "arm",
+  "logical_cpus": 18,
+  "docker": "29.9.2 18 8317267968",
+  "rust": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "python": "3.9.6",
+  "sha256": {
+    "reserve": "28356eb69ad7cdea3809e75b3c7b2ef5a9fa37a7985c7e560ce2c0460e38b35d",
+    "Cargo.lock": "f231a191a13764625a264a11544e77c35fc9b93f31e8912749e4292d8da0f241",
+    "reserve.rs": "caa753d52f7568f43f83ff4b95982e1ba55a0a4e3c5893816fe857ba50c81546",
+    "optimistic.cohesive": "2c2f1253a56f05b5b200e0bc4f9a5c54936de3862814f352bf153ce08924c998",
+    "serialized.cohesive": "c0501b7cce190c47c8cdd84053d7ab3d75526d5f52174a8b4a6ed5d35ff7ba1e",
+    "Reserve.lean": "ededac1b0e21593ee71bdf98797315ce8b44f2b78ead5a073dcafc926b405e08",
+    "prepare.sh": "ebf5108af6cff8a38d3a7fa9ee79d4058e120558c47ad83598dfafeb7db4b3d0",
+    "run.py": "cfd414d2b2bf87d70f1ded0057648ea892d245a5a417505642b3d262ec934955",
+    "audit.py": "5153872941b75900ef79c526223f35936eec71e2beb0da7d4af3d76e950db791"
+  },
+  "trials": [
+    {
+      "round": 1,
+      "scenario": "solo",
+      "policy": "optimistic",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "solo",
+      "policy": "serialized",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "disjoint",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "disjoint",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "pairs",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "pairs",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "hot",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 1,
+      "scenario": "hot",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "disjoint",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "disjoint",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "pairs",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "pairs",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "hot",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "hot",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "solo",
+      "policy": "serialized",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 2,
+      "scenario": "solo",
+      "policy": "optimistic",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "pairs",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "pairs",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "hot",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "hot",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "solo",
+      "policy": "optimistic",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "solo",
+      "policy": "serialized",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "disjoint",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 3,
+      "scenario": "disjoint",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "hot",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "hot",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "solo",
+      "policy": "serialized",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "solo",
+      "policy": "optimistic",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "disjoint",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "disjoint",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "pairs",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 4,
+      "scenario": "pairs",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "solo",
+      "policy": "optimistic",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "solo",
+      "policy": "serialized",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "disjoint",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "disjoint",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "pairs",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "pairs",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "hot",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 5,
+      "scenario": "hot",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "disjoint",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "disjoint",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 6,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "pairs",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "pairs",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 3,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "hot",
+      "policy": "serialized",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "hot",
+      "policy": "optimistic",
+      "workers": 6,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "solo",
+      "policy": "serialized",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    },
+    {
+      "round": 6,
+      "scenario": "solo",
+      "policy": "optimistic",
+      "workers": 1,
+      "keys": 1,
+      "warmup": 60,
+      "count": 240,
+      "max_attempts": 256
+    }
+  ],
+  "postgres": "PostgreSQL 17.10 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit|on|on|read committed"
+}

@@ -8,6 +8,7 @@ How well can a coding agent extend an existing fulfillment system while preservi
 | [Task graph](TASK-GRAPH.md) | Which request comes next, and where does the application branch? |
 | [Obligation graph](OBLIGATION-GRAPH.md) | Which behaviors can the evaluator verify independently? |
 | [Scoring guide](scoring/README.md) | How do observed results become scores for new and preserved behavior? |
+| [Inventory concurrency](runtime-performance/concurrency/README.md) | How do optimistic and serialized commands behave when reservations compete for stock on PostgreSQL? |
 
 The [development pilot](full-stack/README.md) contains the current task packets, graders and session evidence. The [evaluation glossary](../../GLOSSARY.md) explains the experimental terms. Keep these guides and future requests outside participant workspaces.
 
