@@ -6,6 +6,8 @@
 
 **[Insert p99 follow-up](latency/README.md)** measured #918 at −0.10% against the merged SDK and +1.80% against typed C# when interleaving inserts. The 10.3% gap did not recur in a fresh native matrix. The crossover retained the 48 B insert saving.
 
+**[Sibling read follow-up](siblings/README.md)** found no new read regression. Interleaved p99 was 0.44% lower on #918 than on merged. Both revisions trailed C# by about 8% and allocated about 64% less per read.
+
 ## Single-row gap by control
 
 Each cell is SDK minus C# allocated bytes per call. Each side reuses one command per SQL template. The SDK always returns a complete immutable result.

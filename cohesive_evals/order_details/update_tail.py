@@ -1,4 +1,4 @@
-"""Compare write tails under shared PostgreSQL load with an independently loaded duplicate."""
+"""Compare native operation tails under shared PostgreSQL load with an independently loaded duplicate."""
 
 from dataclasses import dataclass
 from itertools import batched
@@ -24,10 +24,10 @@ ARMS = ("primary", "clone", "single")
 
 
 @dataclass(frozen=True)
-class WriteStudy:
-    """Pair a writer and operation with their matrix controls.
+class TailStudy:
+    """Pair an operation with its matrix control and optional repeat.
 
-    The first two studies have split dependencies and a smaller summary.
+    Earlier studies have split dependencies and a smaller summary.
     Later archives group both builds and retain per-arm C# comparisons.
     """
 
@@ -36,19 +36,29 @@ class WriteStudy:
     matched: str = "{revision}/matched"
     split_archive: bool = False
     patch: str | None = None
+    repeat: str | None = None
+    is_read: bool = False
 
 
-MATCHED_WRITES = {
-    "insert": WriteStudy(
+MATCHED_STUDIES = {
+    "siblings": TailStudy(
+        "siblings",
+        control="write-typed",
+        matched="{revision}/write-typed",
+        repeat="latency/{revision}",
+        patch="result/siblings/siblings.patch",
+        is_read=True,
+    ),
+    "insert": TailStudy(
         "insert", matched="state/{revision}/matched", split_archive=True
     ),
-    "optimistic": WriteStudy(
+    "optimistic": TailStudy(
         "optimistic", matched="state/{revision}/matched", split_archive=True
     ),
-    "transaction": WriteStudy(
+    "transaction": TailStudy(
         "transaction", patch="execution/latency/transaction.patch"
     ),
-    "typed-insert": WriteStudy(
+    "typed-insert": TailStudy(
         "insert",
         control="write-typed",
         matched="{revision}/write-typed",
@@ -60,9 +70,9 @@ def roots(baseline, study):
     """Locate both dependencies, including the first studies' split archive."""
     if study == "update":
         return {key: baseline / key / "concise" for key in REVISIONS}
-    if study not in MATCHED_WRITES:
-        raise ValueError("Unknown write crossover")
-    if not MATCHED_WRITES[study].split_archive:
+    if study not in MATCHED_STUDIES:
+        raise ValueError("Unknown operation crossover")
+    if not MATCHED_STUDIES[study].split_archive:
         return {key: baseline / key / "explicit" for key in REVISIONS}
     return {
         "baseline": baseline / "commands/candidate/explicit",
@@ -88,7 +98,7 @@ def inputs(source, baseline, study="update"):
         key: provider.identity(value["binaries"]) for key, value in builds.items()
     }
     if len(set(adapters.values())) != 2 or builds["baseline"]["sdk"] == current["sdk"]:
-        raise ValueError("Expected distinct write builds")
+        raise ValueError("Expected distinct SDK builds")
     shared = set(current["binaries"]) - set(names) - {"matrix.dll"}
     if any(
         builds["baseline"]["binaries"][name] != current["binaries"][name]
@@ -96,13 +106,14 @@ def inputs(source, baseline, study="update"):
     ):
         raise ValueError("Changed shared driver")
     patches = (*declarations, source.parent / "writes/tail/update.patch")
-    if study in MATCHED_WRITES:
-        recipe = MATCHED_WRITES[study]
-        patches = (
-            *matrix.writer_patches(source, recipe.control),
-            *patches,
-            source.parent / "writes/latency/workloads.patch",
-        )
+    if study in MATCHED_STUDIES:
+        recipe = MATCHED_STUDIES[study]
+        if not recipe.is_read:
+            patches = (
+                *matrix.writer_patches(source, recipe.control),
+                *patches,
+                source.parent / "writes/latency/workloads.patch",
+            )
         if recipe.patch:
             patches = (*patches, source.parent / "writes" / recipe.patch)
     return builds, provider, adapters, patches
@@ -114,13 +125,12 @@ def collect(source, original, work, baseline, *, study="update"):
     arms = (ARMS[0], ARMS[2])
     fixture = source
     client_patches = patches
-    variant = "concise"
-    operation = study
-    if study in MATCHED_WRITES:
+    recipe = MATCHED_STUDIES.get(study)
+    variant = "explicit" if recipe else "concise"
+    operation = recipe.operation if recipe else study
+    if recipe and not recipe.is_read:
         # Apply just the writer hunk. The crossover owns the reference directory
         # and isolated assembly loading, including its own project patch.
-        variant = "explicit"
-        operation = MATCHED_WRITES[study].operation
         fixture = work / "fixture" / source.name
         copytree(source, fixture, ignore=ignore_patterns("bin", "obj"))
         reuse, *remaining = patches
@@ -165,7 +175,7 @@ def reverse(source, original, work, baseline):
 
 
 def coincidence(records, threshold):
-    """Count SDK tails beside slow C# writes and after a circular half-window shift."""
+    """Count SDK tails beside slow C# calls and after a circular half-window shift."""
     slow = aligned = shifted = 0
     for row in records:
         control = row["ticks"]["csharp"]
@@ -220,9 +230,9 @@ def counters(data, duplicate, result):
                 if set(values) != labels or any(
                     type(v) is not int or v < minimum for v in values.values()
                 ):
-                    raise ValueError(f"Invalid {mode} write {field}")
-            # Exclude the entire four-writer permutation for the sensitivity
-            # check. Never selectively drop one writer's outliers.
+                    raise ValueError(f"Invalid {mode} crossover {field}")
+            # Exclude the entire four-arm permutation for the sensitivity
+            # check. Never selectively drop one arm's outliers.
             if not any(row["pauses"].values()):
                 for key in names:
                     clean[key].extend(row["ticks"][key])
@@ -252,7 +262,7 @@ def counters(data, duplicate, result):
             summary[mode]["atCsharpP99"] = coincidence(records, threshold)
             summary[mode]["atOneMs"] = coincidence(records, 1_000_000)
         else:
-            # Only these batches have a single writer between process counters.
+            # Only these batches have a single arm between process counters.
             costs = {
                 key: median(row["allocated"][key] for row in records) / data["count"]
                 for key in names
@@ -297,19 +307,23 @@ def matched_diagnostics(details, ratios):
 
 
 def prior_ratios(source, baseline, study):
-    """Recompute the original p99 ratios against the same conventional writer."""
-    recipe = MATCHED_WRITES[study]
+    """Recompute the original p99 ratios against the same conventional implementation."""
+    recipe = MATCHED_STUDIES[study]
     ratios = {}
     for key, root in roots(baseline, study).items():
         folder = baseline / recipe.matched.format(revision=key)
         result = writes.reuse_summary(folder, source, root, study=recipe.control)
+        if recipe.repeat:
+            # Compare to the actual alert while pinning the executable to its original build.
+            repeat = baseline / recipe.repeat.format(revision=key)
+            result = matrix.repeat_summary(repeat, source, folder)
         ratios[key] = result["cases"][recipe.operation]["p99Us"]["pairedRatio"]
     return ratios
 
 
 def summarize(folder, source, baseline, *, reverse_order=False, study="update"):
     """Replay all reversed pairs and compare each native quantile with same-build noise."""
-    recipe = MATCHED_WRITES.get(study)
+    recipe = MATCHED_STUDIES.get(study)
     operation = recipe.operation if recipe else study
     builds, _, adapters, patches = inputs(source, baseline, study)
     current = builds["candidate"]
@@ -333,9 +347,9 @@ def summarize(folder, source, baseline, *, reverse_order=False, study="update"):
         data = trials[name]
         crossover.check_placement(data, duplicate, adapters, arms=ARMS)
         if runtime != {"postgres": data["postgresImage"], "dotnet": data["runtimes"]}:
-            raise ValueError("Changed write runtime")
+            raise ValueError("Changed crossover runtime")
         if data["strategies"] != dict.fromkeys(ARMS, operation):
-            raise ValueError("Changed write operation")
+            raise ValueError("Changed crossover operation")
         metrics[name], control[name] = crossover.process_metrics(
             data,
             trial,
@@ -358,6 +372,9 @@ def summarize(folder, source, baseline, *, reverse_order=False, study="update"):
             # Keep ratios to C# separate from the direct comparison between SDKs.
             # Each copy is a separate arm, sharing a process and denominator.
             details[name]["batched"]["matrixVsCsharp"] = windows
+    cost_key = "bytesPerUpdate" if operation == "update" else "bytesPerWrite"
+    if recipe and recipe.is_read:
+        cost_key = "bytesPerRead"
     result = {
         "revisions": {key: value["sdk"] for key, value in builds.items()},
         "calls": len(trials)
@@ -367,7 +384,7 @@ def summarize(folder, source, baseline, *, reverse_order=False, study="update"):
         "diagnostics": details,
         **crossover.pair_summary(metrics, REVISIONS),
         "againstCsharp": crossover.against_csharp(control),
-        ("bytesPerUpdate" if operation == "update" else "bytesPerWrite"): {
+        cost_key: {
             arm: median(run["batched"]["bytes"][arm] for run in details.values())
             for arm in (*REVISIONS, "csharp")
         },

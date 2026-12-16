@@ -904,24 +904,44 @@ class ArchivedComparison(unittest.TestCase):
         matrix.regression_checks(*matrices)
 
     def test_write_tail_replay(self):
-        """Replay each command-reuse study and reject cross-labeled samples."""
+        """Replay each matched crossover and reject cross-labeled samples."""
         source = HERE.parent / "matrix"
         baseline = HERE.parent / "writes"
         archives = {
-            "insert": baseline,
-            "optimistic": baseline,
-            "transaction": baseline / "execution",
-            "typed-insert": baseline / "result",
+            "insert": (baseline, "latency/insert"),
+            "optimistic": (baseline, "latency/optimistic"),
+            "transaction": (baseline / "execution", "latency/transaction"),
+            "typed-insert": (baseline / "result", "latency/insert"),
+            "siblings": (baseline / "result", "siblings/paired"),
         }
-        self.assertEqual(set(archives), set(update_tail.MATCHED_WRITES))
-        for study, root in archives.items():
+        self.assertEqual(set(archives), set(update_tail.MATCHED_STUDIES))
+        for study, (root, relative) in archives.items():
             with self.subTest(study=study):
-                folder = root / "latency" / update_tail.MATCHED_WRITES[study].operation
+                folder = root / relative
                 report = update_tail.summarize(folder, source, root, study=study)
                 self.assertEqual(read_json(folder / "summary.json"), report)
-        with self.assertRaisesRegex(ValueError, "Changed write operation"):
+        with self.assertRaisesRegex(ValueError, "Changed crossover operation"):
             update_tail.summarize(
                 baseline / "latency/insert", source, baseline, study="optimistic"
+            )
+
+    def test_sibling_tail_reference(self):
+        """Guard against comparing the read alert with the original write runs."""
+        root = HERE.parent / "writes/result"
+        ratios = update_tail.prior_ratios(HERE.parent / "matrix", root, "siblings")
+        for label, ratio in ratios.items():
+            alert = read_json(root / "latency" / label / "summary.json")
+            self.assertEqual(ratio, alert["cases"]["siblings"]["p99Us"]["pairedRatio"])
+        report = read_json(root / "siblings/paired/summary.json")
+        self.assertEqual(report["operation"], "siblings")
+        self.assertAlmostEqual(
+            report["sensitivity"]["priorNewVsOld"],
+            ratios["candidate"] / ratios["baseline"],
+        )
+
+        with self.assertRaisesRegex(ValueError, "Changed or repeated crossover inputs"):
+            update_tail.summarize(
+                root / "latency/insert", HERE.parent / "matrix", root, study="siblings"
             )
 
     def test_write_tail_matrix_repeats(self):
@@ -941,14 +961,21 @@ class ArchivedComparison(unittest.TestCase):
         """Reject duplicate trials and require lower SDK cost on each investigated operation."""
         source = HERE.parent / "matrix"
         writes_root = HERE.parent / "writes"
-        for root, control, studies, operation in (
+        for root, control, studies, operation, repeats in (
             (
                 writes_root / "execution",
                 "matched",
                 ("matched", "repeat", "confirm"),
                 "transaction",
+                ("latency",),
             ),
-            (writes_root / "result", "write-typed", matrix.WRITER_CONTROLS, "insert"),
+            (
+                writes_root / "result",
+                "write-typed",
+                matrix.WRITER_CONTROLS,
+                "insert",
+                ("latency", "siblings"),
+            ),
         ):
             seen = set()
             for name in update_tail.REVISIONS:
@@ -958,24 +985,29 @@ class ArchivedComparison(unittest.TestCase):
                             "trials"
                         ].values()
                     )
-            repeats = []
-            gaps = []
-            for name in update_tail.REVISIONS:
-                folder = root / "latency" / name
-                report = matrix.repeat_summary(folder, source, root / name / control)
-                self.assertEqual(read_json(folder / "summary.json"), report)
-                for digest in read_json(folder / "inputs.json")["trials"].values():
-                    self.assertNotIn(digest, seen)
-                    seen.add(digest)
-                repeats.append(report)
-                costs = report["cases"][operation]["bytes"]
-                gaps.append(costs["sdk"] - costs["csharp"])
-            matrix.regression_checks(*repeats)
-            self.assertLess(gaps[1], gaps[0])
-            self.assertLess(
-                repeats[1]["cases"][operation]["bytes"]["sdk"],
-                repeats[0]["cases"][operation]["bytes"]["sdk"],
-            )
+            # The same clients ran again for the sibling study. Keep one
+            # digest set across both follow-ups and both SDK revisions.
+            for repeat in repeats:
+                matrices = []
+                gaps = []
+                for name in update_tail.REVISIONS:
+                    folder = root / repeat / name
+                    report = matrix.repeat_summary(
+                        folder, source, root / name / control
+                    )
+                    self.assertEqual(read_json(folder / "summary.json"), report)
+                    for digest in read_json(folder / "inputs.json")["trials"].values():
+                        self.assertNotIn(digest, seen)
+                        seen.add(digest)
+                    matrices.append(report)
+                    costs = report["cases"][operation]["bytes"]
+                    gaps.append(costs["sdk"] - costs["csharp"])
+                matrix.regression_checks(*matrices)
+                self.assertLess(gaps[1], gaps[0])
+                self.assertLess(
+                    matrices[1]["cases"][operation]["bytes"]["sdk"],
+                    matrices[0]["cases"][operation]["bytes"]["sdk"],
+                )
 
     def test_write_tail_rejects_untyped_insert_control(self):
         """The same insert operation on untyped C# cannot substitute for the typed client."""

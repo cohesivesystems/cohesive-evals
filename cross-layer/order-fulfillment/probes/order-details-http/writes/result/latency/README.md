@@ -37,7 +37,7 @@ After the crossover we reran all nine cases with the original typed command-reus
 
 The candidate insert p99 ratios by trial were +9.1%, +1.8% and −9.4%. The median over 36 paired rounds was −0.65%. Median SDK allocation fell from 1,899.6 to 1,850.2 B per insert. The crossover and the rerun agree on the allocation saving and show no persistent 10.3% insert penalty.
 
-The rerun also shows variation outside the insert study. The sibling read p99 was +30.19% against C# on #918, with trial ratios of −2.7%, +54.4% and +30.2%. This did not cross the all-three-trial budget. The two-row transaction was about 10% above C# on both revisions. The insert crossover cannot diagnose either observation.
+The rerun also shows variation outside the insert study. The sibling read p99 was +30.19% against C# on #918, with trial ratios of −2.7%, +54.4% and +30.2%. This did not cross the all-three-trial budget. The two-row transaction was about 10% above C# on both revisions. The [sibling read comparison](../siblings/README.md) subsequently measured +8.34% p99 against C# and −0.44% against merged.
 
 ## Design
 
