@@ -253,22 +253,32 @@ async def run_one(args, block, number):
     """Start one isolated GPT author with the CLI on PATH and freeze the files after disconnecting."""
     source = args.root / "inputs" / str(number)
     name = f"{block}-{number}"
-    session = args.root / "sessions" / name
+    mounts = cli_mounts("cohesive", args.root / "cli", CLI)
+    await author(args.root, args.binary, name, source, packet(), mounts)
+
+
+async def author(root, binary, name, source, prompt, mounts, *, reader=None):
+    """Run a disconnected turn with only the assigned mounts, retaining even truncated submissions."""
+    session = root / "sessions" / name
     work = session / "work"
     shutil.copytree(source, work)
-    mounts = cli_mounts("cohesive", args.root / "cli", CLI)
-    dump(session / "dispatch.json", dict(source=files(work), prompt=packet(), model=MODEL, image=IMAGE))
-    async with controller(work, args.binary, MODEL, None, writable=True, extra_args=mounts,
+    dispatch = dict(source=files(work), prompt=prompt, model=MODEL, image=IMAGE)
+    if reader is not None:
+        if bool(mounts) != bool(reader):
+            raise ValueError("CLI assignment does not match actual mounts")
+        dispatch["reader"] = reader
+    dump(session / "dispatch.json", dispatch)
+    async with controller(work, binary, MODEL, None, writable=True, extra_args=mounts,
                           image=IMAGE) as (app, _, thread, env, exposed):
         start = asyncio.get_running_loop().time()
         turn = await rpc(app, 5, "turn/start", dict(threadId=thread, environments=env,
             sandboxPolicy=dict(type="externalSandbox", networkAccess="restricted"),
-            input=[dict(type="text", text=packet(), text_elements=[])]))
+            input=[dict(type="text", text=prompt, text_elements=[])]))
         report = await observe(app, thread, turn["turn"]["id"], session, start, CALIBRATION)
     dump(session / "session.json", dict(report, tools=exposed))
     if report["stop"] not in ("completed", "wall-budget", "token-budget"):
         raise RuntimeError(f"Controller failed at {name}")
-    freeze(source, session, args.root / "frozen" / name, source_only=True)
+    freeze(source, session, root / "frozen" / name, source_only=True)
     print(name, report["stop"], flush=True)
 
 

@@ -23,10 +23,10 @@ def command(name, *args, check=True):
 
 
 @contextmanager
-def serve(name, *, port=5088, site=None):
+def serve(name, *, port=5088, site=None, dll=DLL):
     """Start the frozen binary and wait for HTTP readiness, preserving setup errors separately."""
     prefix = "/tmp/web" if port == 5088 else f"/tmp/web-{int(port)}"
-    args = ["dotnet", DLL, "--urls", f"http://127.0.0.1:{int(port)}"]
+    args = ["dotnet", dll, "--urls", f"http://127.0.0.1:{int(port)}"]
     if site is not None:
         args.extend(["--PartnerSite", site])
     command(name, "sh", "-ec", 'prefix=$1; shift; "$@" >"$prefix.log" 2>&1 & echo $! >"$prefix.pid"',

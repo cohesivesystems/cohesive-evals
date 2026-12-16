@@ -33,7 +33,7 @@ def examples_visible(output):
     return [name for name, (_, comment) in EXAMPLES.items() if comment.strip() in output]
 
 
-def metrics(folder, *, extended=False):
+def metrics(folder, *, extended=False, observe_command=None):
     """Reconcile the participant budget from final usage events, then flag commands for review."""
     session = read_json(folder / "session.json")
     meter = Meter(CALIBRATION)
@@ -55,6 +55,8 @@ def metrics(folder, *, extended=False):
         if item["type"] == "commandExecution":
             commands += 1
             output = item.get("aggregatedOutput") or ""
+            if observe_command:
+                observe_command(item)
             hits = signals(item["command"], output)
             if extended:
                 hits["examples"] = examples_visible(output)
