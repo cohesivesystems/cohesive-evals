@@ -74,16 +74,83 @@ class PlacementTests(unittest.TestCase):
 
     def test_state_studies_replay(self):
         """Check each library swap, including both duplicate-worker schedules."""
-        for study in (order_allocations.FIELDS, order_allocations.VALIDATION):
+        for study in (
+            order_allocations.FIELDS,
+            order_allocations.VALIDATION,
+            order_allocations.PROPERTIES,
+        ):
             with self.subTest(study=study.folder):
                 reports = order_allocations.replay(PROBE, study)
-                self.assertEqual(sum(run["orders"] for run in reports.values()), 593920)
-                for name in ("warm", "repeat", "replicas", "replicas-default"):
+                expected = 856064 if study == order_allocations.PROPERTIES else 593920
+                self.assertEqual(
+                    sum(run["orders"] for run in reports.values()), expected
+                )
+                for name in (*study.waves, *(key for key, _ in study.controls)):
                     for launch in reports[name]["launches"].values():
                         self.assertEqual(len(launch), 4)
                         self.assertTrue(
                             all(row["attemptsPerOrder"] == 1 for row in launch.values())
                         )
+
+    def test_role_reversal_checks_loaded_libraries(self):
+        """Replaying the original samples under reversed labels must fail on worker hashes."""
+        study = order_allocations.PROPERTIES
+        folder = PROBE / study.folder / "warm"
+        inputs = read_json(folder / "inputs.json")
+        libraries = {
+            "baseline": inputs["libraries"]["old"],
+            "candidate": inputs["libraries"]["new"],
+        }
+        with self.assertRaisesRegex(ValueError, "Changed contention worker"):
+            order_completion.warm_report(
+                PROBE, folder, inputs, libraries, study.pair, study.design("reversed")
+            )
+
+    def test_projection_traffic_rejects_overlapping_or_missing_counters(self):
+        """Nested hit bytes cannot be counted twice or attributed to a single receiver."""
+        record = read_json(PROBE / "clr-properties/before-traffic/counters.json")
+        rows = record["results"]
+        for name, changes in (
+            ("stock", {"Calls": record["count"]}),
+            ("request", {"Vectors": rows["request"]["bytes"]}),
+            ("missing", {"Getters": False}),
+            ("stock", {"Paths": -1}),
+        ):
+            with self.subTest(name=name, changes=changes):
+                sample = {**rows, name: {**rows[name], **changes}}
+                with self.assertRaisesRegex(ValueError, name):
+                    order_placement.projection_traffic(sample, record["count"])
+
+    def test_projection_traffic_uses_matching_control_after_reordering(self):
+        """A valid transition runtime cannot hide a mismatched projection runtime."""
+        folder = PROBE / "clr-properties"
+        reports = {
+            key: read_json(folder / key / "summary.json")
+            for key in ("before-traffic", "before-projection", "before-transition")
+        }
+        reports["before-projection"]["version"] += "-other"
+        study = order_allocations.PROPERTIES._replace(
+            costs=(order_placement.TRANSITION, order_placement.PROJECTION)
+        )
+        with self.assertRaisesRegex(ValueError, "diagnostic runtime"):
+            order_allocations.check_evidence(reports, study)
+
+    def test_projection_traffic_preserves_unattributed_bytes(self):
+        """Keep any measured overhead outside all four direct intervals visible."""
+        rows = {
+            key: {
+                "Calls": calls,
+                "Paths": 1,
+                "Vectors": 2,
+                "Wrappers": 3,
+                "Getters": 0,
+                "bytes": 7,
+            }
+            for key, calls in (("request", 1), ("stock", 2), ("missing", 1))
+        }
+        result = order_placement.projection_traffic(rows, 1)
+        self.assertEqual(result["unattributed"], 3)
+        self.assertEqual(result["total"], 21)
 
     def test_buffer_counts_enforce_projection_boundaries(self):
         """Reject partial samples, misplaced validation and malformed byte counts."""

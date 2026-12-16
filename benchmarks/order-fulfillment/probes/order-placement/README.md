@@ -1,5 +1,85 @@
 # Native order placement
 
+## CLR property conversion
+
+**Shallow CLR projection saved 528 bytes per set of order inputs.** The SDK allocated 1.6% less per placement in both socket configurations. Revision handoff retained its p99 and throughput advantages. A timing concern remains for default workers interleaved with inline workers. It did not reproduce consistently with all workers on the default setting.
+
+### Cycle detection and field storage
+
+The [baseline EventPipe profile](clr-properties/before/summary.json) attributed about **1,126 bytes per shared-stock order** to `ObservationValue.FromClrObjectProperties`, the largest sampled model or transition method. A conversion keeps its result fields and discards the set of references used during traversal. We measured these separately in a disposable [SDK export](clr-properties/traffic-sdk.patch) with the [same projection driver](clr-properties/traffic.patch) as the field study. Counters surround cycle tracking, array allocation, getter calls and wrapping the completed array. They exclude nested conversions from the outer receiver’s measurement.
+
+The driver creates inputs outside the counters, checks independent expected JSON, warms each shape 1,024 times and then measures 16,384 conversions on .NET 10.0.13, macOS arm64. The stock hit visits both the result wrapper and its entity. The three top-level calls each start a new traversal.
+
+| [Baseline bytes per input](clr-properties/before-traffic/counters.json) | Cycle tracking | Field arrays | Field wrappers | Getter boxing | [Before](clr-properties/before-projection/summary.json) | [After](clr-properties/after-projection/summary.json) |
+|---|---:|---:|---:|---:|---:|---:|
+| Request | 176 | 184 | 32 | 48 | 440 | 264 |
+| Stock hit | 176 | 248 | 64 | 48 | 536 | 360 |
+| Order miss | 176 | 64 | 32 | 0 | 272 | 96 |
+| Total | 528 | 496 | 128 | 96 | 1,248 | 720 |
+
+**Cycle tracking was the largest individual cost and accounted for 42.3% of conversion bytes.** The retained arrays and wrappers together cost 624 bytes. The last two columns come from unmodified SDKs. The instrumented [breakdown](clr-properties/before-traffic/summary.json) has another 0.38 bytes per set outside these intervals. Values in the table are rounded.
+
+[SDK 56ad2baf](https://github.com/cohesivesystems/cohesive/commit/56ad2bafaa617e9ca151976c89cb42c77c30d708) keeps two active reference ancestors in a local value and allocates an identity set only for deeper paths. Objects, dictionaries and sequences share the traversal. Each exit removes the current ancestor, so sibling branches can reference the same instance. This keeps cycle checks active, leaves value receivers out of the path and retains no caller objects across conversions. The result representation, getter order and alias rules are unchanged.
+
+Across four Linux allocation captures of 16,384 orders each, the SDK measured **33,164 → 32,836 B/order** and C# measured 13,630 → 13,672. EventPipe coverage was 100.5–100.8% of process counters. The [new profile](clr-properties/after/summary.json) sampled about 657 B/order in CLR property conversion and 1,041 in transition update execution. Allocation samples, isolated counters and end-to-end process totals have different scopes. The matched workers below isolate the library change.
+
+The [before](clr-properties/before-transition/summary.json) and [after](clr-properties/after-transition/summary.json) transition measurements were unchanged. Serialized evidence matched for all four transitions across eight deterministic placements ([before](clr-properties/before-storage/summary.json), [after](clr-properties/after-storage/summary.json)) and complete processes across 128 orders ([before](clr-properties/before-trace-reads/summary.json), [after](clr-properties/after-trace-reads/summary.json)). Reading evidence cost 4,472 bytes on first access and zero on repeat.
+
+### Matched workers
+
+The [first wave](clr-properties/warm/summary.json) and [repeat](clr-properties/repeat/summary.json) exchanged only `Cohesive.dll` on the same worker executable with stock Npgsql. Workers [reported the loaded assembly hash](state-fields/model.patch) and the process-wide socket setting. Every launch rotated four workers through a balanced batch schedule with eight warmups and 32 measured batches of 128 orders per worker. The original eight launches showed worse default pooled p99 in seven and lower default throughput in all eight. We kept those results and added a [reversed wave](clr-properties/reversed/summary.json) and [repeat](clr-properties/reversed-repeat/summary.json). These exchanged library positions within each socket pair, retaining the same batch order. The second set ran later, so schedule and host conditions can both influence the difference. [Combined ratios](clr-properties/combined.json) give equal weight to all 16 launches. Batch p99 uses the median of the worker’s 32 batch percentiles. Pooled p99 covers all 4,096 orders in that worker’s launch.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| Projection only, default | +0.2% | +0.6% | +9.4% | −2.4% | −1.6% |
+| Projection only, inline | +0.9% | −0.4% | −0.5% | −0.8% | −1.6% |
+| Inline only, 56ad2baf | −11.9% | −11.8% | −25.0% | +20.2% | +2.3% |
+| Inline only, 3c6ff8f8 | −13.1% | −14.6% | −17.8% | +17.0% | +2.2% |
+| 56ad2baf inline vs 3c6ff8f8 default | −11.8% | −10.5% | −14.2% | +16.2% | +0.6% |
+
+The library saved a median **531 B/order with default sockets and 528 inline**, winning all 32 allocation comparisons. On default sockets the original eight launches had +14.0% pooled p99 and −2.5% throughput. Reversing the roles gave +7.3% and −2.4%. Across all 16, pooled p99 worsened in 13 and throughput in 14. Median batch p99 shifted by only +0.6%. For the inline workers, pooled p99 improved in eight launches and worsened in eight.
+
+Turning on inline completions on the new SDK improved pooled p99 and throughput in all 16 launches. This setting applies to the entire process and remains opt-in.
+
+### Fixed socket controls
+
+We ran two workers per revision with all four using the same socket policy. The first default control went in the opposite direction from the mixed schedule, so we repeated that control twice. For each launch we divided the mean of the two new workers by the mean of the two old workers. The table reports medians of those ratios. Spread is the median larger-to-smaller ratio minus one within each same-build pair. The aggregate row uses all 12 default launch ratios and 24 same-build pairs.
+
+| Duplicate control | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Default](clr-properties/replicas-default/summary.json) | −12.8% | 5.4% | +0.7% | 3.1% | −1.6% |
+| [Default repeat](clr-properties/default-repeat/summary.json) | +6.5% | 12.2% | −2.3% | 4.1% | −1.6% |
+| [Default confirmation](clr-properties/default-confirm/summary.json) | +0.0% | 5.9% | +1.8% | 2.9% | −1.6% |
+| All 12 default launches | −2.0% | 9.4% | +0.7% | 3.4% | −1.6% |
+| [Inline](clr-properties/replicas/summary.json) | −4.2% | 15.8% | +2.6% | 4.3% | −1.6% |
+
+The new library used fewer bytes in every duplicate launch. In the 12 default-only launches, pooled p99 improved six times and worsened six times. Throughput split six and six as well. Both aggregate changes were smaller than same-build spread. This supports the allocation saving and leaves the default timing signal in the mixed runs unresolved. The separate controls cannot demonstrate equivalence or establish whether scheduling itself caused that signal.
+
+### Native results against C#
+
+Each schedule checked 55,296 orders across one client, independent stock and shared stock, both implementations and both gate policies. These are shared-stock medians with handoff enabled. Percentage comparisons use the median of within-round ratios, so dividing the displayed medians can give a different result. For example, the first default schedule’s SDK p99 median is lower than C#’s, but its paired p99 ratio is 7.5% higher. Both clients ran more than twice as fast on the reversed default schedule.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](clr-properties/handoff/summary.json) | 9.92 | 16.10 | 741 | 32,634 | 9.32 | 16.81 | 789 | 13,618 |
+| [Default, reversed](clr-properties/handoff-repeat/summary.json) | 4.84 | 6.56 | 1,575 | 32,668 | 4.23 | 5.71 | 1,818 | 13,616 |
+| [Inline](clr-properties/inline-handoff/summary.json) | 4.33 | 5.66 | 1,788 | 33,395 | 2.92 | 4.89 | 2,521 | 13,859 |
+| [Inline, reversed](clr-properties/inline-handoff-repeat/summary.json) | 4.36 | 5.73 | 1,776 | 33,394 | 2.93 | 5.00 | 2,505 | 13,859 |
+| [Full trace, default](clr-properties/read-handoff/summary.json) | 5.50 | 10.01 | 1,284 | 37,133 | 4.49 | 7.60 | 1,612 | 13,624 |
+| [Two groups, default](clr-properties/handoff-split/summary.json) | 5.95 | 118.26 | 634 | 42,556 | 5.12 | 102.53 | 753 | 16,558 |
+
+Across both launch orders, the SDK used **2.40× C# bytes on default scheduling and 2.41× inline**. Default p99 was 7.5–15.7% higher and throughput 10.1–14.8% lower than C#. With both clients inline, p99 was 15.4–16.5% higher and throughput 28.4–29.5% lower.
+
+In those four runs, revision handoff reduced p99 by 18.4–21.4% and increased throughput by 16.9–19.8% against the ordinary SDK gate. The single-group runs needed no retries. Two writer groups exercised 2,322 SDK retries. The [forced stale hint](clr-properties/force-conflict/inputs.json) was rejected and the fresh retry committed.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) checks 331,776 native schedule orders, 262,144 matched-worker orders and 262,144 duplicate-worker orders. The 65,536 profiled orders, forced conflict, warmups and allocation counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study clr-properties
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study clr-properties --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/clr-properties"
+```
+
 ## Immutable state validation
 
 **Validating immutable snapshots directly cut allocation by 6.1–6.2% across both socket settings.** With eight clients sharing one SKU, Cohesive allocated 2.43–2.45× as much as hand-written C#, down from 2.60–2.61×. Revision handoff retained its p99 and throughput gains. The library swap alone had inconsistent effects on pooled p99.

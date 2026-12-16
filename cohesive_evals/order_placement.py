@@ -476,6 +476,13 @@ VALIDATION_ARRAYS = CounterProbe(
     sdk_patch="validation-buffers/arrays-sdk.patch",
 )
 PROJECTION = CounterProbe("projection", "state-fields/Projection.cs.in", "Cohesive")
+PROJECTION_TRAFFIC = CounterProbe(
+    "traffic",
+    PROJECTION.template,
+    PROJECTION.assembly,
+    patch="clr-properties/traffic.patch",
+    sdk_patch="clr-properties/traffic-sdk.patch",
+)
 TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 LOCKS = CounterProbe(
     "locks",
@@ -695,6 +702,36 @@ def validation_arrays(rows, count):
     }
 
 
+def projection_traffic(rows, count):
+    """Separate traversal, getter and retained field costs without double counting nested projections."""
+    # The hit contains both a read-result wrapper and its entity. The miss
+    # and request contain one CLR object each, regardless of property count.
+    calls = {"request": 1, "stock": 2, "missing": 1}
+    if not isinstance(rows, dict) or set(rows) != set(calls):
+        raise ValueError("Incomplete CLR projection traffic")
+    parts = ("Paths", "Vectors", "Wrappers", "Getters")
+    totals = dict.fromkeys(parts, 0)
+    measured = 0
+    for name, row in rows.items():
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"Calls", "bytes", *parts}
+            or any(type(n) is not int or n < 0 for n in row.values())
+            or row["Calls"] != calls[name] * count
+            or any(not row[key] for key in ("Paths", "Vectors", "Wrappers"))
+            or sum(row[key] for key in parts) > row["bytes"]
+        ):
+            raise ValueError(f"Invalid CLR projection counters for {name}")
+        for part in parts:
+            totals[part] += row[part]
+        measured += row["bytes"]
+    return {
+        "bytesPerSet": {key: value / count for key, value in totals.items()},
+        "unattributed": (measured - sum(totals.values())) / count,
+        "total": measured / count,
+    }
+
+
 def cost_summary(folder, probe, revision, kind=TRANSITION):
     """Check source pins and counter integrity before reporting independent controls."""
     record = read_json(folder / "counters.json")
@@ -717,6 +754,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == PROJECTION_TRAFFIC:
+        return {**identity, **projection_traffic(rows, kind.count)}
     if kind == VALIDATION_ARRAYS:
         return {**identity, **validation_arrays(rows, kind.count)}
     if kind == PROJECTION:

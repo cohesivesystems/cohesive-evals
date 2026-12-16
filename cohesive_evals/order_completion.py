@@ -341,9 +341,9 @@ def warm_inputs(scheduler_inputs, libraries, study=ADAPTER, design=WARM):
     }
 
 
-def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER):
+def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER, design=WARM):
     """Compare both factors within each shared database using all 4,096 orders per worker."""
-    samples = warm_samples(probe, folder, scheduler_inputs, libraries, study, WARM)
+    samples = warm_samples(probe, folder, scheduler_inputs, libraries, study, design)
     return {**samples, "ratios": warm_ratios(samples["launches"])}
 
 
@@ -425,12 +425,14 @@ def collect_warm(probe, work):
     capture_warm(probe, root, clients, scheduler_inputs, libraries)
 
 
-def capture_warm(probe, root, clients, scheduler_inputs, libraries, study=ADAPTER):
+def capture_warm(
+    probe, root, clients, scheduler_inputs, libraries, study=ADAPTER, design=WARM
+):
     """Cross both pinned libraries with each scheduler, rotating all four worker roles."""
-    folder = capture_workers(root, clients, scheduler_inputs, libraries, study, WARM)
+    folder = capture_workers(root, clients, scheduler_inputs, libraries, study, design)
     dump(
         folder / "summary.json",
-        warm_report(probe, folder, scheduler_inputs, libraries, study),
+        warm_report(probe, folder, scheduler_inputs, libraries, study, design),
     )
 
 

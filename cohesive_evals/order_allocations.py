@@ -43,11 +43,27 @@ class Study(NamedTuple):
     state_sites: bool = False
     integrated: str | None = None
     controls: tuple[tuple[str, str], ...] = (("replicas", "1"),)
-
     baseline_only: tuple[placement.CounterProbe, ...] = ()
+    reversed_waves: tuple[str, ...] = ()
+
+    @property
+    def waves(self):
+        """Keep the original order and append any matched role reversals."""
+        return WAVES + self.reversed_waves
+
+    def design(self, wave):
+        """Swap builds in each socket pair while keeping the batch order fixed."""
+        if wave in self.reversed_waves:
+            return {
+                key: completion.WARM[key]
+                for key in ("new", "old", "newInline", "oldInline")
+            }
+        if wave not in WAVES:
+            raise ValueError(f"Unknown worker wave {wave}")
+        return completion.WARM
 
     def counters(self, label):
-        """Apply removed-buffer instrumentation only to the revision that owns it."""
+        """Include diagnostic patches only on the revision they instrument."""
         return (*self.costs, *self.baseline_only) if label == "before" else self.costs
 
     @property
@@ -101,7 +117,18 @@ VALIDATION = Study(
     controls=FIELDS.controls,
     baseline_only=(placement.VALIDATION_ARRAYS,),
 )
-STUDIES = {study.folder: study for study in (PROCESS, FIELDS, VALIDATION)}
+PROPERTIES = FIELDS._replace(
+    folder="clr-properties",
+    control="validation-buffers/handoff",
+    pair=FIELDS.pair._replace(
+        baseline=VALIDATION.pair.candidate,
+        candidate="56ad2bafaa617e9ca151976c89cb42c77c30d708",
+    ),
+    baseline_only=(placement.PROJECTION_TRAFFIC,),
+    reversed_waves=("reversed", "reversed-repeat"),
+    controls=(*FIELDS.controls, ("default-repeat", "0"), ("default-confirm", "0")),
+)
+STUDIES = {study.folder: study for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES)}
 
 
 def replica_effects(launches):
@@ -159,16 +186,22 @@ def collect_replicas(probe, work, clients, manifest, study):
         )
 
 
-def collect_warm(probe, sdk, work, baseline, pair):
-    """Run both waves and retain the staged builds for duplicate controls."""
+def collect_warm(probe, sdk, work, baseline, study):
+    """Run all matched waves and retain the staged builds for duplicate controls."""
     clients, manifest, _ = reduction.prepare_pair(
-        probe, sdk, work / "workers", [baseline, work / "ordinary"], study=pair
+        probe, sdk, work / "workers", [baseline, work / "ordinary"], study=study.pair
     )
-    for name in WAVES:
+    for name in study.waves:
         root = work / name
         root.mkdir()
         completion.capture_warm(
-            probe, root, clients, manifest, manifest["libraries"], pair
+            probe,
+            root,
+            clients,
+            manifest,
+            manifest["libraries"],
+            study.pair,
+            study.design(name),
         )
     return clients, manifest
 
@@ -272,11 +305,13 @@ def check_evidence(reports, study=PROCESS):
     """Require matching process and transition payloads on identical diagnostic runtimes."""
     for kind in study.baseline_only:
         instrumented = reports[f"before-{kind.name}"]
-        reference = reports[f"before-{placement.TRANSITION.name}"]
+        # Match the instrumented export to the unmodified driver it patches.
+        control = next(cost for cost in study.costs if cost.template == kind.template)
+        reference = reports[f"before-{control.name}"]
         if any(
             instrumented[key] != reference[key] for key in ("sdk", "runtime", "version")
         ):
-            raise ValueError("Mismatched validation diagnostic runtime")
+            raise ValueError(f"Mismatched {kind.name} diagnostic runtime")
     for kind in study.costs:
         before = reports[f"before-{kind.name}"]
         after = reports[f"after-{kind.name}"]
@@ -291,15 +326,15 @@ def check_evidence(reports, study=PROCESS):
             raise ValueError(f"Changed execution evidence or runtime for {kind.name}")
 
 
-def combined(reports):
+def combined(reports, waves=WAVES):
     """Pool independent launch ratios, keeping large and small timing runs separate."""
     launches = {
         (wave, name): row
-        for wave in WAVES
+        for wave in waves
         for name, row in reports[wave]["launches"].items()
     }
     return {
-        "orders": sum(reports[wave]["orders"] for wave in WAVES),
+        "orders": sum(reports[wave]["orders"] for wave in waves),
         "launches": len(launches),
         "ratios": completion.warm_ratios(launches),
     }
@@ -365,14 +400,19 @@ def replay(probe, study=PROCESS):
     ):
         raise ValueError("Unexpected warm control or worker")
     inputs["binaries"] = {**control["binaries"], "matrix.dll": driver}
-    for name in WAVES:
+    for name in study.waves:
         reports[name] = completion.warm_report(
-            probe, root / name, inputs, inputs["libraries"], study.pair
+            probe,
+            root / name,
+            inputs,
+            inputs["libraries"],
+            study.pair,
+            study.design(name),
         )
     for name, inline in study.controls:
         reports[name] = replica_report(probe, root / name, inputs, study.pair, inline)
     reduction.verify_trials(root, reports)
-    if combined(reports) != read_json(root / "combined.json"):
+    if combined(reports, study.waves) != read_json(root / "combined.json"):
         raise ValueError("Stale warm comparison")
     return reports
 
@@ -414,11 +454,15 @@ def collect(probe, sdk, work, study=PROCESS):
     build(probe / "matrix", baseline, patch=gate.patches(probe, gate.RUNS[0]))
     gate.collect_timing(probe, sdk, work, study.pair.candidate)
     completion.collect_inline(probe, work, study.pair.candidate)
-    clients, manifest = collect_warm(probe, sdk, work, baseline, study.pair)
+    clients, manifest = collect_warm(probe, sdk, work, baseline, study)
     dump(
         work / "combined.json",
         combined(
-            {name: read_json(work / name / "results/summary.json") for name in WAVES}
+            {
+                name: read_json(work / name / "results/summary.json")
+                for name in study.waves
+            },
+            study.waves,
         ),
     )
 

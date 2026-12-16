@@ -1,0 +1,30 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -8,7 +8,7 @@
+ var request = new Request("o0", "sku0", 2, 0);
+ var stock = new EntityPointReadResult<Stock>(new Stock("sku0", "local", 384, 0));
+ var missing = new EntityPointReadResult<Order>(null);
+-var results = new Dictionary<string, double>();
++var results = new Dictionary<string, object>();
+ Measure("request", request, """{"Id":"o0","Sku":"sku0","Quantity":2,"Expected":0}""");
+ Measure("stock", stock, """{"Entity":{"Id":"sku0","Tenant":"local","Available":384,"Revision":0}}""");
+ Measure("missing", missing, """{"Entity":null}""");
+@@ -23,6 +23,7 @@
+         if (!ObservationValue.DeepEquals(ObservationValue.FromObject(row), reference))
+             throw new InvalidDataException($"Incorrect {name} observation");
+
++    ProjectionTraffic.Reset();
+     var before = GC.GetAllocatedBytesForCurrentThread();
+     var fields = 0;
+     for (int i = 0; i < count; i++)
+@@ -30,5 +31,9 @@
+     var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+     if (fields != count * reference.Fields!.Count)
+         throw new InvalidDataException($"Incorrect {name} field count");
+-    results.Add(name, (double)bytes / count);
++    results.Add(name, new
++    {
++        bytes, ProjectionTraffic.Calls, ProjectionTraffic.Paths, ProjectionTraffic.Vectors,
++        ProjectionTraffic.Wrappers, ProjectionTraffic.Getters
++    });
+ }
