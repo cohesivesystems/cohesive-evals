@@ -19,3 +19,9 @@ One observation per arm is diagnostic. The two native arms are paired. Conventio
 The first cohort was aborted after model startup. Two [infrastructure failures](pins/aborted.json) occurred before any shell execution. The conventional session ended and the CLI session was interrupted. No source changed. The MCP arm had not started. The preflight had checked controller initialization only. Retain the failed cohort separately and replace the whole cohort, with the same precommitted dispatch hashes. This is an explicit exception to the original no-retry rule. Count neither failed attempt as a product result or against the fresh session budgets. No per-arm retries after model startup in the replacement cohort.
 
 Use the complete Codex 0.169.0 installation. Its controller SHA-256 is 739cda86e15d30a6e2b40cf8dcbbfb988aaf48b305b27065573bb8e9fd41d002, identical to the initial binary. Require the matching codex-code-mode-host alongside it with SHA-256 10feae2abe764bcf2273e241ace67aecc360eb8c28a82a2988bf1d8498a9bacf.
+
+### One fresh MCP session with the corrected exporter
+
+Compare with the original MCP session, separately from the three-arm cohort and the simplified replay. Use [the original MCP pins](pins/cohesive-mcp.json) plus the [corrected exporter digest](results/exporter/report.json) in the sealed packet. Only the exporter's Program.cs changes. Preserve the starter, task, guide, credentials fixture, service checkpoints, tools, SDK, model, controller and limits. Do not prompt for a directory or a refresh.
+
+Freeze the first session before grading. Compare stop reason, output and positive input growth (including overshoot), tool calls, observed export failures, selection of the live directory, exporter-specific application code and the same nine independent scenarios. Run the author's own regression suite separately. Report whether refresh was attempted. A lower charge in a single pair cannot establish a causal saving.
