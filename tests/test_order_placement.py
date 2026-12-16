@@ -98,6 +98,41 @@ class PlacementTests(unittest.TestCase):
                 self.assertLess(max(ratios[control]), min(ratios[baseline]) / 2)
             self.assertLess(max(ratios["prepared"]), min(ratios[control]))
 
+        for control in ("prepared", "prepared-repeat"):
+            self.assertLess(max(ratios["decision"]), min(ratios[control]))
+
+    def test_decision_controls(self):
+        """Check where allocations fell without assuming independent controls add up."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "costs" / "summary.json")
+            for name in ("prepared", "decision")
+        )
+        self.assertGreater(before["decision"], before["projection"])
+        self.assertLess(after["decision"], before["decision"] * 0.75)
+        self.assertLess(after["frames"], before["frames"])
+        for stage in (
+            "projection",
+            "construction",
+            "typedSnapshot",
+            "creationValidation",
+        ):
+            self.assertAlmostEqual(
+                after[stage], before[stage], delta=before[stage] * 0.01
+            )
+
+    def test_invalid_transition_counters(self):
+        """Reject mismatched revisions and incomplete per-operation measurements."""
+        with TemporaryDirectory() as root:
+            folder = shutil.copytree(PROBE / "prepared" / "costs", Path(root) / "costs")
+            path = folder / "counters.json"
+            counters = order_placement.read_json(path)
+            with self.assertRaisesRegex(ValueError, "Invalid transition costs"):
+                order_placement.cost_summary(folder, PROBE, "f" * 40)
+            del counters["results"]["debit"]["project"]
+            order_placement.dump(path, counters)
+            with self.assertRaisesRegex(ValueError, "Invalid transition costs"):
+                order_placement.cost_summary(folder, PROBE, counters["sdk"])
+
     def test_scheduler_sites(self):
         """Recognize both state-machine versions without charging trace events to scheduling."""
         group = order_placement.allocation_group

@@ -3,7 +3,9 @@
 import argparse
 import gzip
 import json
+import math
 import re
+import shutil
 from collections import Counter
 from pathlib import Path
 from statistics import median
@@ -243,6 +245,83 @@ def profile_summary(folder, probe, revision):
     }
 
 
+STAGES = (
+    "decide",
+    "project",
+    "construct",
+    "typed",
+    "validate",
+    "fullFrame",
+    "emptyFrame",
+)
+
+
+def collect_costs(probe, sdk, work, revision):
+    """Run the fixture's four synchronous transitions without PostgreSQL or async workers."""
+    export_sdk(sdk, revision, work / "sdk")
+    source = probe / "matrix"
+    template = probe / "Costs.cs.in"
+    staged = work / "source" / source.name
+    shutil.copytree(source, staged, ignore=shutil.ignore_patterns("obj", "bin"))
+    shutil.copyfile(template, staged / "Program.cs")
+    client = build(staged, work)
+    record = json.loads(capture("dotnet", client))
+    if "failure" in record:
+        raise matrix.WrongResult(record["failure"])
+    record.update(
+        sdk=revision,
+        sources=matrix.sources(source, (template,)),
+        client=sha(client),
+        transitions=sha(client.parent / "Cohesive.Transitions.dll"),
+    )
+    folder = work / "results"
+    folder.mkdir()
+    dump(folder / "counters.json", record)
+    return folder
+
+
+def cost_summary(folder, probe, revision):
+    """Check inputs and sum each independent control across one debit and three creations."""
+    record = read_json(folder / "counters.json")
+    rows = record["results"]
+    if (
+        record["sdk"] != revision
+        or record["sources"]
+        != matrix.sources(probe / "matrix", (probe / "Costs.cs.in",))
+        or any(
+            not re.fullmatch("[0-9a-f]{64}", record[key])
+            for key in ("client", "transitions")
+        )
+        or record["count"] != matrix.PROFILE_CALLS
+        or set(rows) != {"debit", "submit", "hold", "enqueue"}
+        or any(set(row) != set(STAGES) for row in rows.values())
+        or any(
+            type(n) not in (int, float) or not math.isfinite(n) or n < 0
+            for row in rows.values()
+            for n in row.values()
+        )
+        or any(row["decide"] <= 0 or row["project"] <= 0 for row in rows.values())
+    ):
+        raise ValueError("Invalid transition costs or inputs")
+    # Validation only runs separately on creation. The other controls overlap
+    # decision or projection and must not be added to the end-to-end counter.
+    return {
+        "sdk": revision,
+        "runtime": record["runtime"],
+        "version": record["version"],
+        "sha256": sha(folder / "counters.json"),
+        "decision": sum(row["decide"] for row in rows.values()),
+        "projection": sum(row["project"] for row in rows.values()),
+        "construction": sum(row["construct"] for row in rows.values()),
+        "typedSnapshot": sum(row["typed"] for row in rows.values()),
+        "creationValidation": sum(
+            row["validate"] for name, row in rows.items() if name != "debit"
+        ),
+        "frames": sum(row["fullFrame"] for row in rows.values())
+        + sum(row["emptyFrame"] for name, row in rows.items() if name != "debit"),
+    }
+
+
 # Each row identifies a timing archive, the reference run of the same SDK, and
 # any separately collected diagnostic processes. Repeats keep their own raw hashes.
 RUNS = (
@@ -251,6 +330,8 @@ RUNS = (
     ("resumed", "resumed", ("profile", "profile-repeat")),
     ("resumed-repeat", "resumed", ()),
     ("prepared", "prepared", ("profile",)),
+    ("prepared-repeat", "prepared", ()),
+    ("decision", "decision", ("profile",)),
 )
 
 
@@ -278,6 +359,15 @@ def replay_study(probe):
                 folder / "summary.json"
             ):
                 raise ValueError("Stale placement allocation profile")
+    runtimes = set()
+    for name in ("prepared", "decision"):
+        folder = probe / name / "costs"
+        costs = cost_summary(folder, probe, runs[name]["sdk"])
+        if costs != read_json(folder / "summary.json"):
+            raise ValueError("Stale transition costs")
+        runtimes.add((costs["runtime"], costs["version"]))
+    if len(runtimes) != 1:
+        raise ValueError("Different runtime for transition costs")
     return runs
 
 
@@ -290,7 +380,13 @@ def main():
     )
     parser.add_argument("--revision", help="SDK commit to export")
     parser.add_argument("--work", type=Path, help="New disposable collection directory")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--costs",
+        action="store_true",
+        help="Measure synchronous decision and projection costs",
+    )
+    mode.add_argument(
         "--profile",
         action="store_true",
         help="Collect marked allocation stacks separately from timing",
@@ -300,6 +396,7 @@ def main():
     source = probe / "matrix"
     if (
         not args.profile
+        and not args.costs
         and args.work is None
         and args.sdk is None
         and args.revision is None
@@ -315,7 +412,7 @@ def main():
     if work.is_relative_to(probe):
         parser.error("Use a disposable directory outside the probe")
     work.mkdir()
-    if args.profile:
+    if args.profile or args.costs:
         revision = capture(
             "git",
             "rev-parse",
@@ -324,6 +421,11 @@ def main():
             f"{args.revision}^{{commit}}",
             cwd=args.sdk.resolve(),
         )
+        if args.costs:
+            folder = collect_costs(probe, args.sdk.resolve(), work, revision)
+            dump(folder / "summary.json", cost_summary(folder, probe, revision))
+            print(f"Verified transition costs on {revision}")
+            return
         folder = collect_profiles(probe, args.sdk.resolve(), work, revision)
         result = profile_summary(folder, probe, revision)
         print(
