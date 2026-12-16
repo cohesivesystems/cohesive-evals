@@ -1,0 +1,11 @@
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -96,6 +96,7 @@
+         // The binding checks the stored proposer's current grant before the transition
+         // evaluates its pause guard. A paused approval records neither actor nor work.
+         var approved = await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId,
+-            new PartnerRecoveryApproval(input.Actor, control.Entity.Paused == true));
++            new PartnerRecoveryApproval(input.Actor, control.Entity.Paused == true),
++            onRejection: TransitionRejection.ReturnOutcome);
+         if (!approved)
+             return PartnerAdmission.Conflict;

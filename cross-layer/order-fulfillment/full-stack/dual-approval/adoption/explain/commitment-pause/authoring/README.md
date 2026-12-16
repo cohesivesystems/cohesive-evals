@@ -6,6 +6,8 @@ The [post-session SDK replay](replay/README.md) preserves these scores. Both req
 
 The [partition initialization replay](partitions/README.md) runs all 27 checks on both required-read copies. Each passed 27/27 after replacing the policy insert with a typed declaration at host startup.
 
+The [fresh sessions on the partition SDK](fresh/README.md) repeat the original four assignments without the post-session fixes.
+
 ## What changed since [#339](../README.md)
 
 **All three submissions with code used the new actor-only overload on both literal paths.** One came from the source-only arm. Neither CLI author invoked `cohesive explain` or another CLI command. The second CLI author read installed XML documentation. The new overload's summary was visible in shell output in both CLI sessions. This comparison cannot attribute adoption to CLI execution.
