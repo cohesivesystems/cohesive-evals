@@ -28,7 +28,7 @@ The [async availability evolution](async-availability/README.md) exercises worke
 
 The [offline lifecycle sequence pilot](lifecycle-sequences/README.md) compares multi-command test suites on matched order defects.
 
-The independent [Lean on Lanes probe](probes/lean-lanes/README.md) runs the same G0 HTTP checks
+The independent [Lean service probe](probes/lean-service/README.md) runs the same G0 HTTP checks
 and persisted inventory sequences against PostgreSQL outside the scored pair.
 
 The [HTTP dispatch study](probes/order-details-http/dispatch/README.md) tests Kestrel scheduling and server GC at 32 clients.

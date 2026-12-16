@@ -1,22 +1,21 @@
-# Lean on Lanes fulfillment probe
+# Independent Lean fulfillment service
 
 Can an independent Lean service reproduce the [G0 contract](../../conditions/conventional/CONTRACT.md)
-over real HTTP and PostgreSQL? This development probe runs the eight public routes on
-[Lanes](https://github.com/tacitresearch/lanes/tree/edee378fbfd910a2b35c8ecd9c1f1fbdea193d29).
+over real HTTP and PostgreSQL? This development probe runs all eight public routes.
 It uses no Cohesive SDK or Rust host. The two scored fixtures, task packets and grading rules stay unchanged.
 
 ## Run from the repository root
 
 Install Python 3.13, Git, Docker, elan and a native build toolchain. The Lake project
-pins Lean 4.37.0 and a full Lanes commit. The upstream checkout specifies 4.37.0-rc1.
+pins Lean 4.37.0 and a specific [SDK revision](https://github.com/tacitresearch/lanes/tree/edee378fbfd910a2b35c8ecd9c1f1fbdea193d29). The upstream checkout specifies 4.37.0-rc1.
 Use the committed manifest with the project's release toolchain. The first build
-needs access to fetch Lanes. The verifier expects the PostgreSQL image in Docker's local cache.
+needs access to fetch the SDK. The verifier expects the PostgreSQL image in Docker's local cache.
 
 ```sh
 docker pull postgres:17.10-alpine3.24
 case_dir=cross-layer/order-fulfillment
-PYTHONPATH=. python3.13 -B "$case_dir/probes/lean-lanes/verify.py" \
-  "$case_dir/artifacts/lanes-$(date +%s)"
+PYTHONPATH=. python3.13 -B "$case_dir/probes/lean-service/verify.py" \
+  "$case_dir/artifacts/lean-service-$(date +%s)"
 ```
 
 Use a fresh output directory. The runner builds with warnings as errors, checks
@@ -54,7 +53,7 @@ Unicode escaping in evidence files can differ.
 
 | Check | Result |
 |---|---|
-| HTTP regression | All 52 observations matched both saved C# baselines, including compensation, rejection precedence, sorting and both read limits. The initial run exposed Lanes' default text 404. The router now returns an empty 404 for an unmatched path such as `/seed`. |
+| HTTP regression | All 52 observations matched both saved C# baselines, including compensation, rejection precedence, sorting and both read limits. The initial run exposed the router's default text 404. The router now returns an empty 404 for an unmatched path such as `/seed`. |
 | Sequential model | Seeds 17, 83 and 251 ran 60 commands each. Direct SQL reads of inventory and reservations matched the model and both saved reports. Compensation produced both reserve and release receipts. |
 | Final receipt fault | A temporary check constraint rejects the reservation receipt. The line insert rolls back. Stock stays at 1 of 3, the order stays Submitted and both earlier receipts survive. Removing the constraint and replaying the request retains the failed operation. |
 | Host capacity | A Unicode blank ID is rejected. 1,000 distinct identities are admitted. The next gets an empty 503. Replay and conflict still work at capacity. |
@@ -62,7 +61,7 @@ Unicode escaping in evidence files can differ.
 The proofs cover the actual debit function and the result route given a decoded
 method and path. They say nothing about the HTTP decoder, database driver or
 scheduler. The live checks sample the contract. They do not establish equivalence
-for all inputs. Lanes rejects unsafe slug segments and uses its own JSON number
+for all inputs. The SDK rejects unsafe slug segments and uses its own JSON number
 parser. Alternate numeric spellings and arbitrary encoded paths are outside the
 comparison. The view materializes a bounded row count before checking encoded
 size, so the byte limit does not bound peak memory.

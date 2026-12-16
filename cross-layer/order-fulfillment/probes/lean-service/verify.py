@@ -1,4 +1,4 @@
-"""Qualify the independent Lanes application against the shared G0 contract and stored facts."""
+"""Qualify the independent Lean service against the shared G0 contract and stored facts."""
 import argparse
 from contextlib import contextmanager
 import json
@@ -48,7 +48,7 @@ def service(db, name, seed):
             line = re.search(r"listening on (http://127\.0\.0\.1:\d+)", (folder / "host.log").read_text())
             return line.group(1) if line else None
 
-        yield wait(process, address, "Lanes readiness"), process
+        yield wait(process, address, "HTTP readiness"), process
 
 
 def facts(db, seed):
@@ -158,9 +158,9 @@ def verify(output):
     checkout = HERE / ".lake/packages/lanes"
     git = ("git", "-C", checkout)
     if capture(*git, "rev-parse", "HEAD") != pin or capture(*git, "status", "--porcelain"):
-        raise ValueError("Lanes checkout differs from the pinned SDK")
+        raise ValueError("Dependency checkout differs from the pinned SDK")
     executable = sha(EXE)
-    with verification_run(output, "lean-lanes", capacity.RequirementFailure) as db:
+    with verification_run(output, "lean-service", capacity.RequirementFailure) as db:
         try:
             db.condition = "G0"
             result = regression(db)
