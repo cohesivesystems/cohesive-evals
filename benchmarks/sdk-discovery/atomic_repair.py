@@ -54,7 +54,7 @@ def export_workspace(root, inputs, report, *, packages=False):
     dump(root / "input.json", report)
 
 
-def stage(root, paired, inputs, *, packages=False):
+def stage(root, paired, inputs, *, packages=False, prepare=None):
     """Build the faulty export in isolation and confirm that the HTTP oracle detects the defect."""
     source = paired / "qualification/cohesive-compact/remainder/work"
     if replay.digest(source) != PIN["source"]:
@@ -65,6 +65,8 @@ def stage(root, paired, inputs, *, packages=False):
     shutil.copytree(source, work)
     handler = work / FILE
     handler.write_text(inject(handler.read_text()))
+    if prepare:
+        prepare(work)
     bundle.mkdir()
     report = dict(starters=PIN["starters"], source=replay.digest(work))
     # The qualification probe must assert the injected decisions, never export the known-good mapping.

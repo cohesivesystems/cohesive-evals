@@ -10,6 +10,7 @@ import csv
 import difflib
 import hashlib
 import json
+import re
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -36,6 +37,7 @@ class Configuration:
     sdk: str
     cases: tuple[str, ...]
     aliases: tuple[str, ...] = ()
+    symbols: tuple[str, ...] = ()
 
 
 ORIGINAL_DISCOVERY = "61a267da12c56517662f0e1818a12db04c22ec5e97ba6c0eac0394ff718f5d0c"
@@ -52,22 +54,40 @@ HTTP_SUMMARY = (
 
 def document_http(work):
     """Change only one XML summary in the private feed and refresh both locked NuGet hashes."""
-    name = "Cohesive.Adapters.AspNet"
+    document_package(work, "Cohesive.Adapters.AspNet", [dict(old=OLD_SUMMARY, new=HTTP_SUMMARY)])
+
+
+def document_package(work, name, changes):
+    """Patch exact normalized XML summaries, retaining other payloads and locking the resulting bytes."""
+
     package = work / "packages" / f"{name}.0.1.0-eval.689adb2b.nupkg"
     xml = f"lib/net10.0/{name}.xml"
     updated = package.with_suffix(".tmp")
     with ZipFile(package) as original, ZipFile(updated, "w") as output:
-        if original.read(xml).count(OLD_SUMMARY.encode()) != 1:
-            raise ValueError("Unexpected MapAtomicPost documentation")
+        text = original.read(xml).decode()
+        for change in changes:
+            if "member" in change:
+                marker = f'<member name="{change["member"]}">'
+                if text.count(marker) != 1:
+                    raise ValueError("Unexpected SDK member")
+                start = text.index(marker)
+                end = text.index("</member>", start)
+            else:
+                start, end = 0, len(text)
+            pattern = r"\s+".join(re.escape(word) for word in change["old"].split())
+            replacement, count = re.subn(pattern, lambda _: change["new"], text[start:end])
+            if count != 1:
+                raise ValueError("Unexpected SDK documentation")
+            text = text[:start] + replacement + text[end:]
         for entry in original.infolist():
             data = original.read(entry)
             if entry.filename == xml:
-                data = data.replace(OLD_SUMMARY.encode(), HTTP_SUMMARY.encode())
+                data = text.encode()
             output.writestr(entry, data)
     with ZipFile(package) as original, ZipFile(updated) as after:
         changed = [n for n in original.namelist() if original.read(n) != after.read(n)]
         if changed != [xml] or after.namelist() != original.namelist():
-            raise ValueError("Unexpected changes to the ASP.NET package")
+            raise ValueError("Unexpected package payload changes")
     old, new = [base64.b64encode(hashlib.sha512(p.read_bytes()).digest()).decode() for p in (package, updated)]
     for lock in (work / replay.APP / "packages.lock.json", work / "tests/Fulfillment.Tests/packages.lock.json"):
         cross.substitute(lock, old, new)
@@ -97,13 +117,20 @@ def replay_fault(work):
                      "if (outcome == RemainderOutcome.Conflict)")
 
 
-def stage(case, folder, paired, inputs, config=ORIGINAL):
+def stage(case, folder, paired, inputs, config=ORIGINAL, prepare=None):
     """Recompile each fault and require independent evidence that its symptom reproduces."""
     if case == "mapping":
-        panel.stage(folder, paired, inputs, packages=True)
+        panel.stage(folder, paired, inputs, packages=True, prepare=prepare)
     else:
         mutate = cross.inject if case == "refusal" else replay_fault
-        cross.stage(folder, paired, inputs, mutate=http_fault if config == HTTP else mutate, packages=True)
+        def inject(work):
+            """Install matched documentation after injecting the original fault."""
+            mutation = http_fault if config == HTTP else mutate
+            mutation(work)
+            if prepare:
+                prepare(work)
+
+        cross.stage(folder, paired, inputs, mutate=inject, packages=True)
         checkpoint = paired / "inputs/remainder"
         if case == "refusal":
             dump(folder / "negative.json", cross.probe(folder / "broken", checkpoint))
@@ -167,7 +194,7 @@ async def parity(inputs, folder, config=ORIGINAL):
         if trace != cli(inputs, bundle, "trace-post", ROUTE):
             raise ValueError("Trace mismatch")
         evidence = dict(snapshot=snapshot, trace=trace["result"], lookups={})
-        for serial, symbol in enumerate([*SYMBOLS, *config.aliases], 4):
+        for serial, symbol in enumerate([*SYMBOLS, *config.aliases, *config.symbols], 4):
             mcp = (await call(serial, "lookup", symbol=symbol, expectedSnapshot=snapshot))["result"]
             result = cli(inputs, bundle, "lookup", symbol)
             if (not result["items"] and symbol not in config.aliases) or result != mcp:
@@ -224,7 +251,7 @@ def require_parity(root, inputs, config):
         folder = root / case
         verify(case, folder)
         evidence = read_json(folder / "parity.json")
-        expected = set(SYMBOLS).union(config.aliases)
+        expected = set(SYMBOLS).union(config.aliases, config.symbols)
         if evidence["snapshot"] != sha(folder / "bundle/workspace.json") or set(evidence["lookups"]) != expected:
             raise ValueError("Preflight missing or stale")
         if config in (ROLLBACK, HTTP):
@@ -270,13 +297,13 @@ async def run(root, inputs, binary, config):
                     raise result
 
 
-def qualify(root, paired, config, *, follow=False):
+def qualify(root, paired, config, *, follow=False, workers_limit=2):
     """Grade distinct source manifests once, optionally following the bounded live panel."""
     cache = root / "grades"
     cache.mkdir(exist_ok=True)
     scheduled = {}
     pending = schedule(config)
-    with ThreadPoolExecutor(max_workers=2) as workers:
+    with ThreadPoolExecutor(max_workers=workers_limit) as workers:
         while pending:
             for row in pending.copy():
                 folder = root / row["task"]
@@ -423,10 +450,12 @@ def write_table(path, trials):
                              t["httpSummaryShown"], t["httpSummaryBeforeDiagnosis"], ",".join(t["httpSummaryChannels"])])
 
 
-def collect(root, inputs, config):
+def collect(root, inputs, config, *, plan=None, current_http=False):
     """Join the verified trials and retain a single copy of each independent build qualification."""
     require_parity(root, inputs, config)
-    if read_json(root / "schedule.json") != schedule(config):
+    if plan is None:
+        plan = schedule(config)
+    if read_json(root / "schedule.json") != plan:
         raise ValueError("The schedule changed")
     cases = {}
     trials = []
@@ -434,10 +463,10 @@ def collect(root, inputs, config):
     for case in config.cases:
         task = TASKS[case]
         folder = root / case
-        slots = [r["arm"] + str(r["repeat"]) for r in schedule(config) if r["task"] == case]
+        slots = [r["arm"] + str(r["repeat"]) for r in plan if r["task"] == case]
         panel.collect(folder, inputs, task=task, slots=slots, cache=root / "grades")
         data = read_json(folder / "results.json")
-        if config in (ROLLBACK, HTTP):
+        if current_http or config in (ROLLBACK, HTTP):
             require_baseline(data["model"], data["image"], data["binary"], data["hints"])
         if data["sdk"] != config.sdk:
             raise ValueError("Wrong discovery revision")
@@ -448,7 +477,7 @@ def collect(root, inputs, config):
         for row in data["trials"]:
             slot = folder / row["slot"]
             row["case"] = case
-            summary = HTTP_SUMMARY if config == HTTP else OLD_SUMMARY
+            summary = HTTP_SUMMARY if config == HTTP or current_http else OLD_SUMMARY
             row.update(readings(slot / "events.jsonl", data["input"]["snapshot"], summary))
             row["passed"] = False
             if row["stop"] == "token-budget" and (root / "capped").exists():
@@ -478,7 +507,7 @@ def collect(root, inputs, config):
         stats[case] = {arm: summarize([t for t in trials if t["arm"] == arm and case in ("all", t["case"])])
                        for arm in panel.HINTS}
     report = {key: data[key] for key in ("model", "binary", "image", "tools", "sdk", "hints")}
-    report.update(schedule=schedule(config), cases=cases, trials=trials, grades=grades, summary=stats)
+    report.update(schedule=plan, cases=cases, trials=trials, grades=grades, summary=stats)
     dump(root / "results.json", report)
     write_table(root / "trials.csv", trials)
     print(json.dumps(stats, indent=2))
@@ -520,6 +549,8 @@ def main():
             stage(case, root / case, paired, inputs, config)
             asyncio.run(parity(inputs, root / case, config))
         require_parity(root, inputs, config)
+    if plan is None:
+        plan = schedule(config)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,8 @@ The [rollback follow-up](evidence/rollback-01/) repeats transactional refusal
 with a tested example in CLI and MCP lookup results. The
 [HTTP summary comparison](evidence/http-summary-01/) changes the declarative
 MapAtomicPost summary with the same runtime and discovery binaries.
+The [randomized atomic summary comparison](evidence/atomic-summaries-01/)
+tests 11 member summaries across all three cancellation defects.
 
 ## Frozen first panel
 

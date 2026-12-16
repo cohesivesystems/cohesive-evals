@@ -255,6 +255,77 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(sorted(t["repeat"] for t in trials if t["arm"] == arm), [1, 2, 3, 4, 5])
         self.assertEqual(len(schedule()), 45)
 
+    def test_summary_schedule(self):
+        """Keep all six configurations together and balance repeats across the three defects."""
+        import summary_panel as suite
+
+        plan = suite.schedule()
+        self.assertEqual(plan, suite.schedule())
+        self.assertEqual(len(plan), 90)
+        self.assertEqual(len({row["id"] for row in plan}), 90)
+        pairs = {(version, arm) for version in ("current", "enhanced") for arm in ("source", "cli", "mcp")}
+        for start in range(0, len(plan), 6):
+            group = plan[start:start + 6]
+            self.assertEqual({(row["variant"], row["arm"]) for row in group}, pairs)
+            self.assertEqual(len({(row["task"], row["repeat"]) for row in group}), 1)
+        self.assertEqual(Counter(row["task"] for row in plan), {"mapping": 30, "refusal": 30, "replay": 30})
+
+    def test_summary_pairing(self):
+        """Pair by task, repeat and interface, including capped usage and rejecting partial blocks."""
+        from summary_panel import compare
+
+        base = dict(case="refusal", repeat=1, arm="cli")
+        current = dict(**base, variant="current", charged=40100, stop="token-budget")
+        enhanced = dict(**base, variant="enhanced", charged=22000, stop="completed")
+        self.assertEqual(compare([enhanced, current]),
+                         dict(pairs=1, lower=1, tied=0, medianChange=-18100, totalChange=-18100))
+        with self.assertRaises(ValueError):
+            compare([current, current])
+        with self.assertRaises(ValueError):
+            compare([current, dict(enhanced, case="mapping")])
+
+    def test_summary_preflight(self):
+        """Detect missing members, signature drift, and unrelated guidance edits."""
+        import summary_panel as suite
+
+        def response(field):
+            """Construct a complete synthetic response for the selected documentation version."""
+            items = [dict(summary=entry[field], signature=entry["member"])
+                     for changes in suite.CHANGES.values() for entry in changes]
+            return dict(lookups=dict(test=dict(items=items, related=[])), trace={}, discoveryHash="shared")
+
+        suite.compare_lookups(response("old"), response("new"))
+        altered = response("new")
+        altered["lookups"]["test"]["items"][0]["signature"] = "wrong"
+        with self.assertRaises(ValueError):
+            suite.compare_lookups(response("old"), altered)
+        incomplete = response("old")
+        incomplete["lookups"]["test"]["items"].pop()
+        with self.assertRaises(ValueError):
+            suite.compare_lookups(incomplete, response("new"))
+        altered = response("new")
+        altered["lookups"]["test"]["guidance"] = "unrelated"
+        with self.assertRaises(ValueError):
+            suite.compare_lookups(response("old"), altered)
+
+    def test_summary_exposure(self):
+        """Reject stale and wrong-arm summaries and preserve when a member first appeared."""
+        import summary_panel as suite
+
+        entries = suite.CHANGES["Cohesive.Processes"]
+        log = self.root / "events.jsonl"
+        data = dict(snapshotId="fresh", result=dict(items=[dict(summary=entries[0]["new"])]))
+        items = [dict(type="mcpToolCall", tool="lookup", result=dict(structuredContent=data)),
+                 dict(type="commandExecution", command="echo", aggregatedOutput="DIAGNOSIS: cause", exitCode=0),
+                 dict(type="commandExecution", command="cohesive lookup Transition", aggregatedOutput=entries[1]["new"])]
+        log.write_text("".join(json.dumps(dict(method="item/completed", params=dict(item=item))) + "\n"
+                               for item in items))
+        seen = suite.exposure(log, "fresh", "enhanced")
+        self.assertTrue(seen[entries[0]["member"]]["beforeDiagnosis"])
+        self.assertFalse(seen[entries[1]["member"]]["beforeDiagnosis"])
+        self.assertNotIn(entries[0]["member"], suite.exposure(log, "stale", "enhanced"))
+        self.assertFalse(suite.exposure(log, "fresh", "current"))
+
     def test_http_summary_package(self):
         """Only the targeted XML text and its lock hashes can change in the private package."""
         import base64
