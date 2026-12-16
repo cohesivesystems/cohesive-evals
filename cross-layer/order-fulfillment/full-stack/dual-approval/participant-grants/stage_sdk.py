@@ -50,9 +50,9 @@ def tools(previous, root, feed, sdk):
         shutil.copy(feed / "dependency-manifest.json", target)
 
 
-def prepare(previous, root, feed, *, restaged=False):
+def prepare(previous, root, feed, *, sdk_path=BASE / "replay/sdk.json", restaged=False):
     """Check the original task, each author's parent and the provider archives before sealing."""
-    sdk = read_json(BASE / "replay/sdk.json")
+    sdk = read_json(sdk_path)
     baseline = read_json(BASE / "pins/sources.json")
     root.mkdir(parents=True)
     stage = root / "stage"
@@ -96,6 +96,9 @@ if __name__ == "__main__":
     parser.add_argument("previous", type=Path)
     parser.add_argument("root", type=Path)
     parser.add_argument("feed", type=Path)
+    parser.add_argument("--sdk", type=Path, default=BASE / "replay/sdk.json",
+                        help="Pinned SDK metadata for this trial")
     parser.add_argument("--restaged", action="store_true", help="Replay with a freshly dumped membership fixture")
     args = parser.parse_args()
-    prepare(args.previous.resolve(), args.root.resolve(), args.feed.resolve(), restaged=args.restaged)
+    prepare(args.previous.resolve(), args.root.resolve(), args.feed.resolve(),
+            sdk_path=args.sdk, restaged=args.restaged)
