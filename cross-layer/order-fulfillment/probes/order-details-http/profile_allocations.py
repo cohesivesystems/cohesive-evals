@@ -54,6 +54,10 @@ def main():
         },
         "write-execution": (writes.collect_execution, writes.execution_summary),
         "write-state": (writes.collect_state, writes.state_summary),
+        "write-pair-map": (
+            partial(writes.collect_state, pair=True),
+            partial(writes.state_summary, pair=True),
+        ),
         "update-tail": (update_tail.collect, update_tail.summarize),
         **{
             f"{study}-tail": (

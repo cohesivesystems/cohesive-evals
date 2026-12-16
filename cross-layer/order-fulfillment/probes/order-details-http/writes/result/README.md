@@ -34,7 +34,7 @@ Typed parameters on both sides, C# returning only a token. The [baseline](baseli
 | Optimistic update | 1,884 | 1,814 | 71 B | 1,414 | −15.6% | −0.6% |
 | Two-row transaction | 4,342 | 4,242 | 100 B | 2,975 | +2.6% | −7.0% |
 
-The atomic pair uses two rows and returns a list of SDK snapshots. The typed C# transaction returns one token. Neither snapshot control changes this case. The single-write attribution does not apply to it.
+The [transaction follow-up](../transaction/README.md) compares both returned snapshots and separates caller and SDK costs. In this earlier comparison, the atomic pair uses two rows and returns a list of SDK snapshots. The typed C# transaction returns one token. Neither snapshot control changes this case. The single-write attribution does not apply to it.
 
 **The initial latency results varied.** All nine cases passed the existing regression checks for each control. In the typed token-only comparison, candidate insert p99 was higher than C# in all three trials (+30.3%, +12.6% and +3.5%). With the original reuse control the candidate's paired insert p99 was 3.3% below C#. Across the five candidate controls the C# insert p99 median ranged from 238 to 3,667 µs. These are separate launches under varying load. They support the allocation comparison but do not resolve whether the parameter change affects p99. The [direct interleaved comparison](latency/README.md) tests that question with identical-build controls.
 

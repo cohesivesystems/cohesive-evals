@@ -1,0 +1,54 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -39,7 +39,32 @@
+     if (sink.Last != request) throw new InvalidDataException("Wrong mapped request");
+
++    var second = new Stock("b", "local", -123);
++    var secondState = definition.CreateSnapshot(second.Id, second);
++    EntityBatchWriteRequest<Stock> Inputs() =>
++        new([new(item), new(second, new EntityConcurrencyToken("7"))], EntityBatchAtomicity.AllOrNothing);
++    EntityBatchWriteRequest Requests() =>
++        new(new EntityWriteRequest[] { new(state.Snapshot), new(secondState, new EntityConcurrencyToken("7")) },
++            EntityBatchAtomicity.AllOrNothing);
++    var inputs = Inputs();
++    var expected = Requests();
++    var mappedPair = MeasureBytes(() => sink.UpsertBatch(context, inputs).GetAwaiter().GetResult());
++    if (sink.Batch is not { Atomicity: EntityBatchAtomicity.AllOrNothing } batch ||
++        !batch.Writes.SequenceEqual(expected.Writes))
++        throw new InvalidDataException("Wrong ordered writes or fences");
++
+     Console.WriteLine(JsonSerializer.Serialize(new
+     {
+         repetitions,
++        mappedPair,
++        typedInputs = MeasureBytes(Inputs),
++        canonicalRequests = MeasureBytes(Requests),
++        snapshotPair = MeasureBytes(() => (definition.CreateSnapshot(item.Id, item), definition.CreateSnapshot(second.Id, second))),
++        enumerateWrites = MeasureBytes(() =>
++        {
++            int count = 0;
++            foreach (var write in expected.Writes)
++                if (write.Entity.Version == 0) count++;
++            return count == 2 ? count : throw new InvalidDataException("Missing writes");
++        }),
+         map,
+         mapAndValidate,
+--- a/MappingSink.cs
++++ b/MappingSink.cs
+@@ -11,5 +11,16 @@
+     public string IdentityField => nameof(Stock.Id);
+     public bool Validate { get; set; }
++    public EntityBatchCapabilities BatchCapabilities { get; } = new(true, true, true);
++    readonly Task<EntityBatchWriteResult> completed = Task.FromResult(
++        new EntityBatchWriteResult([], EntityBatchAtomicity.AllOrNothing));
++    public EntityBatchWriteRequest? Batch { get; private set; }
++
++    public Task<EntityBatchWriteResult> UpsertBatch(OperationContext context, EntityBatchWriteRequest request)
++    {
++        Batch = request;
++        return completed;
++    }
++
+     public EntityWriteRequest? Last { get; private set; }
+
+     public Task<EntitySnapshot> Upsert(OperationContext context, EntityWriteRequest write)

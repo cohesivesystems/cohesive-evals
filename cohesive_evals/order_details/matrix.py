@@ -158,11 +158,19 @@ def reuse_patches(source):
     return (source.parent / "writes/commands/reuse.patch",)
 
 
-WRITER_CONTROLS = {
+SINGLE_WRITE_CONTROLS = {
     "write-reuse": (),
     "write-result": ("result.patch",),
     "write-typed": ("typed.patch",),
     "write-typed-result": ("result.patch", "typed.patch"),
+}
+
+
+PAIR_PATCHES = (*SINGLE_WRITE_CONTROLS["write-typed-result"], "pair.patch")
+WRITER_CONTROLS = {
+    **SINGLE_WRITE_CONTROLS,
+    "write-pair": PAIR_PATCHES,
+    "write-pair-unfenced": (*PAIR_PATCHES, "unfenced.patch"),
 }
 
 

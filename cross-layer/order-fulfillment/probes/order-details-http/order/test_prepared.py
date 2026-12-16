@@ -1071,7 +1071,7 @@ class ArchivedComparison(unittest.TestCase):
             (
                 writes_root / "result",
                 "write-typed",
-                matrix.WRITER_CONTROLS,
+                matrix.SINGLE_WRITE_CONTROLS,
                 "insert",
                 ("latency", "siblings"),
             ),
@@ -1294,6 +1294,75 @@ class ArchivedComparison(unittest.TestCase):
                     folder, HERE.parent / "matrix", root / "candidate/explicit"
                 )
 
+    def test_transaction_allocations(self):
+        """Compare the same builds across token-only, matched and unfenced writes."""
+        root = HERE.parent / "writes/transaction"
+        source = HERE.parent / "matrix"
+        reports = {}
+        seen = set()
+        for revision in ("baseline", "candidate"):
+            folder = root / revision
+            original = folder / "explicit"
+            results = {"explicit": matrix.replay(original, source)}
+            for study in ("write-typed-result", "write-pair", "write-pair-unfenced"):
+                results[study] = writes.reuse_summary(
+                    folder / study, source, original, study=study
+                )
+            for label, study in (
+                ("repeat", "write-pair"),
+                ("unfenced-repeat", "write-pair-unfenced"),
+            ):
+                results[label] = matrix.repeat_summary(
+                    folder / label, source, folder / study
+                )
+            for study, summary in results.items():
+                self.assertEqual(read_json(folder / study / "summary.json"), summary)
+                manifest = read_json(folder / study / "inputs.json")
+                for digest in manifest["trials"].values():
+                    self.assertNotIn(digest, seen)
+                    seen.add(digest)
+            reports[revision] = results
+            token = results["write-typed-result"]["cases"]["transaction"]["bytes"]
+            matched = results["write-pair"]["cases"]["transaction"]["bytes"]
+            simple = results["write-pair-unfenced"]["cases"]["transaction"]["bytes"]
+            self.assertGreater(matched["csharp"], token["csharp"])
+            self.assertLess(simple["sdk"], matched["sdk"])
+
+        for study, previous in reports["baseline"].items():
+            current = reports["candidate"][study]
+            matrix.regression_checks(previous, current)
+            self.assertLess(
+                current["cases"]["transaction"]["bytes"]["sdk"],
+                previous["cases"]["transaction"]["bytes"]["sdk"],
+            )
+
+    def test_transaction_mapping(self):
+        """Isolate the measured batch overhead and reject substituted token archives."""
+        root = HERE.parent / "writes/transaction"
+        source = HERE.parent / "matrix"
+        overhead = {}
+        for revision in ("baseline", "candidate"):
+            folder = root / revision
+            probe = folder / "write-pair-map"
+            amounts = writes.state_summary(
+                probe, source, folder / "explicit", pair=True
+            )
+            self.assertEqual(read_json(probe / "summary.json"), amounts)
+            overhead[revision] = (
+                amounts["mappedPair"]
+                - amounts["snapshotPair"]
+                - amounts["canonicalRequests"]
+            )
+        self.assertGreater(overhead["baseline"], overhead["candidate"])
+        self.assertLessEqual(abs(overhead["candidate"]), 16)
+        with self.assertRaisesRegex(ValueError, "Changed native operation inputs"):
+            writes.reuse_summary(
+                root / "candidate/write-typed-result",
+                source,
+                root / "candidate/explicit",
+                study="write-pair",
+            )
+
     def test_write_result_controls(self):
         """Replay each writer combination and distinguish SDK savings from extra C# work."""
         source = HERE.parent / "matrix"
@@ -1304,7 +1373,7 @@ class ArchivedComparison(unittest.TestCase):
             build = root / revision
             original = build / "explicit"
             results = {"explicit": matrix.replay(original, source)}
-            for study in matrix.WRITER_CONTROLS:
+            for study in matrix.SINGLE_WRITE_CONTROLS:
                 folder = build / study
                 result = writes.reuse_summary(folder, source, original, study=study)
                 self.assertEqual(read_json(folder / "summary.json"), result)
