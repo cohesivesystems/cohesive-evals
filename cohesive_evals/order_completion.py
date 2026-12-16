@@ -331,23 +331,24 @@ def warm_layout(index):
     return roles, sequence
 
 
-def warm_inputs(scheduler_inputs, libraries):
-    """Pin the exact scheduler executable and both previously verified adapter builds."""
+def warm_inputs(scheduler_inputs, libraries, study=ADAPTER):
+    """Pin the exact scheduler executable and both previously verified library builds."""
     return {
         **scheduler_inputs,
-        "sdk": ADAPTER.revisions,
+        "sdk": study.revisions,
         "environments": {k: setting for k, (_, setting) in WARM.items()},
         "libraries": {k: libraries[version] for k, (version, _) in WARM.items()},
     }
 
 
-def warm_report(probe, folder, scheduler_inputs, libraries):
+def warm_report(probe, folder, scheduler_inputs, libraries, study=ADAPTER):
     """Compare both factors within each shared database using all 4,096 orders per worker."""
     inputs = read_json(folder / "inputs.json")
     hashes = {f"{n}.json.gz": sha(folder / f"{n}.json.gz") for n in LAUNCHES}
-    if inputs != {**warm_inputs(scheduler_inputs, libraries), "trials": hashes} or len(
-        set(hashes.values())
-    ) != len(LAUNCHES):
+    if inputs != {
+        **warm_inputs(scheduler_inputs, libraries, study),
+        "trials": hashes,
+    } or len(set(hashes.values())) != len(LAUNCHES):
         raise ValueError("Changed warm comparison inputs")
     runtime = read_json(probe / "admitted/summary.json")["runtime"]
     trials = read_trials(folder, LAUNCHES)
@@ -356,7 +357,7 @@ def warm_report(probe, folder, scheduler_inputs, libraries):
         data = trials[name]
         roles, sequence = warm_layout(index)
         batches = workers.checked_schedule(
-            data, roles, sequence, False, inputs, runtime, True, ADAPTER.digest_field
+            data, roles, sequence, False, inputs, runtime, True, study.digest_field
         )
         if not all(gate.handoffs(row, 1)[0] for row in data["samples"]):
             raise ValueError("Missing warm handoff")
@@ -370,6 +371,15 @@ def warm_report(probe, folder, scheduler_inputs, libraries):
                 "batchP50Us": median(row["p50Us"] for row in rows),
                 "batchP99Us": median(row["p99Us"] for row in rows),
             }
+    return {
+        "orders": len(LAUNCHES) * ROUNDS * len(WARM) * matrix.COUNT,
+        "launches": launches,
+        "ratios": warm_ratios(launches),
+    }
+
+
+def warm_ratios(launches):
+    """Give each independent launch equal weight across one or more waves."""
     effects = {}
     for left, right in (
         ("new", "old"),
@@ -382,23 +392,17 @@ def warm_report(probe, folder, scheduler_inputs, libraries):
             metric: median(
                 row[left][metric] / row[right][metric] for row in launches.values()
             )
-            for metric in launches[LAUNCHES[0]][left]
+            for metric in next(iter(launches.values()))[left]
         }
-    return {
-        "orders": len(LAUNCHES) * ROUNDS * len(WARM) * matrix.COUNT,
-        "launches": launches,
-        "ratios": effects,
-    }
+    return effects
 
 
 def collect_warm(probe, work):
     """Reuse the scheduler driver and swap just the baseline adapter for the old treatments."""
     root = work / "warm"
-    folder = root / "results"
-    folder.mkdir(parents=True)
+    root.mkdir()
     scheduler_inputs = read_json(work / "scheduler/results/inputs.json")
     libraries = read_json(work / "paired/results/inputs.json")["libraries"]
-    manifest = warm_inputs(scheduler_inputs, libraries)
     clients = {}
     for version in ADAPTER.revisions:
         target = root / version
@@ -413,6 +417,14 @@ def collect_warm(probe, work):
             ADAPTER.library: libraries[version],
         }:
             raise ValueError("Changed warm driver dependencies")
+    capture_warm(probe, root, clients, scheduler_inputs, libraries)
+
+
+def capture_warm(probe, root, clients, scheduler_inputs, libraries, study=ADAPTER):
+    """Cross both pinned libraries with each scheduler, rotating all four worker roles."""
+    folder = root / "results"
+    folder.mkdir(exist_ok=True)
+    manifest = warm_inputs(scheduler_inputs, libraries, study)
     programs = {k: clients[v] for k, (v, _) in WARM.items()}
     settings = {k: environment(value) for k, (_, value) in WARM.items()}
     hashes = {}
@@ -423,7 +435,8 @@ def collect_warm(probe, work):
         )
         workers.record_launch(folder, name, data, hashes, manifest)
     dump(
-        folder / "summary.json", warm_report(probe, folder, scheduler_inputs, libraries)
+        folder / "summary.json",
+        warm_report(probe, folder, scheduler_inputs, libraries, study),
     )
 
 
@@ -434,7 +447,7 @@ def inline_runs():
             yield "inline-" + run.name, run
 
 
-def collect_inline(probe, work):
+def collect_inline(probe, work, revision=ADAPTER.candidate):
     """Re-run the unmodified outcome executable with the process-wide switch enabled."""
     client = matrix.build_output(work / "ordinary/matrix")
     for name, run in inline_runs():
@@ -444,7 +457,7 @@ def collect_inline(probe, work):
             probe / "matrix",
             client,
             root,
-            ADAPTER.candidate,
+            revision,
             gate.patches(probe, run),
             TRIALS,
             str(run.groups),
@@ -453,7 +466,7 @@ def collect_inline(probe, work):
         )
         dump(
             folder / "summary.json",
-            gate.summarize(probe, folder, run, revision=ADAPTER.candidate),
+            gate.summarize(probe, folder, run, revision=revision),
         )
 
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from cohesive_evals import (
+    order_allocations,
     order_completion,
     order_contention,
     order_handoff,
@@ -27,6 +28,55 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_shared_profile_rejects_wrong_path(self):
+        """A matched order count cannot hide extra reads or a changed provider."""
+        record = read_trials(PROBE / "allocations/before", ["sdk"])["sdk"]
+        expected = (record["sdk"], record["sources"], record["binaries"]["Npgsql.dll"])
+        for changes in (
+            {"hints": record["count"] - 2, "reads": 2},
+            {"skus": 8},
+            {"binaries": {**record["binaries"], "Npgsql.dll": "0" * 64}},
+            {"sites": record["sites"][:1]},
+        ):
+            with self.subTest(fields=list(changes)), self.assertRaises(ValueError):
+                order_allocations.checked_profile(
+                    {**record, **changes}, "sdk", *expected
+                )
+
+    def test_process_and_transition_payloads_are_independent_guards(self):
+        """Either digest changing must fail even with identical counts and access costs."""
+        reports = {}
+        for label, revision in order_allocations.REVISIONS.items():
+            for kind in order_allocations.COSTS:
+                name = f"{label}-{kind.name}"
+                reports[name] = order_placement.cost_summary(
+                    PROBE / "allocations" / name, PROBE, revision, kind
+                )
+        order_allocations.check_evidence(reports)
+        for name in ("after-storage", "after-trace-reads"):
+            changed = {**reports, name: {**reports[name], "evidence": "0" * 64}}
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "evidence"),
+            ):
+                order_allocations.check_evidence(changed)
+
+    def test_warm_wave_weighting(self):
+        """Take the median across independent launches, never a median of wave medians."""
+        reports = {}
+        for wave, values in (("warm", [1, 2, 3, 10]), ("repeat", [4, 5, 6, 7])):
+            launches = {
+                index: {
+                    key: {"cost": value if key == "new" else 1}
+                    for key in order_completion.WARM
+                }
+                for index, value in enumerate(values)
+            }
+            reports[wave] = {"orders": 16, "launches": launches}
+        result = order_allocations.combined(reports)
+        self.assertEqual(result["launches"], 8)
+        self.assertEqual(result["ratios"]["newOverOld"]["cost"], 4.5)
 
     def test_socket_boundaries_allow_early_reply(self):
         """A reply may win the submission race without changing elapsed phase totals."""

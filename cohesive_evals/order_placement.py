@@ -203,10 +203,10 @@ def save_profile(folder, arm, record):
     (folder / f"{arm}.json.gz").write_bytes(gzip.compress(raw, mtime=0))
 
 
-def collect_profiles(probe, sdk, work, revision):
+def collect_profiles(probe, sdk, work, revision, *, patches=()):
     """Collect separate, marked eight-client processes for the SDK and C# control."""
     source = probe / "matrix"
-    patch = probe / "profile.patch"
+    patch = patches or probe / "profile.patch"
     analyzer_source = probe.parent / "order-details-http/cpu/Stacks"
     export_sdk(sdk, revision, work / "sdk")
     client = build(source, work, patch=patch)
@@ -219,9 +219,12 @@ def collect_profiles(probe, sdk, work, revision):
             sdk=revision,
             client=sha(client),
             analyzer=sha(analyzer),
-            patch=sha(patch),
-            sources=matrix.sources(source),
+            sources=matrix.sources(source, patches),
         )
+        if patches:
+            record["binaries"] = matrix.binaries(client)
+        else:
+            record["patch"] = sha(patch)
         save_profile(folder, arm, record)
     return folder
 

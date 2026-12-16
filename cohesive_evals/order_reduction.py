@@ -179,7 +179,7 @@ def paired_inputs(probe, builds, study):
     }
 
 
-def collect_pairs(probe, sdk, work, originals, *, study=REDUCER):
+def prepare_pair(probe, sdk, work, originals, *, study=REDUCER):
     """Replace one library on top of one common control build and driver."""
     work.mkdir()
     driver = work / "driver"
@@ -207,6 +207,12 @@ def collect_pairs(probe, sdk, work, originals, *, study=REDUCER):
             study.library: manifest["libraries"][key],
         }:
             raise ValueError("Unexpected worker dependencies")
+    return clients, manifest, builds
+
+
+def collect_pairs(probe, sdk, work, originals, *, study=REDUCER):
+    """Run the paired workers, repeating uninstrumented measurements independently."""
+    clients, manifest, builds = prepare_pair(probe, sdk, work, originals, study=study)
     capture_pairs(probe, work, clients, manifest, builds, study=study)
     if not study.timed:
         repeat = work.parent / "repeat"
@@ -368,7 +374,7 @@ def replay_comparison(probe, root, study, baseline):
     return reports
 
 
-def verify_reports(root, reports):
+def verify_trials(root, reports):
     """Reject stale summaries and accidental reuse of trials across a study."""
     hashes = set()
     for name, result in reports.items():
@@ -379,6 +385,11 @@ def verify_reports(root, reports):
             if digest in hashes:
                 raise ValueError("Duplicate placement trial")
             hashes.add(digest)
+
+
+def verify_reports(root, reports):
+    """Check archived trials and the two-pass comparison derived from them."""
+    verify_trials(root, reports)
     if combined(reports["paired"], reports["repeat"]) != read_json(
         root / "combined.json"
     ):
