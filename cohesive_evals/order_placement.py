@@ -433,6 +433,14 @@ TRACE_READS = CounterProbe(
 TRACE = CounterProbe(
     "trace", "TraceCosts.cs.in", "Cohesive.Processes", "trace.patch", server_args=()
 )
+BLOCKS = CounterProbe(
+    "blocks",
+    "Blocks.cs.in",
+    "Cohesive.Processes",
+    "trace.patch",
+    server_args=(),
+    sdk_patch="blocks.patch",
+)
 STORAGE = CounterProbe(
     "storage",
     "Storage.cs.in",
@@ -620,6 +628,24 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind == BLOCKS:
+        sizes = ("empty", "placement", "fragmented", "retained")
+        if (
+            set(rows) != {"events", "evidence", *sizes}
+            or type(rows["events"]) is not int
+            or rows["events"] != 32
+            or not isinstance(rows["evidence"], str)
+            or not re.fullmatch("[0-9a-f]{64}", rows["evidence"])
+            or any(
+                type(rows[key]) not in (int, float)
+                or not math.isfinite(rows[key])
+                or rows[key] <= 0
+                for key in sizes
+            )
+            or any(rows[key] <= rows["empty"] for key in sizes[1:])
+        ):
+            raise ValueError("Invalid trace buffer counters")
+        return {**identity, "postgres": record["postgres"], **rows}
     if kind == STORAGE:
         if not re.fullmatch("[0-9a-f]{64}", record.get("processes", "")):
             raise ValueError("Missing token assembly identity")
@@ -736,6 +762,10 @@ RUNS = (
     ("storage", "storage", ("profile",)),
     ("storage-repeat", "storage", ()),
     ("storage-control-repeat", "values", ()),
+    ("blocks-control", "storage", ()),
+    ("blocks", "blocks", ("profile",)),
+    ("blocks-repeat", "blocks", ()),
+    ("blocks-control-repeat", "storage", ()),
 )
 
 # Keep this separate from the ordinary outcome-only allocation comparisons.
@@ -756,6 +786,10 @@ EVIDENCE_RUNS = (
     ("read-storage", "storage"),
     ("read-storage-repeat", "storage"),
     ("read-storage-control-repeat", "values"),
+    ("read-blocks-control", "storage"),
+    ("read-blocks", "blocks"),
+    ("read-blocks-repeat", "blocks"),
+    ("read-blocks-control-repeat", "storage"),
 )
 
 
@@ -767,7 +801,8 @@ def evidence_patches(probe):
 def replay_study(probe):
     """Require common runtimes, independent trials and matching profiles for every SDK."""
     runs = {name: replay(probe / name, probe / "matrix") for name, _, _ in RUNS}
-    revisions = {reference: runs[reference]["sdk"] for _, reference, _ in RUNS}
+    references = {name: reference for name, reference, _ in RUNS}
+    revisions = {reference: runs[reference]["sdk"] for reference in references.values()}
     if len(set(revisions.values())) != len(revisions) or any(
         runs[name]["sdk"] != revisions[reference]
         or runs[name]["runtime"] != runs["native"]["runtime"]
@@ -811,14 +846,23 @@ def replay_study(probe):
                 "storage",
             ),
         ),
-        (STORAGE, "objects", ("storage-control", "storage")),
+        (BLOCKS, "buffer", ("blocks-control", "blocks")),
+        (STORAGE, "objects", ("storage-control", "storage", "blocks")),
         (VALUES, "constructors", ("value-control", "validation", "values")),
         (TRACE, "trace-costs", ("decision", "interpreter")),
         (TRACE, "trace-costs", ("trace-control", "deferred")),
         (
             TRACE_READS,
             "trace-reads",
-            ("trace-control", "deferred", "normalized", "engine", "values", "storage"),
+            (
+                "trace-control",
+                "deferred",
+                "normalized",
+                "engine",
+                "values",
+                "storage",
+                "blocks",
+            ),
         ),
         (LOCKS, "lock-reads", ("repository-control", "locked")),
     ):
@@ -833,6 +877,12 @@ def replay_study(probe):
                 and costs["postgres"] != runs[name]["runtime"]["postgres"]
             ):
                 raise ValueError(f"Unmatched {kind.name} database")
+            if kind == BLOCKS:
+                # A replayed trace must match the independent, uninstrumented
+                # process decisions on the same SDK, including source references.
+                reads = probe / references[name] / "trace-reads"
+                if costs["evidence"] != read_json(reads / "summary.json")["evidence"]:
+                    raise ValueError("Buffer replay changed process evidence")
             if kind == LOCKS:
                 expected = {"stock": 1, "orders": 1}
                 if costs["reads"] != {
@@ -872,6 +922,13 @@ def main():
         action="store_const",
         const=TRANSITION,
         help="Measure synchronous decision and projection costs",
+    )
+    mode.add_argument(
+        "--blocks",
+        dest="costs",
+        action="store_const",
+        const=BLOCKS,
+        help="Measure deferred trace storage separately from evidence expansion",
     )
     mode.add_argument(
         "--storage",

@@ -2,6 +2,7 @@
 
 import shutil
 import unittest
+from collections import Counter
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -113,6 +114,7 @@ class PlacementTests(unittest.TestCase):
             "validation",
             "values",
             "storage",
+            "blocks",
         )
         for before, after in pairwise(revisions):
             with self.subTest(before=before, after=after):
@@ -330,6 +332,43 @@ class PlacementTests(unittest.TestCase):
                 sum(sites.values()), profile["sampledBytesPerOrder"]["interpreter"]
             )
 
+    def test_deferred_trace_buffer(self):
+        """Check storage savings without shifting work to evidence access or other tokens."""
+        before, after = (
+            order_placement.read_json(PROBE / name / "buffer/summary.json")
+            for name in ("blocks-control", "blocks")
+        )
+        self.assertLess(after["placement"], before["placement"] / 2)
+        for field in ("empty", "fragmented", "retained"):
+            self.assertLessEqual(after[field], before[field])
+        first_reads = []
+        for name, buffer in (("storage", before), ("blocks", after)):
+            reads = order_placement.read_json(PROBE / name / "trace-reads/summary.json")
+            self.assertEqual(buffer["evidence"], reads["evidence"])
+            first_reads.append(reads["first"])
+            self.assertEqual(reads["again"], 0)
+        self.assertEqual(first_reads[0], first_reads[1])
+        self.assertEqual(before["evidence"], after["evidence"])
+
+    def test_trace_profile_gap(self):
+        """Rank sampled types against C# and check trace attribution in both profiles."""
+        for name in ("storage", "blocks"):
+            folder = PROBE / name / "profile"
+            arms = read_trials(folder, order_placement.matrix.READERS)
+            delta = Counter()
+            for arm, record in arms.items():
+                sign = 1 if arm == "sdk" else -1
+                for site in record["sites"]:
+                    delta[site["type"]] += sign * site["weight"] / record["count"]
+            profile = order_placement.read_json(folder / "summary.json")["profiles"]
+            self.assertAlmostEqual(
+                delta["Block"], profile["sdk"]["traceBytesByType"]["Block"]
+            )
+            if name == "storage":
+                self.assertEqual(delta.most_common(1)[0][0], "Block")
+            else:
+                self.assertNotEqual(delta.most_common(1)[0][0], "Block")
+
     def test_transition_and_token_storage(self):
         """Require identical evidence and independent reductions in both storage costs."""
         before, after = (
@@ -438,6 +477,8 @@ class PlacementTests(unittest.TestCase):
             ("read-value-control-repeat", "read-values-repeat"),
             ("read-storage-control", "read-storage"),
             ("read-storage-control-repeat", "read-storage-repeat"),
+            ("read-blocks-control", "read-blocks"),
+            ("read-blocks-control-repeat", "read-blocks-repeat"),
         ):
             with self.subTest(candidate=candidate):
                 before, after = (
@@ -470,6 +511,12 @@ class PlacementTests(unittest.TestCase):
             ("storage-control", "storage-control-repeat"),
             ("read-storage", "read-storage-repeat"),
             ("read-storage-control", "read-storage-control-repeat"),
+            ("storage", "blocks-control"),
+            ("read-storage", "read-blocks-control"),
+            ("blocks", "blocks-repeat"),
+            ("blocks-control", "blocks-control-repeat"),
+            ("read-blocks", "read-blocks-repeat"),
+            ("read-blocks-control", "read-blocks-control-repeat"),
         ):
             with self.subTest(repeat=repeat):
                 first, second = (
