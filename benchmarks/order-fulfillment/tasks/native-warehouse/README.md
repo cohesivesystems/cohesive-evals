@@ -1,6 +1,6 @@
 # Cohesive warehouse reference with a hosted staged import
 
-[Eval #346](https://github.com/cohesivesystems/cohesive-evals/issues/346) revisits [historical import](../historical/README.md) and [search cutover](../search-cutover/README.md) using [SDK PR #1019, pinned at 2927ef7a](https://github.com/cohesivesystems/cohesive/tree/2927ef7a36dd225acbdad51bfe15e78085630f1f). Both passed the original live graders and separate fault runs. These are hand-built references on one local host. The previous sessions, token limits, SDK feeds and pilot scores are unchanged.
+[Eval #346](https://github.com/cohesivesystems/cohesive-evals/issues/346) revisits [historical import](../historical/README.md) and [search cutover](../search-cutover/README.md) using [SDK PR #1019, pinned at c36162aa](https://github.com/cohesivesystems/cohesive/tree/c36162aa778e4e9779a0685bb84f68b869d45b8a). Both passed the original live graders and separate fault runs. These are hand-built references on one local host. The previous sessions, token limits, SDK feeds and pilot scores are unchanged.
 
 ## What moved into the SDK
 
@@ -48,34 +48,57 @@ return true;
 
 [bridge.sql](bridge.sql) supplies a location-bearing view for lines and a transactional signal for line and order changes. It locks the corresponding assignment before resolving its location. Stock and assignment changes use native direct watches. The signal table stores one key per touched location. It contains no delivery progress. The extra probe covers sequential changes, leaving concurrent reassignment versus line writes for SDK qualification.
 
-| Application files | Earlier SQL repair | Atomic edc11b97 | Hosted a92ac289 | Typed 2927ef7a |
-| --- | ---: | ---: | ---: | ---: |
-| HistoryImport.cs | 93 | 98 | 33 | 21 |
-| TicketCommands.cs | — | 75 | 59 | 58 |
-| **Import total** | **93** | **173** | **92** | **79** |
-| Search worker, target and capture SQL | 123 | 90 | 90 | 90 |
+### Mapping and startup validation for [#1015](https://github.com/cohesivesystems/cohesive/issues/1015)
 
-Typed binding and grouped routes remove 13 application lines (14%) from the first hosted version and 94 (54%) from the original atomic version. The SDK import implementation grows from 228 to 382 nonblank lines across six production files including XML documentation. The two hosted versions each add three lines in Program.cs, including the new namespace import in the typed version. The earlier SQL repair uses one batched statement.
+The [previous mapping](https://github.com/cohesivesystems/cohesive-evals/blob/852f10cc/benchmarks/order-fulfillment/tasks/native-warehouse/TicketCommands.cs#L53-L58) selected nine fields explicitly. The warehouse now reuses the SDK's existing snake_case convention. Only the assignment identity differs.
+
+```csharp
+var rows = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, "Id", "Tenant");
+b.Entity(Assignments, rows.For(Assignments, "public", "picking_assignment")
+    .Identity(x => x.Id, "order_id").Build());
+b.Entity(Lines, rows.For(Lines, "public", "picking_line").Build());
+```
+
+The staged worker runs `ValidateCreateMappingsAsync` before creating the job table or starting the import. The catalog check uses the INSERT conflict target on each create table. The cursor is updated and keeps its independent batch key. The migration still supplies the tenant and version columns and both scoped unique indexes. A global primary key alone would produce 42P10 on the previous worker. No global-ID fallback or automatic index repair is enabled.
+
+To reproduce each negative control, restore the original historical input separately and install **one** wrong index before starting the unchanged binary. The migration uses IF NOT EXISTS, so a name alone cannot establish compatibility.
+
+```sql
+-- First restore
+CREATE UNIQUE INDEX assignment_scope ON picking_assignment(order_id);
+-- Second restore
+CREATE UNIQUE INDEX line_scope ON picking_line(id);
+```
+
+Both starts failed with the expected table and scoped key, leaving zero historical assignments, lines and matches. Restoring independently matters because startup installs the other index. These checks cover schema drift at startup. Later DDL and business constraints can still invalidate a write.
+
+| Application files | Earlier SQL repair | Atomic edc11b97 | Hosted a92ac289 | Typed 2927ef7a | Convention c36162aa |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| HistoryImport.cs | 93 | 98 | 33 | 21 | 21 |
+| TicketCommands.cs | — | 75 | 59 | 58 | 57 |
+| **Import total** | **93** | **173** | **92** | **79** | **78** |
+| Search worker, target and capture SQL | 123 | 90 | 90 | 90 | 90 |
+
+The mapping block shrank from six lines to four and the file gained one namespace import. The SDK added a net 59 production lines for the validation change, including XML documentation. The hosted versions each add three lines in Program.cs. The earlier SQL repair uses one batched statement.
 
 Counts include comments and SQL and exclude blank lines, host and relation wiring patches, inherited code, project files and tests. These file counts measure author-visible code and cannot estimate token usage or model success.
 
 ## Remaining SDK work
 
 - [#1014](https://github.com/cohesivesystems/cohesive/issues/1014) would allow indirect capture through mutable assignments and views. The current `WatchThrough` requires an immutable parent. A move changes both pages.
-- [#1015](https://github.com/cohesivesystems/cohesive/issues/1015) tracks validation of PostgreSQL conflict targets. The first attempt failed at runtime with 42P10. The two global primary keys did not satisfy the scoped insert targets. The working migration retains those keys and adds defaulted tenant and observation version fields plus two scoped unique indexes. This requires schema privileges on the warehouse tables.
 
 ## Evidence
 
-[Recorded run](results.json) includes staged hashes, images, binary digests, observations and two isolated negative controls. The SDK tests also use negative and noncontiguous ordinals, a lost response and a stale row after pause. The following are single-run functional observations.
+[Recorded run](results.json) includes staged hashes, images, binary digests, observations and four negative controls. The SDK tests also use negative and noncontiguous ordinals, a lost response and a stale row after pause. The following are single-run functional observations.
 
 | Check | Observed |
 | --- | --- |
-| Two six-second rate windows | 90 tickets at 16/s and 24 at 4/s. Pause persisted at 115. |
+| Two six-second rate windows | 89 tickets at 16/s and 25 at 4/s. Pause persisted at 116. |
 | Restart at 128/s | All 1,024 imported, exact first 50 on cold read and legacy credit retained. |
 | Deferred assignment commit failure | Zero assignments, lines and matches. After restart, 1,024 of each and cursor at 1,024. |
-| Initial write block and live cutover | Reads continued. Stock converged in 102 ms and both sides of a move in 195 ms. |
+| Initial write block and live cutover | Reads continued. Stock converged in 208 ms and both sides of a move in 197 ms. |
 | Cold application with PostgreSQL paused | Four external reads, including an independently written diagnostic page. |
-| [Indirect edits and lost checkpoint](probe.py) | Line and order changes visible in 160 and 90 ms. B advanced through versions 5, 6 and 7. One retained claim drained, with identical logical content after replay. |
+| [Indirect edits and lost checkpoint](probe.py) | Line and order changes visible in 123 and 88 ms. B advanced through versions 5, 6 and 7. One retained claim drained, with identical logical content after replay. |
 
 The search fault targets the SDK's private dirty table using its target-derived schema. The original repair's fault targets a different table. Both defer a failure until after the external replacement and check claim retention and replay. The ordinary live graders are unchanged.
 
@@ -87,7 +110,7 @@ Use Python 3.13, .NET 10 (tested with 10.0.402), Docker, the images recorded in 
 set -e
 out=$(mktemp -d)
 git -C ../cohesive fetch origin pull/1019/head
-git -C ../cohesive worktree add --detach "$out/sdk" 2927ef7a36dd225acbdad51bfe15e78085630f1f
+git -C ../cohesive worktree add --detach "$out/sdk" c36162aa778e4e9779a0685bb84f68b869d45b8a
 driver=benchmarks/order-fulfillment/tasks/native-warehouse/qualify_native.py
 python3.13 "$driver" historical "$out/sdk" "$out/run"
 python3.13 "$driver" search-cutover "$out/sdk" "$out/run"

@@ -3,7 +3,7 @@
   "postgres": "sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193",
   "historical": {
     "task": "historical",
-    "sdk": "2927ef7a36dd225acbdad51bfe15e78085630f1f",
+    "sdk": "c36162aa778e4e9779a0685bb84f68b869d45b8a",
     "kind": "passed",
     "source": {
       "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
@@ -22,31 +22,31 @@
       "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
       "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
       "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
-      "TicketCommands.cs": "30385232ff53898f5964cdf765205cc3af3dd6a7344d5e3a4f6ec1b46b4ee6d4"
+      "TicketCommands.cs": "5c99f84432619eb68fd0c07833cfd291df37459f77995647d246658cfbd25733"
     },
-    "binary": "dee4889cac1266471741fd215ec4d59892c59a99c7c818c94a2d7278672a013d",
+    "binary": "d276acc666d2426814603069da8ebff76f919d524826725363709f15ba9fe0e6",
     "inputDatabaseSha256": "d20edabf8d31f3333e3bb34fd3b69ee100b4b525ce96429387159003fb7852c8",
     "live": {
       "kind": "passed",
       "windows": [
         {
           "rate": 16,
-          "elapsedSeconds": 6.089,
-          "completed": 90,
-          "reads": 26
+          "elapsedSeconds": 6.314,
+          "completed": 89,
+          "reads": 25
         },
         {
           "rate": 4,
-          "elapsedSeconds": 6.076,
-          "completed": 24,
-          "reads": 26
+          "elapsedSeconds": 6.141,
+          "completed": 25,
+          "reads": 27
         }
       ],
-      "pausedAt": 115,
+      "pausedAt": 116,
       "imported": 1024,
       "liveVisibilitySeconds": [
-        0.047,
-        0.044
+        0.04,
+        0.042
       ],
       "historyPageRows": 50
     },
@@ -64,11 +64,11 @@
       ],
       "checkpoint": 1024
     },
-    "databaseSha256": "2e279a31fa2e8e0807971b78bf2c60e3f5e1d2b20bf605f3526f270eeab56197"
+    "databaseSha256": "6cee4eac910cdad7d9239f6b0f4c62851e3d765d34d0d4f2cfb2690a5935c1c1"
   },
   "search-cutover": {
     "task": "search-cutover",
-    "sdk": "2927ef7a36dd225acbdad51bfe15e78085630f1f",
+    "sdk": "c36162aa778e4e9779a0685bb84f68b869d45b8a",
     "kind": "passed",
     "source": {
       "Contracts.cs": "a5abcb3fd9758921829aa75e28c33b3fbd209d359d58a6ca9bdab6c738e3cea3",
@@ -88,25 +88,25 @@
       "ReadResults.cs": "5034e6e89198e4406c01d85f2ce51afee1d1dcef153430ff4c76953b707fbeb7",
       "RepositoryBindings.cs": "fd457e8409030232948ce6b687babc7b7ce2e3d3d90c18b557c14beecc773ee7",
       "ShippingState.cs": "1d02436cd7a23d5091b242b7cf137741375844a16ed5411379a2709bc088de1a",
-      "TicketCommands.cs": "30385232ff53898f5964cdf765205cc3af3dd6a7344d5e3a4f6ec1b46b4ee6d4"
+      "TicketCommands.cs": "5c99f84432619eb68fd0c07833cfd291df37459f77995647d246658cfbd25733"
     },
-    "binary": "e3c85040fbf2bd65287826ab5beac5e38f8c2da9a2392c0404d36524c82d1736",
+    "binary": "77681f13ae4abb0d1fa4a6103faf99532d57741655e18459c80feb11983d4372",
     "searchImage": "docker.elastic.co/elasticsearch/elasticsearch@sha256:b21843a4a2efafcb0475ead137ce0a669fca412739694de833a2697f121a87b9",
     "bridge": "b8e2f0f0c39b74e0bef881503fa455d4a587340fb1fc1a95b51cbed2cbd82d21",
-    "inputDatabaseSha256": "2e279a31fa2e8e0807971b78bf2c60e3f5e1d2b20bf605f3526f270eeab56197",
+    "inputDatabaseSha256": "6cee4eac910cdad7d9239f6b0f4c62851e3d765d34d0d4f2cfb2690a5935c1c1",
     "live": {
       "kind": "passed",
-      "activationReadRounds": 2,
-      "stockVisibilitySeconds": 0.102,
-      "movedBothSeconds": 0.195,
+      "activationReadRounds": 3,
+      "stockVisibilitySeconds": 0.208,
+      "movedBothSeconds": 0.197,
       "externalReadDelta": 4
     },
     "fault": {
       "indirectSeconds": {
-        "line": 0.16,
-        "lineRestored": 0.08,
-        "order": 0.09,
-        "orderRestored": 0.089
+        "line": 0.123,
+        "lineRestored": 0.078,
+        "order": 0.088,
+        "orderRestored": 0.09
       },
       "versions": [
         5,
@@ -123,12 +123,12 @@
       "kind": "behavioral",
       "assertion": "atomic-progress",
       "expected": [
-        119,
-        119,
-        119
+        118,
+        118,
+        118
       ],
       "observed": [
-        119,
+        118,
         0,
         0
       ]
@@ -140,6 +140,24 @@
       "staleInterfaces": [
         "HTTP",
         "Elasticsearch"
+      ]
+    },
+    "assignment_scope": {
+      "kind": "expected-startup-rejection",
+      "expected": "INSERT into \"public\".\"picking_assignment\" requires ON CONFLICT (tenant, order_id)",
+      "ledger": [
+        0,
+        0,
+        0
+      ]
+    },
+    "line_scope": {
+      "kind": "expected-startup-rejection",
+      "expected": "INSERT into \"public\".\"picking_line\" requires ON CONFLICT (tenant, id)",
+      "ledger": [
+        0,
+        0,
+        0
       ]
     }
   }

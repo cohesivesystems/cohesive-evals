@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cohesive.Adapters.Postgres;
 using Cohesive.Adapters.Postgres.Services;
 using Cohesive.Processes.Authoring;
@@ -50,12 +51,10 @@ internal sealed partial class TicketCommands
         var storage = PostgresPersistenceBindings.Define(new("warehouse"), b =>
         {
             StagedImportCursor.Map(b, "picking_import_jobs");
-            b.Entity(Assignments, PostgresEntityRepositoryMapping.For(Assignments).Table("public", "picking_assignment")
-                .Identity(x => x.Id, "order_id").Partition(x => x.Tenant, "tenant")
-                .Column(x => x.Location, "location").Column(x => x.Priority, "priority").Build());
-            b.Entity(Lines, PostgresEntityRepositoryMapping.For(Lines).Table("public", "picking_line")
-                .Identity(x => x.Id, "id").Partition(x => x.Tenant, "tenant").Column(x => x.OrderId, "order_id")
-                .Column(x => x.Sku, "sku").Column(x => x.Quantity, "quantity").Build());
+            var rows = new PostgresEntityMappingConvention(JsonNamingPolicy.SnakeCaseLower, "Id", "Tenant");
+            b.Entity(Assignments, rows.For(Assignments, "public", "picking_assignment")
+                .Identity(x => x.Id, "order_id").Build());
+            b.Entity(Lines, rows.For(Lines, "public", "picking_line").Build());
         }).Bind(db, authority: "warehouse");
         // The worker reads only the local warehouse's immutable feed.
         return new(storage, ImportTicket, new("warehouse", "local"),
