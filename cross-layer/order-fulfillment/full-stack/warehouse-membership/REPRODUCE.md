@@ -34,6 +34,23 @@ done
 
 The verifier builds once per arm. Each scenario gets a fresh PostgreSQL restore and independent partner and payment ledgers. All share the same arm's unrelated warehouse search pages. A final positional scenario name runs a single check and makes the output argument a JSON file. Use the unchanged `inputs/cohesive/work` for the stale-claims controls. The [reference patch](results/reference.patch) applies to that same starter. Delivery attempt counts can vary. Success requires a single business commitment with the original key.
 
+## Verify the exporter without an author
+
+Use the reconstructed submissions above. Build the existing MCP client with .NET 10. The verifier works on isolated copies, including a [reconstruction of the original exporter](results/exporter/recorded.patch) and an [MCP application without its workaround](results/exporter/remove-fallback.patch).
+
+```sh
+dotnet build "$f/mcp/Admission" -p:RestoreLockedMode=true
+python3.13 "$v/verify_export.py" "$run" "$run/export-check"
+python3.13 "$v/verify_membership.py" "$run/export-check/without-fallback" \
+  "$run/stage/evidence/cohesive-mcp" "$run/export-grades"
+mkdir -p "$run/export-check/submitted"
+cp -R "$run/export-check/without-fallback" "$run/export-check/submitted/cohesive-mcp"
+ln -s "$run/stage" "$run/export-check/stage"
+python3.13 "$v/author_tests.py" "$run/export-check" cohesive-mcp
+```
+
+The original exporter must fail on the frozen Cohesive submission. The new one must reject a [live directory read](LookupDuringExport.cs) during model construction. Both failures must leave the previous successful snapshot intact. The recorded author runs used the original exporter. New MCP cohorts seal the development project hash before dispatch.
+
 ## Run a new author cohort
 
 Use a clean directory and stop after staging above. Follow the [author protocol](PILOT.md). For each arm run `dispatch.py "$run" "$binary" "$arm" --seal` and review the new pins **before** authoring. The binary is the pinned Linux execution server. Rebuilding a PostgreSQL archive changes its physical hash. The original pins identify only the recorded cohort. Remove the seal option to start an author, then run `submission.py "$run" "$arm"` after shutdown. Keep raw transcripts and snapshots private. A failed final service snapshot can be recorded using `--source-only` after controller exit. This cannot create a resumable checkpoint.

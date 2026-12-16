@@ -1,9 +1,12 @@
 """Check the public pilot evidence and the verifier's failure classifications without an author or Docker."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
-from cohesive_evals.evidence import read_json, sha
+from author_session import tool_digest
+from cohesive_evals.evidence import dump, read_json, sha
+from dispatch import settings
 from verify_membership import SCENARIOS, WrongObservation, evaluate
 
 HERE = Path(__file__).resolve().parent
@@ -11,6 +14,28 @@ HERE = Path(__file__).resolve().parent
 
 class MembershipTests(unittest.TestCase):
     """Keep authorization outcomes separate from race barriers, test setup and source provenance."""
+
+    def test_mcp_exporter_drift_stops_dispatch(self):
+        """Reject an unsealed or changed development project before the MCP author starts."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "template/Development"
+            project.mkdir(parents=True)
+            program = project / "Program.cs"
+            program.write_text("original")
+            pin = root / "pins.json"
+            checkpoint = root / "stage/evidence/cohesive-mcp/checkpoint.json"
+            checkpoint.parent.mkdir(parents=True)
+            dump(checkpoint, dict(authorImage="test"))
+            args = (root, "cohesive-mcp", root / "binary", root / "output", pin)
+            dump(pin, {})
+            with self.assertRaisesRegex(ValueError, "offline exporter"):
+                settings(*args)
+            dump(pin, dict(exporterSha256=tool_digest(project)))
+            self.assertEqual(root / "template", settings(*args)["template"])
+            program.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "offline exporter"):
+                settings(*args)
 
     def test_missing_barrier_cannot_prove_denial(self):
         """Do not award credit for an ordering that could not be observed."""

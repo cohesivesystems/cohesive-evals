@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using Cohesive.Execution;
+using Cohesive.Identity;
 using Cohesive.Model.Serialization;
 using Cohesive.Relations.Serialization;
 using Cohesive.Semantics;
@@ -21,7 +22,11 @@ var output = SemanticWorkspaceExport.WriteDocuments(root, "artifacts/development
     var requests = queries.Definition;
     // The disposable exporter owns these model instances. Never run the application host
     // or load application assemblies in the MCP server.
-    using var services = new ServiceCollection().AddSingleton(domain).AddSingleton("local").BuildServiceProvider();
+    using var services = new ServiceCollection()
+        .AddSingleton(domain)
+        .AddSingleton("local")
+        .AddSingleton<ICurrentMembershipDirectory>(new OfflineMembershipDirectory())
+        .BuildServiceProvider();
     var sources = typeof(FulfillmentDomain).Assembly.DefinedTypes
         .Where(type => !type.IsAbstract && !type.ContainsGenericParameters &&
             typeof(IExecutionDocumentSource).IsAssignableFrom(type))
@@ -41,3 +46,11 @@ var output = SemanticWorkspaceExport.WriteDocuments(root, "artifacts/development
 });
 Console.WriteLine(output);
 static JsonElement Json(string value) => JsonSerializer.Deserialize<JsonElement>(value);
+
+// Bind the service contract without opening the live directory. A lookup during
+// model construction is an export error, never an absent membership or a grant.
+file sealed class OfflineMembershipDirectory : ICurrentMembershipDirectory
+{
+    public ValueTask<CurrentMembership?> FindAsync(PrincipalRef actor, ScopeRef scope, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Offline service export cannot resolve a live membership.");
+}

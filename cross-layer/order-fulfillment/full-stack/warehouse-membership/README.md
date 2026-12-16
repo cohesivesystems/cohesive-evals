@@ -18,6 +18,14 @@ All three submitted suites passed separately. Counts exclude documentation. One 
 
 MCP consumed 14,716 more input-growth tokens and produced 185 fewer output tokens than Cohesive alone. The extra application code addressed tooling. The full token difference cannot be attributed to one tool or to the exporter.
 
+## After the sessions
+
+The [offline exporter](Development/Program.cs) now supplies its own membership dependency. A lookup during export aborts the refresh and preserves the previous snapshot. The live host still uses PostgreSQL.
+
+Removing the [nine workaround lines](results/exporter/remove-fallback.patch) from a copy of the MCP submission brought its application change to **+5/−3**. The [MCP checks](results/exporter/report.json) found the same operations, required permissions and service fingerprint on the starter, both submissions and the simplified copy. The starter uses stale grants, so this fingerprint alone cannot establish live authorization. The simplified copy also passed [all nine behavioral checks and its own tests](results/exporter/checks.json).
+
+No authors were rerun. The table above keeps the original code and charges. Future MCP runs seal the exporter hash alongside the SDK and tool pins.
+
 ## Qualification
 
 The same credential survived staffing changes across hosts. In the receipt race, conventional held off removal until the protected read completed (200). In both Cohesive apps removal committed first and the waiting read returned 403. Every subsequent read by the removed caller returned 403. All three recovered the original committed intent without depending on a caller retry.

@@ -16,6 +16,10 @@ SERVER = "f8fa755640761ebe3d235b3c0e2f71fabbce008194595e7ec3f5a1126ebcf93d"
 
 def settings(root, arm, binary, output, pins):
     """Use one controller policy. The semantic server is visible only to the third arm."""
+    if arm == "cohesive-mcp":
+        expected = read_json(pins).get("exporterSha256")
+        if expected != tool_digest(root / "template/Development"):
+            raise ValueError("Seal the exact offline exporter before MCP dispatch")
     stage = root / "stage"
     checkpoint = read_json(stage / "evidence" / arm / "checkpoint.json")
     return dict(arm=arm, roots=root / "inputs", binary=binary, output=output, stage=stage,
@@ -33,7 +37,8 @@ async def seal(root, binary, arm, destination):
         launch = server_manifest(root / "inputs" / arm / "work", root / "template",
                                  root / "snapshot", root / "host-only/cohesive-mcp.json")
         server = launch["mcpServers"]["cohesive"]
-        pins.update(tools=TOOLS, serverTreeSha256=tool_digest(root / "host-only/server"),
+        pins.update(tools=TOOLS, exporterSha256=tool_digest(root / "template/Development"),
+                    serverTreeSha256=tool_digest(root / "host-only/server"),
                     containerOptions=[server["command"], *[
                         arg.split(":", 1)[1] if arg.startswith("/") and ":/" in arg else arg
                         for arg in server["args"]]])

@@ -31,12 +31,33 @@ async Task<JsonElement> Call(string name, Dictionary<string,object?>? args = nul
 var names = (await client.ListToolsAsync(cancellationToken: token)).Select(t => t.Name).Order().ToArray();
 string[] expectedTools = ["check","compare","compatibility","impact","inspect","learn","references","resolve","workspace"];
 var sdkLookup = args.Length == 4 && args[2] == "--sdk-query";
+var serviceInspection = args.Length == 4 && args[2] == "--service";
+if (serviceInspection) expectedTools = [.. expectedTools.Append("lookup").Order()];
 if (sdkLookup) expectedTools = [.. expectedTools.Append("sdk").Order()];
 if (!names.SequenceEqual(expectedTools)) throw new Exception("Unexpected tool manifest");
-await Call("learn");
+if (!serviceInspection) await Call("learn");
 var baseline = await Call("workspace");
 var snapshot = baseline.GetProperty("snapshotId").GetString();
 if (baseline.GetProperty("changedInputs").GetArrayLength() != 0) throw new Exception("Stale checkpoint");
+if (serviceInspection)
+{
+    var id = args[3];
+    var target = new Dictionary<string, object?> { ["expectedSnapshot"] = snapshot, ["id"] = id };
+    var serviceDocument = (await Call("inspect", target)).GetProperty("result");
+    var subject = serviceDocument.GetProperty("subject");
+    if (subject.GetProperty("kind").GetString() != "service" || subject.GetProperty("id").GetString() != id)
+        throw new Exception($"Unexpected service for {id}");
+    var operations = serviceDocument.GetProperty("value").GetProperty("definition").GetProperty("operations")
+        .EnumerateArray().ToDictionary(op => op.GetProperty("id").GetString()!,
+            op => op.GetProperty("authorizationRequirements").EnumerateArray()
+                .Select(requirement => requirement.GetProperty("id").GetString()).ToArray());
+    var validation = (await Call("check", target)).GetProperty("result").GetProperty("items").EnumerateArray().Single();
+    if (validation.GetProperty("id").GetString() != id || !validation.GetProperty("isValid").GetBoolean()
+        || !validation.GetProperty("domainValidationAvailable").GetBoolean())
+        throw new Exception($"Service validation failed for {id}");
+    Console.WriteLine(JsonSerializer.Serialize(new { snapshot, subject, operations, calls }));
+    return;
+}
 if (sdkLookup)
 {
     foreach (var (name, fragment) in new[]

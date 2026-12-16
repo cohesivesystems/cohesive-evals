@@ -516,6 +516,8 @@ def main():
     ROWS = "partner_reservations" if args.conventional else NATIVE
     migration = "--migrate-only=true" if args.conventional else "--migrate-only"
     names = [args.scenario] if args.scenario else list(SCENARIOS)
+    destination = args.output.parent if args.scenario else args.output
+    destination.mkdir(parents=True, exist_ok=True)
     failed = False
     with access.application(args.work.resolve(), args.archive.resolve(), migration) as run:
         for name in names:
