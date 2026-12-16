@@ -2,6 +2,8 @@
 
 **COH-166 · stages 8–14**
 
+The [public-plan comparison](pilot/public/FINDINGS.md) produced 50 submissions from 52 scheduled slots. Cohesive used 22.6% fewer charged tokens across 24 matched pairs. Reviewed follow-ups accounted for most savings. Follow-ups to each model’s own code were within 0.1% overall.
+
 The [stage 10 offline preview rerun](pilot/preview/README.md) covered eight new sessions. All four Cohesive submissions and both GPT conventional submissions passed. GPT used 3.6% fewer charged tokens with Cohesive. The preview API and example changed together.
 
 [Stage 10 investigation](pilot/STAGE10.md) found that 96.8% of GPT’s extra charged tokens for the composite relationship came after the first successful edited build. Both Cohesive attempts used temporary programs and reflection to check the compiled plan.

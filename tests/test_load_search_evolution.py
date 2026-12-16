@@ -155,7 +155,7 @@ class EvolutionPilotTests(unittest.TestCase):
                 expected.update(("request.md", "prompt.md"))
             self.assertEqual(changed, expected, name)
 
-    def check_cohort(self, folder, qualification, observers):
+    def check_cohort(self, folder, qualification, observers, *, missing=()):
         """Reconcile primary receipts and every replay against the stage and source digests."""
         manifest = read_json(folder / "manifest.json")
         primary = read_json(folder / "results/results.json")
@@ -164,7 +164,8 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(primary["qualification"], sha(qualification))
         conditions = read_json(qualification)["conditions"]
         self.assertEqual(manifest["sdk"], conditions["sdk"])
-        self.assertEqual(manifest["probe"], read_json(HERE / "pilot/recheck.json")["probe"])
+        probe = read_json(HERE / "pilot/recheck.json")["probe"] if observers else sha(HERE / "scorer/Probe.cs")
+        self.assertEqual(manifest["probe"], probe)
         seen = {manifest["probe"]}
         diagnostics = {}
         for label, filename in observers.items():
@@ -179,7 +180,8 @@ class EvolutionPilotTests(unittest.TestCase):
         submitted = {}
         with (folder / "sessions.csv").open(newline="") as stream:
             summary = list(csv.DictReader(stream))
-        for entry, row, line in zip(manifest["schedule"], primary["runs"], summary, strict=True):
+        scheduled = [e for e in manifest["schedule"] if e["name"] not in missing]
+        for entry, row, line in zip(scheduled, primary["runs"], summary, strict=True):
             name, stage, arm = entry["name"], entry["stage"], entry["arm"]
             self.assertEqual(name, row["name"])
             submitted[name] = sha(folder / "results" / (name + ".cs"))
@@ -211,6 +213,62 @@ class EvolutionPilotTests(unittest.TestCase):
                     self.assertIn(score["kind"], ("runtime", "unsupported", "build", "readback"))
         for records in diagnostics.values():
             self.assertIsNone(next(records, None))
+
+    def test_public_plan_pilot(self):
+        """Match primary grades to the public starters, paired controls and reviewed packets."""
+        pilot = HERE / "pilot"
+        folder = pilot / "public"
+        matrix = HERE / "qualified-current.json"
+        missing = ("claude-Conventional-cumulative-13", "claude-Conventional-cumulative-14")
+        self.check_cohort(folder, matrix, {}, missing=missing)
+        conditions = read_json(matrix)["conditions"]
+        manifest = read_json(folder / "manifest.json")
+        calibration = read_json(folder / "calibration.json")
+        self.assertEqual(calibration["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(calibration["qualification"], sha(matrix))
+        self.assertEqual(set(calibration["cases"]), set(manifest["packets"]))
+        for key, control in calibration["cases"].items():
+            case = conditions["cases"][key.lower()]
+            self.assertEqual(control, dict(source=case["source"], passed=len(case["passed"]), reopened=True))
+
+        # Only the qualified Cohesive starters, SDK, guide and observer changed.
+        prior = read_json(pilot / "names/manifest.json")
+        preview = read_json(pilot / "preview/results.json")
+        prior.update(sdk=preview["sdk"], probe=preview["probe"])
+        prior["feeds"]["Cohesive"] = preview["feed"]
+        for stage in range(8, 15):
+            packet = prior["packets"][f"Cohesive{stage}"]
+            packet["work/SDK.md"] = preview["guide"]
+            packet["work/Search.cs"] = conditions["cases"][f"cohesive{stage - 1}"]["source"]
+        self.assertEqual(manifest, prior)
+        primary = read_json(folder / "results/results.json")
+        runs = primary["runs"]
+        self.assertEqual(len(runs), 50)
+        interruption = primary["interruption"]
+        self.assertEqual((interruption["name"], interruption["blocked"]), missing)
+        self.assertEqual(interruption["kind"], "provider-limit")
+        self.assertTrue(interruption["unchanged"])
+        by_name = {row["name"]: row for row in runs}
+        self.assertEqual(interruption["initial"], by_name["claude-Conventional-cumulative-12"]["source"])
+        self.assertEqual({p.stem for p in (folder / "results").glob("*.cs")}, set(by_name))
+        replay = read_json(folder / "sensitivity.json")
+        self.assertNotEqual(replay["probe"], manifest["probe"])
+        self.assertEqual(replay["controls"], 62)
+        unsupported = {r["name"] for r in runs if r["kind"] == "unsupported"}
+        for row in replay["runs"]:
+            unsupported.remove(row["name"])
+            self.assertEqual(row["source"], by_name[row["name"]]["source"])
+            key = "conventional" + row["name"].split("-")[-1]
+            self.assertEqual(row["kind"], "passed")
+            self.assertEqual(row["passed"], len(conditions["cases"][key]["passed"]))
+            self.assertTrue(row["reopened"])
+        self.assertFalse(unsupported)
+        with (folder / "sessions.csv").open(newline="") as f:
+            for row, record in zip(csv.DictReader(f), runs, strict=True):
+                for key in ("uncached", "output", "commands", "initialLOC", "submissionLOC", "added", "removed"):
+                    self.assertEqual(int(row[key]), record[key])
+                self.assertEqual(row["stop"], record["stop"])
+                self.assertIn(row["stop"], ("completed", "token-budget", "wall-budget"))
 
     def test_public_plan_qualification(self):
         """Preserve conventional sources and every historical reference verdict."""

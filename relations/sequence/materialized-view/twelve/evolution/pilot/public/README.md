@@ -1,5 +1,7 @@
 # Public-plan starter preflight
 
+See the [completed comparison](FINDINGS.md) for authoring outcomes.
+
 Use the [current qualification](../../qualified-current.json) and the retained stage 10 preview inputs. This is a local preparation step. It makes no model calls and creates no author scores.
 
 Start in the twelve directory with the [pilot driver environment](../README.md#local-reproduction). Use a new local run directory. `PREVIEW` is the sealed stage 10 preview run directory and `MATRIX` is the complete trusted reference qualification output for the public starter.
@@ -26,3 +28,5 @@ python3.13 evolution/pilot/evaluate.py "$RUN/locked" "$MATRIX" "$RUN/live" "$RUN
 ```
 
 Each calibration uses a trusted current-stage solution and the participant’s actual package feed. Check the complete verdict prefix against the reference matrix and require fresh-process readback. The 14 reviewed starters can be prepared in advance. The other starts depend on the previous model submission in the same chain. The planned comparison has 52 sessions with four shared stage 8 starts.
+
+For the optional sensitivity analysis, set `B` to the private run directory with the original `locked`, `live` and `grades` folders and `M` to the qualification output. Use the staged controller directory first on PYTHONPATH. Run [sensitivity.py](sensitivity.py) from the staged twelve directory. It adds controls to the trusted observer project and replays only unsupported submissions in isolated containers. The saved scores stay separate.
