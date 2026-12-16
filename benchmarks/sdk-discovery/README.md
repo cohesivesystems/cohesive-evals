@@ -9,7 +9,9 @@ an improvement transfers to a running application.
 [Qualification #247](https://github.com/cohesivesystems/cohesive-evals/issues/247) ·
 [Matched screen #248](https://github.com/cohesivesystems/cohesive-evals/issues/248)
 
-See also the [source-free atomic cancellation reader](evidence/atomic-reader-01/) for CLI and MCP route tracing.
+The [source-free cancellation reader](evidence/atomic-reader-01/) tests CLI and MCP
+route tracing. The [diagnosis and repair comparison](evidence/atomic-repair-01/)
+measures voluntary use when application source is available.
 
 ## Frozen first panel
 

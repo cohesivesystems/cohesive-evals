@@ -160,3 +160,35 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(grade()["wrong"], [])
         trace["changedInputs"] = ["service.json"]
         self.assertTrue(grade()["traceError"])
+
+    def test_repair_exposure(self):
+        """Count repeated source once and exclude post-diagnosis output from the timed measurement."""
+        from atomic_repair import exposure
+
+        source = self.root / "broken/src"
+        source.mkdir(parents=True)
+        (source / "Foo.cs").write_text("class Foo\n{\n    int Count;\n}\n")
+        events = self.root / "events.jsonl"
+        items = [dict(type="userMessage"),
+                 dict(type="commandExecution", aggregatedOutput="Foo.cs:1:class Foo\nclass Foo\n{",
+                      command="grep", exitCode=0),
+                 dict(type="commandExecution", aggregatedOutput="DIAGNOSIS: test", command="echo", exitCode=0),
+                 dict(type="fileChange"),
+                 dict(type="commandExecution", aggregatedOutput="    int Count;", command="cat", exitCode=0)]
+        events.write_text("".join(json.dumps(dict(method="item/completed", params=dict(item=item),
+                                                 emittedAtMs=1000 * i)) + "\n" for i, item in enumerate(items)))
+        result = exposure(self.root, events)
+        self.assertEqual(result["sourceLineTexts"], 2)
+        self.assertEqual(result["diagnosis"], dict(text="DIAGNOSIS: test", seconds=2,
+                                                  sourceLineTexts=1, beforeFileChange=True))
+
+    def test_repair_mutation(self):
+        """Change exactly the two response cases and refuse a second mutation."""
+        from atomic_repair import inject
+
+        text = "conflict: RemainderOutcome.Conflict, projected: [RemainderOutcome.Applied, RemainderOutcome.Replay]"
+        mutated = inject(text)
+        self.assertIn("conflict: RemainderOutcome.Replay", mutated)
+        self.assertIn("RemainderOutcome.Applied, RemainderOutcome.Conflict", mutated)
+        with self.assertRaises(ValueError):
+            inject(mutated)
