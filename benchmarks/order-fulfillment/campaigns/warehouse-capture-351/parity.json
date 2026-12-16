@@ -1,0 +1,13 @@
+{
+  "snapshot": "62b7dbdb2670b54698852077fa5b9d1ff4b5daa5f6184f8f4825292b97007cb3",
+  "examples": {
+    "WatchMapped": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nBind a direct page key through the prepared reader. Register each source once.\n```csharp\n        // Use the same data source as the prepared PostgreSQL query reader.\n        // Declare Route<Capacity>(c => c.Venue) before PrepareIndex if the query cannot infer it.\n        var index = new PostgresPerInputIndex<TResult>(db, binding)\n            .WatchMapped<Capacity>();\n```",
+      "method": "PostgresPerInputIndex<TResult> PostgresPerInputIndex<TResult>.WatchMapped<TSource>()"
+    },
+    "WatchMappedThrough": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nThe parent carries the page key. For a single proven join to its identity the selector is optional.\n```csharp\n        // Register both the child and the mutable owner. Specify a renamed physical identity.\n        index.WatchMappedThrough<Booking, Show>(b => b.ShowId, parentKeyColumn: \"show_id\");\n```",
+      "method": "PostgresPerInputIndex<TResult> PostgresPerInputIndex<TResult>.WatchMappedThrough<TSource, TParent>(Expression<Func<TSource, string>>? foreignKey = null, string? parentKeyColumn = null)"
+    }
+  }
+}
