@@ -98,6 +98,10 @@ def main():
                 same_statement=True,
             ),
         ),
+        "sibling-cost": (
+            partial(basket_latency.collect, probes=basket_latency.SIBLING_PROBES),
+            partial(basket_latency.summarize, probes=basket_latency.SIBLING_PROBES),
+        ),
         "basket-wire": (
             partial(basket_latency.collect, probes=basket_latency.WIRE_PROBES),
             partial(basket_latency.summarize, probes=basket_latency.WIRE_PROBES),

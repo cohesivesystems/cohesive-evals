@@ -699,6 +699,71 @@ class ArchivedComparison(unittest.TestCase):
             set(opening["trials"].values()).isdisjoint(repeated["trials"].values())
         )
 
+    def test_sibling_cost_replay(self):
+        """Replay the complete four-arm schedules against the uninstrumented matrix."""
+        source = HERE.parent / "matrix"
+        root = HERE.parent / "siblings/cost"
+        report = basket_latency.summarize(
+            root / "profile",
+            source,
+            root / "baseline",
+            probes=basket_latency.SIBLING_PROBES,
+        )
+        self.assertEqual(read_json(root / "profile/summary.json"), report)
+        for label in ("timing", "query"):
+            study = report[label]
+            self.assertEqual(study["calls"], 3 * 12 * 24 * 4 * 128)
+            for mode in ("batched", "interleaved"):
+                self.assertEqual(
+                    study[mode]["medianAssemble"]["sdkVsCsharp"]["pairs"], 18
+                )
+
+    def test_sibling_cost_layouts(self):
+        """Verify observed index use and reject duplicate layouts or missing child rows."""
+        root = HERE.parent / "siblings/cost/profile/scale"
+        trial = load.read_trials(root, ("first",))["first"]
+        layouts = basket_latency.scaled_plans(trial, 0)
+        self.assertEqual(layouts["native"]["raw"]["childIndexes"], [])
+        self.assertEqual(
+            layouts["native"]["filtered"]["childIndexes"], ["line_ref", "note_ref"]
+        )
+        self.assertEqual(
+            layouts["ordinal"]["raw"]["childIndexes"], ["line_ref", "note_ref"]
+        )
+        with self.assertRaisesRegex(ValueError, "index schedule"):
+            basket_latency.scaled_plans(trial, 1)
+        trial["evidence"]["native"]["noteCount"] -= 1
+        with self.assertRaisesRegex(ValueError, "table sizes"):
+            basket_latency.scaled_plans(trial, 0)
+
+    def test_sibling_cost_rejects_drift(self):
+        """Reject changed SQL, wrong fan-out, incomplete EXPLAINs and broken assembly clocks."""
+        root = HERE.parent / "siblings/cost/profile/query"
+        trial = load.read_trials(root, ("first",))["first"]
+        with self.assertRaisesRegex(ValueError, "filter or limit"):
+            basket_latency.sibling_plans(
+                dict(
+                    trial,
+                    commands=dict(trial["commands"], filtered=trial["commands"]["raw"]),
+                )
+            )
+        trial["plans"]["raw"]["Actual Rows"] = 23
+        with self.assertRaisesRegex(ValueError, "sibling plan"):
+            basket_latency.sibling_plans(trial)
+        trial["plans"]["raw"]["Actual Rows"] = 24
+        trial["backend"]["filtered"].pop()
+        with self.assertRaisesRegex(ValueError, "execution sample"):
+            basket_latency.sibling_plans(trial)
+        row = trial["samples"][0]
+        row["phases"]["sdk"][0]["Construct"] += 1
+        with self.assertRaisesRegex(ValueError, "clock sample"):
+            basket_latency.phase_metrics(
+                [row],
+                "sdk",
+                row["ticks"]["sdk"],
+                phases=basket_latency.SiblingProbe.phases,
+            )
+
     def test_basket_latency_replay(self):
         """Verify every timing against the typed reader, plan, workload and published summary."""
         folder = HERE.parent / "authoring/basket/latency"

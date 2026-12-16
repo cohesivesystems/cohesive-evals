@@ -1,5 +1,7 @@
 # Buffered reads with sibling collections
 
+The [current sibling cost profile](cost/README.md) separates PostgreSQL execution, decoding and assembly on the merged typed writer revision. The results below describe the earlier buffered reader.
+
 The query joins eight order lines to three notes. Both implementations turn 24 rows into the same parent and two independently ordered lists. The [original baseline](../matrix/README.md) used the general assembler for this query. This follow-up isolates two changes in [Cohesive #686](https://github.com/cohesivesystems/cohesive/pull/686) using the same [typed query and C# control](../matrix/Reads.cs).
 
 1. [0373899e](https://github.com/cohesivesystems/cohesive/commit/0373899e2080ae27371dc3800c9be97a42eb32f3) binds a compiled factory for each sibling. It reuses one sort buffer, rejects conflicting copies within each collection and waits for every collection to pass before invoking constructors. Explicit numeric ordering retains canonical assembly. Streaming and direct JSON still require a single collection.
