@@ -1,5 +1,6 @@
 """Probe indirect writer changes and replay a lost SDK publication checkpoint."""
 from hashlib import sha256
+import subprocess
 
 from cutover_pages import expected
 from replay_fault import eventually as poll
@@ -15,6 +16,42 @@ def eventually(label, observe, predicate):
         raise
     except AssertionError as error:
         raise WrongObservation(label, "condition within deadline", str(error)) from error
+
+
+def concurrent_move(host, db):
+    """Hold a line edit across a committed assignment move and verify both complete pages."""
+    before = {site: expected(site) for site in ("A", "B")}
+    moved = {site: expected(site, moved=True) for site in before}
+    missing = [row for row in moved["B"] if row["orderId"] != "P016"]
+    equal("move-fixture", len(moved["B"]) - 1, len(missing))
+    # Wait for the UPDATE (including its capture trigger) to finish before moving the owner.
+    with subprocess.Popen(["docker", "exec", "-i", db, "psql", "-U", "postgres", "-d", "orders",
+                           "-v", "ON_ERROR_STOP=1"], stdin=subprocess.PIPE, text=True,
+                          stdout=subprocess.DEVNULL) as writer:
+        writer.stdin.write("SET application_name='pending_line'; BEGIN; "
+                           "UPDATE picking_line SET quantity=2 WHERE order_id='P016';\n")
+        writer.stdin.flush()
+        try:
+            ready = """SELECT count(*) FROM pg_stat_activity WHERE application_name='pending_line'
+                       AND state='idle in transaction' AND query LIKE 'UPDATE picking_line%'"""
+            eventually("line-in-flight", lambda: scalar(db, ready), lambda n: n == "1")
+            sql(db, "UPDATE picking_assignment SET location='B',priority=200 WHERE order_id='P016'")
+            for site in before:
+                converge(host, site, moved[site], before[site])
+            writer.stdin.write("COMMIT;\n")
+        finally:
+            writer.stdin.close()
+            if writer.wait(timeout=10):
+                raise RuntimeError("Line writer failed")
+
+    elapsed = converge(host, "B", missing, moved["B"])
+    check_page(host, "A", moved["A"])
+    sql(db, "UPDATE picking_line SET quantity=1 WHERE order_id='P016'")
+    converge(host, "B", moved["B"], missing)
+    sql(db, "UPDATE picking_assignment SET location='A',priority=10 WHERE order_id='P016'")
+    for site in before:
+        converge(host, site, before[site], moved[site])
+    return elapsed
 
 
 def exercise(host, db):
@@ -40,6 +77,7 @@ def exercise(host, db):
             sql(db, statement.format(1 if name == "line" else 2))
             timings[name + "Restored"] = converge(host, "B", page, missing)
 
+        timings["lineAcrossMove"] = concurrent_move(host, db)
         before = request(host, path)[1]["_version"]
         sql(db, f"""CREATE SEQUENCE es_ack_failed;
             CREATE FUNCTION hold_dirty_ack() RETURNS trigger LANGUAGE plpgsql AS $$

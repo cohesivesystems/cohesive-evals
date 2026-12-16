@@ -1,5 +1,6 @@
 using Cohesive.Adapters.Elastic;
 using Cohesive.Adapters.Postgres;
+using Cohesive.Adapters.Sql;
 using Cohesive.Relations.Execution;
 using Cohesive.Storage.Materialization;
 using Elastic.Clients.Elasticsearch;
@@ -32,12 +33,12 @@ public static partial class PickList
                 static (location, rows) => new Page(location, Rank(rows)));
             var binding = Materialization.DefinePerInput(new("warehouse/picks"), Eligible)
                 .Route<Stock>(s => s.Location)
-                .Route<Line>(l => l.Location)
                 .PrepareIndex(current, Locations, target);
             Index = new PostgresPerInputIndex<Entry[]>(db, binding)
                 .Watch<Ticket>(new("public", "picking_assignment"))
                 .Watch<Stock>(new("public", "picking_stock"))
-                .Watch<Line>(new("public", "picking_location_changes"))
+                .WatchThroughMutable<Line, Ticket>(new("public", "picking_line"), "order_id", "order_id",
+                    new SqlQualifiedTable("public", "cohesive_orders"))
                 .PublishOnDemand(e => e is ElasticMaterializationTransportException { Retryable: true }
                     or NpgsqlException { IsTransient: true }, TimeSpan.FromMilliseconds(100));
         }

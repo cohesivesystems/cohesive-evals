@@ -17,8 +17,7 @@
  {
      public sealed record Entry(string OrderId, int Priority);
      sealed record Ticket(string Id, string Location, int Priority, string Status, bool Held, decimal Remaining, decimal Released);
--    sealed record Line(string Id, string OrderId, string Sku, decimal Quantity);
-+    sealed record Line(string Id, string OrderId, string Sku, decimal Quantity, string Location);
+     sealed record Line(string Id, string OrderId, string Sku, decimal Quantity);
      sealed record Stock(string Id, string Location, string Sku, decimal Units);
      sealed record Demand(string OrderId, int Priority, string Location, decimal Remaining, string Sku, decimal Units);
 @@ -41,14 +41,4 @@
@@ -36,12 +35,3 @@
 -
      static readonly PostgresPersistenceBindings Warehouse = PostgresPersistenceBindings.Define(new("orders"), db =>
      {
-@@ -60,6 +50,6 @@
-         db.ReadTable<Ticket>("picking_orders", t => t.Identity(x => x.Id,text)
-             .Column(x => x.Location,text).Column(x => x.Status,text).Column(x => x.Remaining,units).Column(x => x.Released,units));
--        db.ReadTable<Line>("picking_lines", t => t.Identity(x => x.Id,text)
--            .Column(x => x.OrderId,text).Column(x => x.Sku,text).Column(x => x.Quantity,units));
-+        db.ReadTable<Line>("picking_located_lines", t => t.Identity(x => x.Id,text)
-+            .Column(x => x.Location,text).Column(x => x.OrderId,text).Column(x => x.Sku,text).Column(x => x.Quantity,units));
-         db.ReadTable<Stock>("picking_stocks", t => t.Identity(x => x.Id,text)
-             .Column(x => x.Location,text).Column(x => x.Sku,text).Column(x => x.Units,units));

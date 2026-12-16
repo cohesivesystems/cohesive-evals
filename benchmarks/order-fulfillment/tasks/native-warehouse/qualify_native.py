@@ -9,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 TASKS = HERE.parent
-SDK = "c36162aa778e4e9779a0685bb84f68b869d45b8a"
+SDK = "d590f73968dc823268678bd95944ba800449fecb"
 ARCHIVE = TASKS / "historical/evidence/cohesive"
 sys.path[:0] = [str(TASKS / path) for path in ("driver", "ranked", "remainder", "historical")]
 from grade_release import DOTNET, DLL, PROJECT, compiled_host
@@ -86,7 +86,7 @@ def grade(task, output, archive, result):
         import commit_fault as fault
     else:
         import probe as fault
-        result.update(searchImage=IMAGE, bridge=sha(HERE / "bridge.sql"))
+        result.update(searchImage=IMAGE)
     runtime = replace(DOTNET, build=("test", "-f", DLL))
     digest = read_json(archive / "checkpoint.json")["databaseSha256"]
     result["inputDatabaseSha256"] = digest
@@ -97,8 +97,6 @@ def grade(task, output, archive, result):
             search = warehouse_search(host) if task == "search-cutover" else nullcontext()
             save = output / "database.dump" if task == "historical" and case == "live" else None
             with carried_database(host, archive / "database.dump", digest, save) as db, search:
-                if task == "search-cutover":
-                    verify.sql(db, (HERE / "bridge.sql").read_text())
                 observation = run(host, db)
                 if "historyPage" in observation:
                     observation["historyPageRows"] = len(observation.pop("historyPage"))
