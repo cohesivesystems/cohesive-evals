@@ -1,5 +1,7 @@
 # Two-person approval on the participant grant SDK
 
+[Follow-up with the same starters and approval examples in CLI and MCP](discovery/README.md)
+
 Only the [MCP submission](cohesive-mcp/submission.patch#L290-L303) used the new APIs. It bound the authenticated caller with `PostAs` and `IActorCommand`. Its [approval Process](cohesive-mcp/submission.patch#L181-L213) returns early on a matching retry. On first acceptance, `ParticipantGrant.On` checks the persisted proposer's current write grant before recording approval and queuing recovery in one transaction.
 
 The [CLI submission](cohesive/submission.patch#L216-L355) used ASP.NET routes and Npgsql. It locked both grants with `FOR SHARE` and updated the delivery fields and observation version directly. Both extended the inherited SDK delivery worker.
