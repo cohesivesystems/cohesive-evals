@@ -80,6 +80,7 @@ class PlacementTests(unittest.TestCase):
             (order_allocations.PROPERTIES, 856064),
             (order_allocations.UPDATES, 856064),
             (order_allocations.BINARY, 987136),
+            (order_allocations.CONVERSION, 1183744),
         ):
             with self.subTest(study=study.folder):
                 reports = order_allocations.replay(PROBE, study)
@@ -109,6 +110,81 @@ class PlacementTests(unittest.TestCase):
                         writers += size
             self.assertEqual(outside, summary["sampledExcessOutsideNpgsql"])
             self.assertEqual(writers, sum(summary["sampledWriterSites"].values()))
+
+    def test_conversion_costs_keep_cold_samples_and_separate_controls(self):
+        """Count both point keys once each and exclude the repeated control."""
+        rows = [
+            {
+                "Type": name,
+                "Actual": n,
+                "Buffer": 7,
+                "Writer": 8,
+                "Encode": 9,
+                "Read": 10,
+            }
+            for name, n in (("String", 2), ("Stock", 3), ("String", 4), ("Outcome", 0))
+        ]
+        count = order_placement.JSON_CONVERSION.count
+        cold = [{**rows[0], "Actual": count + 2}, *rows[1:]]
+        result = order_placement.conversion_costs([cold] + [rows] * (count - 1))
+        self.assertEqual(result["bytesPerOrder"], 9)
+        self.assertEqual(result["meanBytesPerOrder"], 10)
+        self.assertEqual(
+            result["byResultType"], {"String": 6, "Stock": 3, "Outcome": 0}
+        )
+        self.assertEqual(result["freshWriterControl"]["Writer"], 32)
+
+    def test_conversion_costs_reject_changed_path_or_missing_control(self):
+        """Reject missing calls and corrupt costs even outside the median."""
+        samples = read_json(PROBE / "json-conversion/after-json/counters.json")[
+            "results"
+        ]
+        sample = samples[-1]
+        for change in (
+            {"Type": "Stock"},
+            {"Actual": False},
+            {"Read": -1},
+            {"Writer": 0},
+        ):
+            damaged = [{**sample[0], **change}, *sample[1:]]
+            with self.assertRaisesRegex(ValueError, "conversion"):
+                order_placement.conversion_costs([*samples[:-1], damaged])
+        with self.assertRaisesRegex(ValueError, "path"):
+            order_placement.conversion_costs([*samples[:-1], sample[:-1]])
+
+    def test_balanced_positions_split_builds_within_every_launch(self):
+        """Rotating startup must still put one copy of each build on each parity."""
+        study = order_allocations.CONVERSION
+        for name in study.balanced_positions:
+            design = study.replica_design(name, "1")
+            for i in range(len(order_completion.LAUNCHES)):
+                roles, _ = order_completion.warm_layout(i, design)
+                versions = [design[role][0] for role in roles.values()]
+                for group in (versions[::2], versions[1::2]):
+                    self.assertCountEqual(group, ["baseline", "candidate"])
+
+    def test_runtime_pairs_require_the_native_libraries_and_alternating_launches(self):
+        """Reject a substituted DLL or an unbalanced pair before comparing timings."""
+        study = order_allocations.CONVERSION
+        root = PROBE / study.folder
+        control = read_json(root / "before-runtime/counters.json")
+        inputs = read_json(root / "warm/inputs.json")
+        inputs["libraries"] = {
+            "baseline": inputs["libraries"]["old"],
+            "candidate": inputs["libraries"]["new"],
+        }
+        record = read_json(root / "runtime-pairs/pairs.json")
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            record["pairs"][1].reverse()
+            dump(folder / "pairs.json", record)
+            with self.assertRaisesRegex(ValueError, "launch"):
+                order_allocations.runtime_report(folder, study, inputs, control)
+            record["pairs"][1].reverse()
+            record["binaries"]["candidate"] = record["binaries"]["baseline"]
+            dump(folder / "pairs.json", record)
+            with self.assertRaisesRegex(ValueError, "dependencies"):
+                order_allocations.runtime_report(folder, study, inputs, control)
 
     def test_runtime_costs_check_work_and_convert_ticks(self):
         """Reject a missing batch or skipped operation before computing unit costs."""
@@ -294,9 +370,13 @@ class PlacementTests(unittest.TestCase):
             version: inputs["libraries"][key]
             for key, version in (("old", "baseline"), ("new", "candidate"))
         }
-        order_allocations.replica_report(PROBE, folder, inputs, pair, "1")
+        order_allocations.replica_report(
+            PROBE, folder, inputs, pair, order_allocations.duplicates("1")
+        )
         with self.assertRaisesRegex(ValueError, "warm comparison inputs"):
-            order_allocations.replica_report(PROBE, folder, inputs, pair, "0")
+            order_allocations.replica_report(
+                PROBE, folder, inputs, pair, order_allocations.duplicates("0")
+            )
 
     def test_projection_costs_require_all_three_inputs(self):
         """Reject omitted read misses, arbitrary totals and invalid allocation counters."""

@@ -487,6 +487,14 @@ TRANSITION = CounterProbe("transition", "Costs.cs.in", "Cohesive.Transitions")
 RUNTIME = CounterProbe(
     "runtime", "binary-capabilities/Runtime.cs.in", "Cohesive.Processes"
 )
+JSON_CONVERSION = CounterProbe(
+    "json",
+    "json-conversion/Conversions.cs.in",
+    "Cohesive",
+    count=128,
+    server_args=(),
+    sdk_patch="json-conversion/conversion.patch",
+)
 BINARY_OPERATORS = CounterProbe(
     "operators",
     "binary-capabilities/Operators.cs.in",
@@ -776,6 +784,48 @@ def runtime_costs(rows):
     }
 
 
+def conversion_costs(samples):
+    """Validate each placement's conversions and separate the fresh-writer control."""
+    types = ("String", "Stock", "String", "Outcome")
+    stages = ("Buffer", "Writer", "Encode", "Read")
+    if not isinstance(samples, list) or len(samples) != JSON_CONVERSION.count:
+        raise ValueError("Incomplete conversion samples")
+    for sample in samples:
+        if not isinstance(sample, list) or len(sample) != len(types):
+            raise ValueError("Incomplete conversion path")
+        for row, expected in zip(sample, types, strict=True):
+            if (
+                not isinstance(row, dict)
+                or set(row) != {"Type", "Actual", *stages}
+                or row["Type"] != expected
+                or any(
+                    type(row[k]) is not int or row[k] < 0 for k in ("Actual", *stages)
+                )
+                or not row["Buffer"]
+                or not row["Writer"]
+            ):
+                raise ValueError(f"Invalid conversion counters for {expected}")
+
+    # Control intervals repeat the same input after the actual decode. Neither
+    # add them to the application cost nor discard cold thread observations.
+    totals = [sum(row["Actual"] for row in sample) for sample in samples]
+    return {
+        "bytesPerOrder": median(totals),
+        "meanBytesPerOrder": sum(totals) / len(totals),
+        "byResultType": {
+            name: median(
+                sum(row["Actual"] for row in sample if row["Type"] == name)
+                for sample in samples
+            )
+            for name in dict.fromkeys(types)
+        },
+        "freshWriterControl": {
+            key: median(sum(row[key] for row in sample) for sample in samples)
+            for key in stages
+        },
+    }
+
+
 def binary_costs(rows):
     """Weight per-operator allocation by the verified successful placement path."""
     if not isinstance(rows, dict) or set(rows) != {"samples", "costs"}:
@@ -896,6 +946,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
     }
     if kind == RUNTIME:
         return {**identity, **runtime_costs(rows)}
+    if kind == JSON_CONVERSION:
+        return {**identity, "postgres": record["postgres"], **conversion_costs(rows)}
     if kind == BINARY_OPERATORS:
         return {**identity, "postgres": record["postgres"], **binary_costs(rows)}
     if kind == UPDATE_TRAFFIC:

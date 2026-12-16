@@ -1,7 +1,9 @@
 """Measure shared-stock allocation traffic and isolate individual SDK libraries under load."""
 
 import argparse
+import json
 import re
+import shutil
 from collections import Counter
 from enum import Enum, auto
 from pathlib import Path
@@ -16,6 +18,8 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.order_details import matrix
 from cohesive_evals.order_details.build import export_sdk
 from cohesive_evals.order_details.load import build, checked_traffic, read_trials
+from cohesive_evals.paired import compare
+from cohesive_evals.runtime import capture
 
 INTEGRATED = "6ec823d2a960ce13d67016d62769b51cb3ad6488"
 WAVES = ("warm", "repeat")
@@ -54,6 +58,17 @@ class Study(NamedTuple):
     controls: tuple[tuple[str, str], ...] = (("replicas", "1"),)
     baseline_only: tuple[placement.CounterProbe, ...] = ()
     reversed_waves: tuple[str, ...] = ()
+    runtime_pairs: int = 0
+    balanced_positions: tuple[str, ...] = ()
+
+    def replica_design(self, name, inline):
+        """Optionally give both revisions an even and an odd worker in each launch."""
+        roles = duplicates(inline)
+        if name in self.balanced_positions:
+            # Startup position rotates. The original layout assigns both copies
+            # of one build to the same parity within a single launch.
+            return {k: roles[k] for k in ("old", "oldCopy", "new", "newCopy")}
+        return roles
 
     @property
     def waves(self):
@@ -160,9 +175,22 @@ BINARY = UPDATES._replace(
     costs=(*UPDATES.costs, placement.BINARY_OPERATORS, placement.RUNTIME),
     baseline_only=(),
 )
+BALANCED_INLINE = ("positions", "positions-repeat", "positions-confirm")
+CONVERSION = BINARY._replace(
+    folder="json-conversion",
+    runtime_pairs=12,
+    balanced_positions=BALANCED_INLINE,
+    controls=(*BINARY.controls, *((name, "1") for name in BALANCED_INLINE)),
+    control="binary-capabilities/handoff",
+    pair=BINARY.pair._replace(
+        baseline=BINARY.pair.candidate,
+        candidate="3ca6369907768e410b0302b540ff3a8397335561",
+    ),
+    costs=(*UPDATES.costs, placement.RUNTIME, placement.JSON_CONVERSION),
+)
 STUDIES = {
     study.folder: study
-    for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES, UPDATES, BINARY)
+    for study in (PROCESS, FIELDS, VALIDATION, PROPERTIES, UPDATES, BINARY, CONVERSION)
 }
 
 
@@ -194,10 +222,10 @@ def replica_effects(launches):
     return result
 
 
-def replica_report(probe, folder, inputs, pair, inline):
+def replica_report(probe, folder, inputs, pair, design):
     """Hold socket scheduling fixed, verifying both copies of each library."""
     samples = completion.warm_samples(
-        probe, folder, inputs, inputs["libraries"], pair, duplicates(inline)
+        probe, folder, inputs, inputs["libraries"], pair, design
     )
     return {**samples, "effects": replica_effects(samples["launches"])}
 
@@ -207,18 +235,91 @@ def collect_replicas(probe, work, clients, manifest, study):
     for name, inline in study.controls:
         root = work / name
         root.mkdir()
+        design = study.replica_design(name, inline)
         folder = completion.capture_workers(
             root,
             clients,
             manifest,
             manifest["libraries"],
             study.pair,
-            duplicates(inline),
+            design,
         )
         dump(
             folder / "summary.json",
-            replica_report(probe, folder, manifest, study.pair, inline),
+            replica_report(probe, folder, manifest, study.pair, design),
         )
+
+
+def runtime_schedule(count):
+    """Reverse the two process launches on alternate pairs to balance startup order."""
+    for i in range(count):
+        yield ("candidate", "baseline") if i % 2 else ("baseline", "candidate")
+
+
+def runtime_report(folder, study, inputs, control):
+    """Check the isolated runtime driver and library swap, then compare paired medians."""
+    record = read_json(folder / "pairs.json")
+    expected = {
+        arm: {
+            **inputs["binaries"],
+            "matrix.dll": control["client"],
+            study.pair.library: digest,
+        }
+        for arm, digest in inputs["libraries"].items()
+    }
+    if record["binaries"] != expected:
+        raise ValueError("Changed runtime worker dependencies")
+    measurements = {"baseline": [], "candidate": []}
+    for order, pair in zip(
+        runtime_schedule(study.runtime_pairs), record["pairs"], strict=True
+    ):
+        for arm, row in zip(order, pair, strict=True):
+            if (
+                row["arm"] != arm
+                or row["runtime"] != control["runtime"]
+                or row["version"] != control["version"]
+                or row["count"] != placement.RUNTIME.count
+            ):
+                raise ValueError("Unexpected runtime launch or environment")
+            measurements[arm].append(placement.runtime_costs(row["results"]))
+    report = {"sha256": sha(folder / "pairs.json")}
+    for key in ("bytesPerOrder", "microsecondsPerOrder"):
+        baseline = [row[key] for row in measurements["baseline"]]
+        candidate = [row[key] for row in measurements["candidate"]]
+        report[key] = {
+            "baseline": median(baseline),
+            "candidate": median(candidate),
+            **compare(candidate, baseline),
+        }
+    return report
+
+
+def collect_runtime_pairs(work, study, clients, inputs):
+    """Run the same database-free driver against the two verified native worker builds."""
+    root = work / "runtime-pairs"
+    root.mkdir()
+    folder = root / "results"
+    folder.mkdir()
+    driver = matrix.build_output(work / "before-runtime/matrix")
+    control = read_json(work / "before-runtime/results/counters.json")
+    programs = {}
+    for arm, client in clients.items():
+        target = root / arm
+        shutil.copytree(client.parent, target)
+        programs[arm] = target / driver.name
+        shutil.copyfile(driver, programs[arm])
+    binaries = {arm: matrix.binaries(client) for arm, client in programs.items()}
+    pairs = []
+    for order in runtime_schedule(study.runtime_pairs):
+        pair = []
+        for arm in order:
+            row = json.loads(capture("dotnet", programs[arm]))
+            if "failure" in row:
+                raise matrix.WrongResult(row["failure"])
+            pair.append({"arm": arm, **row})
+        pairs.append(pair)
+    dump(folder / "pairs.json", {"binaries": binaries, "pairs": pairs})
+    dump(folder / "summary.json", runtime_report(folder, study, inputs, control))
 
 
 def collect_warm(probe, sdk, work, baseline, study):
@@ -457,7 +558,16 @@ def replay(probe, study=PROCESS):
             study.design(name),
         )
     for name, inline in study.controls:
-        reports[name] = replica_report(probe, root / name, inputs, study.pair, inline)
+        reports[name] = replica_report(
+            probe, root / name, inputs, study.pair, study.replica_design(name, inline)
+        )
+    if study.runtime_pairs:
+        folder = root / "runtime-pairs"
+        driver = read_json(root / "before-runtime/counters.json")
+        if runtime_report(folder, study, inputs, driver) != read_json(
+            folder / "summary.json"
+        ):
+            raise ValueError("Stale runtime comparison")
     reduction.verify_trials(root, reports)
     if combined(reports, study.waves) != read_json(root / "combined.json"):
         raise ValueError("Stale warm comparison")
@@ -519,6 +629,8 @@ def collect(probe, sdk, work, study=PROCESS):
         gate.collect_timing(probe, sdk, integrated, study.integrated)
         completion.collect_inline(probe, integrated, study.integrated)
     collect_replicas(probe, work, clients, manifest, study)
+    if study.runtime_pairs:
+        collect_runtime_pairs(work, study, clients, manifest)
 
 
 def main():

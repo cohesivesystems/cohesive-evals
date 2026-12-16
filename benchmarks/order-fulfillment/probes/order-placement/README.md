@@ -1,5 +1,121 @@
 # Native order placement
 
+## Observation JSON conversion
+
+Reusing the JSON writer and its buffer wrapper saved **672 bytes per order** in four typed decodes. The native comparison measured a **2.1% allocation reduction** with either socket policy. The existing revision handoff continued to improve p99 and throughput. We found no consistent timing change attributable to the writer itself.
+
+### Where the allocation came from
+
+Two [atomic point reads](https://github.com/cohesivesystems/cohesive/blob/3ca6369907768e410b0302b540ff3a8397335561/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs) decode a stock key, an existing stock row and an order key. There is no order row on a successful first placement. The fourth decode reads the [terminal outcome](https://github.com/cohesivesystems/cohesive/blob/3ca6369907768e410b0302b540ff3a8397335561/src/Cohesive.Api.Execution/Services/HostedProcessExecution.cs). All four use the same observation deserializer. Counting deserialization as a fifth site would double count the work.
+
+A [sequential driver](json-conversion/Conversions.cs.in) verified the order and the database after 16 warmups and 128 measured placements per revision on macOS arm64, .NET 10.0.13. The [diagnostic patch](json-conversion/conversion.patch) counted current-thread bytes inside each synchronous decode, then separately repeated the previous algorithm with the same observation, result type, options and byte encoding. Neither the callback nor the repeated decode ran inside the measured interval. Only the first result reached the application.
+
+| Median bytes per successful order | [47733634](json-conversion/before-json/summary.json) | [3ca63699](json-conversion/after-json/summary.json) | Saved |
+|---|---:|---:|---:|
+| Both point-read keys | 400 | 64 | 336 |
+| Stock row | 368 | 200 | 168 |
+| Terminal outcome | 168 | 0 | 168 |
+| **All four calls** | **936** | **264** | **672** |
+
+The mean including higher-allocation observations was 944 → 270 B/order. In both builds the fresh-writer control spent **544 bytes constructing four `Utf8JsonWriter` instances**, 128 on four buffer wrappers, zero on writing these small inputs, and 264 on CLR deserialization. [Raw baseline](json-conversion/before-json/counters.json) and [candidate](json-conversion/after-json/counters.json) retain every sample.
+
+[SDK 3ca63699](https://github.com/cohesivesystems/cohesive/commit/3ca6369907768e410b0302b540ff3a8397335561) keeps at most one idle writer and buffer wrapper per thread. Renting removes the pair from the idle slot until the synchronous read completes, so a custom converter can safely start another decode. On exit, including partial writes and exceptions, reset releases the writer’s output memory and the buffer returns its cleared byte array to the pool. No result, serializer options or payload bytes are cached. [Tests](https://github.com/cohesivesystems/cohesive/blob/3ca6369907768e410b0302b540ff3a8397335561/src/Cohesive.Tests/Model/ObservationTypedDecodeTests.cs) cover reentry, failure after growth, retained JSON ownership, byte policy and allocation.
+
+### Native allocation profiles
+
+Separate Linux profiles measured 16,384 orders per implementation per SDK revision, with eight clients sharing one SKU. The first three rows use process counters. The remaining rows use signed EventPipe samples attributed to the nearest frame. Coverage was 100.5–100.8%. These are separate estimates.
+
+| Bytes per order | [47733634](json-conversion/before/summary.json) | [3ca63699](json-conversion/after/summary.json) |
+|---|---:|---:|
+| Cohesive | 31,815 | 31,148 |
+| Hand-written C# | 13,674 | 13,780 |
+| End-to-end excess | 18,141 | 17,368 |
+| Sampled excess outside Npgsql | 25,335 | 24,475 |
+| Sampled excess in Npgsql | −7,156 | −7,059 |
+| Sampled JSON writers, included above | 586 | 0 |
+
+The provider advantage offsets some of the runtime and adapter costs. No writer allocations appeared in the new sample. Cold threads and nested conversions can still create writers. `PortableValue` led the remaining sampled excess types at about 1,991 B/order. That figure includes values retained in the execution evidence.
+
+Serialized transition evidence matched across eight deterministic placements ([before](json-conversion/before-storage/summary.json), [after](json-conversion/after-storage/summary.json)). Full process traces matched across 128 orders ([before](json-conversion/before-trace-reads/summary.json), [after](json-conversion/after-trace-reads/summary.json)). First access cost 4,472 bytes and repeated access zero.
+
+### Database-free comparison
+
+The [in-process fixture](binary-capabilities/Runtime.cs.in) returns prebuilt read results, so it pays only for the terminal conversion. Allocation fell from [18,248](json-conversion/before-runtime/summary.json) to [18,080 bytes](json-conversion/after-runtime/summary.json), exactly one writer and buffer wrapper. In these two standalone runs the elapsed time rose from 28.28 to 34.20 µs per order. We followed up with [12 alternating launch pairs](json-conversion/runtime-pairs/summary.json) using the same baseline driver and dependencies, swapping only the verified `Cohesive.dll` from the native workers. Each process ran four warmup batches and 16 batches of 1,024 measured orders. [Raw results](json-conversion/runtime-pairs/pairs.json) include both launch orders and library hashes.
+
+In the paired comparison, the new SDK took 27.40 µs versus 27.54 µs for the baseline. The median within-pair change was −0.3%, with seven of 12 pairs faster. The initial timing difference did not reproduce. All 12 pairs saved 168 bytes per placement.
+
+### Matched workers
+
+The [first wave](json-conversion/warm/summary.json), [repeat](json-conversion/repeat/summary.json), [reversed wave](json-conversion/reversed/summary.json) and [reversed repeat](json-conversion/reversed-repeat/summary.json) used one driver and stock Npgsql. We varied only `Cohesive.dll` and the process-wide socket setting. Workers [reported the loaded library hash](state-fields/model.patch). Each launch rotated four workers through eight warmup batches and 32 measured batches of 128 orders. Reversed waves exchanged the library assignments within each socket setting. [Combined results](json-conversion/combined.json) give each launch equal weight. Batch p99 uses the median of each worker’s batch percentiles. Pooled p99 uses all 4,096 placements per worker per launch.
+
+| Four warm workers | Batch p50 | Batch p99 | Pooled p99 | Orders/s | B/order |
+|---|---:|---:|---:|---:|---:|
+| JSON only, default | −0.9% | +1.8% | −3.8% | +1.6% | −2.1% |
+| JSON only, inline | +0.2% | +4.1% | +0.6% | −0.3% | −2.1% |
+| Inline only, 3ca63699 | −16.8% | −20.7% | −13.4% | +23.2% | +2.3% |
+| Inline only, 47733634 | −18.4% | −22.1% | −18.2% | +26.0% | +2.3% |
+| 3ca63699 inline vs 47733634 default | −16.9% | −17.5% | −16.0% | +22.7% | +0.2% |
+
+The isolated change saved **674 B/order with default sockets and about 676 inline**. All 32 allocation comparisons favored the new library. Default pooled p99 fell in nine of 16 launches and throughput rose in ten. Inline pooled p99 was higher in eight of 16 launches. Inline throughput moved from −3.5% in the first eight launches to +1.1% in the eight with reversed assignments. Inline median batch p99 rose in both sets (+4.2% and +4.1%), so we also checked the fixed-socket comparisons below.
+
+On the new SDK, inline completions raised throughput in all 16 launches and reduced pooled p99 in 12. This process-wide opt-in setting added about 725 B/order.
+
+### Fixed socket controls
+
+Each launch used two copies of each SDK, with all four workers on the same socket setting. We divided each candidate pair’s mean by the corresponding baseline pair’s mean. The table shows the median of those ratios. Spread is the median larger-to-smaller ratio minus one for workers on the same build. Each aggregate row includes 12 launch ratios and 24 same-build pairs.
+
+| Duplicate control | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Default](json-conversion/replicas-default/summary.json) | +1.6% | 13.0% | +0.4% | 6.8% | −2.1% |
+| [Default repeat](json-conversion/default-repeat/summary.json) | −15.8% | 16.5% | +3.1% | 1.4% | −2.1% |
+| [Default confirmation](json-conversion/default-confirm/summary.json) | +6.0% | 25.8% | −1.2% | 5.9% | −2.1% |
+| All 12 default launches | −0.3% | 16.1% | +0.9% | 4.9% | −2.1% |
+| [Inline](json-conversion/replicas/summary.json) | +12.6% | 9.5% | −2.4% | 4.5% | −2.1% |
+| [Inline repeat](json-conversion/inline-repeat/summary.json) | −3.7% | 20.1% | +4.9% | 4.2% | −2.1% |
+| [Inline confirmation](json-conversion/inline-confirm/summary.json) | +5.8% | 26.5% | −4.3% | 7.3% | −2.1% |
+| All 12 inline launches | +10.8% | 13.0% | −0.6% | 4.8% | −2.1% |
+
+Default pooled p99 and throughput both moved by less than 1%. Inline pooled p99 increased by 10.8% across the original 12 launches, even though the median batch p99 changed only +0.3% and throughput −0.6%. We kept the complete set. Free disk space ran low during the inline repeat and we removed finished SDK build exports, so that wave also includes possible filesystem noise.
+
+The original control placed both copies of a build in either the first and third startup slots or the second and fourth. Across three waves, candidate pooled p99 was 14.9% lower in the six launches with candidate workers second and fourth, and 22.0% higher in the six with candidate workers first and third. This association alone cannot establish a scheduling cause.
+
+We added 12 inline launches that split each build across those two position groups in every launch. The batch schedule, provider, worker binaries and socket policy remained unchanged. This follow-up was prompted by the observed pattern. It is reported separately from the original comparison.
+
+| Duplicate control | Pooled p99 | P99 spread | Orders/s | Throughput spread | B/order |
+|---|---:|---:|---:|---:|---:|
+| [Split positions](json-conversion/positions/summary.json) | −7.2% | 8.0% | +0.7% | 8.1% | −2.1% |
+| [Split positions repeat](json-conversion/positions-repeat/summary.json) | +7.0% | 25.1% | −0.5% | 6.8% | −2.1% |
+| [Split positions confirmation](json-conversion/positions-confirm/summary.json) | −4.5% | 6.8% | +2.9% | 1.9% | −2.1% |
+| All 12 split launches | −4.3% | 11.2% | +0.7% | 6.3% | −2.1% |
+
+Across the 12 follow-up launches, pooled p99 fell in seven, with a median change of −4.3%. Median batch p99 fell 4.8% and throughput rose 0.7%. Workers running identical builds differed by 11.2% on pooled p99. The initial increase did not reproduce with split positions. The allocation reduction held across all three layouts. These measurements leave small latency effects unresolved.
+
+### Native results against C#
+
+Each schedule checked 55,296 orders across one client, independent stock and shared stock, both implementations and both gate policies. The table shows shared-stock medians with revision handoff enabled. Percentages use the median of within-round ratios. Dividing the displayed medians can give a different result.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Default](json-conversion/handoff/summary.json) | 5.98 | 10.17 | 1,179 | 30,877 | 5.09 | 9.72 | 1,446 | 13,626 |
+| [Default, reversed](json-conversion/handoff-repeat/summary.json) | 6.39 | 10.42 | 1,164 | 30,866 | 5.65 | 9.84 | 1,349 | 13,619 |
+| [Inline](json-conversion/inline-handoff/summary.json) | 4.42 | 7.17 | 1,636 | 31,612 | 3.12 | 5.20 | 2,320 | 13,858 |
+| [Inline, reversed](json-conversion/inline-handoff-repeat/summary.json) | 4.40 | 7.87 | 1,622 | 31,610 | 3.24 | 5.78 | 2,261 | 13,858 |
+| [Full trace, default](json-conversion/read-handoff/summary.json) | 5.23 | 9.45 | 1,448 | 35,360 | 4.37 | 7.53 | 1,680 | 13,621 |
+| [Two groups, default](json-conversion/handoff-split/summary.json) | 2.71 | 55.09 | 1,393 | 40,195 | 2.34 | 45.33 | 1,724 | 16,593 |
+
+In the four standard schedules the SDK allocated **2.27× C# on default sockets and 2.28× inline**, down from 2.32–2.33× in the preceding study. Default p99 remained 11.0–16.2% higher and throughput 11.9–16.2% lower than C#. With both clients inline, the gaps were 28.9–35.6% and 26.1–27.8% respectively.
+
+Against the ordinary SDK gate on the same revision, handoff lowered p99 by **8.5–16.0%** and increased throughput by **11.8–17.2%** across those four schedules. Expanding the full process trace also retained both gains (−2.8% p99 and +10.4% throughput). No single-group run required a shared-stock retry. With two independent writer groups there were 2,304 SDK retries, 0.2% lower p99 and 7.0% higher throughput. The [forced stale hint](json-conversion/force-conflict/inputs.json) was rejected and the fresh retry committed.
+
+[Replay](../../../../cohesive_evals/order_allocations.py) checks 331,776 native schedule orders, 262,144 matched-worker orders and 589,824 duplicate-worker orders. The 393,216 paired in-process placements, 65,536 profiled orders, forced conflict, warmups and allocation counters are separate. See [measurement and replay](#measurement-and-replay) for prerequisites.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study json-conversion
+python3.13 -B -m cohesive_evals.order_allocations "$probe" --study json-conversion --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/json-conversion"
+```
+
+
 ## Binary operator capability lookup
 
 The [SDK change](https://github.com/cohesivesystems/cohesive/commit/47733634325e4bf1ce75a890f4a9db174af5f215) eliminated **720 bytes per successful order** in the in-process benchmark. Native workers saved **717–719 B/order (2.2%)**. Default throughput and pooled p99 held steady in duplicate controls. Inline throughput may have a small cost. Revision handoff retained both gains against the ordinary SDK gate.
