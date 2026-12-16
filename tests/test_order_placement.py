@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from cohesive_evals import (
     order_contention,
     order_handoff,
+    order_insert_dispatch,
     order_inserts,
     order_placement,
     order_reduction,
@@ -25,6 +26,63 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_insert_dispatch_schedule(self):
+        """Each implementation occupies every position and follows every other one."""
+        for spec in order_insert_dispatch.PROFILES.values():
+            width = len(spec.modes)
+            orders = [
+                [spec.mode(0, 0, block * width + pos) for pos in range(width)]
+                for block in range(width)
+            ]
+            for column in zip(*orders, strict=True):
+                self.assertCountEqual(column, spec.modes)
+            self.assertCountEqual(
+                [pair for row in orders for pair in pairwise(row)],
+                [(a, b) for a in spec.modes for b in spec.modes if a != b],
+            )
+
+    def test_insert_dispatch_rejects_changed_calls(self):
+        """Detect unaccounted dispatch, missing provider marks and disabled cancellation."""
+        data = read_trials(PROBE / "dispatch/wire", ("first",))["first"]
+        row = data["samples"][0]
+        span, tick = next(
+            (s, t)
+            for s, t in zip(row["spans"], row["ticks"], strict=True)
+            if s["Variant"] == "sdk"
+        )
+        spec = order_insert_dispatch.PROFILES["wire"]
+        values = order_insert_dispatch.measurements(span, tick, spec, "sdk")
+        self.assertAlmostEqual(
+            values["Dispatch"],
+            values["Return"] + sum(values[key] for key in spec.clocks),
+        )
+        for change in (
+            {"Marks": 0},
+            {"Clock": {**span["Clock"], "Socket": span["Dispatch"]}},
+            {"Parameters": 14},
+            {"Cancellable": 0},
+            {"Submissions": 2},
+            {"Variant": "three"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_insert_dispatch.measurements(
+                    {**span, **change}, tick, spec, "sdk"
+                )
+
+    def test_insert_dispatch_replay(self):
+        """Keep the four diagnostics distinct from the uninstrumented paired comparison."""
+        reports = order_insert_dispatch.replay(PROBE)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 294_912)
+        self.assertEqual(
+            reports["profile"]["providerDigest"], reports["final"]["providerDigest"]
+        )
+        self.assertNotIn("Encode", reports["final"]["medians"]["sdk"])
+        self.assertNotIn("Socket", reports["layers"]["medians"]["sdk"])
+        for name in ("handoff", "handoff-repeat", "read-handoff"):
+            sdk = reports[name]["cases"]["contended"]["sdk"]
+            self.assertEqual(sdk["retries"]["after"], 0)
+            self.assertGreater(sdk["hints"]["after"], 0)
 
     def test_insert_profile_rejects_missing_work_and_changed_sql(self):
         """A skipped insert or a result-bearing count control invalidates attribution."""

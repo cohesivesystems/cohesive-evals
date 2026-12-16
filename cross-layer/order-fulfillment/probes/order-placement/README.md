@@ -1,5 +1,68 @@
 # Native order placement
 
+## Synchronous insert dispatch
+
+**Removing three fixed version parameters saved 2.21 µs of synchronous dispatch across the three inserts in the controlled profile.** The published adapter retained the previous allocation savings. In 12 uninstrumented launch pairs, bytes/order changed by less than 0.1%, batch p99 fell 2.5%, pooled p99 fell 2.7% and p50 rose 0.3%. Batch throughput rose 2.2% and whole-launch throughput rose 0.4%. The differences were within same-build variation. We found no repeatable end-to-end speedup or p99 regression.
+
+### Where dispatch time went
+
+On [780eed89](https://github.com/cohesivesystems/cohesive/commit/780eed89715141b27506ff90932d5bf34db175d0), the previous adjacent-order profile measured 20.84 µs of excess elapsed time over hand-written C# across three inserts, including 10.06 µs of synchronous Npgsql dispatch. The [new stock-provider profile](dispatch/profile/summary.json) measured 22.58 µs and 7.92 µs respectively. Dispatch starts immediately before `ExecuteNonQueryAsync` and ends when it hands back a task. Command construction and binding by application code precede this interval. Later waiting and resumption are separate.
+
+All diagnostics used eight clients sharing one stock row and a common gate and SDK readback. Only the transaction variant changed between adjacent orders. The schedule rotated by committed stock revision, with equal position and predecessor counts. Each profile contains 3 trials × 12 rounds × 128 orders. The unit of comparison is a median over the orders for one variant in one round. We report medians of within-round differences, which need not add up.
+
+Two disposable builds added timers to the [source revision of Npgsql 10.0.3](https://github.com/npgsql/npgsql/tree/d3768398c17877b3a916c3c4d87e8e11698991fc). The [first](dispatch/layers/summary.json) found 5.11 µs excess around flushing the write buffer and 2.71 µs around encoding. The [second](dispatch/wire/summary.json) split the synchronous part of the underlying stream write from the rest of the flush. These are elapsed intervals including instrumentation and any scheduling delays.
+
+| Three inserts, SDK minus C# | Paired excess µs | SDK slower, rounds |
+|---|---:|---:|
+| Provider parameter processing | 0.39 | 24/36 |
+| Protocol encoding up to flush | 3.70 | 36/36 |
+| Synchronous part of stream WriteAsync | 3.51 | 34/36 |
+| Reader start through task return | 1.54 | 36/36 |
+| Whole dispatch | 10.58 | 35/36 |
+
+The encoding difference tracked the number of parameters. Using fresh commands, short fixture SQL and boxed parameters, reducing the three inserts from 17 parameters to 9 cut dispatch by 6.04 µs with stock Npgsql (31/36 rounds). With provider timers this saved 2.62 µs in encoding alone (36/36). Using C#'s three-argument insert shape inside the SDK still left 3.56 µs extra in stream submission. The timers cannot assign this to kernel work, host scheduling or PostgreSQL.
+
+The other controls did not justify changing command ownership or cancellation. Fresh typed commands added 9.19 µs to dispatch compared with reuse (36/36). Omitting the cancellation token saved only 0.54 µs (21/36). The fixture-only SQL and no-cancellation controls run exclusively in a disposable export.
+
+### Removing a constant from each wire message
+
+[689b199c](https://github.com/cohesivesystems/cohesive/commit/689b199c75dccd39d2fc895e443f9e8820cde4d5) takes advantage of the transition projector's initial version of zero. The atomic create template emits a fixed `0::bigint` and binds the mapped fields directly in column order. This reduces the three inserts from 17 to 14 parameters. The writer fails if the projected initial version ever differs. All application fields, including the tenant, remain parameters. Repository creates, history writes and updates still bind the actual version. The process continues to wait for each database result before advancing.
+
+On adjacent orders with the instrumented provider, changing only the version parameter saved 0.83 µs in provider binding, 1.21 µs in encoding, and 2.21 µs across dispatch (29/36 rounds). The 0.07 µs change in stream submission was inconclusive. The [final stock-provider check](dispatch/final/summary.json) uses the published implementation, including direct field binding. The final two-arm diagnostic on stock Npgsql measured a 25.56 µs insert gap to C#, including 8.73 µs in dispatch and 13.42 µs after task return. The earlier 20.84 µs came from a different run and schedule. Only the within-run variation of the version parameter isolates its effect. We cannot conclude that the overall gap to C# narrowed.
+
+### Direct comparison with the previous SDK
+
+Only `Cohesive.Adapters.Postgres.dll` changed in the [first comparison](dispatch/paired/summary.json) and [repeat](dispatch/repeat/summary.json). We used the same three-worker design and six rotations as the [interpreter study](#comparing-sdk-revisions-directly), with both assignments of the duplicated library on fresh databases. The [combined estimate](dispatch/combined.json) weights the 12 launch pairs equally. Batch p99 uses 128 orders and pooled p99 uses 768 per worker within a launch.
+
+| 689b199c vs 780eed89 | Batch p50 | Batch p99 | Batch orders/s | Pooled p99 | B/order |
+|---|---:|---:|---:|---:|---:|
+| First | −2.8% | −2.0% | +2.2% | +2.4% | −0.05% |
+| Repeat | +1.4% | −3.3% | +0.5% | −2.7% | +0.005% |
+| All 12 pairs | +0.3% | −2.5% | +2.2% | −2.7% | −0.03% |
+
+The two passes used the same binaries. Batch p99 was lower in eight pairs and pooled p99 in seven. Duplicate workers using the same DLL differed by 20–29% on batch p99. P50 and pooled p99 changed direction on the repeat. These results cannot exclude a small regression.
+
+### Native order placement on 689b199c
+
+Both implementations use revision handoff. Each row includes the committed readback. The second outcome run reversed the policy schedule.
+
+| Eight clients, one SKU | SDK p50 ms | SDK p99 ms | SDK orders/s | SDK B/order | C# p50 ms | C# p99 ms | C# orders/s | C# B/order |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Outcome](dispatch/handoff/summary.json) | 4.85 | 7.72 | 1,558 | 41,992 | 4.22 | 6.21 | 1,774 | 13,610 |
+| [Reversed](dispatch/handoff-repeat/summary.json) | 4.66 | 6.14 | 1,668 | 41,996 | 3.84 | 5.36 | 2,093 | 13,621 |
+| [Full trace](dispatch/read-handoff/summary.json) | 4.70 | 6.78 | 1,610 | 46,474 | 4.20 | 5.57 | 1,837 | 13,618 |
+| [Two groups](dispatch/handoff-split/summary.json) | 2.73 | 53.14 | 1,520 | 53,956 | 2.36 | 45.63 | 1,763 | 16,599 |
+
+Across the two outcome runs, paired SDK p50 was 15.7–17.7% higher than C#, p99 was 13.3–18.4% higher, throughput was 81.9–86.5% of C# and allocation was about 3.08× C#. Against an ordinary gate on this SDK, handoff cut p99 by 16.9–17.3%, increased throughput by 15.6–17.9% and saved 3.6–3.7% of allocations. Each outcome pass reused 4,572 revisions in 4,608 orders with zero SDK retries. Two independent groups produced 2,304 retries. Full evidence checks and [forced stale-hint recovery](dispatch/force-conflict/first.json.gz) passed.
+
+[Replay](../../../../cohesive_evals/order_insert_dispatch.py) covers 294,912 timed orders, comprising 18,432 diagnostic orders, 221,184 policy comparisons and 55,296 direct comparison orders. Warmups and the forced conflict are separate. All end-to-end runs used the stock Npgsql binary. For fresh diagnostics the collector verifies the upstream archive SHA-256, builds the [instrumentation](dispatch/npgsql.patch) and [stream clocks](dispatch/socket-provider.patch) in separate trees and substitutes the resulting DLL only in those two diagnostic clients. See the [Npgsql license](dispatch/Npgsql-LICENSE) and [measurement setup](#measurement-and-replay). The first draft of the stream probe failed to compile because it also edited an update template. It produced no measurements. The archived patch targets inserts only. A missing checkout revision also stopped the first launch of the final diagnostic before setup. The completed run used the pinned commit.
+
+```sh
+probe=cross-layer/order-fulfillment/probes/order-placement
+python3.13 -B -m cohesive_evals.order_insert_dispatch "$probe"
+python3.13 -B -m cohesive_evals.order_insert_dispatch "$probe" --sdk "$COHESIVE_SDK" --work "$(mktemp -d)/dispatch"
+```
+
 ## Atomic PostgreSQL inserts
 
 **Atomic creation now skips three unused result rows per order.** In the direct comparison with dc3ab6e9, allocation fell 0.8% across 12 launch pairs, with fewer bytes in 10 pairs. Batch p99 fell 3.3% and pooled p99 fell 1.1%. P50 moved −0.5% and batch throughput +0.8%. Whole-launch throughput moved −0.7%. The timing differences were smaller than same-build variation. We found no repeatable p99 regression or end-to-end speedup.
