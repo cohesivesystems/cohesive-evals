@@ -206,16 +206,18 @@ def rollback(app, deferred):
                 restarted=asdict(Ledger()), duplicate=asdict(final))
 
 
-def release_paths(db, build):
+def release_paths(db, build, *, model="Candidate", after_upgrade=None):
     """Replay the archived bounded and fuzz workload via HTTP on disjoint upgraded orders."""
     paths, expected = offline_release.workload()
     parent = Service(db, build, "paths_parent", "Parent")
     base = seed()["orders"][0]
     parent.seed(dict(orders=[dict(base, id=f"path-{i}") for i in range(len(paths))],
                      inventory=[], reservations=[]))
-    app = Service(db, build, "paths")
+    app = Service(db, build, "paths", model)
     clone(parent, app)
     upgrade(app)
+    if after_upgrade is not None:
+        after_upgrade(app)
     observed = []
     with app.serve():
         for i, (path, trace) in enumerate(zip(paths, expected, strict=True)):

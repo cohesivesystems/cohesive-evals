@@ -26,16 +26,16 @@ def export(build, name):
     return sha(path)
 
 
-def build_from(repo, build):
+def build_from(repo, build, revision=SDK):
     """Compile clean pinned sources without reading another tree's artifacts or working edits."""
     build.mkdir(parents=True)
     archive = build / "sdk.tar"
-    run("git", "-C", repo, "archive", "-o", archive, SDK, "lean", "rust")
+    run("git", "-C", repo, "archive", "-o", archive, revision, "lean", "rust")
     with tarfile.open(archive) as source:
         source.extractall(build, filter="data")
     run("cargo", "build", "--locked", "--features", "databases", "--bin", "cohesive-runtime",
         cwd=build / "rust", timeout=900)
-    return dict(sdk=SDK, archive=sha(archive), host=sha(build / HOST),
+    return dict(sdk=revision, archive=sha(archive), host=sha(build / HOST),
                 lean=capture("lake", "env", "lean", "--version", cwd=build / "lean"),
                 rust=capture("rustc", "--version", cwd=build / "rust"),
                 models={name: export(build, name) for name in ("Parent", "Candidate")},

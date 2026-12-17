@@ -9,10 +9,10 @@ from cohesive_evals.http_client import HttpClient
 from cohesive_evals.runtime import capture, host, run, wait
 
 
-def validate(build):
+def validate(build, revision=SDK):
     """Reject source, executable and model drift before starting or scoring a local build."""
     info = read_json(build / "build.json")
-    if info["sdk"] != SDK or info["host"] != sha(build / HOST) or info["archive"] != sha(build / "sdk.tar"):
+    if info["sdk"] != revision or info["host"] != sha(build / HOST) or info["archive"] != sha(build / "sdk.tar"):
         raise ValueError("SDK or local binary changed")
     for name in ("Parent", "Candidate"):
         if sha(build / (name + ".cohesive")) != info["models"][name]:
