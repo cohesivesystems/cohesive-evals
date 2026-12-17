@@ -29,7 +29,8 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.results["writer"], sha(HERE.parent / "writer.sql"))
         self.assertEqual(self.results["source"], sha(HERE / "Ranked.lean"))
         for field, file in [("source", "Search.lean"), ("bridge", "Bridge.cs"),
-                            ("runner", "Runner.cs"), ("arrays", "StopArrays.cs")]:
+                            ("runner", "Runner.cs"), ("arrays", "StopArrays.cs"),
+                            ("database", "DatabaseLoadSearch.cs")]:
             self.assertEqual(self.mapping[field], sha(SEARCH / file))
 
     def test_inherited(self):
@@ -43,12 +44,22 @@ class Evidence(unittest.TestCase):
             "cancelled-ticket", "shipped-ticket", "stale-ticket-total", "missing-line-must-not-repair-total",
             "corrected-ticket", "unpacked-ticket", "restart-exclusions"])
 
+    def test_placement(self):
+        """Keep operations on one snapshot and require explicit independent customer reads."""
+        plan = self.mapping["placement"]
+        self.assertEqual(plan["target"], dict(id="load/search", revision=4))
+        self.assertEqual(plan["sqlite"]["consistency"], "independent")
+        self.assertEqual(plan["evaluation"], "local")
+        self.assertEqual([(s["domain"], s["inputs"]) for s in plan["statements"]],
+                         [("operations", ["loads", "equipment", "stops"]), ("directory", ["customers"])])
+
     def test_search(self):
         """Each step must retain earlier suites and expose its own well-typed defect."""
         expected = []
         for name, group, count, witness in [("optionalEquipment", "BHV", 6, 2),
                                             ("equipmentType", "TYPE", 5, 1),
-                                            ("orderedStops", "STOPS", 5, 2)]:
+                                            ("orderedStops", "STOPS", 5, 2),
+                                            ("regional", "REGION", 5, 2)]:
             stage = self.mapping["stages"][name]
             expected.extend(f"LSM-{group}-{i:03}" for i in range(1, count + 1))
             self.assertEqual(stage["visible"], "passed")

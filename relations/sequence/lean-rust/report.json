@@ -1,13 +1,14 @@
 {
   "baseline": "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2",
-  "host": "ce020d2145901267df6772b0ac4bc34a0eb009b60dc3697c6aadd45d57f2d5da",
-  "summary": "69d93f4e3d6941ac1675ade4e9a958680cf259108eb23b5f1a6344b693f08ad1",
-  "source": "ad23d3ca9597022f2bbddc35375302ffdbb6f9414d40e7b28e0601c1fc6486f3",
-  "sdk": "8ea91ee946424c2199ca2ff37b8f0f5e96258dc9",
-  "archive": "5a0bdcc37b8437c21e34dc9d37de8f210509c7054521d1e73061379046a31cc3",
-  "bridge": "9e94bccf71bdb3ccdc40fda7e7b7250de1f71402a3d46edb99f6303496b7369a",
-  "runner": "247d85f854d137e02442deedc15f6ee2b0306ea6c133ba862fa74eeb0e0403c2",
+  "host": "b482f8a51d59518c954440c69b6d4f6a7527c36ba48157bf7c494e84fe841a32",
+  "summary": "bb37adc47c28ef270121ab174113f29d7d8e463d892315b27f5e543707060756",
+  "source": "045391cd2eacace0ceeba8f4d0b8fc40fec22b4d9f8c3db28813b4970b9177be",
+  "sdk": "12d98dab1fb96c7acf7b5970dbe27a45c87fb2fb",
+  "archive": "84562ef433def93324f9e59e80654d9a49cb23ad68e9b6039949c5bc869e99b1",
+  "bridge": "ebf035d5c814f6b4d6769ab1159214dac0c0474e631c14260ce8abaadf8c69c3",
+  "runner": "4ee14281bff48eb1da115f199e43c1d3d3118746600425fc56466f30c6907f11",
   "arrays": "e3aaade607e9acc6d57bf29e4918d252563053aaf04dd6f61ec0b1cbcd6378b6",
+  "database": "a25b04a3b11c638e563d6b57603702bccc4ac8c94b36878a1667b4b40d22deec",
   "stages": {
     "optionalEquipment": {
       "artifact": "f6324aafabedc1565e97f12293ce55b25e758fc184c47133ac606ed0ead1b83e",
@@ -24,7 +25,7 @@
       "mutant": "a942d740cbf6bd5ab8e87328e1e91a7f395a00489ce0ef3d5f8a913428aadf9a"
     },
     "equipmentType": {
-      "artifact": "1d0120fdf8b37e991c7a09f77720cde6faaf50cc7b9e8aa52ceb8cd8a002eade",
+      "artifact": "0a51c5aae8122ca847803f06dac66ea13ccec5d8a961d5c82da249f9ad1d8ea6",
       "visible": "passed",
       "passed": [
         "LSM-BHV-001",
@@ -40,10 +41,10 @@
         "LSM-TYPE-005"
       ],
       "detected": "LSM-TYPE-001",
-      "mutant": "02b1ded3fce00fd1cdd92566cb9732631b3c3e2847f70fdaf6b1e3a4a5e7ff96"
+      "mutant": "a52eb0df3cf26cbcc3457dba535bc981b398a72623d03cc8ac6287b3d5963107"
     },
     "orderedStops": {
-      "artifact": "4243fe7d47e95dd53ad5c4d87172362ab2dba001ce8cccb46f96b4c2ad33643f",
+      "artifact": "6e66ef7fb496ec8cbf37afe6e83c098feddb6ba29093bb7ae15b8922db50d541",
       "visible": "passed",
       "passed": [
         "LSM-BHV-001",
@@ -64,7 +65,111 @@
         "LSM-TYPE-005"
       ],
       "detected": "LSM-STOPS-002",
-      "mutant": "e4f80aff60a6ad2d467ec1c5edc11c4ced447d307f4d840a947f5a55af57448a"
+      "mutant": "30bf005faa512b4e2fa5e53d4d57cf00ac2902e55e7629c98d13ee2e3df6e6fb"
+    },
+    "regional": {
+      "artifact": "4cdfd8b25014c259ebd9eaf8b93ebe37555c3a6c0bd638a0ce9849c1b5857010",
+      "visible": "passed",
+      "passed": [
+        "LSM-BHV-001",
+        "LSM-BHV-002",
+        "LSM-BHV-003",
+        "LSM-BHV-004",
+        "LSM-BHV-005",
+        "LSM-BHV-006",
+        "LSM-REGION-001",
+        "LSM-REGION-002",
+        "LSM-REGION-003",
+        "LSM-REGION-004",
+        "LSM-REGION-005",
+        "LSM-STOPS-001",
+        "LSM-STOPS-002",
+        "LSM-STOPS-003",
+        "LSM-STOPS-004",
+        "LSM-STOPS-005",
+        "LSM-TYPE-001",
+        "LSM-TYPE-002",
+        "LSM-TYPE-003",
+        "LSM-TYPE-004",
+        "LSM-TYPE-005"
+      ],
+      "detected": "LSM-REGION-002",
+      "mutant": "207ca55f14d6034cebd8b0dee84e75be548d4e5bd81de99cd97493af81d5779c"
+    }
+  },
+  "placement": {
+    "evaluation": "local",
+    "source": "LoadSearch.lean:68:13",
+    "sqlite": {
+      "consistency": "independent",
+      "tables": [
+        {
+          "domain": "operations",
+          "input": "loads",
+          "ordinal": "ordinal",
+          "rename": [
+            [
+              "customerId",
+              "customer_id"
+            ],
+            [
+              "equipmentId",
+              "equipment_id"
+            ]
+          ],
+          "table": "loads"
+        },
+        {
+          "domain": "operations",
+          "input": "equipment",
+          "rename": [
+            [
+              "equipmentType",
+              "type"
+            ]
+          ],
+          "table": "equipment"
+        },
+        {
+          "domain": "operations",
+          "input": "stops",
+          "rename": [
+            [
+              "loadId",
+              "load_id"
+            ]
+          ],
+          "table": "stops"
+        },
+        {
+          "domain": "directory",
+          "input": "customers",
+          "rename": [],
+          "table": "customers"
+        }
+      ]
+    },
+    "statements": [
+      {
+        "domain": "operations",
+        "inputs": [
+          "loads",
+          "equipment",
+          "stops"
+        ],
+        "sql": "SELECT json_array(0,t.\"ordinal\",json_array(t.\"id\",t.\"customer_id\",t.\"equipment_id\")) FROM main.\"loads\" AS t UNION ALL SELECT json_array(2,NULL,json_array(t.\"id\",t.\"number\",t.\"type\")) FROM main.\"equipment\" AS t UNION ALL SELECT json_array(3,NULL,json_array(t.\"id\",t.\"load_id\",t.\"sequence\")) FROM main.\"stops\" AS t"
+      },
+      {
+        "domain": "directory",
+        "inputs": [
+          "customers"
+        ],
+        "sql": "SELECT json_array(1,NULL,json_array(t.\"id\",t.\"name\",t.\"region\")) FROM main.\"customers\" AS t"
+      }
+    ],
+    "target": {
+      "id": "load/search",
+      "revision": 4
     }
   }
 }

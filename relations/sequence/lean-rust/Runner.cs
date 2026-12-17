@@ -18,3 +18,6 @@ EquipmentTypeChecks.Run();
 #if STOPS
 StopsChecks.Run();
 #endif
+#if DATABASE_REGION
+DatabaseRegionChecks.Run(args[0], baseline: false);
+#endif

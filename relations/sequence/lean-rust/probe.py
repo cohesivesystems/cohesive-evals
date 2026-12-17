@@ -1,4 +1,4 @@
-"""Replay the three cumulative CLR behavioral suites against Lean-authored mappings."""
+"""Replay the four cumulative CLR behavioral suites against Lean-authored mappings."""
 import argparse
 import json
 import os
@@ -22,6 +22,7 @@ MODELS = [
     ("optionalEquipment", "nullable := [path% equipmentId]", "nullable := []", "LSM-BHV-002"),
     ("equipmentType", "equipmentType := e.equipmentType", "equipmentType := e.number", "LSM-TYPE-001"),
     ("orderedStops", "id := s.id", "id := s.loadId", "LSM-STOPS-002"),
+    ("regional", '("region", path% region)', '("region", path% name)', "LSM-REGION-002"),
 ]
 
 
@@ -36,7 +37,8 @@ def compile_model(sdk, work, name, mutation=None):
         source = source.replace(old, new)
     stem = f"{name}Defect" if mutation else name
     entry = work / f"{stem}.lean"
-    entry.write_text(source + f"\ndef main : IO Unit := Search.{name}.exportModel\n")
+    export = "exportSqlite Search.databases" if name == "regional" else "exportModel"
+    entry.write_text(source + f"\ndef main : IO Unit := Search.{name}.{export}\n")
     artifact = work / f"{stem}.cohesive"
     run(sdk / "rust/target/debug/cohesive", "mapping", entry, artifact, cwd=sdk / "lean")
     return artifact
@@ -49,10 +51,12 @@ def fixture(work, step, runtime, summary, artifact):
     shutil.copyfile(HERE / "Bridge.cs", workspace / "src/LoadSearch.Application/LoadSearchService.cs")
     if step >= 3:
         shutil.copyfile(HERE / "StopArrays.cs", workspace / "src/LoadSearch.Application/StopArrays.cs")
+    if step >= 4:
+        shutil.copyfile(HERE / "DatabaseLoadSearch.cs", workspace / "src/LoadSearch.Application/DatabaseLoadSearch.cs")
     oracle = work / f"checks-{step}"
     oracle.mkdir()
     files = ["LoadSearch.Oracle.csproj", "OracleModels.cs", "BehavioralChecks.cs",
-             "EquipmentTypeChecks.cs", "StopsChecks.cs"]
+             "EquipmentTypeChecks.cs", "StopsChecks.cs", "DatabaseRegionChecks.cs"]
     for name in files:
         shutil.copyfile(ORACLE / "src/LoadSearch.Oracle" / name, oracle / name)
     shutil.copyfile(HERE / "Runner.cs", oracle / "Program.cs")
@@ -72,8 +76,11 @@ def fixture(work, step, runtime, summary, artifact):
 def observe(dll, runtime, summary, artifact, step):
     """Require the exact frozen check IDs and a boolean outcome from each case."""
     env = dict(os.environ, LSM_RUNTIME=str(runtime), LSM_SUMMARY=str(summary), LSM_SEARCH=str(artifact))
-    output = capture(DOTNET, dll, env=env, timeout=30)
-    suites = [("BHV", 6), ("TYPE", 5), ("STOPS", 5)][:step]
+    # Both the reference and defect must start with fresh files. Each suite
+    # reuses one service across the edit, subsequent reads and deletion.
+    with tempfile.TemporaryDirectory() as directory:
+        output = capture(DOTNET, dll, Path(directory).resolve(), env=env, timeout=30)
+    suites = [("BHV", 6), ("TYPE", 5), ("STOPS", 5), ("REGION", 5)][:step]
     checks = {}
     for line, (group, count) in zip(output.splitlines(), suites, strict=True):
         values = json.loads(line)
@@ -94,9 +101,16 @@ def probe(sdk, work):
     summary = compile_model(sdk, work, "summary")
     report = dict(baseline=BASELINE, host=sha(runtime), summary=sha(summary), source=sha(HERE / "Search.lean"),
                   sdk=info["sdk"], archive=info["archive"], bridge=sha(HERE / "Bridge.cs"),
-                  runner=sha(HERE / "Runner.cs"), arrays=sha(HERE / "StopArrays.cs"), stages={})
+                  runner=sha(HERE / "Runner.cs"), arrays=sha(HERE / "StopArrays.cs"),
+                  database=sha(HERE / "DatabaseLoadSearch.cs"), stages={})
     for step, (model, old, new, witness) in enumerate(MODELS, 1):
         artifact = compile_model(sdk, work, model)
+        if step == 4:
+            plan = json.loads(capture(runtime, "mapping-explain", artifact))
+            reads = [(s["domain"], s["inputs"]) for s in plan["statements"]]
+            if reads != [("operations", ["loads", "equipment", "stops"]), ("directory", ["customers"])]:
+                raise ValueError(f"Wrong snapshot boundaries: {reads}")
+            report["placement"] = plan
         dll, visible = fixture(work, step, runtime, summary, artifact)
         checks = observe(dll, runtime, summary, artifact, step)
         if not all(checks.values()):

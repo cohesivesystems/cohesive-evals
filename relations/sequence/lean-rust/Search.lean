@@ -1,6 +1,6 @@
 import Cohesive
 
-/-! Three cumulative Load Search revisions and their stable downstream consumer. -/
+/-! Four cumulative Load Search revisions and their stable downstream consumer. -/
 namespace Search
 open Cohesive Cohesive.Portable Cohesive.Rooted
 open scoped Cohesive.Entity Cohesive.ExpressionSyntax
@@ -43,7 +43,9 @@ def search (units : Input s) : Mapping Load where
   revision := 1
   source := location%
   root := loads
-  lookups := [⟨"Customer", path% customerId, customers⟩, ⟨"Equipment", path% equipmentId, units⟩]
+  lookups := [
+    { name := "Customer", via := path% customerId, input := customers },
+    { name := "Equipment", via := path% equipmentId, input := units }]
 
 def optionalEquipment := search units
 def equipmentType := { search typedUnits with revision := 2, source := location% }
@@ -51,6 +53,32 @@ def orderedStops := { equipmentType with
   revision := 3
   source := location%
   children := [⟨"stops", stops, path% loadId, path% sequence⟩] }
+
+def RegionalCustomer := shape { id : text, name : text, region : text }
+
+def directory : Input RegionalCustomer where
+  name := "customers"
+  key := path% id
+  nullable := [path% region]
+  columns := projection fun c => { customerName := c.name }
+
+-- Optional exact match. Region never becomes part of the public result.
+def regional := { orderedStops with
+  revision := 4
+  source := location%
+  lookups := [
+    { name := "Customer", via := path% customerId, input := directory,
+      whereEq? := some ("region", path% region) },
+    { name := "Equipment", via := path% equipmentId, input := typedUnits }] }
+
+def databases : Rooted.SqlitePlacement where
+  consistency := .independent
+  tables := [
+    loads.sqlite "operations" "loads"
+      [("customerId", "customer_id"), ("equipmentId", "equipment_id")] (ordinal := some "ordinal"),
+    typedUnits.sqlite "operations" "equipment" [("equipmentType", "type")],
+    stops.sqlite "operations" "stops" [("loadId", "load_id")],
+    directory.sqlite "directory" "customers"]
 
 def Summary := shape { loadId : text, customerName : text }
 def summary : Mapping Summary where

@@ -8,6 +8,15 @@ static partial class Bridge
 {
     internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
+    internal static LoadSearchOutcome Outcome(JsonElement reply)
+    {
+        if (reply.TryGetProperty("missing", out var missing))
+            return LoadSearchOutcome.Failed(
+                missing.GetProperty("relationship").GetString()!,
+                missing.GetProperty("referenceId").GetString());
+        return LoadSearchOutcome.Success(reply.GetProperty("rows").Deserialize<LoadSearchResult[]>(Options)!);
+    }
+
     internal static JsonElement Map(string variable, object input)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("LSM_RUNTIME")!)
@@ -37,11 +46,7 @@ public sealed class LoadSearchService : ILoadSearchService
     public LoadSearchOutcome Execute(LoadSearchInput input)
     {
         var reply = Bridge.Map("LSM_SEARCH", input);
-        if (reply.TryGetProperty("missing", out var missing))
-            return LoadSearchOutcome.Failed(
-                missing.GetProperty("relationship").GetString()!,
-                missing.GetProperty("referenceId").GetString());
-        return LoadSearchOutcome.Success(reply.GetProperty("rows").Deserialize<LoadSearchResult[]>(Bridge.Options)!);
+        return Bridge.Outcome(reply);
     }
 }
 

@@ -1,8 +1,8 @@
 # Ranked picking with the generic Lean/Rust host
 
-[Task](../task.md) · [Lean entry](Ranked.lean) · [Picking query and GET view](https://github.com/cohesivesystems/cohesive/blob/8ea91ee946424c2199ca2ff37b8f0f5e96258dc9/lean/Examples/Picking.lean) · [Report](report.json)
+[Task](../task.md) · [Lean entry](Ranked.lean) · [Picking query and GET view](https://github.com/cohesivesystems/cohesive/blob/12d98dab1fb96c7acf7b5970dbe27a45c87fb2fb/lean/Examples/Picking.lean) · [Report](report.json)
 
-This maintainer qualification uses [SDK #1065](https://github.com/cohesivesystems/cohesive/pull/1065).
+This maintainer qualification uses [SDK #1072](https://github.com/cohesivesystems/cohesive/pull/1072).
 It leaves the historical authoring results unchanged. The query and HTTP
 projection are Lean source. The runtime has no order-specific Rust handler.
 

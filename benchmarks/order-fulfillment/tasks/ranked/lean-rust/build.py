@@ -1,4 +1,4 @@
-"""Build one clean SDK revision for ranked picking and the three Load Search checkpoints."""
+"""Build one clean SDK revision for ranked picking and the four Load Search checkpoints."""
 import argparse
 from pathlib import Path
 import sys
@@ -7,7 +7,7 @@ from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import run
 
 HERE = Path(__file__).resolve().parent
-SDK = "8ea91ee946424c2199ca2ff37b8f0f5e96258dc9"
+SDK = "12d98dab1fb96c7acf7b5970dbe27a45c87fb2fb"
 COMPILER = "rust/target/debug/cohesive"
 sys.path.insert(0, str(HERE.parents[1] / "remainder/lean-rust"))
 from adapter import validate
