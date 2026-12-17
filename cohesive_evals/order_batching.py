@@ -8,7 +8,7 @@ from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals import order_budgets
+from cohesive_evals import order_budgets, order_mixed
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
@@ -65,10 +65,13 @@ class Study:
     trials: tuple[str, ...] = TRIALS
     reader: EvidenceProfile | None = None
     repeat_of: str | None = None
+    mixed: order_mixed.Schedule | None = None
 
     @property
     def scenarios(self):
         """Choose the workloads for a diagnostic or the full native schedule."""
+        if self.mixed:
+            return order_mixed.SCENARIOS
         if self.tail:
             return tuple(case for case in placement.SCENARIOS if case[0] == "single")
         if self.timed_commands:
@@ -78,6 +81,8 @@ class Study:
     @property
     def schedules(self):
         """Profiles record individual command clocks separately from ordinary throughput."""
+        if self.mixed:
+            return {"validated": True}
         if self.tail == TailProfile.VARIABILITY:
             return {"profile": True}
         return {"profile": False} if self.timed_commands or self.reader else SCHEDULES
@@ -225,6 +230,30 @@ TRACE_VIEW = replace(
     revision="0d1891bf8bf4f22481e00ca91602a0d73944952b",
     overlays=(*PREPARED_EVIDENCE.overlays, "traversal/view.patch"),
 )
+MIXED = replace(
+    TRACE_VIEW,
+    folder="mixed",
+    revision="06c362d403972716a1c4820945770b8c01b76422",
+    overlays=(*TRACE_VIEW.overlays, "mixed/driver-mixed.patch"),
+    sources=(*TRACE_VIEW.sources, "mixed/Mixed.cs"),
+    mixed=order_mixed.Schedule.FIXED,
+)
+MIXED_ROTATED = replace(
+    MIXED,
+    folder="mixed-rotated",
+    overlays=(*MIXED.overlays, "mixed/rotate.patch"),
+    mixed=order_mixed.Schedule.ROTATED,
+)
+MIXED_END = replace(
+    MIXED_ROTATED,
+    folder="mixed-end",
+    overlays=(*MIXED_ROTATED.overlays, "mixed/end-read.patch"),
+    strategies={
+        **MIXED_ROTATED.strategies,
+        "domain": "EF Core with evidence and read-only commit",
+    },
+    mixed=order_mixed.Schedule.TRANSACTION_END,
+)
 TRACE_REPEAT = replace(
     TRACE_VIEW, folder="traversal-repeat", repeat_of=TRACE_VIEW.folder
 )
@@ -312,6 +341,9 @@ STUDIES = {
     TRACE_VIEW.folder: TRACE_VIEW,
     VARIABILITY.folder: VARIABILITY,
     TRACE_REPEAT.folder: TRACE_REPEAT,
+    MIXED.folder: MIXED,
+    MIXED_ROTATED.folder: MIXED_ROTATED,
+    MIXED_END.folder: MIXED_END,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
     "decode-base": DECODE_BASE,
@@ -508,8 +540,14 @@ def checked(data, index, expanded, study=CREATIONS):
         # Both view arms and the array arm share the SDK store. Preflight
         # commands and rule histories still name the original stores.
         labels = ("sdk", "evidence", "previous", "repeat")
+    timed_evidence = set(study.evidence_arms)
+    if study.mixed == order_mixed.Schedule.TRANSACTION_END:
+        # Only timed batches replace the plain EF arm with a second journal.
+        timed_evidence.add(study.reference)
     rows = iter(data["samples"])
     for number in range(matrix.ROUNDS):
+        if study.mixed:
+            reference = order_mixed.expected(expected_examples(), study.mixed, number)
         for step in range(len(study.scenarios)):
             scenario = (step + index + number) % len(study.scenarios)
             name, clients, skus = study.scenarios[scenario]
@@ -533,12 +571,12 @@ def checked(data, index, expanded, study=CREATIONS):
                     or row["name"] != name
                     or row["clients"] != clients
                     or row["skus"] != skus
-                    or row["handoff"] is not True
+                    or (not study.mixed and row["handoff"] is not True)
                     or type(row["cpuNs"]) is not int
                     or row["cpuNs"] <= 0
                 ):
                     raise ValueError("Invalid placement order, contention or CPU clock")
-                if study.evidence_arms:
+                if study.evidence_arms and not study.mixed:
                     expected = count if long_run or arm in study.evidence_arms else 0
                     if (
                         type(row.get("verified")) is not int
@@ -548,7 +586,14 @@ def checked(data, index, expanded, study=CREATIONS):
                 costs = placement.batch_metrics(
                     row, clients, skus, data["frequency"], count=count
                 )
-                costs["hints"], _ = gate.handoffs(row, 1, orders=count)
+                if study.mixed:
+                    costs.update(
+                        order_mixed.check(
+                            row, reference, evidence=arm in timed_evidence
+                        )
+                    )
+                else:
+                    costs["hints"], _ = gate.handoffs(row, 1, orders=count)
                 costs["cpuUs"] = row["cpuNs"] / (1000 * count)
                 if study.timed_commands:
                     costs.update(phases(row, study.commands[arm]))
@@ -1032,6 +1077,36 @@ def decoder_report(trials, study):
     return result
 
 
+def workload_details(batches, study):
+    """Summarize handoffs for success-only runs or per-outcome medians for mixed traffic."""
+    if not study.mixed:
+        return {
+            "handoffs": {
+                arm: sum(row[arm]["hints"] for row in batches)
+                for arm in study.strategies
+            }
+        }
+    paths = order_mixed.EXAMPLES
+    details = {
+        "pathP50Us": profile_effects(batches, "sdk", study.control, paths),
+        "pathMediansUs": {
+            arm: {
+                outcome: median(row[arm][outcome] for row in batches)
+                for outcome in paths
+            }
+            for arm in study.strategies
+        },
+    }
+    if study.mixed == order_mixed.Schedule.TRANSACTION_END:
+        details["efCommitOverRollback"] = profile_effects(
+            batches, study.reference, study.control, paths
+        )
+        details["sdkOverEfCommit"] = profile_effects(
+            batches, "sdk", study.reference, paths
+        )
+    return details
+
+
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
@@ -1069,10 +1144,7 @@ def summarize(probe, folder, expanded, study=CREATIONS):
                     }
                     for arm in study.strategies
                 },
-                "handoffs": {
-                    arm: sum(row[arm]["hints"] for row in batches)
-                    for arm in study.strategies
-                },
+                **workload_details(batches, study),
                 **(
                     {
                         f"{study.control}Over{study.reference.capitalize()}": effect(
@@ -1094,6 +1166,10 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             for case, batches in rows.items()
         },
     }
+    if study.mixed:
+        result["attempts"] = (
+            result["orders"] + result["orders"] // order_mixed.REQUESTS_PER_SKU
+        )
     if study.repeat_of:
         result["sensitivity"] = repeat_tails(
             probe, inputs, trials, expanded, STUDIES[study.repeat_of]

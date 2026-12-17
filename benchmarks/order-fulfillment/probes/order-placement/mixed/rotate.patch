@@ -1,0 +1,36 @@
+--- a/Mixed.cs
++++ b/Mixed.cs
+@@ -8,5 +8,5 @@
+     const int Width = 8;
+
+-    static Request[] Schedule(int skus)
++    static Request[] Schedule(int skus, int round)
+     {
+         var requests = new List<Request>(Width * skus);
+@@ -22,8 +22,15 @@
+             var first = Input(0);
+             requests.Add(first);
+-            requests.Add(first);
+-            requests.Add(first with { Quantity = first.Quantity + 1 });
+-            requests.Add(Input(1) with { Quantity = 4 * skus * 3 + 1 });
+-            requests.Add(first with { Sku = "absent" });
++            // Shift the four read-only paths once per SKU and round. The
++            // first debit and the version refreshed by retry stay fixed.
++            Request[] reads =
++            [
++                first,
++                first with { Quantity = first.Quantity + 1 },
++                Input(1) with { Quantity = 4 * skus * 3 + 1 },
++                first with { Sku = "absent" }
++            ];
++            for (int step = 0; step < reads.Length; step++)
++                requests.Add(reads[(group + round + step + reads.Length) % reads.Length]);
+             requests.Add(Input(1) with { Expected = 0 });
+             requests.Add(Input(2));
+@@ -36,5 +43,5 @@
+         string arm, int round, string name, int clients, int skus, int count)
+     {
+-        var requests = Schedule(skus);
++        var requests = Schedule(skus, round);
+         if (count != requests.Length || skus % clients != 0)
+             throw new InvalidDataException("Incomplete placement sequence");

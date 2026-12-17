@@ -1,5 +1,54 @@
 # Native order placement
 
+## Mixed order outcomes
+
+**Ending the transaction accounts for most of the conflict latency gap.** In eight-client runs a duplicate ID with a changed quantity took Cohesive 78.03% longer at p50 than EF with evidence rolling back the decision. With both committing the decision, Cohesive took 5.44% less time. We kept both comparisons and left [the SDK](https://github.com/cohesivesystems/cohesive/commit/06c362d403972716a1c4820945770b8c01b76422) unchanged.
+
+### What the benchmark measures
+
+Across three studies on native Linux with PostgreSQL 17.10 we measured **110,592 logical requests, 124,416 attempts and 55,296 committed orders**. Each study starts three fresh processes and databases. Each process runs two warmups and 12 measured rounds. A balanced Latin square rotates four implementations. Each round includes one client and eight clients, each handling independent SKUs. This is a deterministic stress mix for branch coverage. The proportions do not estimate production frequencies.
+
+Each [128-request batch](mixed/Mixed.cs) follows 16 independent SKU histories. Each SKU receives one placement, an identical replay, a changed-quantity conflict for the same ID, an insufficient-stock rejection, a missing SKU using the existing order ID, a stale revision followed by a refresh and successful retry, and two more placements. The missing SKU tests precedence over replay. The stale path includes both attempts and the fresh stock read in one latency. No other request receives an extra read outside the transaction. The archive stores the retry attempts after the 128 initial attempts in SKU order.
+
+Timing covers each atomic command and reading its evidence where provided. Both evidence implementations retain the normalized result of **every** attempt. The [independent checker](../../../../cohesive_evals/order_mixed.py) verifies requests, results, stock before-images, prior orders, operations, decisions and terminal events after timing. A separate SQL check validates inventory and versions, all three created rows per order and the untouched tenant after each batch. The preflight command counts describe a successful placement only. Throughput (the existing `ordersPerSecond` field), CPU and bytes use logical requests as the denominator. The `Stale` row includes the retry. `Placed` covers first-attempt successes.
+
+### Rotating the four decisions without writes
+
+Each comparison is the median of 36 within-round ratios against the EF Core domain model with evidence. Each path uses its own batch median. The original EF arm rolls back conflicts and stale decisions. The other arms are the same domain model without a journal and raw Npgsql without equivalent evidence. The [second schedule](mixed/rotate.patch) moves each non-writing decision through all four positions equally within every batch while preserving the same stock history.
+
+| Schedule | CPU | Bytes | Overall p50 | Overall p99 | Requests/s | Conflict p50 | Stale + retry p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Fixed](mixed/validated/summary.json), one client | −8.01% | −62.89% | −3.84% | +7.05% | +2.62% | +27.01% | +0.00% |
+| Fixed, eight clients | −2.80% | −61.85% | −0.86% | −9.48% | +1.39% | +56.19% | +17.94% |
+| [Rotated](mixed-rotated/validated/summary.json), one client | −4.81% | −62.69% | −6.46% | +4.48% | +2.48% | +29.67% | +2.99% |
+| Rotated, eight clients | −0.44% | −61.66% | +1.34% | +14.41% | −7.85% | +83.24% | +24.63% |
+
+At eight clients, conflicts were slower in 35/36 fixed and 36/36 rotated rounds. Identical replays were 4.02% and 6.06% faster by paired p50. Overall throughput and p99 changed direction between runs. Against the lighter Npgsql path, rotated eight-client throughput was 8.74% lower and allocation was 2.39× as high.
+
+### Matched transaction endings
+
+The [SDK commits a completed process](https://github.com/cohesivesystems/cohesive/blob/06c362d403972716a1c4820945770b8c01b76422/src/Cohesive.Processes/Execution/EphemeralProcessExecutor.cs#L169-L173). Both a mismatched duplicate and a stale decision are completed business outcomes here. The [third study](mixed-end/validated/summary.json) retained the rotated input and original EF arm. It replaced the plain EF arm (archive key `domain`) with a [second EF implementation with the same evidence](mixed/end-read.patch) that commits those decisions only when no save was attempted. Failed writes still roll back, including the preflight tests for collisions on later inserts. Both variants use the same locks and domain rules.
+
+| Paired p50 | EF commit vs EF rollback | SDK vs EF rollback | SDK vs EF commit |
+|---|---:|---:|---:|
+| Conflict, one client | +34.94% | +29.13% | −5.95% |
+| Conflict, eight clients | +84.99% | +78.03% | −5.44% |
+| Stale + retry, one client | +6.85% | +0.80% | −5.30% |
+| Stale + retry, eight clients | +13.32% | +17.51% | +3.29% |
+
+EF commit was slower on conflicts in all 36 eight-client rounds. The eight-client SDK had 4.55% lower throughput than EF rollback and 11.30% higher throughput than EF commit. It allocated about 62% fewer bytes than either. A transaction can hold row locks even on a path without entity changes. This experiment isolates the transaction-ending policy in EF and does not separate server flush cost from client scheduling. Changing how the SDK ends transactions requires a separate correctness review. A completed business refusal can follow earlier writes in other models.
+
+### Reproduction
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in mixed mixed-rotated mixed-end; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+Add `--sdk /path/to/cohesive --work /new/path` for fresh collection in a separate directory per study. Each archive includes the assembly, source and trial hashes. The [success-only budgets](#performance-budgets) remain scoped to their original workload because the request mix, readback and retry costs differ.
+
 ## Single-client variability and performance budgets
 
 **No reproducible trace-view regression.** The higher single-client p99 against EF remains a risk in short batches. We kept [SDK #1074](https://github.com/cohesivesystems/cohesive/pull/1074) at [0d1891bf](https://github.com/cohesivesystems/cohesive/commit/0d1891bf8bf4f22481e00ca91602a0d73944952b) after testing the reader directly and repeating the full uninstrumented benchmark. The two follow-ups measured 258,048 new placements.

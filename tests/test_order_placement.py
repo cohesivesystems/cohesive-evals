@@ -117,6 +117,75 @@ class PlacementTests(unittest.TestCase):
                 self.assertEqual(data["commands"], original[trial]["commands"])
                 self.assertEqual(sum(row["verified"] for row in data["samples"]), 9216)
 
+    def test_mixed_schedules(self):
+        """Require complete attempts and the same SQL and fixture across both rotations."""
+        for study in (
+            order_batching.MIXED,
+            order_batching.MIXED_ROTATED,
+            order_batching.MIXED_END,
+        ):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual((report["orders"], report["attempts"]), (36864, 41472))
+            self.assertEqual(set(report["cases"]), {"single", "parallel"})
+            for case in report["cases"].values():
+                paths = case["pathP50Us"]
+                self.assertEqual(
+                    set(paths),
+                    {"Placed", "Missing", "Conflict", "Stale", "Rejected", "Replay"},
+                )
+                for stats in paths.values():
+                    self.assertEqual(stats["pairs"], 36)
+                    self.assertEqual(len(stats["trialRatios"]), 3)
+            trial = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+            original = read_trials(PROBE / "traversal/expanded", ("first",))["first"]
+            self.assertEqual(trial["commands"], original["commands"])
+            self.assertEqual(trial["examples"], original["examples"])
+            row = trial["samples"][0]
+            self.assertEqual(row["results"].count("Placed"), 64)
+            self.assertEqual(sum(row["retries"]), 16)
+            self.assertEqual(row["records"][5]["Outcome"], "Stale")
+            self.assertEqual(row["records"][128]["Before"]["Revision"], 1)
+            self.assertEqual(row["records"][128]["Outcome"], "Placed")
+            costs = next(order_batching.checked(trial, 0, True, study))[1]["sdk"]
+            self.assertEqual(costs["Stale"], median(row["ticks"][5::8]) / 1000)
+            if study == order_batching.MIXED_END:
+                commit = next(
+                    sample for sample in trial["samples"] if sample["arm"] == "domain"
+                )
+                self.assertEqual(commit["records"], row["records"])
+                self.assertEqual(
+                    report["cases"]["parallel"]["efCommitOverRollback"]["Conflict"][
+                        "pairs"
+                    ],
+                    36,
+                )
+            if study != order_batching.MIXED:
+                for slot in range(1, 5):
+                    self.assertEqual(
+                        Counter(row["results"][slot:128:8]),
+                        {"Replay": 4, "Conflict": 4, "Missing": 4, "Rejected": 4},
+                    )
+
+    def test_mixed_rejects_corrupt_attempts(self):
+        """Fail on a missing retry, fabricated result, changed request or incomplete history."""
+        study = order_batching.MIXED
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        row = data["samples"][0]
+        for key, index, broken in (
+            ("retries", 5, 0),
+            ("inputs", 128, row["inputs"][5]),
+            ("results", 2, "Replay"),
+            ("records", 1, {**row["records"][1], "Prior": None}),
+            ("records", 5, {**row["records"][5], "Events": []}),
+            ("records", 128, {**row["records"][128], "Submit": 1}),
+        ):
+            with self.subTest(key=key, index=index):
+                previous = row[key][index]
+                row[key][index] = broken
+                with self.assertRaisesRegex(ValueError, "mixed placement"):
+                    next(order_batching.checked(data, 0, True, study))
+                row[key][index] = previous
+
     def test_variability_keeps_all_orders_and_controls(self):
         """Recompute the balanced 512-order comparison and the short first window."""
         study = order_batching.VARIABILITY
