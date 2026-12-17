@@ -69,6 +69,28 @@ class Evidence(unittest.TestCase):
         self.assertEqual(control["detected"], "LSM-HTTP-005")
         self.assertEqual(len({control["artifact"], control["mutant"], pages["artifact"], pages["mutant"]}), 4)
 
+    def test_dispatch(self):
+        """Pin the independent storage grader, same read artifact and exact write projection."""
+        stages = self.mapping["stages"]
+        edit = stages["dispatch"]
+        self.assertEqual(edit["visible"], "passed")
+        self.assertEqual(edit["editor"], sha(SEARCH / "DatabaseLoadEditor.cs"))
+        self.assertEqual(edit["grader"], sha(
+            SEARCH.parents[1] / "oracle/load-search-mapping/src/LoadSearch.Oracle/DispatchNoteChecks.cs"))
+        self.assertEqual(edit["readArtifact"], stages["pages"]["artifact"])
+        writes = [f"LSM-WRITE-{i:03}" for i in range(1, 6)]
+        self.assertEqual(edit["passed"], sorted(stages["pages"]["passed"] + writes))
+        self.assertEqual(edit["detected"], writes[:3])
+        self.assertNotEqual(edit["artifact"], edit["mutant"])
+        plan = edit["plan"]
+        self.assertEqual(plan["target"], dict(id="load/dispatch", revision=1))
+        self.assertEqual(plan["sqlite"]["domain"], "operations")
+        self.assertEqual(plan["sqlite"]["table"], "loads")
+        self.assertEqual(plan["columns"], ["id", "lane", "dispatch_note"])
+        self.assertEqual(plan["edit"]["key"], "id")
+        self.assertEqual(plan["edit"]["nullable"], ["dispatchNote"])
+        self.assertEqual(plan["edit"]["columns"], [["lane", "dispatchLane"], ["note", "dispatchNote"]])
+
     def test_search(self):
         """Each step must retain earlier suites and expose its own well-typed defect."""
         expected = []

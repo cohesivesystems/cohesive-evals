@@ -13,7 +13,7 @@ from cohesive_evals.evidence import dump, sha
 from cohesive_evals.http_client import HttpClient
 from cohesive_evals.runtime import capture, host, run, wait
 from relations.sequence.http_checks import endpoint_checks
-from relations.sequence.qualify import BASELINE, DOTNET, ORACLE, build, patch_chain, snapshot
+from relations.sequence.qualify import BASELINE, DOTNET, ORACLE, build, named_checks, patch_chain, snapshot
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "benchmarks/order-fulfillment/tasks/ranked/lean-rust"))
@@ -35,13 +35,15 @@ def compile_model(sdk, work, name, mutation=None):
     source = "import Examples.LoadSearch"
     if mutation:
         source = (HERE / "Search.lean").read_text()
-        old, new = mutation
-        if source.count(old) != 1:
-            raise ValueError(f"Missing or ambiguous mutation {old}")
-        source = source.replace(old, new)
+        for old, new in mutation:
+            if source.count(old) != 1:
+                raise ValueError(f"Missing or ambiguous mutation {old}")
+            source = source.replace(old, new)
     stem = f"{name}Defect" if mutation else name
     entry = work / f"{stem}.lean"
-    if name in ("pages", "control"):
+    if name == "dispatch":
+        export = "exportEdit"
+    elif name in ("pages", "control"):
         export = f"regional.exportSqlite Search.databases (some Search.{name})"
     elif name == "regional":
         export = "regional.exportSqlite Search.databases"
@@ -49,7 +51,8 @@ def compile_model(sdk, work, name, mutation=None):
         export = f"{name}.exportModel"
     entry.write_text(source + f"\ndef main : IO Unit := Search.{export}\n")
     artifact = work / f"{stem}.cohesive"
-    run(sdk / "rust/target/debug/cohesive", "mapping", entry, artifact, cwd=sdk / "lean")
+    mode = "mapping-update" if name == "dispatch" else "mapping"
+    run(sdk / "rust/target/debug/cohesive", mode, entry, artifact, cwd=sdk / "lean")
     return artifact
 
 
@@ -57,8 +60,12 @@ def fixture(work, step, runtime, summary, artifact):
     """Use only the reference DTOs, project and frozen cases. Replace the reference services."""
     workspace = work / f"case-{step}"
     # Keep the stock step-five scaffold. The reference endpoint must never serve the probe.
-    mode = "baseline" if step == 5 else "reference"
-    snapshot("conventional", workspace, patch_chain("conventional", step, mode), step)
+    mode = "baseline" if step >= 5 else "reference"
+    snapshot("conventional", workspace, patch_chain("conventional", min(step, 5), mode), step)
+    if step == 6:
+        application = workspace / "src/LoadSearch.Application"
+        (application / "LoadEditMapping.cs").unlink()
+        shutil.copyfile(HERE / "DatabaseLoadEditor.cs", application / "DatabaseLoadEditor.cs")
     shutil.copyfile(HERE / "Bridge.cs", workspace / "src/LoadSearch.Application/LoadSearchService.cs")
     if step >= 3:
         shutil.copyfile(HERE / "StopArrays.cs", workspace / "src/LoadSearch.Application/StopArrays.cs")
@@ -67,7 +74,7 @@ def fixture(work, step, runtime, summary, artifact):
     oracle = work / f"checks-{step}"
     oracle.mkdir()
     files = ["LoadSearch.Oracle.csproj", "OracleModels.cs", "BehavioralChecks.cs",
-             "EquipmentTypeChecks.cs", "StopsChecks.cs", "DatabaseRegionChecks.cs"]
+             "EquipmentTypeChecks.cs", "StopsChecks.cs", "DatabaseRegionChecks.cs", "DispatchNoteChecks.cs"]
     for name in files:
         shutil.copyfile(ORACLE / "src/LoadSearch.Oracle" / name, oracle / name)
     shutil.copyfile(HERE / "Runner.cs", oracle / "Program.cs")
@@ -124,6 +131,34 @@ def http(dll, runtime, artifact, mode="reference"):
     return checks
 
 
+def writes(dll, runtime, artifact, failures=()):
+    """Run the unchanged independent storage scorer against fresh files for each program."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        with patch.dict(os.environ, LSM_RUNTIME=str(runtime), LSM_EDIT=str(artifact)):
+            return named_checks(root, dll, root, "dispatch-note", "LSM-WRITE", failures, arguments=(root,))
+
+
+def dispatch(sdk, work, runtime, summary, pages):
+    """Keep all earlier checks and expose the same omitted assignment as the C# defect."""
+    artifact = compile_model(sdk, work, "dispatch")
+    dll, visible = fixture(work, 6, runtime, summary, pages)
+    checks = observe(dll, runtime, summary, pages, 6)
+    checks.update(http(dll, runtime, pages))
+    checks.update(writes(dll, runtime, artifact))
+    if not all(checks.values()):
+        raise ValueError(f"Dispatch regression: {checks}")
+    # Dropping the column also drops its now-unused placement alias.
+    defect = compile_model(sdk, work, "dispatch", [
+        (" note := e.dispatchNote", ""), (' [("note", "dispatch_note")]', "")])
+    negative = writes(dll, runtime, defect, failures=(1, 2, 3))
+    return dict(artifact=sha(artifact), visible=visible, passed=sorted(checks),
+                detected=sorted(k for k, ok in negative.items() if not ok), mutant=sha(defect),
+                readArtifact=sha(pages), editor=sha(HERE / "DatabaseLoadEditor.cs"),
+                grader=sha(ORACLE / "src/LoadSearch.Oracle/DispatchNoteChecks.cs"),
+                plan=json.loads(capture(runtime, "mapping-update-explain", artifact)))
+
+
 def probe(sdk, work):
     """Run retained checks at each revision and require the negative control to be detected."""
     info = checked(sdk)
@@ -160,7 +195,7 @@ def probe(sdk, work):
             if not all(alternative.values()):
                 raise ValueError(f"Page-size control: {alternative}")
             # Match the C# overbroad control defect. Only the unrelated-error check should fail.
-            broad = compile_model(sdk, work, "control", ('"invalid-query"', '"invalid-page-size"'))
+            broad = compile_model(sdk, work, "control", [('"invalid-query"', '"invalid-page-size"')])
             errors = http(dll, runtime, broad, "control")
             if [k for k, ok in errors.items() if not ok] != ["LSM-HTTP-005"]:
                 raise ValueError(f"Unexpected overbroad control results: {errors}")
@@ -168,7 +203,7 @@ def probe(sdk, work):
                                               mutant=sha(broad), detected="LSM-HTTP-005")
         if not all(checks.values()):
             raise ValueError(f"{model}: {checks}")
-        defect = compile_model(sdk, work, model, (old, new))
+        defect = compile_model(sdk, work, model, [(old, new)])
         negative = http(dll, runtime, defect) if step == 5 else observe(dll, runtime, summary, defect, step)
         if step == 5 and [k for k, ok in negative.items() if not ok] != [witness]:
             raise ValueError(f"Unexpected page-size defect results: {negative}")
@@ -176,6 +211,7 @@ def probe(sdk, work):
             raise ValueError(f"Undetected mutation in {model}")
         report["stages"][model] = dict(artifact=sha(artifact), visible=visible, passed=sorted(checks),
                                       detected=witness, mutant=sha(defect))
+    report["stages"]["dispatch"] = dispatch(sdk, work, runtime, summary, work / "pages.cohesive")
     checked(sdk)
     return report
 

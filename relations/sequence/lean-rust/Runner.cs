@@ -1,6 +1,14 @@
 using System.Text.Json;
 using LoadSearch.Oracle;
 
+#if DISPATCH_NOTE
+if (args is ["--dispatch-note", var target])
+{
+    Environment.ExitCode = await DispatchNoteChecks.RunAsync(target, baseline: false);
+    return;
+}
+#endif
+
 #if DATABASE_REGION
 if (args is ["--seed-database", var directory])
 {

@@ -1,12 +1,12 @@
 {
   "baseline": "170bf2e533f3ce80f8e81ff30ce0ed5242b2b3c2",
-  "host": "d311c7c21c854b81f65b4f796d6c602880050e3ad55b382b3c7b5d2651dbe2a6",
+  "host": "8a470d6f5441b67841bf601a11d2ec6ea0bdf117a7fc31d5040e9ed1e01c5253",
   "summary": "bb37adc47c28ef270121ab174113f29d7d8e463d892315b27f5e543707060756",
-  "source": "041bbf4c51c1177288df2aee8aff5a0da792dee01f287a4b75475b838cb54ff4",
-  "sdk": "f61a700005612907463aec0e64ede2fbecc1110a",
-  "archive": "4239201559af5fc0a780fabd0496be54b8049329a34fa1ff22ffc6c02f0044b0",
+  "source": "917c004e9885e0916770cef985baa6b91aa60598381414816e745505b158481e",
+  "sdk": "9f409e19c715e5daa6eb5ab16d173b0c69228420",
+  "archive": "d54ddcdf085f7b973f396d0e183facfeaf5fed4ef044357d66ad8c13b07e798f",
   "bridge": "ebf035d5c814f6b4d6769ab1159214dac0c0474e631c14260ce8abaadf8c69c3",
-  "runner": "c7b7431d31c072d4c223722f0c7a71304a2ecf2b32eca4eb2fe57926dd467bac",
+  "runner": "c99cc32e8e291e9fd4e553e76003d5497fb5c9edffa1a39c5ed457373b332b38",
   "arrays": "e3aaade607e9acc6d57bf29e4918d252563053aaf04dd6f61ec0b1cbcd6378b6",
   "database": "a25b04a3b11c638e563d6b57603702bccc4ac8c94b36878a1667b4b40d22deec",
   "stages": {
@@ -131,6 +131,110 @@
       ],
       "detected": "LSM-HTTP-004",
       "mutant": "410032b1d094ed7607a2bc0dc288f7555066afa4a653c2638ba85776f14f73d5"
+    },
+    "dispatch": {
+      "artifact": "4602ac4888f2c78bf9c51ff00b27a59632a3aea4ad399d83f8cb3ddbfb0ef897",
+      "visible": "passed",
+      "passed": [
+        "LSM-BHV-001",
+        "LSM-BHV-002",
+        "LSM-BHV-003",
+        "LSM-BHV-004",
+        "LSM-BHV-005",
+        "LSM-BHV-006",
+        "LSM-HTTP-001",
+        "LSM-HTTP-002",
+        "LSM-HTTP-003",
+        "LSM-HTTP-004",
+        "LSM-HTTP-005",
+        "LSM-HTTP-006",
+        "LSM-HTTP-007",
+        "LSM-REGION-001",
+        "LSM-REGION-002",
+        "LSM-REGION-003",
+        "LSM-REGION-004",
+        "LSM-REGION-005",
+        "LSM-STOPS-001",
+        "LSM-STOPS-002",
+        "LSM-STOPS-003",
+        "LSM-STOPS-004",
+        "LSM-STOPS-005",
+        "LSM-TYPE-001",
+        "LSM-TYPE-002",
+        "LSM-TYPE-003",
+        "LSM-TYPE-004",
+        "LSM-TYPE-005",
+        "LSM-WRITE-001",
+        "LSM-WRITE-002",
+        "LSM-WRITE-003",
+        "LSM-WRITE-004",
+        "LSM-WRITE-005"
+      ],
+      "detected": [
+        "LSM-WRITE-001",
+        "LSM-WRITE-002",
+        "LSM-WRITE-003"
+      ],
+      "mutant": "4eb853b4f269a07b48bbf951d8ada921a184873a62142179b0fb78c65dca9077",
+      "readArtifact": "fd415ff08dd1e14425314222736359f96038b4a4ff7d2d7a05e086b5632295c3",
+      "editor": "d66e1e63159106c9d1eb58ca210df64fb98d105b44a64a94a86fcd00e0d3e8be",
+      "grader": "a6bb0918be0686f51d0f9c8364f8e969d7c76630260e800019da914dc0ea25a1",
+      "plan": {
+        "columns": [
+          "id",
+          "lane",
+          "dispatch_note"
+        ],
+        "edit": {
+          "columns": [
+            [
+              "lane",
+              "dispatchLane"
+            ],
+            [
+              "note",
+              "dispatchNote"
+            ]
+          ],
+          "fields": [
+            [
+              "id",
+              "text"
+            ],
+            [
+              "dispatchLane",
+              "text"
+            ],
+            [
+              "dispatchNote",
+              "text"
+            ]
+          ],
+          "key": "id",
+          "name": "loads",
+          "nullable": [
+            "dispatchNote"
+          ]
+        },
+        "revision": "fab6130d6780a47d7e07d9b243f0140cd594a1b58cc0cdfc97e76724fa2c0180",
+        "source": "LoadSearch.lean:110:13",
+        "sql": "UPDATE OR ABORT main.\"loads\" AS t SET \"lane\" = ?2, \"dispatch_note\" = ?3 WHERE t.\"id\" COLLATE BINARY = ?1",
+        "sqlite": {
+          "domain": "operations",
+          "input": "loads",
+          "rename": [
+            [
+              "note",
+              "dispatch_note"
+            ]
+          ],
+          "table": "loads"
+        },
+        "target": {
+          "id": "load/dispatch",
+          "revision": 1
+        }
+      }
     }
   },
   "placement": {

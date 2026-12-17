@@ -1,7 +1,7 @@
 # Load Search change sequence
 
 The [Lean/Rust reference qualification](lean-rust/README.md) replays steps
-1–5 and the page-size control separately from the C# authoring campaigns.
+1–6 and the page-size control separately from the C# authoring campaigns.
 
 Compare idiomatic C# and Cohesive.Relations on successive Load Search changes. Each position has an identical agent task, matched starting behavior, one reference per condition, and a private scorer. The scorer runs the earlier obligations alongside the new ones. Keep the v0.1 `Make Equipment Optional` pilot and its reports reproducible under their original contract.
 

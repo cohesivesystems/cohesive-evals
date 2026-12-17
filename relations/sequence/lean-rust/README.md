@@ -12,6 +12,7 @@ The customer-only consumer is an independent, unchanged Lean mapping.
 | Ordered stops | 16/16 | Return the owner ID as the stop ID |
 | Customer region across two SQLite files | 21/21 | Compare the region argument with the customer name |
 | GET pages | 28/28 | Allow a page size of 101 |
+| Persist dispatch edits | 33/33 | Set only the lane and omit the note assignment |
 | Page-size error control | 28/28 | Use the size error for unrelated inputs |
 
 The visible test suite also passed at each numbered step. The [array converter](StopArrays.cs)
@@ -97,6 +98,24 @@ fails HTTP-005 alone. Page order is fixed by the SDK. HTTP-002 checks
 filtering before paging, and the Lean negative case changes the maximum
 size to 101, which fails HTTP-004 alone.
 
+## Dispatch note edits
+
+Step six keeps the exact step-five read artifact and adds one
+[Lean update](Search.lean) deployed against the operations file.
+The input identity selects an existing load. The projection assigns
+`dispatchLane` to `lane` and `dispatchNote` to `note`. The placement
+maps `note` to the physical column `dispatch_note`.
+
+The [CLR bridge](DatabaseLoadEditor.cs) sends the public edit as JSON
+and waits for the generic Rust writer's matched-row result. Each edit
+runs in a fresh process. The bridge owns no SQL or edit mapping.
+The [unchanged scorer](../../oracle/load-search-mapping/src/LoadSearch.Oracle/DispatchNoteChecks.cs)
+reads the database independently. It checks exact Unicode and whitespace,
+SQL null, empty text, untouched rows and a missing ID without insertion.
+The lane-only mutation fails WRITE-001 through WRITE-003 while preserving
+the other two outcomes. The separate page-size control still starts at
+step five.
+
 These are maintainer checks. They do not assign a C# treatment, measure
-authoring cost, run a timed agent or measure throughput. Dispatch edits
-remain the next step in the [sequence](../README.md).
+authoring cost, run a timed agent or measure throughput. The separate
+[materialized view](../materialized-view/README.md) has its own qualification.

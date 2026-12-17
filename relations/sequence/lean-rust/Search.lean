@@ -1,6 +1,6 @@
 import Cohesive
 
-/-! Five cumulative Load Search checkpoints and their stable downstream consumer. -/
+/-! Six cumulative Load Search checkpoints and their stable downstream consumer. -/
 namespace Search
 open Cohesive Cohesive.Portable Cohesive.Rooted
 open scoped Cohesive.Entity Cohesive.ExpressionSyntax
@@ -100,5 +100,21 @@ def pages : Rooted.HttpPage where
 
 /-- The control changes only the response for malformed page sizes. -/
 def control := { pages with invalidPageSize? := some ⟨400, "invalid-page-size"⟩ }
+
+def LoadEdit := shape { id : text, dispatchLane : text, dispatchNote : text }
+
+/-- Select an existing load and replace just its lane and optional dispatch note. -/
+def dispatch : Rooted.Update LoadEdit where
+  id := "load/dispatch"
+  revision := 1
+  source := location%
+  edit := {
+    name := "loads"
+    key := path% id
+    nullable := [path% dispatchNote]
+    columns := projection fun e => { lane := e.dispatchLane note := e.dispatchNote } }
+
+def exportEdit : IO Unit :=
+  dispatch.exportSqlite "operations" "loads" [("note", "dispatch_note")]
 
 end Search
