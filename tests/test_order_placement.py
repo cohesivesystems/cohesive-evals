@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from cohesive_evals import (
     order_allocations,
+    order_batching,
     order_completion,
     order_contention,
     order_handoff,
@@ -29,6 +30,30 @@ NATIVE = PROBE / "native"
 
 class PlacementTests(unittest.TestCase):
     """Check the archived experiment and the assumptions used in paired summaries."""
+
+    def test_batching_comparison(self):
+        """Recompute both trace schedules and check that each comparison uses every round."""
+        reports = order_batching.replay(PROBE)
+        self.assertEqual(sum(report["orders"] for report in reports.values()), 110592)
+        for report in reports.values():
+            for case in report["cases"].values():
+                for metrics in case["sdkOver"].values():
+                    self.assertEqual(metrics["cpuUs"]["pairs"], 36)
+                    self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
+
+    def test_batching_rejects_damaged_controls(self):
+        """Reject missing commands, swapped arms, bad clocks and a changed trace policy."""
+        data = read_trials(PROBE / "batching/ordinary", ("first",))["first"]
+        with self.assertRaisesRegex(ValueError, "setup"):
+            list(order_batching.checked(data, 0, True))
+        rows = data["samples"]
+        for change in ({"arm": rows[1]["arm"]}, {"cpuNs": 0}, {"handoff": False}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "CPU"):
+                damaged = [{**rows[0], **change}, *rows[1:]]
+                list(order_batching.checked({**data, "samples": damaged}, 0, False))
+        data["commands"]["sdk"].pop()
+        with self.assertRaisesRegex(ValueError, "dispatch"):
+            list(order_batching.checked(data, 0, False))
 
     def test_inline_replicas_separate_spread_from_effect(self):
         """Flipping duplicate identities must leave the estimate untouched."""

@@ -1,5 +1,51 @@
 # Native order placement
 
+## Ordered PostgreSQL creation batches
+
+On [SDK 7bed98c3](https://github.com/cohesivesystems/cohesive/commit/7bed98c3ba68e29b9bc06819ad0f1566d9fb5775), the stock debit determines whether the process reaches three independent creates. With `batchIndependentCreations: true` those inserts share one PostgreSQL statement. The reservation consumes the order's returned row and the outbox consumes the reservation's. A missing row stops the chain. The reducer observes the successful prefix, records the conflict at its own node and rolls back the transaction. The stock update stays separate because its outcome controls the branch.
+
+Use this opt-in only with independent tables that can share a statement snapshot and pure, repeatable authorization. Preflight can inspect a candidate beyond a conflict. Keep separate statements when triggers, constraints or authorization depend on intermediate writes. A physical error aborts the entire statement without publishing successes from it.
+
+### Matched native results
+
+The [driver](batching/driver.patch) interleaves SDK batching on and off in one executable, hand-written Npgsql 10.0.3 and EF Core 10.0.4 with the Npgsql provider 10.0.3. Each comparison uses the median of 36 within-round ratios. All deltas are batched SDK relative to the indicated control. Positive orders/s is better. CPU is Linux process time across application threads per order, including Npgsql and the runtime, excluding PostgreSQL. The p99 is per 128-order batch.
+
+| [Ordinary trace access](batching/ordinary/summary.json) | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Single client | Sequential SDK | −16.8% | −7.7% | −7.4% | +8.8% | −3.9% |
+| Eight independent SKUs | Sequential SDK | −16.9% | −11.9% | −8.5% | +13.4% | −4.4% |
+| Eight sharing one SKU | Sequential SDK | −20.5% | −10.8% | −8.1% | +11.6% | −4.1% |
+| Single client | EF Core | +8.9% | +11.6% | +3.8% | −9.8% | −59.4% |
+| Eight independent SKUs | EF Core | +1.6% | +6.4% | −3.0% | −4.8% | −58.2% |
+| Eight sharing one SKU | EF Core | +11.6% | +30.3% | +6.9% | −18.8% | −58.9% |
+| Single client | Npgsql | −10.0% | +3.2% | +12.6% | −3.2% | +100.1% |
+| Eight independent SKUs | Npgsql | −1.8% | −5.8% | +14.3% | +3.7% | +104.3% |
+| Eight sharing one SKU | Npgsql | −9.8% | +2.6% | +9.4% | −1.9% | +114.6% |
+
+Throughput beat the sequential SDK in 28, 35 and 34 of 36 rounds respectively. All 108 pairs allocated less. The shared-SKU SDK median fell from 30,446 to 29,217 bytes/order, against 71,143 for EF and 13,612 for Npgsql. Every implementation used 4,572 revision handoffs per shared-SKU schedule and zero retries. Relative to raw Npgsql, p99 remains higher in all three workloads.
+
+| [Expanded trace access](batching/expanded/summary.json) vs sequential SDK | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Single client | −17.3% | −5.4% | −12.7% | +6.9% | −3.6% |
+| Eight independent SKUs | −16.7% | −10.3% | −6.4% | +12.0% | −3.8% |
+| Eight sharing one SKU | −16.2% | −4.6% | −1.4% | +4.3% | −3.7% |
+
+Both SDK paths retain execution evidence. The expanded schedule also materializes the full trace and checks six successful operations per placement inside the timer. Shared-SKU p99 won only 19/36 pairs with trial deltas of +7.8%, −5.1% and −8.1%. Treat that small aggregate change as inconclusive. Independent-SKU p99 also varied by trial (+9.5%, −9.1%, −8.7%). Local Docker Desktop load changed during the runs. Compare matched rounds within each schedule.
+
+### Controls and replay
+
+Each schedule uses three fresh Linux processes and PostgreSQL databases, two warmup rounds and 12 timed rounds per trial. A balanced four-arm rotation varies position and predecessor. Each schedule checks 55,296 timed placements including the committed order read. All arms pass the [same independent fixture](matrix/Fixture.cs), including a last-insert collision that must roll back all prior changes, replay, stale input, concurrent duplicates and last-unit races. No HTTP or broker runs in the timer. The conventional stores implement the business contract directly and produce no process trace.
+
+EF uses pooled contexts, compiled read-only queries, two parameterized locking reads, a tracked revision fence and one SaveChangesAsync. An untimed Npgsql activity listener recorded each transaction's commands after the timed batches. The six raw files include SQL for four SDK commands with batching, six without, six for raw Npgsql and three for EF. These counts exclude transaction control, the initial version read and final order read. EF groups all four writes. [Ordinary](batching/ordinary/inputs.json) and [expanded](batching/expanded/inputs.json) manifests identify the same executable and assemblies. A driver build initially omitted the gate revision type and failed before any trials ran. All timed trials from the corrected driver are included.
+
+From the repository root, replay offline or collect in a new directory with the SDK commit available locally.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3.13 -m cohesive_evals.order_batching "$probe"
+python3.13 -m cohesive_evals.order_batching "$probe" --sdk /path/to/cohesive --work /tmp/new-batch-study
+```
+
 ## Repeated transition subjects
 
 The order, reservation and outbox transitions used the same ID string but wrapped it three times. Sharing one immutable wrapper per activation saved **152 B/order** in process and **150–151 B/order (0.5%)** in the matched native comparison. Revision handoff retained its p99 and throughput gains.
