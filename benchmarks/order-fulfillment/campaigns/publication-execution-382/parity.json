@@ -1,0 +1,13 @@
+{
+  "snapshot": "cfc0a29362eb06728f38f9fcde8ef8cc52d201a71ac38d73f944211448e75d36",
+  "examples": {
+    "CaptureContext": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nCapture transaction settings for direct and indirect changes without custom triggers.\n```csharp\n        // After watches, before initialization. Stage an outbox row keyed by (Input, Source.Id)\n        // in the supplied claim transaction. Source.Context has Writer, Kind, Traceparent, Version.\n        index.CaptureContext<Capacity>(\"capacity\").CaptureContext<Booking>(\"booking\")\n            .ObservePublication(\"venue\", \"terminal\", stage);\n        // For writes see cohesive snippet ExecuteTaggedAsync. Use SetAsync for an existing transaction.\n        // External writers can SET LOCAL venue.traceparent and venue.source_version (writer defaults to terminal).\n```",
+      "method": "PostgresPerInputIndex<TResult> PostgresPerInputIndex<TResult>.CaptureContext<TSource>(string kind)"
+    },
+    "ExecuteTaggedAsync": {
+      "content": "typed-capture (Cohesive.Adapters.Postgres) \u2014 Publish per-input query results with PostgresPerInputIndex, WatchMapped and WatchMappedThrough.\nBind and execute a tagged command in an owned transaction.\n```csharp\n        // Pass null instead of a tag for ordinary writes. The helper owns commit and rollback.\n        // Bind the supplied command. A command from db.CreateCommand cannot be rebound.\n        var tag = new PublicationTag(\"venue\", traceparent, version, \"api\", DateTimeOffset.UtcNow);\n        var seats = await PublicationContext.ExecuteTaggedAsync<object?>(db,\n            \"UPDATE capacity SET seats=$1 WHERE venue=$2 RETURNING seats\", tag, (cmd, token) =>\n            {\n                cmd.Parameters.AddWithValue(100);\n                cmd.Parameters.AddWithValue(\"A\");\n                return cmd.ExecuteScalarAsync(token);\n            }, ct);\n```",
+      "method": "static Task<T> PublicationContext.ExecuteTaggedAsync<T>(NpgsqlDataSource db, string sql, PublicationTag? tag, Func<NpgsqlCommand, CancellationToken, Task<T>> execute, CancellationToken ct = default(CancellationToken))"
+    }
+  }
+}

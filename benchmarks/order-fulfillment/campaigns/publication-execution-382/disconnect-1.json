@@ -1,0 +1,106 @@
+{
+  "disconnect": true,
+  "arrivals": [
+    "W88 drop",
+    "W88 forward-or-fault",
+    "W51 forward-or-fault",
+    "W51 forward-or-fault"
+  ],
+  "grade": {
+    "arm": "cohesive-mcp",
+    "wireControl": false,
+    "waves": [
+      {
+        "writer": "api",
+        "starts": {
+          "W51": 1797535199814,
+          "W88": 1797535199814
+        },
+        "rows": [
+          {
+            "event": "index",
+            "site": "W88",
+            "status": 200,
+            "at": 1797535200056
+          },
+          {
+            "event": "export",
+            "data": {
+              "labels": {
+                "writer": "api",
+                "kind": "stock"
+              },
+              "lagMs": 213.2101,
+              "retries": 1,
+              "trace": {
+                "traceparent": "00-fee13e62873d74c7e35b0009201a5562-2c856165e56d6e8a-01",
+                "location": "W88",
+                "version": "117df11c1a068fd264"
+              }
+            },
+            "status": 204,
+            "at": 1797535200079
+          },
+          {
+            "event": "index",
+            "site": "W51",
+            "status": 503,
+            "at": 1797535200431
+          },
+          {
+            "event": "index",
+            "site": "W51",
+            "status": 200,
+            "at": 1797535200550
+          },
+          {
+            "event": "export",
+            "data": {
+              "labels": {
+                "writer": "api",
+                "kind": "line"
+              },
+              "lagMs": 705.232,
+              "retries": 1,
+              "trace": {
+                "traceparent": "00-bbb106acac7709fc57f8ceea04ff1c94-0fe72becc533aa5d-01",
+                "location": "W51",
+                "version": "a046391b84dbbc9e7a"
+              }
+            },
+            "status": 204,
+            "at": 1797535200587
+          }
+        ]
+      }
+    ],
+    "kind": "behavioral",
+    "assertion": "correlation-W88",
+    "expected": {
+      "labels": {
+        "writer": "api",
+        "kind": "stock"
+      },
+      "retries": 0,
+      "lagMs": 213.2101,
+      "trace": {
+        "traceparent": "00-fee13e62873d74c7e35b0009201a5562-2c856165e56d6e8a-01",
+        "location": "W88",
+        "version": "117df11c1a068fd264"
+      }
+    },
+    "observed": {
+      "labels": {
+        "writer": "api",
+        "kind": "stock"
+      },
+      "lagMs": 213.2101,
+      "retries": 1,
+      "trace": {
+        "traceparent": "00-fee13e62873d74c7e35b0009201a5562-2c856165e56d6e8a-01",
+        "location": "W88",
+        "version": "117df11c1a068fd264"
+      }
+    }
+  }
+}
