@@ -1,5 +1,7 @@
 # Public-plan starter preflight
 
+New Load Search packets use the [relationship guide](structure/matched/SDK.md) selected in the [controlled comparison](structure/matched/paths/README.md). Use [apply_guide](structure/matched/baseline.py) when preparing new author or review workspaces. The [read-only comprehension comparison](structure/matched/review/README.md) is the first study with this default. The instructions below reproduce the historical public-plan inputs with their original hashes.
+
 See the [completed comparison](FINDINGS.md) for authoring outcomes.
 
 Use the [current qualification](../../qualified-current.json) and the retained stage 10 preview inputs. This is a local preparation step. It makes no model calls and creates no author scores.
