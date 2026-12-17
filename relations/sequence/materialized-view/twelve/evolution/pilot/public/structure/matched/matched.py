@@ -9,10 +9,10 @@ STAGES = (12, 13, 14)
 ARMS = ("Conventional", "Cohesive")
 
 
-def plan():
+def plan(stages=STAGES):
     """Balance dispatch order within stage and shuffle the three tasks in each trial."""
     rng = random.Random(166304)
-    stages = list(STAGES)
+    stages = list(stages)
     first = {stage: rng.randrange(2) for stage in stages}
     for trial in range(1, 5):
         rng.shuffle(stages)

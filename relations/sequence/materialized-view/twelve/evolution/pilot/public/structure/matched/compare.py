@@ -42,11 +42,11 @@ def summarize(group):
               sum(b[key] < a[key] for a, b in group), "of", len(group))
 
 
-if __name__ == "__main__":
-    groups = pairs(HERE)
+def report(groups, stages):
+    """Show trial costs, task totals and the sensitivity to retaining only passing pairs."""
     for key, rows in groups.items():
         print(*key, *(r["charged"] for r in rows))
-    for stage in STAGES:
+    for stage in stages:
         print("Stage", stage)
         summarize([rows for (task, trial), rows in groups.items() if task == stage])
     print("All")
@@ -55,3 +55,8 @@ if __name__ == "__main__":
     if passed and len(passed) < len(groups):
         print("Both passed")
         summarize(passed)
+
+
+
+if __name__ == "__main__":
+    report(pairs(HERE), STAGES)

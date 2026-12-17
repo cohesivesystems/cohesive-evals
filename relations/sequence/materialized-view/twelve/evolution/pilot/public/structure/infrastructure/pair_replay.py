@@ -78,7 +78,7 @@ def replay(base, matrix, name=NAME, query=QUERY, projection="distinct "):
     replay_checked(base, matrix, name, digest, lambda work: observe(work, query))
 
 
-def replay_checked(base, matrix, name, digest, patch):
+def replay_checked(base, matrix, name, digest, patch, output="pair_replay.json"):
     """Bind a separate replay to the checked probe and the sealed, unsupported submission."""
     entry = next(r for r in read_json(base / "manifest.json")["schedule"] if r["name"] == name)
     prior = read_json(base / "grades" / name / "grade.json")
@@ -93,7 +93,7 @@ def replay_checked(base, matrix, name, digest, patch):
     ):
         raise ValueError("Changed replay inputs")
     row = dict(name=name, source=current["source"], **result(current, entry["stage"], name))
-    dump(base / "pair_replay.json", dict(probe=digest, controls=58, runs=[row]))
+    dump(base / output, dict(probe=digest, controls=58, runs=[row]))
 
 
 if __name__ == "__main__":

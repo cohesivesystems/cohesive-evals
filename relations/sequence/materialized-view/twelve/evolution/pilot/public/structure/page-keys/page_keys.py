@@ -33,8 +33,8 @@ def prior_key(stage, style):
     return f"Conventional{stage}-{suffix or 'original'}"
 
 
-def pass_keys(source):
-    """Use matched customers and raw primary equipment keys from the page, leaving projection fixed."""
+def pass_visit_keys(source):
+    """Pass the matched customer IDs to the visit reader without rejoining loads."""
     edits = [
         ("ReadVisits(string[] owners)", "ReadVisits(string[] owners, IReadOnlyDictionary<string, string?> customers)"),
         ("await Visits(owners)", "await Visits(owners, customers)"),
@@ -43,6 +43,14 @@ def pass_keys(source):
          "s.sequence,s.facility_id\n            from stops s"),
         ("Facility:r.GetString(3), Customer:r[4] as string", "Facility:r.GetString(3), Customer:customers[r.GetString(1)]"),
         ("await ReadVisits(owners);", "await ReadVisits(owners, loads.ToDictionary(l => l.Id, l => l.CustomerId));"),
+    ]
+    return apply_edits(source, edits)
+
+
+def pass_keys(source):
+    """Add equipment keys when both visit and assignment readers exist."""
+    source = pass_visit_keys(source)
+    edits = [
         ("string? Carrier, string? Customer)>();", "string? Carrier, string? Customer, string? Equipment)>();"),
         ("select l.id,l.reference,l.carrier_id,l.customer_id\n", "select l.id,l.reference,l.carrier_id,l.customer_id,l.equipment_id\n"),
         ("rows[2] as string, rows[3] as string));", "rows[2] as string, rows[3] as string, rows[4] as string));"),
@@ -63,6 +71,11 @@ def pass_keys(source):
 """, ""),
         ("new(id, rows.GetString(0), rows.GetString(3))", "new(rows.GetString(1), rows.GetString(0), rows.GetString(2))"),
     ]
+    return apply_edits(source, edits)
+
+
+def apply_edits(source, edits):
+    """Apply the targeted substitutions only to unambiguous reviewed source blocks."""
     for old, new in edits:
         if source.count(old) != 1:
             raise ValueError(f"Unexpected occurrence count for {old}")

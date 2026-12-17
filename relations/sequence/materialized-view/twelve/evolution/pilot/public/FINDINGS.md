@@ -1,5 +1,8 @@
 # Load Search authoring with public compiled plans
 
+**[Seven-stage GPT follow-up with revised reviewed starters](structure/matched/broad/README.md).** Across 28 new pairs, Cohesive used 22.0% fewer charged tokens and cost less in 23 pairs. Route search accounted for nearly half the savings. The primary grader passed 52 of 56 submissions. One fixture timeout and three unsupported observations passed in separate replays. This cohort is separate from the original multi-model pilot below.
+
+
 **Across 24 matched pairs, Cohesive used 22.6% fewer charged tokens.** Most savings came when authors started from reviewed references. On changes to their own prior submissions, the two arms used almost identical totals. The Claude conventional chain stopped at a provider limit, so those paired totals omit its final two stages in both arms.
 
 The [52-slot schedule](manifest.json) produced [50 graded submissions](results/results.json), one interrupted attempt and one blocked successor. All 50 graded sessions completed within budget. The [session table](sessions.csv) includes both unpaired submissions. Each matched pair uses the same model, stage and starter mode. Totals include unsuccessful attempts and count each shared stage 8 start once.

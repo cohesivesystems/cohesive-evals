@@ -408,6 +408,73 @@ class EvolutionPilotTests(unittest.TestCase):
         self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
         self.check_pair_replay(folder, results)
 
+    def test_broad_reviewed_starts(self):
+        """Verify the complete seven-stage cohort, balanced order, lineage and sealed evidence."""
+        parent = HERE / "pilot/public/structure/matched"
+        folder = parent / "broad"
+        study = read_json(folder / "manifest.json")
+        previous = read_json(parent / "manifest.json")
+        results = read_json(folder / "results/results.json")
+        audit = read_json(folder / "diagnostics.json")
+        self.assertEqual(study["matched"], sha(parent / "manifest.json"))
+        for key in ("parent", "qualification"):
+            self.assertEqual(study[key], previous[key])
+        self.assertNotEqual(study["guide"], read_json(parent / "guide/manifest.json")["guide"])
+        self.assertEqual(results["manifest"], sha(folder / "manifest.json"))
+        self.assertEqual(results["images"], read_json(parent / "results/results.json")["images"])
+        self.assertEqual(audit["results"], sha(folder / "results/results.json"))
+        cases = read_json(HERE / "qualified-current.json")["conditions"]["cases"]
+        self.assertEqual(len(study["controls"]), 14)
+        self.assertEqual(len(study["schedule"]), 56)
+        order = {}
+        names = set()
+        for entry, row, commands in zip(study["schedule"], results["runs"], audit["runs"], strict=True):
+            arm, stage, trial = entry["arm"], entry["stage"], entry["trial"]
+            name = f"gpt-{arm}-matched-{stage}-{trial}"
+            self.assertEqual((entry["name"], row["name"], commands["name"]), (name, name, name))
+            self.assertEqual((entry["provider"], entry["previous"], entry["style"]), ("gpt", None, "matched"))
+            self.assertLessEqual(len(commands["exits"]), row["commands"])
+            order.setdefault((stage, trial), []).append(arm)
+            names.add(name)
+            key = f"{arm}{stage}-matched"
+            control = study["controls"][key]
+            prior = cases[f"{arm.lower()}{stage-1}"]
+            self.assertEqual(control["original"], prior["source"])
+            self.assertEqual(control["source"] != control["original"], arm == "Conventional" and stage >= 10)
+            self.assertEqual(control["scorer"], prior["scorer"])
+            self.assertEqual(control["checks"], len(prior["passed"]))
+            self.assertTrue(control["reopened"])
+            if stage >= 12:
+                self.assertEqual(control, previous["controls"][key])
+            self.check_author_result(folder, name, row, control, cases[f"{arm.lower()}{stage}"]["passed"])
+        self.assertEqual(names, {p.stem for p in (folder / "results").glob("*.cs")})
+        for stage in range(8, 15):
+            for trial in range(1, 5):
+                self.assertCountEqual(order[stage, trial], ("Conventional", "Cohesive"))
+                if trial > 1:
+                    self.assertEqual(order[stage, trial], order[stage, trial-1][::-1])
+
+        self.check_stage12_windows(folder)
+        # Replays remain separate from the original runtime and observer outcomes.
+        exceptions = {r["name"]: r for r in results["runs"] if r["kind"] != "passed"}
+        for file in ("setup_check", "values_check", "alias_2", "alias_4"):
+            replay = read_json(folder / (file + ".json"))
+            if file == "setup_check":
+                kind = "runtime"
+            else:
+                kind = "unsupported"
+                self.assertEqual(replay["controls"], 58)
+                replay = replay["runs"]
+            for record in replay:
+                original = exceptions.pop(record["name"])
+                self.assertEqual(original["kind"], kind)
+                self.assertEqual(record["source"], original["source"])
+                stage = int(record["name"].split("-")[-2])
+                checks = cases[f"conventional{stage}"]["passed"]
+                self.assertEqual((record["kind"], record["passed"], record["reopened"]),
+                                 ("passed", len(checks), True))
+        self.assertFalse(exceptions)
+
     def test_stage12_verification_windows(self):
         """Reconcile the separate event analysis with the original stage 12 usage records."""
         self.check_stage12_windows(HERE / "pilot/public/structure/matched")
