@@ -1,5 +1,73 @@
 # Native order placement
 
+## Rollback of unwritten completions
+
+[SDK #1090](https://github.com/cohesivesystems/cohesive/pull/1090) adds an explicit [PostgreSQL completion policy](https://github.com/cohesivesystems/cohesive/blob/48c5a144bb6355756f8072551ca2596408590a13/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs). The default remains commit. The [opted-in fixture](unwritten/rollback.patch) uses Read Committed with side-effect-free locked reads on plain tables. Any creation, general relation query or write obligation, including a staged update, requires commit on success. A handled refusal after a debit still commits that debit. The physical transaction ending does not change the business outcome, operation history or terminal value.
+
+We pinned [48c5a144](https://github.com/cohesivesystems/cohesive/commit/48c5a144bb6355756f8072551ca2596408590a13) for four native Linux studies on PostgreSQL 17.10. Three mixed studies each measured 36,864 logical requests with 4,608 additional retry attempts, with 41,472 total attempts per study. A separate success-only study measured 110,592 placements. That gives **221,184 measured logical requests**. All schedules used three fresh processes and databases, two warmups and 12 measured rounds per trial. Percentages are medians of 36 within-round ratios. Negative latency and cost changes favor the candidate. Higher throughput is better.
+
+### Same SDK, different completion policy
+
+The [paired driver](unwritten/pair-sdk.patch) replaces the unjournaled EF arm with the same SDK using explicit commit. Both SDK arms share a binary, database fixture and process definition. The other two arms remain EF Core with equivalent rules and evidence, and raw Npgsql without that evidence. Replay checks the same placement SQL, independently constructed histories and all attempts under both policies. Each stale request includes the refused attempt, refresh and successful retry. The [mixed schedule](#mixed-order-outcomes) has 16 independent SKUs. It forces one retry per SKU and measures no contention between clients on the same SKU.
+
+| Rollback vs SDK commit | CPU/request | Bytes/request | Overall p50 | Overall p99 | Requests/s |
+|---|---:|---:|---:|---:|---:|
+| [Fixed](unwritten/fixed/validated/summary.json), one client | −10.05% | +0.21% | −14.93% | −1.71% | +11.64% |
+| Fixed, eight clients | −15.77% | +0.05% | −28.63% | −19.48% | +32.17% |
+| [Rotated](unwritten/rotated/validated/summary.json), one client | +0.46% | +0.22% | +5.21% | −9.31% | +3.57% |
+| Rotated, eight clients | −5.15% | +0.21% | −19.59% | −14.09% | +19.67% |
+
+At eight clients throughput improved in all six trials and 63/72 rounds. The SDK won 55/72 p99 comparisons. The single-client median varied with the schedule. In the rotated run its trial changes were +13.88%, +5.21% and −20.58%. There is no consistent single-client p50 improvement.
+
+| Path p50 vs SDK commit | Fixed, one client | Fixed, eight clients | Rotated, one client | Rotated, eight clients |
+|---|---:|---:|---:|---:|
+| First-attempt placement | +0.37% | −7.14% | +9.04% | +2.85% |
+| Exact replay | −29.28% | −52.00% | −25.05% | −40.52% |
+| Conflicting duplicate | −30.10% | −50.78% | −25.02% | −42.94% |
+| Insufficient stock | −31.75% | −50.11% | −25.31% | −39.46% |
+| Missing stock | −11.23% | −11.43% | +6.45% | +5.54% |
+| Stale + retry | −12.48% | −23.93% | −1.96% | −12.48% |
+
+Conflicts, replays and insufficient stock each improved in 71/72 eight-client rounds. The missing-stock request finds no row to lock. A successful first attempt still writes. The measurements isolate the transaction policy but cannot apportion its cost between PostgreSQL, storage and client scheduling.
+
+At eight clients, rollback reduced conflict p50 relative to EF with evidence by 14.39% fixed and 0.99% rotated. Throughput was 18.70% and 16.90% higher respectively. Bytes per request were about 62% lower than EF and 2.39× those of raw Npgsql. The request mix is synthetic, so the gains depend on how frequently applications lock rows without writing.
+
+### Comparing both EF policies
+
+The [third mixed run](unwritten/ends/validated/summary.json) retains the rotated workload and replaces the default SDK arm with EF committing pre-save conflict and stale decisions. Both EF variants still commit exact replays, insufficient stock and missing stock. Both roll back failed writes. This distinguishes the SDK optimization from a change to the comparison point.
+
+| Opted-in SDK vs EF | Conflict p50 | Stale + retry p50 | Overall p99 | Requests/s |
+|---|---:|---:|---:|---:|
+| One client, EF rollback | −11.57% | −7.57% | −12.30% | +14.89% |
+| One client, EF commit | −32.27% | −17.17% | −12.07% | +12.52% |
+| Eight clients, EF rollback | −7.48% | +0.59% | −4.10% | +14.05% |
+| Eight clients, EF commit | −49.38% | −16.25% | −8.88% | +17.33% |
+
+### Successful placements and budgets
+
+Both full schedules passed the existing [placement budgets](#performance-budgets). The denominator is now a successful order with stock acquisition and order readback. Relative changes compare the opted-in SDK with EF with evidence, so they cannot isolate a policy effect on a write. The regular write path still commits.
+
+| Success-only vs EF | SDK bytes/order | CPU/order | p50 | p99 | Orders/s |
+|---|---:|---:|---:|---:|---:|
+| [Retain](unwritten/success/ordinary/summary.json), one client | 25,858 | −4.80% | +1.03% | −12.54% | +2.35% |
+| Retain, eight independent SKUs | 26,587 | −10.53% | −1.29% | −11.22% | +4.38% |
+| Retain, eight sharing one SKU | 24,670 | −7.52% | −6.57% | −15.08% | +9.02% |
+| [Validate](unwritten/success/expanded/summary.json), one client | 26,807 | −2.85% | −0.64% | +1.21% | +0.47% |
+| Validate, eight independent SKUs | 27,522 | −10.59% | −4.82% | −5.54% | +6.52% |
+| Validate, eight sharing one SKU | 25,622 | −11.03% | −8.57% | −10.84% | +9.62% |
+
+### Replaying the rollback studies
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in rollback-fixed rollback-rotated rollback-ends; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m cohesive_evals.order_batching "$probe" --study rollback-success --check-budgets
+```
+
+For native collection add `--sdk /path/to/cohesive --work /new/path`, choosing a new output directory for each run. The SDK export comes from the published pin. No SDK patches are applied. CI replays the archived comparisons and applies the existing budgets only to the full success matrix.
+
 ## Mixed order outcomes
 
 **Ending the transaction accounts for most of the conflict latency gap.** In eight-client runs a duplicate ID with a changed quantity took Cohesive 78.03% longer at p50 than EF with evidence rolling back the decision. With both committing the decision, Cohesive took 5.44% less time. We kept both comparisons and left [the SDK](https://github.com/cohesivesystems/cohesive/commit/06c362d403972716a1c4820945770b8c01b76422) unchanged.

@@ -117,6 +117,55 @@ class PlacementTests(unittest.TestCase):
                 self.assertEqual(data["commands"], original[trial]["commands"])
                 self.assertEqual(sum(row["verified"] for row in data["samples"]), 9216)
 
+    def test_unwritten_policies_preserve_attempts(self):
+        """The commit and rollback arms must return identical checked histories for every attempt."""
+        for study in (order_batching.ROLLBACK_FIXED, order_batching.ROLLBACK_ROTATED):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["attempts"], 41472)
+            for case in report["cases"].values():
+                self.assertEqual(
+                    case["sdkOver"]["commit"]["ordersPerSecond"]["pairs"], 36
+                )
+                self.assertEqual(case["sdkOverCommit"]["Conflict"]["pairs"], 36)
+                self.assertEqual(len(case["sdkOverCommit"]["Stale"]["trialRatios"]), 3)
+            data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+            pair = next(order_batching.checked(data, 0, True, study))[1]
+            arms = {row["arm"]: row for row in data["samples"][:4]}
+            self.assertEqual(arms["sdk"]["records"], arms["commit"]["records"])
+            for label in ("sdk", "commit"):
+                conflicts = [
+                    tick
+                    for tick, outcome in zip(
+                        arms[label]["ticks"], arms[label]["results"][:128], strict=True
+                    )
+                    if outcome == "Conflict"
+                ]
+                self.assertEqual(len(conflicts), 16)
+                self.assertEqual(pair[label]["Conflict"], median(conflicts) / 1000)
+
+    def test_unwritten_rejects_changed_control(self):
+        """Do not score an altered SQL statement or a missing commit-arm retry record."""
+        study = order_batching.ROLLBACK_ROTATED
+        data = read_trials(PROBE / study.folder / "validated", ("first",))["first"]
+        original = data["commands"]["commit"][0]
+        data["commands"]["commit"][0] = "SELECT 1"
+        with self.assertRaisesRegex(ValueError, "Changed SDK SQL"):
+            next(order_batching.checked(data, 0, True, study))
+        data["commands"]["commit"][0] = original
+        control = next(row for row in data["samples"] if row["arm"] == "commit")
+        control["records"].pop()
+        with self.assertRaisesRegex(ValueError, "mixed placement records"):
+            next(order_batching.checked(data, 0, True, study))
+
+    def test_unwritten_success_and_ef_controls(self):
+        """Preserve successful write evidence and both EF transaction-ending controls."""
+        self.check_evidence_rerun(order_batching.ROLLBACK_SUCCESS, "traversal")
+        report = order_batching.replay(PROBE, order_batching.ROLLBACK_END)["validated"]
+        self.assertEqual(report["attempts"], 41472)
+        for case in report["cases"].values():
+            for effect in ("efCommitOverRollback", "sdkOverEfCommit"):
+                self.assertEqual(case[effect]["Conflict"]["pairs"], 36)
+
     def test_mixed_schedules(self):
         """Require complete attempts and the same SQL and fixture across both rotations."""
         for study in (

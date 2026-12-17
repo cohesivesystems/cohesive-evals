@@ -60,6 +60,7 @@ class Study:
     sources: tuple[str, ...] = ()
     rule_checks: dict[str, dict[str, str]] | None = None
     reference: str = "ef"
+    reference_peer: str | None = None
     evidence_arms: tuple[str, ...] = ()
     tail: TailProfile | None = None
     trials: tuple[str, ...] = TRIALS
@@ -254,6 +255,49 @@ MIXED_END = replace(
     },
     mixed=order_mixed.Schedule.TRANSACTION_END,
 )
+UNWRITTEN_REVISION = "48c5a144bb6355756f8072551ca2596408590a13"
+
+
+def unwritten(base, folder):
+    """Enable rollback for the SDK while keeping existing native control arms."""
+    return replace(
+        base,
+        folder=folder,
+        revision=UNWRITTEN_REVISION,
+        overlays=(*base.overlays, "unwritten/rollback.patch"),
+    )
+
+
+def paired_completion(base, folder):
+    """Replace unjournaled EF with the same SDK using its default commit policy."""
+    candidate = unwritten(base, folder)
+    labels = ("sdk", "commit", "evidence", "csharp")
+    return replace(
+        candidate,
+        reference="commit",
+        reference_peer="sdk",
+        strategies={
+            "sdk": "RollbackIfUnwritten",
+            "commit": "Commit",
+            "evidence": base.strategies["evidence"],
+            "csharp": base.strategies["csharp"],
+        },
+        commands={
+            key: base.commands["sdk" if key == "commit" else key] for key in labels
+        },
+        rule_checks={
+            key: base.rule_checks["sdk" if key == "commit" else key] for key in labels
+        },
+        evidence_arms=("sdk", "commit", "evidence"),
+        overlays=(*candidate.overlays, "unwritten/pair-sdk.patch"),
+    )
+
+
+ROLLBACK_FIXED = paired_completion(MIXED, "unwritten/fixed")
+ROLLBACK_ROTATED = paired_completion(MIXED_ROTATED, "unwritten/rotated")
+ROLLBACK_END = unwritten(MIXED_END, "unwritten/ends")
+ROLLBACK_SUCCESS = unwritten(TRACE_VIEW, "unwritten/success")
+
 TRACE_REPEAT = replace(
     TRACE_VIEW, folder="traversal-repeat", repeat_of=TRACE_VIEW.folder
 )
@@ -344,6 +388,10 @@ STUDIES = {
     MIXED.folder: MIXED,
     MIXED_ROTATED.folder: MIXED_ROTATED,
     MIXED_END.folder: MIXED_END,
+    "rollback-fixed": ROLLBACK_FIXED,
+    "rollback-rotated": ROLLBACK_ROTATED,
+    "rollback-ends": ROLLBACK_END,
+    "rollback-success": ROLLBACK_SUCCESS,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
     "decode-base": DECODE_BASE,
@@ -528,10 +576,13 @@ def checked(data, index, expanded, study=CREATIONS):
         raise ValueError("Unexpected PostgreSQL dispatch count")
 
     check_rules(data, study)
+    peer = study.reference_peer or study.control
     if (
         study.rule_checks is not None
-        and data["commands"][study.control] != data["commands"][study.reference]
+        and data["commands"][peer] != data["commands"][study.reference]
     ):
+        if peer == "sdk":
+            raise ValueError("Changed SDK SQL between completion policies")
         raise ValueError("Changed EF domain SQL")
 
     # The four cyclic permutations of 0,1,3,2 balance position and predecessor.
@@ -1097,6 +1148,10 @@ def workload_details(batches, study):
             for arm in study.strategies
         },
     }
+    if study.reference_peer == "sdk":
+        details["sdkOverCommit"] = profile_effects(
+            batches, "sdk", study.reference, paths
+        )
     if study.mixed == order_mixed.Schedule.TRANSACTION_END:
         details["efCommitOverRollback"] = profile_effects(
             batches, study.reference, study.control, paths
