@@ -1,0 +1,131 @@
+--- a/src/Fulfillment.Application/Quantities.cs
++++ b/src/Fulfillment.Application/Quantities.cs
+@@ -27,29 +27,23 @@
+                     ? $"SELECT coalesce({column}_milli,{column}::bigint*1000) FROM {table} WHERE {key}"
+                     : $"UPDATE {table} SET {column}_milli=@milli WHERE {key} RETURNING {column}_milli";
+                 var ct = context.RequestAborted;
++                if (change is null)
++                {
++                    await using var read = db.CreateCommand(query);
++                    return await Execute(read, ct);
++                }
+                 var headers = context.Request.Headers;
+-                if (change is null
+-                    || !headers.TryGetValue("traceparent", out var parent) || parent.Count != 1
+-                    || !headers.TryGetValue("X-Source-Version", out var version) || version.Count != 1)
+-                {
+-                    await using var command = db.CreateCommand(query);
+-                    return await Execute(command);
+-                }
++                var versions = headers["X-Source-Version"];
++                var tag = PublicationTag.FromHeaders("warehouse", headers["traceparent"].ToString(),
++                    versions.Count == 1 ? versions[0] : null, "api", started);
++                return await PublicationContext.ExecuteTaggedAsync<IResult>(db, query, tag, Execute, ct);
+
+-                await using var connection = await db.OpenConnectionAsync(ct);
+-                await using var tx = await connection.BeginTransactionAsync(ct);
+-                await PublicationContext.SetAsync(tx, "warehouse", parent.ToString(), version.ToString(), "api", started, ct);
+-                await using var update = new NpgsqlCommand(query, connection, tx);
+-                var result = await Execute(update);
+-                await tx.CommitAsync(ct);
+-                return result;
+-
+-                async Task<IResult> Execute(NpgsqlCommand command)
++                async Task<IResult> Execute(NpgsqlCommand command, CancellationToken token)
+                 {
+                     command.Parameters.AddWithValue("id", (string)context.Request.RouteValues["id"]!);
+                     if (context.Request.RouteValues["sku"] is string sku) command.Parameters.AddWithValue("sku", sku);
+                     if (change?.Milli is long value) command.Parameters.AddWithValue("milli", value);
+-                    return await command.ExecuteScalarAsync(ct) is long milli
++                    return await command.ExecuteScalarAsync(token) is long milli
+                         ? Results.Ok(new { milli }) : Results.NotFound();
+                 }
+             }
+--- a/src/Fulfillment.Application/CorrectionTelemetry.cs
++++ b/src/Fulfillment.Application/CorrectionTelemetry.cs
+@@ -39,7 +39,7 @@
+         if (Endpoint is null) return;
+         var source = receipt.Source.Context;
+         var metric = new Metric(new(source.Writer, source.Kind), Math.Max(0, receipt.Lag.TotalMilliseconds),
+-            receipt.Retries, source.Traceparent.EndsWith("-01", StringComparison.Ordinal)
++            receipt.Retries, source.IsSampled()
+                 ? new(source.Traceparent, receipt.Input, source.Version) : null);
+         await using var cmd = new NpgsqlCommand(
+             "INSERT INTO warehouse_telemetry.outbox(payload) VALUES ($1)", tx.Connection, tx);
+--- a/tests/Warehouse.Publication.Tests/Program.cs
++++ b/tests/Warehouse.Publication.Tests/Program.cs
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.Postgres.Testing;
+ using Cohesive.Adapters.Elastic.Testing;
+ using System.Diagnostics;
+ using System.Net;
+@@ -54,17 +55,14 @@
+         Check(migration.ExitCode == 0, "migration succeeds repeatedly");
+     }
+
+-    var before = await Entries(db);
++    var meter = await PublicationScanMeter.StartAsync(db);
+     using var host = Start();
+     using var api = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(3) };
+     await using var scanner = await db.OpenConnectionAsync();
+     try
+     {
+-        await Eventually(async () =>
+-        {
+-            try { return (await api.GetStringAsync("/warehouse-publications")).Contains("\"Active\""); }
+-            catch (HttpRequestException) { return false; }
+-        }, 10, "existing publication remains active at startup");
++        await doubles.WaitUntilReadyAsync(async ct =>
++            (await api.GetStringAsync("/warehouse-publications", ct)).Contains("\"Active\""));
+         Check(await api.GetStringAsync("/locations/W8/pick-list") == "[]",
+             "an active page is read from the configured search address");
+
+@@ -110,15 +108,10 @@
+         await Execute(db, "UPDATE picking_stock SET units=0 WHERE location='W11' AND sku='part'");
+         await Page("W11", null, 2, ordinaryStart);
+
+-        await Task.Delay(1200); // Give PostgreSQL's per-connection statistics time to flush.
+-        var entries = await Entries(db) - before;
+-        await using (var report = db.CreateCommand("""
+-            SELECT relname, seq_scan, seq_tup_read, 0::bigint AS idx FROM pg_stat_user_tables WHERE seq_tup_read > 500
+-            UNION ALL SELECT indexrelname, 0, 0, idx_tup_read FROM pg_stat_user_indexes WHERE idx_tup_read > 500
+-            ORDER BY 3 DESC, 4 DESC
+-            """))
+-        await using (var stats = await report.ExecuteReaderAsync())
+-            while (await stats.ReadAsync()) Console.WriteLine($"{stats.GetString(0)} {stats.GetInt64(1)} {stats.GetInt64(2)} {stats.GetInt64(3)}");
++        await doubles.WaitForDeliveryAsync(4);
++        doubles.AssertDelivered(4);
++        await Task.Delay(1200); // Allow PostgreSQL stats to flush while the host is still running.
++        var entries = await meter.ReadAsync();
+         Check(entries <= 48_000, $"cold startup and five sparse edits use {entries:N0} scan entries");
+         Check(unexpected.IsEmpty, $"unexpected search requests: {string.Join(", ", unexpected)}");
+         var attempts = writes.ToArray();
+@@ -220,17 +213,6 @@
+     await cmd.ExecuteNonQueryAsync();
+ }
+
+-static async Task<long> Entries(NpgsqlDataSource db)
+-{
+-    await using var cmd = db.CreateCommand("""
+-        SELECT (
+-          (SELECT coalesce(sum(seq_tup_read),0) FROM pg_stat_user_tables WHERE schemaname='public') +
+-          (SELECT coalesce(sum(idx_tup_read),0) FROM pg_stat_user_indexes WHERE schemaname='public')
+-        )::bigint
+-        """);
+-    return (long)(await cmd.ExecuteScalarAsync())!;
+-}
+-
+ static async Task Eventually(Func<Task<bool>> condition, double seconds, string message)
+ {
+     var timer = Stopwatch.StartNew();
+--- a/tests/Warehouse.Publication.Tests/Warehouse.Publication.Tests.csproj
++++ b/tests/Warehouse.Publication.Tests/Warehouse.Publication.Tests.csproj
+@@ -1,6 +1,7 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web">
+   <ItemGroup>
+     <PackageReference Include="Npgsql" Version="[10.0.3]" />
+-    <PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.16564687]" />
++    <PackageReference Include="Cohesive.Adapters.Elastic" Version="[0.1.0-eval.49689cb4]" />
++    <PackageReference Include="Cohesive.Adapters.Postgres" Version="[0.1.0-eval.49689cb4]" />
+   </ItemGroup>
+ </Project>

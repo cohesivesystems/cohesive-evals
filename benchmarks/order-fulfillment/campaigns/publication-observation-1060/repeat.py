@@ -16,6 +16,7 @@ from audit import audit
 
 CS = "cohesive-mcp"
 REVISIONS = {
+    "395": "49689cb48e5ab523e6653e1a1f3409ed9f54c4f8",
     "386": "16564687bd8cb61bb133020485644e1fcaaed861",
     "1060": "4550e4141dd5061b704feaf7ceb077e16037f75b",
     "375": "ca46a6c41fee0552773de523439840733ae7234e",
@@ -26,6 +27,7 @@ RUNTIME = SDK == REVISIONS["386"]
 LIVE = HERE.parent / "publication-runtime-386"
 PERFORMANCE = False
 PERF = HERE.parent / "publication-performance-393"
+TRACE_TOOLS = "59e00579d204816cae455592d28b9eaaadd3ca02"
 PERF_REVISION = "793efe76523b3ddb5b2148a3cb16ef737566d454"
 
 
@@ -91,15 +93,26 @@ def pins(root, binary):
                          controllerSource=sha(HERE.parents[3] / "cohesive_evals/harness/codex.py"),
                          sourceBase=historical["sdk"], inspectionDelta="0ab53e9c")
     if PERFORMANCE:
+        trace = SDK == REVISIONS["395"]
         evidence = read_json(root / "parity.json")["live"]
         if not evidence.get("performance") or not evidence.get("routes"):
             raise ValueError("Missing cost or routing qualification")
-        fixed.update(tools=sorted([*fixed["tools"], "performance"]), toolSource=PERF_REVISION,
+        fixed.update(tools=sorted([*fixed["tools"], "performance"]), toolSource=TRACE_TOOLS if trace else PERF_REVISION,
                      performanceTools=sha(PERF / "performance_tools.py"))
-        previous = read_json(LIVE / "pins.json")
+        previous = read_json((PERF if trace else LIVE) / "pins.json")
+        changes = {"runner", "discovery", "toolSource"}
+        if trace:
+            del fixed["sourceBase"], fixed["inspectionDelta"]
+            changes.update({"sdk", "tree", "stage", "snapshot", "sourceBase", "inspectionDelta"})
+            snippets = read_json(root / "parity.json")["examples"]
+            if ("PublicationTag.FromHeaders" not in snippets["ExecuteTaggedAsync"]["content"] or
+                    "PublicationScanMeter" not in snippets["ElasticPublicationFixture"]["content"]):
+                raise ValueError("Missing trace or scan example")
+        else:
+            changes.update({"tools", "runtimeTools"})
         for name, value in previous.items():
-            if name not in {"runner", "discovery", "toolSource", "tools", "runtimeTools"} and fixed[name] != value:
-                raise ValueError(f"Unexpected change from #386 in {name}")
+            if name not in changes and fixed[name] != value:
+                raise ValueError(f"Unexpected change from the previous inspection campaign in {name}")
     return fixed
 
 
@@ -184,12 +197,13 @@ if __name__ == "__main__":
     selector = 4 if sys.argv[3] == "batch" else 5
     if len(sys.argv) > selector:
         key = sys.argv[selector]
-        PERFORMANCE = key == "393"
+        PERFORMANCE = key in ("393", "395")
         if PERFORMANCE:
             sys.path.insert(0, str(PERF))
-            key = "386"
-        RUNTIME = key == "386"
-        INSPECTION = key in ("384", "386")
+            if key == "393":
+                key = "386"
+        RUNTIME = key in ("386", "395")
+        INSPECTION = RUNTIME or key == "384"
         SDK = REVISIONS["375" if key == "384" else key]
         if RUNTIME:
             sys.path.insert(0, str(LIVE))

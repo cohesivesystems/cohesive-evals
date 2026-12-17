@@ -64,13 +64,15 @@ def adoption(root, trial):
                                    "performance", "performanceFailed", "performanceCli", "plan", "planCli", "route", "routeCli")]
 
 
-def compare(before, after, destination, runtime=None, performance=None):
+def compare(before, after, destination, runtime=None, performance=None, trace=None):
     """Write aggregate-only evidence and retain the original accounting for reproducibility."""
     arms = [(before, "publication-context-375"), (after, HERE.name)]
     if runtime is not None:
         arms = [(after, HERE.name), (runtime, "publication-runtime-386")]
     if performance is not None:
         arms = [(runtime, "publication-runtime-386"), (performance, "publication-performance-393")]
+    if trace is not None:
+        arms = [(performance, "publication-performance-393"), (trace, "publication-trace-395")]
     for name, classifier in (("original", kind), ("revised", revised)):
         with (destination / f"{name}.csv").open("w") as stream:
             writer = csv.writer(stream, lineterminator="\n")
