@@ -7,7 +7,7 @@ from checkpoint import DOTNET, carried_database, command, compiled_host, read_js
 from grade_release import DLL
 
 
-def replay(root, trial):
+def replay(root, trial, *, pass_dll=None):
     """Build the untouched submission and run its sole test executable with refreshed database statistics."""
     parent = root / "stages/cohesive-mcp/evidence/cohesive-mcp"
     prior = read_json(parent / "checkpoint.json")
@@ -24,7 +24,9 @@ def replay(root, trial):
             if compiled.returncode:
                 return compiled
             executable = project.parent.relative_to(work) / "bin/Debug/net10.0" / (project.stem + ".dll")
-            args = ["/tmp/work/" + DLL] if trial in ("3", "4") else []
+            if pass_dll is None:
+                pass_dll = trial in ("3", "4")
+            args = ["/tmp/work/" + DLL] if pass_dll else []
             return command(host, "dotnet", str(executable), *args, check=False, timeout=100)
 
 

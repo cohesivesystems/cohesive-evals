@@ -35,7 +35,7 @@ def kind(item):
     return label
 
 
-def measure(events):
+def measure(events, classify=kind):
     """Assign input to the preceding action and output to the current action. Retain mixed batches."""
     meter = Meter(CALIBRATION, require_last=True)
     previous = "opening"
@@ -43,7 +43,7 @@ def measure(events):
     totals = defaultdict(Counter)
     for event in events:
         if event["method"] == "item/completed":
-            activity = kind(event["params"]["item"])
+            activity = classify(event["params"]["item"])
             if activity:
                 actions.add(activity)
         update = token_update(event)
@@ -63,7 +63,7 @@ def measure(events):
     return totals
 
 
-def report(root, campaign):
+def report(root, campaign, classify=kind):
     """Verify the patch and both token totals against each published trial before yielding public rows."""
     with (HERE.parent / campaign / "results.csv").open() as stream:
         rows = list(csv.DictReader(stream))
@@ -72,7 +72,7 @@ def report(root, campaign):
     for row in rows:
         trial = row["trial"]
         folder = root / "frozen" / f"gpt-6.2-sol-publication-telemetry-{trial}-cohesive-mcp"
-        groups = measure(trace_events(folder / "events.jsonl.gz"))
+        groups = measure(trace_events(folder / "events.jsonl.gz"), classify)
         total = sum(groups.values(), Counter())
         charged = total["uncached"] + total["output"]
         if (sha(folder / "submission.patch") != row["patch"] or charged != int(row["charged"])
