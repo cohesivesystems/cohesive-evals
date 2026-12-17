@@ -45,6 +45,7 @@ class Detail(Enum):
     SUMMARY = auto()
     STATE = auto()
     PROVIDER = auto()
+    PROCESS = auto()
 
 
 class Study(NamedTuple):
@@ -444,7 +445,9 @@ def profile(probe, folder, revision, provider, *, detail=Detail.SUMMARY, patches
             if site["type"] == "System.Text.Json.Utf8JsonWriter":
                 writers[frame] += weight
             types[site["type"]] += weight
-            if detail != Detail.SUMMARY and frame.startswith(
+            if detail == Detail.PROCESS and frame.startswith("Cohesive.Processes."):
+                methods[frame.partition("(")[0], site["type"]] += weight
+            if detail in (Detail.STATE, Detail.PROVIDER) and frame.startswith(
                 ("Cohesive.Model.", "Cohesive.Transitions.")
             ):
                 methods[frame.partition("(")[0]] += weight
@@ -482,7 +485,12 @@ def profile(probe, folder, revision, provider, *, detail=Detail.SUMMARY, patches
         result["sampledWriterSites"] = {
             frame: size / matrix.PROFILE_CALLS for frame, size in writers.most_common()
         }
-    if detail != Detail.SUMMARY:
+    if detail == Detail.PROCESS:
+        result["processSites"] = [
+            {"frame": frame, "type": kind, "bytes": weight / matrix.PROFILE_CALLS}
+            for (frame, kind), weight in methods.most_common()
+        ]
+    if detail in (Detail.STATE, Detail.PROVIDER):
         # These are overlapping views. Never sum object-type and method estimates.
         result["stateMethods"] = {
             name: n / matrix.PROFILE_CALLS for name, n in methods.most_common()
@@ -693,6 +701,9 @@ class BatchedAllocationStudy(NamedTuple):
     stock: batches.Study
     pair: reduction.Comparison
     meters: dict[str, placement.CounterProbe]
+    detail: Detail = Detail.SUMMARY
+    warmup_revision: str | None = None
+    extra_passes: tuple[str, ...] = ()
 
 
 ACTIVATION = BatchedAllocationStudy(
@@ -709,7 +720,36 @@ TRANSITION_TRACE = BatchedAllocationStudy(
     ),
     placement.TRACE_METERS,
 )
-BATCHED = {s.stock.folder: s for s in (ACTIVATION, TRANSITION_TRACE)}
+
+
+def prefix_study(stock, meter, warmup_revision=None, *, extra_passes=()):
+    """Compare process libraries on one SQL policy, optionally isolating warmup order."""
+    revisions = (batches.TRANSITION_TRACE.revision, stock.revision, warmup_revision)
+    if len(set(revisions)) != len(revisions):
+        raise ValueError("Prefix controls require distinct SDK revisions")
+    return BatchedAllocationStudy(
+        stock,
+        ACTIVATION_PAIR._replace(
+            baseline=batches.TRANSITION_TRACE.revision,
+            candidate=stock.revision,
+        ),
+        {"before": meter, "after": meter},
+        Detail.PROCESS,
+        warmup_revision,
+        extra_passes,
+    )
+
+
+FIRST_PREFIX = prefix_study(batches.FIRST_PREFIX, placement.FIRST_PREFIX)
+PROCESS_PREFIX = prefix_study(
+    batches.PROCESS_PREFIX,
+    placement.PROCESS_PREFIX,
+    batches.FIRST_PREFIX.revision,
+    extra_passes=("third", "fourth"),
+)
+BATCHED = {
+    s.stock.folder: s for s in (ACTIVATION, TRANSITION_TRACE, FIRST_PREFIX, PROCESS_PREFIX)
+}
 
 
 def activation_patches(probe):
@@ -726,7 +766,12 @@ def activation_diagnostics(probe, folders, label, revision, study):
         "binaries"
     ]["Npgsql.dll"]
     traffic = profile(
-        probe, folders[label], revision, provider, patches=activation_patches(probe)
+        probe,
+        folders[label],
+        revision,
+        provider,
+        patches=activation_patches(probe),
+        detail=study.detail,
     )
     meter = placement.cost_summary(
         folders[f"{label}-meter"], probe, revision, study.meters[label]
@@ -748,20 +793,33 @@ def replay_activation(probe, study=ACTIVATION):
             activation_diagnostics(probe, folders, label, revision, study)
         )
         builds[role] = diagnostics[label]["binaries"]
-    for key in ("evidence", "runtime", "version"):
-        if diagnostics["before-meter"][key] != diagnostics["after-meter"][key]:
+    expected = diagnostics["before-meter"]
+    if study.warmup_revision:
+        diagnostics["first-meter"] = placement.cost_summary(
+            root / "first-meter", probe, study.warmup_revision, study.meters["after"]
+        )
+    for name, record in diagnostics.items():
+        if name.endswith("-meter") and any(
+            record[key] != expected[key] for key in ("evidence", "runtime", "version")
+        ):
             raise ValueError("Changed process evidence or diagnostic runtime")
     for name, actual in diagnostics.items():
         if actual != read_json(root / name / "summary.json"):
             raise ValueError(f"Stale {study.stock.folder} profile {name}")
-    for name in ("paired", "repeat"):
-        reports[name] = reduction.direct(probe, root / name, builds, study=study.pair)
-    reduction.verify_reports(root, reports)
+    driver = None
+    for name in ("paired", "repeat", *study.extra_passes):
+        folder = root / name
+        reports[name] = reduction.direct(probe, folder, builds, study=study.pair)
+        current = read_json(folder / "inputs.json")["binaries"]["matrix.dll"]
+        if driver is not None and current != driver:
+            raise ValueError("Changed matched worker between passes")
+        driver = current
+    reduction.verify_reports(root, reports, extra_passes=study.extra_passes)
     return reports
 
 
 def collect_activation(probe, sdk, work, study=ACTIVATION):
-    """Collect marked profiles, stock timing schedules and two matched crossover passes."""
+    """Collect marked profiles, stock timing schedules and matched crossover passes."""
     work.mkdir()
     profiles = []
     for label, revision in zip(
@@ -783,8 +841,25 @@ def collect_activation(probe, sdk, work, study=ACTIVATION):
             probe, folders, label, revision, study
         ).items():
             dump(folders[name] / "summary.json", report)
+    if study.warmup_revision:
+        # Run the prototype with the new warmup, keeping the original control intact.
+        target = work / "first-meter"
+        target.mkdir()
+        meter = study.meters["after"]
+        folder = placement.collect_costs(probe, sdk, target, study.warmup_revision, meter)
+        dump(
+            folder / "summary.json",
+            placement.cost_summary(folder, probe, study.warmup_revision, meter),
+        )
     batches.collect(probe, sdk, work / "stock", study.stock)
-    reduction.collect_pairs(probe, sdk, work / "paired", profiles, study=study.pair)
+    reduction.collect_pairs(
+        probe,
+        sdk,
+        work / "paired",
+        profiles,
+        study=study.pair,
+        extra_passes=study.extra_passes,
+    )
 
 
 def main():

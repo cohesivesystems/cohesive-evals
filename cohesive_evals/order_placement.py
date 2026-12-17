@@ -7,7 +7,7 @@ import math
 import re
 import shutil
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from statistics import median
@@ -494,6 +494,19 @@ ACTIVATION = CounterProbe(
     patch="activation/meter-driver.patch",
     sdk_patch="activation/meter.patch",
     count=16,
+)
+FIRST_PREFIX = CounterProbe(
+    "process-prefix-first",
+    RUNTIME.template,
+    RUNTIME.assembly,
+    patch="process-prefix/prefix-driver.patch",
+    sdk_patch="process-prefix/prefix-sdk.patch",
+    count=16,
+)
+PROCESS_PREFIX = replace(
+    FIRST_PREFIX,
+    name="process-prefix",
+    patch="process-prefix/missing-driver.patch",
 )
 TRACE_METERS = {
     label: CounterProbe(
@@ -1038,7 +1051,7 @@ def update_traffic(rows, count):
 
 
 def activation_costs(rows):
-    """Check synchronous placement counters and require identical complete evidence."""
+    """Check setup and observation costs for the original placement study."""
     stages = (
         "DeadlineBytes",
         "StateBytes",
@@ -1047,14 +1060,34 @@ def activation_costs(rows):
         "ObserveBytes",
         "SnapshotBytes",
     )
-    if len(rows) != ACTIVATION.count:
+    return placement_counters(rows, ACTIVATION, stages)
+
+
+def prefix_costs(rows, probe=PROCESS_PREFIX):
+    """Check every append against the published events and the fixture's 11 nodes."""
+    # Ten entered nodes each report a decision and advance, then entry and return.
+    for row in rows:
+        if any(
+            type(row[key]) is not int or row[key] != 32
+            for key in ("Appended", "Events")
+        ):
+            raise ValueError("Incomplete process trace")
+    return placement_counters(rows, probe, ("Bytes",), minimum=0)
+
+
+def placement_counters(rows, probe, stages, *, minimum=1):
+    """Validate disjoint byte counts and stable evidence from one synchronous build."""
+    if len(rows) != probe.count:
         raise ValueError("Incomplete activation sample")
     digest = rows[0]["digest"]
     for row in rows:
         if (
             row["digest"] != digest
+            or not isinstance(digest, str)
             or not re.fullmatch("[0-9a-f]{64}", digest)
-            or any(type(row[k]) is not int or row[k] <= 0 for k in (*stages, "total"))
+            or type(row["total"]) is not int
+            or row["total"] <= 0
+            or any(type(row[k]) is not int or row[k] < minimum for k in stages)
             or sum(row[k] for k in stages) > row["total"]
         ):
             raise ValueError("Changed evidence or invalid activation counters")
@@ -1092,6 +1125,8 @@ def cost_summary(folder, probe, revision, kind=TRANSITION):
         "version": record["version"],
         "sha256": sha(folder / "counters.json"),
     }
+    if kind in (FIRST_PREFIX, PROCESS_PREFIX):
+        return {**identity, **prefix_costs(rows, kind)}
     if kind in TRACE_METERS.values():
         return {**identity, **transition_trace_costs(rows, kind.count)}
     if kind == ACTIVATION:

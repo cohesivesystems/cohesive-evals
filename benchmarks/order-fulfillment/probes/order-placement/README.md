@@ -1,5 +1,74 @@
 # Native order placement
 
+## Sharing process trace metadata
+
+[SDK 17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532) keeps all 32 ordered process events and six operation results while sharing immutable metadata for the beginning of a trace. For the same warmed placement, appending those events fell from **960 to 0 bytes**. The whole synchronous order saved **936 bytes** after accounting for the larger decision-local bookkeeping.
+
+### Finding the cost and reproducing the early exit
+
+In the [previous shared-SKU profile](transition-trace/after/summary.json), process frames accounted for the largest positive allocation difference from Npgsql, about 8.2 KB/order. The [fresh baseline](process-prefix-first/before/summary.json) attributed about 7.9 KB to process frames. Grouping by both object type and nearest process frame put trace blocks first. Allocation ticks attributed 826 bytes/order to blocks at `Engine.AddTrace` and another 85 at `EphemeralProcessTrace.Append`. Type-only totals such as `PortableValue` combine many unrelated callers. Frame and type views overlap.
+
+The [first implementation](https://github.com/cohesivesystems/cohesive/commit/7a507b6c68bd88d976d912d29086b18cef1e9035) allowed one entry per position. It removed the blocks on a successful path in isolation, but the [native profile](process-prefix-first/after/summary.json) still sampled about 911 bytes/order in blocks. Native behavior checks start with a missing SKU. We reproduced the discrepancy by adding a single missing-stock request before the same 2,048 successful warmups. All other measured requests were successful.
+
+| SDK | First path | Append bytes/order | Entire synchronous order |
+|---|---|---:|---:|
+| [ecc5c3e3](process-prefix-first/before-meter/summary.json) | Successful | 960 | 14,448 |
+| [7a507b6c](process-prefix-first/after-meter/summary.json) | Successful | 0 | 13,504 |
+| [ecc5c3e3](process-prefix/before-meter/summary.json) | Missing SKU | 960 | 14,448 |
+| [7a507b6c](process-prefix/first-meter/summary.json) | Missing SKU | 960 | 14,464 |
+| [17570d3b](process-prefix/after-meter/summary.json) | Missing SKU | 0 | 13,512 |
+
+These are medians of 16 synchronous calls per row on macOS arm64, .NET 10.0.13. The [meter](process-prefix/prefix-sdk.patch) measures every append on the calling thread. The [successful](process-prefix/prefix-driver.patch) and [missing-first](process-prefix/missing-driver.patch) fixtures run the compiled process and four transitions with fixed read results. Outside the counter they check the published event count, terminal event and six completed operations. All 80 SHA-256 digests of ordered process evidence and operation results sorted by node ID matched. Every sample is retained. A duplicate baseline run was identified by its source pin and replaced with the actual prototype control.
+
+Each compiled plan can now share up to four metadata variants at each of the first 32 positions. A decision keeps its token, matched length and two bits per selection. A token change, protected receipt, interaction, unsupported event, fifth variant or longer trace sends the remaining events to private blocks. Expansion uses the actual selections in order. This trades one bounded table and immutable entries per live plan for less per-order storage. Cold or highly varied paths may benefit less. The optimization changes neither host invocation nor transaction behavior.
+
+The [prototype runs](process-prefix-first/combined.json) are development evidence. They showed only a 0.2% median allocation decrease in matched workers. Some overlapped with local SDK builds and tests, so we exclude their timings from the final comparison.
+
+### Final allocation profiles
+
+With eight clients sharing one SKU, the [baseline](process-prefix/before/summary.json) and [final](process-prefix/after/summary.json) Linux profiles each measured 16,384 orders per arm, one initial inventory read and 16,383 handoffs. The process allocation counter fell from **25,830 to 24,852 B/order** for Cohesive. Npgsql measured 13,812 and 13,772 B/order respectively. Trace blocks at the two process sites accounted for an estimated 1,093 B/order before the change. No such blocks were sampled afterwards. Total EventPipe weights were within 0.9% of independent allocation counters. Individual site weights are estimates.
+
+### Native results
+
+The [ordinary](process-prefix/ordinary/summary.json) and [expanded](process-prefix/expanded/summary.json) schedules each cover 55,296 orders on Linux and PostgreSQL 17.10, including a guarded SQL control. Each comparison is the median of 36 within-round ratios over three trials. Higher orders/s is better. Both SDK schedules retain full evidence. Expanded access also traverses the process trace and checks all operation results inside the timer. The conventional implementations fulfill the business contract without building process traces.
+
+| Workload | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Ordinary, single | Npgsql | −10.8% | −10.7% | −9.2% | +12.3% | +70.4% |
+| Ordinary, eight independent SKUs | Npgsql | −4.6% | −14.8% | −2.0% | +14.8% | +73.7% |
+| Ordinary, eight sharing one SKU | Npgsql | −18.1% | −22.2% | −14.4% | +24.0% | +81.2% |
+| Ordinary, single | EF Core | −11.0% | −4.5% | −12.7% | +7.2% | −65.4% |
+| Ordinary, eight independent SKUs | EF Core | −10.0% | −3.3% | −8.0% | +6.7% | −64.5% |
+| Ordinary, eight sharing one SKU | EF Core | −11.5% | −9.7% | −19.0% | +14.2% | −65.3% |
+| Expanded, eight sharing one SKU | Npgsql | −22.5% | −14.0% | −16.2% | +18.2% | +114.2% |
+| Expanded, eight sharing one SKU | EF Core | −1.7% | −0.9% | −14.2% | +3.5% | −59.1% |
+
+For the shared SKU, ordinary median allocations were 24,662 B/order for Cohesive, 13,610 for raw Npgsql and 71,206 for EF Core. The Cohesive median with traversal was 29,139 B/order. Across sessions the ordinary allocation ratio to Npgsql moved from 1.88× to **1.81×** and the expanded ratio from 2.21× to **2.14×**. Absolute speeds varied considerably across sessions and schedules. Use the within-round comparisons above for the controls and the matched runs below for the SDK change.
+
+All six trials retained the previous SQL commands and checked missing inventory, invalid quantities, insufficient stock, stale revisions, replay, conflicts, rollback on a last-insert collision, last-unit races and duplicate placement. No changes to atomic writes, authorization, transition ordering or transaction boundaries were needed.
+
+### Matched process libraries
+
+The [first pass](process-prefix/paired/summary.json) and [repeat](process-prefix/repeat/summary.json) compare ecc5c3e3 and 17570d3b on the same worker and dependencies, exchanging only `Cohesive.Processes.dll`. Each launch rotates all six permutations of three workers. Reversing which revision runs twice gives a matched pair. After seeing higher pooled p99 in the first pass, we added a [third](process-prefix/third/summary.json) and [fourth](process-prefix/fourth/summary.json) pass with the same binaries. We include every launch. Results use the median of all 24 geometric pair ratios across 110,592 orders. Pooled p99 uses all 768 requests per worker per launch.
+
+| Candidate vs ecc5c3e3 | First pass | Repeat | Third | Fourth | [Combined](process-prefix/combined.json) | Favorable pairs |
+|---|---:|---:|---:|---:|---:|---:|
+| Bytes/order | −3.8% | −3.8% | −3.9% | −3.6% | **−3.7%** | 24/24 |
+| Orders/s | +4.0% | −0.2% | +4.1% | +5.9% | +3.0% | 15/24 |
+| Pooled p99 | +18.4% | +3.9% | −2.6% | −3.6% | +1.7% | 10/24 |
+| Batch p50 | −0.5% | +1.1% | −1.5% | −1.8% | −0.6% | 12/24 |
+| Batch p99 | −0.6% | −4.2% | +0.9% | −1.0% | −1.5% | 13/24 |
+
+Every pair saved 2.8–4.8% in allocations. All matched orders finished without retries. The first two passes together showed a 12.4% increase in pooled p99. Both follow-up passes favored the new build on that metric. Median spread between identical workers ranged from 16.0–25.1% for pooled p99 and 11.9–14.3% for throughput across passes. The comparisons with EF Core and Npgsql retained their speed advantage. The change in tail latency relative to the previous SDK remains uncertain, including the possibility of a small regression.
+
+### Reproduce the process trace comparison
+
+```sh
+python3 -m cohesive_evals.order_allocations benchmarks/order-fulfillment/probes/order-placement --study process-prefix
+```
+
+Use `--study process-prefix-first` for the original single-path experiment. Add `--sdk /path/to/cohesive --work /new/output/directory` to collect a fresh run with the pinned commits available. The final study replays 221,184 timed placements, 65,536 profiled orders and the missing-SKU control. The prototype study separately replays 165,888 timed placements and 65,536 profiled orders.
+
 ## Reducing transition trace allocations
 
 [SDK ecc5c3e3](https://github.com/cohesivesystems/cohesive/commit/ecc5c3e307f7c5456e0ef4883af79ee078a5d89c) reuses immutable transition metadata across decisions on the same compiled plan. The largest avoidable cost was creating event objects. Six read events alone cost 432 bytes per order. Reusing those plus four outcomes and two admission events saved **864 bytes** on the warmed fixture. All 17 events still appear in order, including repeated observations.

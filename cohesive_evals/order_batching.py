@@ -98,6 +98,16 @@ TRANSITION_TRACE = replace(
     folder="transition-trace",
     revision="ecc5c3e307f7c5456e0ef4883af79ee078a5d89c",
 )
+FIRST_PREFIX = replace(
+    TRANSITION_TRACE,
+    folder="process-prefix-first",
+    revision="7a507b6c68bd88d976d912d29086b18cef1e9035",
+)
+PROCESS_PREFIX = replace(
+    TRANSITION_TRACE,
+    folder="process-prefix",
+    revision="17570d3beaa1c20117b6823a41ef5060a5d1c532",
+)
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -128,6 +138,8 @@ STUDIES = {
     "commands": profile(PRIMARY, "primary"),
     "activation": ACTIVATION,
     TRANSITION_TRACE.folder: TRANSITION_TRACE,
+    FIRST_PREFIX.folder: FIRST_PREFIX,
+    PROCESS_PREFIX.folder: PROCESS_PREFIX,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,

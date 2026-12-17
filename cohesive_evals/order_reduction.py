@@ -210,21 +210,18 @@ def prepare_pair(probe, sdk, work, originals, *, study=REDUCER):
     return clients, manifest, builds
 
 
-def collect_pairs(probe, sdk, work, originals, *, study=REDUCER):
+def collect_pairs(probe, sdk, work, originals, *, study=REDUCER, extra_passes=()):
     """Run the paired workers, repeating uninstrumented measurements independently."""
     clients, manifest, builds = prepare_pair(probe, sdk, work, originals, study=study)
     capture_pairs(probe, work, clients, manifest, builds, study=study)
     if not study.timed:
-        repeat = work.parent / "repeat"
-        repeat.mkdir()
-        capture_pairs(probe, repeat, clients, manifest, builds, study=study)
-        dump(
-            work.parent / "combined.json",
-            combined(
-                read_json(work / "results/summary.json"),
-                read_json(repeat / "results/summary.json"),
-            ),
-        )
+        reports = [read_json(work / "results/summary.json")]
+        for name in ("repeat", *extra_passes):
+            repeat = work.parent / name
+            repeat.mkdir()
+            capture_pairs(probe, repeat, clients, manifest, builds, study=study)
+            reports.append(read_json(repeat / "results/summary.json"))
+        dump(work.parent / "combined.json", combined(*reports))
 
 
 def capture_pairs(probe, work, clients, manifest, builds, *, study):
@@ -306,11 +303,15 @@ def paired_report(probe, folder, inputs, study, *, expected=None):
     }
 
 
-def combined(first, repeat):
-    """Weight all twelve uninstrumented launch pairs equally, retaining direction counts."""
+def combined(first, repeat, *additional):
+    """Weight all uninstrumented launch pairs equally, retaining direction counts."""
     result = {}
-    for key, values in first["paired"].items():
-        ratios = values["byPair"] + repeat["paired"][key]["byPair"]
+    for key in first["paired"]:
+        ratios = [
+            ratio
+            for run in (first, repeat, *additional)
+            for ratio in run["paired"][key]["byPair"]
+        ]
         result[key] = {
             "candidateOverControl": median(ratios),
             "belowControl": sum(value < 1 for value in ratios),
@@ -387,12 +388,11 @@ def verify_trials(root, reports):
             hashes.add(digest)
 
 
-def verify_reports(root, reports):
-    """Check archived trials and the two-pass comparison derived from them."""
+def verify_reports(root, reports, *, extra_passes=()):
+    """Check archived trials and the paired comparison derived from them."""
     verify_trials(root, reports)
-    if combined(reports["paired"], reports["repeat"]) != read_json(
-        root / "combined.json"
-    ):
+    passes = [reports[name] for name in ("paired", "repeat", *extra_passes)]
+    if combined(*passes) != read_json(root / "combined.json"):
         raise ValueError("Stale combined comparison")
 
 

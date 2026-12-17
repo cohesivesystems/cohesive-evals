@@ -48,19 +48,56 @@ class PlacementTests(unittest.TestCase):
         for study, previous in (
             (order_allocations.ACTIVATION, "result"),
             (order_allocations.TRANSITION_TRACE, "activation"),
+            (order_allocations.FIRST_PREFIX, "transition-trace"),
+            (order_allocations.PROCESS_PREFIX, "transition-trace"),
         ):
             with self.subTest(study=study.stock.folder):
                 reports = order_allocations.replay_activation(PROBE, study)
-                self.assertEqual(sum(run["orders"] for run in reports.values()), 165888)
+                total = 221184 if study is order_allocations.PROCESS_PREFIX else 165888
+                self.assertEqual(sum(run["orders"] for run in reports.values()), total)
                 for schedule in order_batching.SCHEDULES:
                     old = read_trials(PROBE / previous / schedule)
                     current = read_trials(PROBE / study.stock.folder / schedule)
                     for name, trial in current.items():
                         self.assertEqual(trial["commands"], old[name]["commands"])
-                for wave in ("paired", "repeat"):
+                for wave in ("paired", "repeat", *study.extra_passes):
                     self.assertEqual(
                         len(reports[wave]["paired"]["bytesPerOrder"]["byPair"]), 6
                     )
+
+    def test_prefix_warmup_changes_only_the_initial_path(self):
+        """Reject a duplicated SDK pin and compare evidence across warmup orders."""
+        study = order_allocations.PROCESS_PREFIX
+        for revision in study.pair.revisions.values():
+            with self.assertRaisesRegex(ValueError, "distinct SDK revisions"):
+                order_allocations.prefix_study(
+                    study.stock, study.meters["after"], revision
+                )
+        for initial, missing in (("before", "before"), ("after", "first")):
+            first = read_json(
+                PROBE / "process-prefix-first" / f"{initial}-meter/summary.json"
+            )
+            second = read_json(
+                PROBE / "process-prefix" / f"{missing}-meter/summary.json"
+            )
+            for key in ("sdk", "runtime", "version", "evidence"):
+                self.assertEqual(first[key], second[key])
+
+    def test_prefix_costs_preserve_every_appended_event(self):
+        """Allow free appends while rejecting omissions, bad digests and excess costs."""
+        rows = read_json(PROBE / "process-prefix/after-meter/counters.json")["results"]
+        first = rows[0]
+        order_placement.prefix_costs([{**first, "Bytes": 0}, *rows[1:]])
+        for change in (
+            {"Appended": 31},
+            {"Events": 31},
+            {"Appended": 31, "Events": 31},
+            {"digest": "a" * 64},
+            {"Bytes": -1},
+            {"Bytes": first["total"] + 1},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_placement.prefix_costs([{**first, **change}, *rows[1:]])
 
     def test_transition_trace_requires_occurrences_and_disjoint_bytes(self):
         """Reject lost reads, changed evidence and impossible allocation totals."""
