@@ -1,6 +1,7 @@
 """Collect or verify interleaved PostgreSQL creation batches against EF Core and Npgsql."""
 
 import argparse
+import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
@@ -36,6 +37,8 @@ class Study:
     overlays: tuple[str, ...] = ()
     timed_commands: bool = False
     sdk_patches: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    rule_checks: dict[str, dict[str, str]] | None = None
 
     @property
     def scenarios(self):
@@ -108,6 +111,47 @@ PROCESS_PREFIX = replace(
     folder="process-prefix",
     revision="17570d3beaa1c20117b6823a41ef5060a5d1c532",
 )
+# Expected outcomes are independent of the .NET implementations and their traces.
+PLACEMENT_RULES = {
+    "missing-before-debit": "Missing",
+    "negative-before-stale": "Rejected",
+    "insufficient-before-stale": "Rejected",
+    "revision-mismatch": "Stale",
+    "exact-stock": "Placed",
+    "replay-before-debit": "Replay",
+    "conflict-before-debit": "Conflict",
+    "empty-before-stale": "Rejected",
+    "initial-order": "Placed",
+    "other-sku": "Conflict",
+    "missing-before-replay": "Missing",
+    "hold-collision": "Conflict",
+}
+ENTITY_RULES = {**PLACEMENT_RULES, "blank-id": "InvalidKey", "blank-sku": "InvalidKey"}
+DOMAIN = Study(
+    "domain",
+    PROCESS_PREFIX.revision,
+    "domain",
+    {
+        "sdk": PROCESS_PREFIX.strategies["sdk"],
+        "domain": "EF Core domain model",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    {"sdk": 3, "domain": 3, "ef": 3, "csharp": 6},
+    (*PROCESS_PREFIX.overlays, "domain/domain.patch"),
+    sources=("domain/Placement.cs", "domain/RuleChecks.cs"),
+    rule_checks={
+        "sdk": ENTITY_RULES,
+        "domain": {
+            **ENTITY_RULES,
+            "foreign-tenant": "UnauthorizedAccessException",
+            "different-id": "InvalidDataException",
+            "missing-status": "ArgumentNullException",
+        },
+        "ef": PLACEMENT_RULES,
+        "csharp": PLACEMENT_RULES,
+    },
+)
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -140,6 +184,7 @@ STUDIES = {
     TRANSITION_TRACE.folder: TRANSITION_TRACE,
     FIRST_PREFIX.folder: FIRST_PREFIX,
     PROCESS_PREFIX.folder: PROCESS_PREFIX,
+    DOMAIN.folder: DOMAIN,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,
@@ -157,7 +202,8 @@ def patches(probe, study=CREATIONS):
 
 def inputs_for(probe, study):
     """Include any experimental SDK overlays in the archived source hashes."""
-    return (*patches(probe, study), *(probe / name for name in study.sdk_patches))
+    extra = (*study.sdk_patches, *study.sources)
+    return (*patches(probe, study), *(probe / name for name in extra))
 
 
 def phases(row, expected):
@@ -207,6 +253,12 @@ def checked(data, index, expanded, study=CREATIONS):
         raise ValueError("Unexpected placement setup or incomplete trials")
     if {arm: len(sql) for arm, sql in data["commands"].items()} != study.commands:
         raise ValueError("Unexpected PostgreSQL dispatch count")
+
+    if study.rule_checks is not None:
+        if data.get("rules") != study.rule_checks:
+            raise ValueError("Unexpected placement rule outcomes")
+        if data["commands"][study.control] != data["commands"]["ef"]:
+            raise ValueError("Changed EF domain SQL")
 
     # The four cyclic permutations of 0,1,3,2 balance position and predecessor.
     labels = ("sdk", study.control, "ef", "csharp")
@@ -348,7 +400,15 @@ def build(probe, sdk, work, study):
     gate.export_sdk(sdk, study.revision, work / "sdk")
     for name in study.sdk_patches:
         run("git", "apply", probe / name, cwd=work / "sdk")
-    return gate.build(probe / "matrix", work, patch=patches(probe, study))
+    source = probe / "matrix"
+    if study.sources:
+        # Keep historical sources unchanged and hash the added files independently.
+        staged = work / "source" / source.name
+        shutil.copytree(source, staged, ignore=shutil.ignore_patterns("bin", "obj"))
+        for name in study.sources:
+            shutil.copy2(probe / name, staged)
+        source = staged
+    return gate.build(source, work, patch=patches(probe, study))
 
 
 def collect(probe, sdk, work, study=CREATIONS):

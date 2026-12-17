@@ -1,5 +1,51 @@
 # Native order placement
 
+## EF Core domain model for order placement
+
+This comparison keeps [Cohesive 17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532) fixed. The new [EF Core domain model](domain/Placement.cs) occupies the previous guarded SQL control slot. The other three arms are the production SDK, plain EF Core and hand-written Npgsql. Historical schedules and pins remain available below.
+
+### What the implementations do
+
+Both EF implementations use [the same store](domain/domain.patch) with pooled contexts, compiled read-only queries, two locking reads, a tracked revision fence and one batched `SaveChangesAsync` in a read-committed transaction. The domain path validates request keys, authorizes tenant and entity identity, checks required order fields and delegates the debit to the tracked inventory entity. It computes both new versions before mutating stock. A successful submission produces a submitted order, a reservation and a durable outbox row. The C# types and constructors enforce the fixed field shapes. Plain EF keeps its inline business rules.
+
+The [Cohesive definition](matrix/SdkStore.cs) applies the same placement rules through two point reads and four transitions. This comparison covers the entity and transition behavior of that definition. EF does not implement the general portable value validator, process interpreter or ordered execution evidence. In both schedules Cohesive retains the evidence. Only the [expanded schedule](domain/expanded/summary.json) traverses the SDK process trace and checks all six results inside the timer. The [ordinary schedule](domain/ordinary/summary.json) consumes the business outcome. Neither schedule measures HTTP or broker delivery.
+
+### Checks before timing
+
+In addition to the [nine original checks](matrix/Fixture.cs), the [rule fixture](domain/RuleChecks.cs) records twelve cases for every arm. These cover missing stock, rejected quantities before stale revisions, an exact-stock order, replay and conflict before a debit, a different SKU and rollback on a reservation collision. It verifies effects directly in PostgreSQL, including the other tenant. The SDK and domain EF both reject blank IDs and SKUs. Three direct EF domain tests also reject a foreign tenant, a mismatched identity and a missing status. Those three tests exercise invalid in-memory rows separately from database behavior.
+
+Replay checks the outcomes against independent expectations and requires the two EF command sequences to match exactly. The regression tests compare the three returning arms’ commands with the previous study. All six trials used the same executable and captured identical EF SQL in the untimed command probe.
+
+### Results
+
+Each schedule measured 55,296 orders, three native Linux/PostgreSQL 17.10 trials with 12 rounds, three workloads, four arms and 128 orders per cell. The order rotates to balance position and predecessor. Each percentage is the median of 36 within-round ratios for the named comparison. Ratios of separate arm medians can differ. Positive orders/s and negative values elsewhere favor the first implementation.
+
+| Access and workload | Comparison | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Ordinary, one client | SDK vs domain EF | −3.9% | +0.8% | +0.5% | −0.1% | −65.4% |
+| Ordinary, eight independent SKUs | SDK vs domain EF | −8.0% | −4.0% | −4.4% | +6.0% | −64.4% |
+| Ordinary, eight sharing one SKU | SDK vs domain EF | −6.5% | −3.4% | −5.7% | +4.8% | −65.3% |
+| Ordinary, eight sharing one SKU | SDK vs plain EF | −6.0% | −2.7% | −0.6% | +3.8% | −65.3% |
+| Ordinary, eight sharing one SKU | SDK vs Npgsql | −17.4% | −18.3% | −6.6% | +17.7% | +81.5% |
+| Ordinary, eight sharing one SKU | Domain EF vs plain EF | +1.1% | +1.1% | +0.8% | −3.3% | +0.01% |
+| Expanded, one client | SDK vs domain EF | −10.9% | −12.1% | −12.4% | +14.2% | −59.4% |
+| Expanded, eight independent SKUs | SDK vs domain EF | −8.1% | −4.0% | −4.3% | +4.6% | −58.4% |
+| Expanded, eight sharing one SKU | SDK vs domain EF | −9.3% | −6.3% | −3.6% | +8.5% | −59.0% |
+| Expanded, eight sharing one SKU | SDK vs plain EF | −6.3% | −5.1% | +2.7% | +2.8% | −59.0% |
+| Expanded, eight sharing one SKU | SDK vs Npgsql | −15.5% | −20.6% | −9.0% | +23.1% | +114.0% |
+
+With eight clients sharing a SKU, ordinary median bytes/order were 24,665 for Cohesive, 71,037 for domain EF, 71,017 for plain EF and 13,591 for Npgsql. Domain EF and plain EF allocated nearly identical amounts. The domain model delivered 3.3% fewer orders/s than plain EF on that workload, with trial medians of −2.9%, −5.1% and +0.1%. This run gives little evidence for a large validation cost.
+
+Cohesive beat domain EF on ordinary shared-SKU throughput in 25 of 36 rounds and on p99 in 24. With one client, ordinary throughput and p99 were within 0.5%. In the expanded shared-SKU comparison, p99 changed by −11.8%, −1.5% and +4.1% across trials. Absolute speeds varied across schedules, so differences between their ratios do not isolate the cost of evidence traversal. The SDK allocated 29,147 B/order with traversal.
+
+### Replay the EF domain comparison
+
+```sh
+python3 -m cohesive_evals.order_batching benchmarks/order-fulfillment/probes/order-placement --study domain
+```
+
+Add `--sdk /path/to/cohesive --work /new/output/directory` to collect six fresh trials. The [ordinary](domain/ordinary/inputs.json) and [expanded](domain/expanded/inputs.json) manifests pin the SDK, added C# files, driver patches, images, binaries and raw trial digests. This study changes the evaluation only.
+
 ## Sharing process trace metadata
 
 [SDK 17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532) keeps all 32 ordered process events and six operation results while sharing immutable metadata for the beginning of a trace. For the same warmed placement, appending those events fell from **960 to 0 bytes**. The whole synchronous order saved **936 bytes** after accounting for the larger decision-local bookkeeping.

@@ -43,6 +43,50 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_domain_placement(self):
+        """Replay the four-arm schedules and compare SQL to the previous stock controls."""
+        study = order_batching.DOMAIN
+        reports = order_batching.replay(PROBE, study)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        for name, report in reports.items():
+            previous = read_trials(PROBE / "process-prefix" / name)
+            trials = read_trials(PROBE / study.folder / name)
+            for trial, data in trials.items():
+                for arm in ("sdk", "ef", "csharp"):
+                    with self.subTest(name=name, trial=trial, arm=arm):
+                        self.assertEqual(
+                            data["commands"][arm], previous[trial]["commands"][arm]
+                        )
+                self.assertEqual(data["commands"]["domain"], data["commands"]["ef"])
+            for case in report["cases"].values():
+                for effect in (case["sdkOver"]["domain"], case["domainOverEf"]):
+                    self.assertEqual(effect["bytes"]["pairs"], 36)
+                    self.assertEqual(len(effect["ordersPerSecond"]["trialRatios"]), 3)
+
+    def test_domain_rejects_incomplete_or_changed_validation(self):
+        """Catch rule drift, missing checks and changed SQL at the same dispatch count."""
+        data = read_trials(PROBE / "domain/ordinary", ("first",))["first"]
+        study = order_batching.DOMAIN
+        for arm, key in (
+            ("domain", "blank-sku"),
+            ("domain", "foreign-tenant"),
+            ("sdk", "replay-before-debit"),
+            ("ef", "hold-collision"),
+            ("csharp", "negative-before-stale"),
+        ):
+            rules = data["rules"]
+            changed = {**rules[arm], key: "Stale"}
+            broken = {**data, "rules": {**rules, arm: changed}}
+            with self.subTest(arm=arm, key=key):
+                with self.assertRaisesRegex(ValueError, "rule outcomes"):
+                    list(order_batching.checked(broken, 0, False, study))
+                del changed[key]
+                with self.assertRaisesRegex(ValueError, "rule outcomes"):
+                    list(order_batching.checked(broken, 0, False, study))
+        data["commands"]["domain"][0] = "SELECT 1"
+        with self.assertRaisesRegex(ValueError, "EF domain SQL"):
+            list(order_batching.checked(data, 0, False, study))
+
     def test_activation_allocations(self):
         """Verify each exchanged library, trace comparison and unchanged PostgreSQL commands."""
         for study, previous in (
