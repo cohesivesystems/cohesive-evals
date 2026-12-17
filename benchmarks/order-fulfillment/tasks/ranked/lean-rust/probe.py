@@ -30,9 +30,14 @@ def compile_models(build):
     shutil.copyfile(PREVIOUS / "Shipping.lean", lean / "Examples/Shipping.lean")
     run("lake", "build", "Examples.Shipping", "Examples.Picking", cwd=lean, timeout=600,
         stdout=sys.stderr)
-    raw = capture("lake", "env", "lean", "-DwarningAsError=true", HERE / "Ranked.lean", cwd=lean)
+    export_model(build, HERE / "Ranked.lean")
+
+
+def export_model(build, entry):
+    """Frame the exact bytes emitted by a verified deployment entry point."""
+    raw = capture("lake", "env", "lean", "-DwarningAsError=true", entry, cwd=build / "lean")
     digest = hashlib.sha256(raw.encode()).hexdigest()
-    (build / "Ranked.cohesive").write_text('{"sha256":"' + digest + '","model":' + raw + '}')
+    (build / entry.with_suffix(".cohesive").name).write_text('{"sha256":"' + digest + '","model":' + raw + '}')
 
 
 def add_orders(service, rows):

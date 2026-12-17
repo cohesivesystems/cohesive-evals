@@ -7,7 +7,7 @@ from cohesive_evals.evidence import dump, sha
 from cohesive_evals.runtime import run
 
 HERE = Path(__file__).resolve().parent
-SDK = "9f409e19c715e5daa6eb5ab16d173b0c69228420"
+SDK = "025771b88e5db79c1524ebe92953a357dc8ba1e1"
 COMPILER = "rust/target/debug/cohesive"
 sys.path.insert(0, str(HERE.parents[1] / "remainder/lean-rust"))
 from adapter import validate
