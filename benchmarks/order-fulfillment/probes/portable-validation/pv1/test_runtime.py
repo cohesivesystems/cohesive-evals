@@ -27,7 +27,7 @@ class RuntimeTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'readiness deadline'):
                     with verification_run(output, 'test', BehavioralFailure):
                         self.fail('unready database must not yield')
-            self.assertEqual(command.call_args.args[0][:3], ['docker','rm','-f'])
+            self.assertEqual(command.call_args.args[0][:3], ['docker','rm','-fv'])
             record = json.loads((output/'failure.json').read_text())
             self.assertEqual((record['kind'], record['condition']), ('unqualified', None))
 
@@ -53,7 +53,7 @@ class RuntimeTests(unittest.TestCase):
                 with verification_run(output, 'test', BehavioralFailure) as session:
                     self.assertEqual(session.port, '5432')
                     session.report({'example': {'passed':True}})
-            self.assertEqual(command.call_args.args[0][:3], ['docker','rm','-f'])
+            self.assertEqual(command.call_args.args[0][:3], ['docker','rm','-fv'])
             report = json.loads((output/'report.json').read_text())
             self.assertTrue(report['passed'])
             self.assertEqual(report['postgresImageId'], 'image-id')

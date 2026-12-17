@@ -106,11 +106,12 @@ def verification_run(output, prefix, behavioral_failure, *, server_args=()):
             yield session
         finally:
             if started:
-                # A cleanup failure must not replace the original behavioral/setup error.
+                # The image declares PGDATA as a volume. Remove this fixture's
+                # anonymous storage even on failure, preserving the original error.
                 pending = sys.exc_info()[0] is not None
                 try:
                     subprocess.run(
-                        ["docker", "rm", "-f", session.container],
+                        ["docker", "rm", "-fv", session.container],
                         stdout=subprocess.DEVNULL,
                         check=True,
                         timeout=30,
