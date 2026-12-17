@@ -40,5 +40,35 @@ class CapacityChecks(unittest.TestCase):
         self.assertEqual(prior["outcome"]["passed"], 50)
 
 
+    def test_author_archive(self):
+        """Recompute source identity, pre-edit localization, activity seals and observed grade prefixes."""
+        import json
+        from capacity_study import IDS
+        from symptoms import diagnose
+
+        here = Path(__file__).resolve().parent
+        manifest = read_json(here/"manifest.json")
+        archive = read_json(here/"results/results.json")
+        activity = read_json(here/"activity.json")
+        self.assertEqual(archive["manifest"], sha(here/"manifest.json"))
+        self.assertEqual(set(activity), {row["name"] for row in manifest["records"]})
+        for slot, result in zip(manifest["records"], archive["runs"], strict=True):
+            name = slot["name"]
+            self.assertEqual(result["name"], name)
+            self.assertEqual(result["seal"]["initial"], slot["files"]["work/Search.cs"])
+            self.assertEqual(result["seal"]["diagnosis"], activity[name]["diagnosis"]["events"])
+            self.assertEqual(result["source"], sha(here/"results"/(name+".cs")))
+            self.assertEqual(result["charged"], result["review"]["charged"] + result["repair"]["charged"])
+            answer = json.dumps({"findings": result["findings"]})
+            self.assertEqual(result["detection"], diagnose(answer, slot["lines"]))
+            grade = result["grade"]
+            if grade["kind"] == "passed":
+                self.assertEqual(grade, dict(kind="passed", passed=len(IDS), failed=None, reopened=True))
+            elif grade["kind"] == "behavior":
+                self.assertEqual(grade["failed"], IDS[grade["passed"]])
+            else:
+                self.assertIn(grade["kind"], ("build", "runtime", "unsupported", "readback"))
+
+
 if __name__ == "__main__":
     unittest.main()
