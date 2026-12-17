@@ -1,6 +1,6 @@
 # Cancel remainder across three PostgreSQL services
 
-[Tracking #360](https://github.com/cohesivesystems/cohesive-evals/issues/360) · [Task](../task.md) · [Summary](evidence/report.json) · [Measurements and build hashes](evidence/timings.json.gz) · [Separate SQL traces](evidence/plans.json)
+[Tracking #360](https://github.com/cohesivesystems/cohesive-evals/issues/360) · [Task](../task.md) · [Summary](evidence/report.json) · [Measurements and build hashes](evidence/timings.json.gz) · [Separate SQL traces](evidence/plans.json) · [Authoring pilot](AUTHORING.md)
 
 This local benchmark measures the three **complete services**. The conventional
 Npgsql and Cohesive C# local-transition repairs come from the

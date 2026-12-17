@@ -1,6 +1,6 @@
 # Cancel the unshipped remainder
 
-[Product request](task.md) · [Independent ledger](oracle.py) · [Live grader](grade.py)
+[Product request](task.md) · [Independent ledger](oracle.py) · [Live grader](grade.py) · [Matched runtime](matched/README.md) · [Authoring pilot](matched/AUTHORING.md)
 
 Each arm inherits its own frozen first-session database. Conventional carries its submitted source. Both Cohesive arms received the existing qualified partial-release implementation as a **maintainer repair** after those submissions were frozen. All three applications passed the same 33 release observations before preparing these archives.
 
