@@ -1,0 +1,207 @@
+--- a/src/Fulfillment.Application/FulfillmentDomain.cs
++++ b/src/Fulfillment.Application/FulfillmentDomain.cs
+@@ -22,14 +22,16 @@
+     /// <summary>Canonical partition field shared by the example entities.</summary>
+     public const string PartitionField = "partition";
+     /// <summary>Declares the shared entities and their canonical references.</summary>
+-    public FulfillmentDomain() : base(revision: "12")
++    public FulfillmentDomain() : base(revision: "13")
+     {
+         var lifecycle = new OrderLifecycle();
+-        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations, PartnerRecoveryIncidents) =
++        (Orders, Inventory, Reservations, PartnerReservations, PaymentAuthorizations, PartnerRecoveryIncidents,
++            PartnerCommitmentState) =
+             Discover(DomainDiscovery.For<FulfillmentDomain>().WithMachine(lifecycle.Binding), entities =>
+                 (entities.Entity<Order>(), entities.Entity<InventoryItem>(), entities.Entity<Reservation>(),
+                     entities.Entity<PartnerReservation>(), entities.Entity<PaymentAuthorization>(),
+-                    entities.Entity<PartnerRecoveryIncident>()));
++                    entities.Entity<PartnerRecoveryIncident>(), entities.Entity<PartnerCommitments>()));
++        SetPartnerCommitmentPause = PartnerCommitments.DefineSetting(PartnerCommitmentState);
+         PartnerReservationOrder = PartnerReservations.References(reservation => reservation.OrderId, Orders);
+         AdmitPartnerReservation = PartnerReservation.DefineAdmission(PartnerReservations);
+         CompletePartnerReservation = PartnerReservation.DefineCompletion(PartnerReservations);
+@@ -59,7 +61,9 @@
+     public Transition<PartnerReservation, PartnerReceipt, bool> CompletePartnerRecovery { get; }
+     internal DomainEntity<PartnerRecoveryIncident> PartnerRecoveryIncidents { get; }
+     internal Transition<PartnerRecoveryIncident, PartnerRecoveryCommand, bool> ProposePartnerRecovery { get; }
+-    internal Transition<PartnerRecoveryIncident, PartnerRecoveryCommand, bool> ApprovePartnerRecovery { get; }
++    internal Transition<PartnerRecoveryIncident, PartnerRecoveryApproval, bool> ApprovePartnerRecovery { get; }
++    internal DomainEntity<PartnerCommitments> PartnerCommitmentState { get; }
++    internal Transition<PartnerCommitments, SetPartnerCommitmentPause, bool> SetPartnerCommitmentPause { get; }
+     public DomainEntity<PaymentAuthorization> PaymentAuthorizations { get; }
+     public RelationQueryExpressionRelationship<PaymentAuthorization, PartnerReservation> PaymentReservation { get; }
+     public Transition<PaymentAuthorization, AuthorizePayment, bool> AdmitPaymentAuthorization { get; }
+--- /dev/null
++++ b/src/Fulfillment.Application/PartnerCommitments.cs
+@@ -0,0 +1,40 @@
++using System.Text.Json.Serialization;
++using Cohesive.Api.Execution.Services;
++using Cohesive.Processes.Authoring;
++using Cohesive.Processes.IR;
++using Cohesive.Transitions.Authoring;
++using Cohesive.Transitions.Model;
++
++namespace Fulfillment.Application;
++
++[DomainEntity(typeof(FulfillmentDomain), "example/partner-commitments")]
++internal sealed record PartnerCommitments(
++    [property: JsonPropertyName("id")] string Id,
++    [property: JsonPropertyName(FulfillmentDomain.PartitionField)] string Partition,
++    bool Paused)
++{
++    public const string StateId = "commitments";
++
++    internal static Transition<PartnerCommitments, SetPartnerCommitmentPause, bool> DefineSetting(
++        DomainEntity<PartnerCommitments> commitments) =>
++        commitments.Transition<SetPartnerCommitmentPause, bool>(new("partner-commitments/set-pause"), new("1"), t => t
++            .Set(new("partner-commitments/paused"), row => row.Paused, (_, input) => input.Paused)
++            .Return(true));
++}
++
++internal sealed record SetPartnerCommitmentPause(string Actor, bool Paused) : IActorCommand;
++
++[Process("partner/set-commitment-pause", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++internal sealed partial class SetCommitmentPause(FulfillmentDomain domain)
++    : ProcessModel<SetPartnerCommitmentPause, PartnerAdmission>
++{
++    protected override async ProcessTask<PartnerAdmission> Execute(ProcessContext process, SetPartnerCommitmentPause input)
++    {
++        var state = await process.PointRead(domain.PartnerCommitmentState, PartnerCommitments.StateId);
++        if (state.Entity == null)
++            return process.Unreachable<PartnerAdmission>();
++        if (state.Entity.Paused != input.Paused)
++            await process.Transition(domain.SetPartnerCommitmentPause, PartnerCommitments.StateId, input);
++        return PartnerAdmission.Applied;
++    }
++}
+--- a/src/Fulfillment.Application/PartnerRecovery.cs
++++ b/src/Fulfillment.Application/PartnerRecovery.cs
+@@ -23,16 +23,19 @@
+                 new PartnerRecoveryIncident(input.IncidentId, input.Site, input.OrderId, input.Actor, ""))
+             .Return(true));
+
+-    internal static Transition<PartnerRecoveryIncident, PartnerRecoveryCommand, bool> DefineApproval(
++    internal static Transition<PartnerRecoveryIncident, PartnerRecoveryApproval, bool> DefineApproval(
+         DomainEntity<PartnerRecoveryIncident> incidents) =>
+-        incidents.Transition<PartnerRecoveryCommand, bool>(new("partner-recovery/approve"), new("1"), t => t
++        incidents.Transition<PartnerRecoveryApproval, bool>(new("partner-recovery/approve"), new("2"), t => t
+             .Requires((row, input) => row.ApprovedBy == "" && row.ProposedBy != input.Actor, (_, _) => false)
++            .Requires((_, input) => !input.Paused, (_, _) => false)
+             .Set(new("partner-recovery/record-approver"), row => row.ApprovedBy, (_, input) => input.Actor)
+             .Return(true));
+ }
+
+ internal sealed record PartnerRecoveryCommand(
+     string OrderId, string Reference, string IncidentId, string Site, string Actor, string Key) : IActorCommand;
++
++internal sealed record PartnerRecoveryApproval(string Actor, bool Paused);
+
+ internal sealed record PartnerRecoveryEvidence(string ProposedBy, string? ApprovedBy);
+
+@@ -62,7 +65,7 @@
+     }
+ }
+
+-[Process("partner/approve-recovery", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++[Process("partner/approve-recovery", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class ApproveRecovery(FulfillmentDomain domain)
+     : ProcessModel<PartnerRecoveryCommand, PartnerAdmission>
+ {
+@@ -86,8 +89,16 @@
+             reservation.Entity.RecoveryState != PartnerRecoveryState.NeedsReview)
+             return PartnerAdmission.Conflict;
+
+-        // The binding checks the stored proposer here, within the admission transaction.
+-        await process.Transition(domain.ApprovePartnerRecovery, input.IncidentId, input);
++        var state = await process.PointRead(domain.PartnerCommitmentState, PartnerCommitments.StateId);
++        if (state.Entity == null)
++            return process.Unreachable<PartnerAdmission>();
++
++        // The binding checks the proposer's current grant before the transition can refuse a paused approval.
++        var approved = await process.TryTransition(domain.ApprovePartnerRecovery, input.IncidentId,
++            new PartnerRecoveryApproval(input.Actor, process.RequireValue(state.Entity).Paused));
++        if (!approved)
++            return PartnerAdmission.Conflict;
++
+         await process.Transition(domain.StartPartnerRecovery, input.OrderId, new RecoverPartner(input.Reference, input.Key));
+         return PartnerAdmission.Accepted;
+     }
+--- a/src/Fulfillment.Application/PartnerReservationEndpoints.cs
++++ b/src/Fulfillment.Application/PartnerReservationEndpoints.cs
+@@ -12,9 +12,9 @@
+ namespace Fulfillment.Application;
+
+ [JsonConverter(typeof(JsonStringEnumConverter<PartnerAdmission>))]
+-internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder, Forbidden }
++internal enum PartnerAdmission { Accepted, Conflict, UnknownOrder, Forbidden, Applied }
+
+-[Process("partner/reserve", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++[Process("partner/reserve", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class Reserve(FulfillmentDomain domain) : ProcessModel<ReservePartner, PartnerAdmission>
+ {
+     protected override async ProcessTask<PartnerAdmission> Execute(ProcessContext process, ReservePartner input)
+@@ -30,12 +30,19 @@
+                 return PartnerAdmission.Conflict;
+             return PartnerAdmission.Accepted;
+         }
+-        var created = await process.Transition(domain.AdmitPartnerReservation, input.OrderId, input);
++
++        var state = await process.PointRead(domain.PartnerCommitmentState, PartnerCommitments.StateId);
++        if (state.Entity == null)
++            return process.Unreachable<PartnerAdmission>();
++        if (state.Entity.Paused == true)
++            return PartnerAdmission.Conflict;
++
++        await process.Transition(domain.AdmitPartnerReservation, input.OrderId, input);
+         return PartnerAdmission.Accepted;
+     }
+ }
+
+-[Process("partner/expire", "1", AtomicIsolation = ProcessIsolation.ReadCommitted)]
++[Process("partner/expire", "2", AtomicIsolation = ProcessIsolation.ReadCommitted)]
+ internal sealed partial class ReceivePartnerExpiry(FulfillmentDomain domain) : ProcessModel<ExpirePartner, PartnerAdmission>
+ {
+     protected override async ProcessTask<PartnerAdmission> Execute(ProcessContext process, ExpirePartner input)
+@@ -45,9 +52,17 @@
+             return PartnerAdmission.UnknownOrder;
+
+         var reservation = await process.PointRead(domain.PartnerReservations, input.OrderId);
+-        if (reservation.Entity != null && reservation.Entity.RecoveryState == PartnerRecoveryState.None &&
+-            reservation.Entity.Reference == input.Reference)
+-            await process.Transition(domain.ExpirePartnerReservation, input.OrderId, input);
++        if (reservation.Entity == null || reservation.Entity.RecoveryState != PartnerRecoveryState.None ||
++            reservation.Entity.Reference != input.Reference)
++            return PartnerAdmission.Accepted;
++
++        var state = await process.PointRead(domain.PartnerCommitmentState, PartnerCommitments.StateId);
++        if (state.Entity == null)
++            return process.Unreachable<PartnerAdmission>();
++        if (state.Entity.Paused == true)
++            return PartnerAdmission.Conflict;
++
++        await process.Transition(domain.ExpirePartnerReservation, input.OrderId, input);
+         return PartnerAdmission.Accepted;
+     }
+ }
+@@ -64,15 +79,21 @@
+         const string incident = "/orders/{id}/partner-recovery/{reference}";
+         string[] incidentParameters = ["id", "reference"];
+         var reserve = new Reserve(domain);
++        var setPause = new SetCommitmentPause(domain);
+         var service = Service.Define(new("partner"), new("1"), reserve.Provenance)
+             .Subjects<PartnerAdmission>(new("fulfillment.write"), TimeSpan.FromSeconds(5), r => r
+                 .Accepted(PartnerAdmission.Accepted)
++                .NoContent(PartnerAdmission.Applied)
+                 .Conflict(PartnerAdmission.Conflict)
+                 .NotFound(PartnerAdmission.UnknownOrder)
+                 .Forbidden(PartnerAdmission.Forbidden),
+                 read: new("fulfillment.read"),
+                 access: new("demo", new(FulfillmentDomain.PartitionField), membership),
+                 inputs: InputValidator.Create(o => o.UseDataAnnotations()))
++            .PostAs("pause-commitments", "/partner-commitments/pause", setPause,
++                caller => new SetPartnerCommitmentPause(caller.Id, true), write: new("fulfillment.control"))
++            .PostAs("resume-commitments", "/partner-commitments/resume", setPause,
++                caller => new SetPartnerCommitmentPause(caller.Id, false), write: new("fulfillment.control"))
+             .Post("reserve", route, reserve, (string id, PartnerReservationInput body) =>
+                 new ReservePartner(id, body.Sku, body.Quantity, $"fulfillment-partner-{Guid.NewGuid():N}", site),
+                 validate: body => body.Quantity > 0 && !body.Sku.Contains('\0'))

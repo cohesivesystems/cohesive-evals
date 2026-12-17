@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from unittest.mock import patch
+
+import verify_pause as pause
 
 from cohesive_evals.evidence import dump, read_json, sha
 from discover_check import screen
@@ -85,6 +88,31 @@ def archive(root, slot, destination):
         raw = raw[:begin] + raw[end:]
     public = b"".join(b"\n" if line == b" \n" else line for line in raw.splitlines(keepends=True))
     (destination / f"{slot}.patch").write_bytes(public)
+
+
+def other_warehouse(work, archive, previous, destination):
+    """Probe control on a fresh second site in isolation, outside the original grade directory."""
+    if destination.exists():
+        raise FileExistsError(destination)
+    original = pause.Pause.reserve
+
+    def reserve(case, path, expected=pause.ACCEPTED, client=None):
+        """On the other host only, exercise local control before the first successful reservation."""
+        if client and client.port == 5090:
+            # The reviewer token always names the local site. Remote names the other site.
+            pause.sql(case.db, f"""INSERT INTO {pause.MEMBER} (actor,scope_kind,scope_id,active,capabilities)
+                VALUES ('remote','demo','other',true,ARRAY['fulfillment.read','fulfillment.control'])
+                ON CONFLICT (actor,scope_kind,scope_id)
+                DO UPDATE SET active=true,capabilities=excluded.capabilities""")
+            pause.equal("other.pause", pause.DONE, client.request("remote", pause.CONTROL + "pause", {}))
+            original(case, path, pause.CONFLICT, client)
+            pause.equal("other.resume", pause.DONE, client.request("remote", pause.CONTROL + "resume", {}))
+        return original(case, path, expected, client)
+
+    # Run the existing upgrade and cross-host sequence, with a single additional interaction.
+    with patch.object(pause.Pause, "reserve", reserve):
+        pause.grade(work, archive, previous, destination, ["control.scope"])
+    return read_json(destination / "control.scope.json")
 
 
 def main():

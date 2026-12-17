@@ -12,6 +12,8 @@ The [unprompted preflight trial](check-discovery/README.md) repeats this assignm
 
 The [development export trial](export-preflight/README.md) enables partner and payment checks in the starter and runs them before refreshing the snapshot.
 
+The [registration and migration trial](registration-trial/README.md) tracks which diagnostics surfaced during authoring, what changed and which live failures remained.
+
 ## What changed since [#339](../README.md)
 
 **All three submissions with code used the new actor-only overload on both literal paths.** One came from the source-only arm. Neither CLI author invoked `cohesive explain` or another CLI command. The second CLI author read installed XML documentation. The new overload's summary was visible in shell output in both CLI sessions. This comparison cannot attribute adoption to CLI execution.

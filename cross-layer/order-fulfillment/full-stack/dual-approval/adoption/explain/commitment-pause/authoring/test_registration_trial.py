@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from cohesive_evals.evidence import sha
+from cohesive_evals.evidence import read_json, sha
 from registration_results import archive, changes, signals
-from registration_trial import sandbox
+from registration_trial import DATA, ORDER, ORIGINAL, sandbox
 from test_repeat import submission_digest
 
 
@@ -77,3 +77,71 @@ class RegistrationTrialTests(TestCase):
             archive(root, "1-cli", destination)
             self.assertNotIn(b"\n \n", (destination / "1-cli.patch").read_bytes())
             self.assertEqual(submission_digest(root, "1-cli"), sha(original))
+
+
+class PublishedTrialTests(TestCase):
+    """Bind the public evidence to the assignment, original hashes and observed reports."""
+
+    def setUp(self):
+        """Read only committed artifacts, without requiring private controller traces."""
+        self.data = DATA
+        self.pins = read_json(DATA / "pins.json")
+        self.current = read_json(DATA / "results.json")
+        self.previous = read_json(ORIGINAL / "results.json")
+        self.comparison = read_json(DATA / "comparison.json")
+        self.corrections = read_json(DATA / "corrections.json")
+        self.assertEqual([r["slot"] for r in self.current], list(ORDER))
+        self.assertEqual(set(self.comparison), set(ORDER))
+        self.assertEqual(set(self.corrections), set(ORDER))
+
+    def test_identity_and_schedule(self):
+        """Compare each arm with its own #355 ordinal, keeping unrun checks visible."""
+        for path, digest in self.pins["hashes"].items():
+            self.assertEqual(sha(self.data.parent / path), digest, path)
+        for old, new in zip(self.previous, self.current, strict=True):
+            slot = new["slot"]
+            self.assertEqual((old["slot"], old["reader"]), (slot, new["reader"]))
+            self.assertEqual(submission_digest(self.data, slot), new["patch"])
+            self.assertEqual(set(old["checks"]), set(new["checks"]))
+            self.assertEqual(len(new["checks"]), 27)
+            for key, row in (("previous", old), ("current", new)):
+                measures = self.comparison[slot][key]
+                self.assertEqual(measures["trace"], row["trace"])
+                self.assertEqual(set(measures["files"]), {
+                    name for name in row["changed"] if not name.startswith("artifacts/")
+                })
+
+    def test_diagnostic_chain(self):
+        """A correction needs a prior failure and a later author-visible pass at that same step."""
+        for slot, evidence in self.corrections.items():
+            reports = self.comparison[slot]["current"]["reports"]
+            by_command = {r["command"]: r["checks"] for r in reports}
+            for change in evidence["corrections"]:
+                first = change["command"]
+                scopes = [k for k, code in by_command[first].items() if code == change["code"]]
+                self.assertEqual(len(scopes), 1)
+                scope = scopes[0]
+                last = change["passedAt"]
+                if last is None:
+                    self.assertIn("postRun", change)
+                    continue
+                self.assertGreater(last, first)
+                # A registration pass is implicit when the real services run.
+                if scope == "registration":
+                    self.assertIn("partner", by_command[last])
+                else:
+                    self.assertEqual(by_command[last][scope], "passed")
+            if evidence["snapshotAt"] is not None:
+                self.assertEqual(set(by_command[evidence["snapshotAt"]].values()), {"passed"})
+                self.assertTrue((self.data / "submissions" / f"{slot}.export.patch.gz").is_file())
+
+    def test_separate_followup(self):
+        """The additional check can fail a full pass without changing any scored schedule."""
+        followup = read_json(DATA / "other-warehouse.json")
+        self.assertEqual(followup["reference"]["kind"], "passed")
+        for name, batch, slot in (("355-2-source", self.previous, "2-source"), ("1-cli", self.current, "1-cli")):
+            original = next(row for row in batch if row["slot"] == slot)
+            self.assertTrue(all(check["kind"] == "passed" for check in original["checks"].values()))
+            self.assertEqual(followup[name]["tree"], original["tree"])
+            self.assertIn(followup[name]["result"]["kind"], ("passed", "behavioral"))
+        self.assertEqual(followup["1-cli"]["result"]["assertion"], "other.pause")

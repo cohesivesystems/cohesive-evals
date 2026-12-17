@@ -39,3 +39,51 @@ python3.13 "$Q/registration_results.py" "${args[@]}" "$work/reported"
 ```
 
 For the comparison step the original private #355 frozen traces and candidate trees must still be in `X`. Verify the actual invocation, output and subsequent edits before classifying a correction. Public patches allow regrading, but cannot recover what an author saw while editing.
+
+## Separate checks after the cutoff
+
+For 2 CLI and 2 source, start from reconstructed copies of each submitted application. Run the same development export under the same validation login. Never refresh a scored tree.
+
+```sh
+export U
+python3.13 - <<'PYTHON'
+import os
+from pathlib import Path
+from registration_trial import IMAGE, VARIABLE, VALIDATION, compiled_host, command, sandbox
+for slot in ("2-cli", "2-source"):
+    work = Path(os.environ["U"]) / "archived" / slot
+    with compiled_host(work, environment={VARIABLE: VALIDATION}, image=IMAGE) as (host, build):
+        build.check_returncode()
+        with sandbox(host):
+            run = command(host, "dotnet", "run", "--project", "Development", "--", "/tmp/work", check=False)
+            print(slot, run.returncode, [line for line in run.stdout.splitlines() if line.startswith("cohesive.check/v1 ")])
+PYTHON
+```
+
+The CLI application stops at registration. The source application gets through all four checks. Neither observation counts as a successful check by an author.
+
+## Unscored second-warehouse probe
+
+This follow-up was selected after seeing the grades. Reconstruct the submitted applications in `U/archived` and the earlier 2 source in `X/archived` as above. Keep new outputs separate. Use the same real membership table and a trusted identity for the second site.
+
+```sh
+export U X DB SRC
+python3.13 - <<'PYTHON'
+import os
+from pathlib import Path
+from registration_results import other_warehouse
+root = Path(os.environ["U"])
+prior = Path(os.environ["X"])
+for name, work in [
+    ("reference", root / "reference"),
+    ("355-2-source", prior / "archived/2-source"),
+    ("1-cli", root / "archived/1-cli"),
+]:
+    print(name, other_warehouse(work, Path(os.environ["DB"]), Path(os.environ["SRC"]),
+                                root / "followup" / name))
+PYTHON
+```
+
+An initial fixture check used `reviewer`, whose token is fixed to `local`. The reference correctly denied that call with 403. The probe uses the `remote` identity whose token names `other`, with an active membership and control permission there. It never changes the scored panel.
+
+For [scope observations](scope-observations.json), replay the original `control.scope` alone, without the extra pause. Before each `Pause.reserve` call, read `SELECT partition_key, paused FROM public.<table> ORDER BY 1` from the isolated fixture. The tables for 1 source, 1 CLI and 2 source are respectively `cohesive_partner_commitment_policies`, `cohesive_partner_commitments` and `cohesive_partner_commitment_policy`. These implementation-specific observations are diagnostic only. Ports 5088 and 5089 serve local, port 5090 serves other.
