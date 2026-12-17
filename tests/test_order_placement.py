@@ -18,6 +18,7 @@ from cohesive_evals import (
     order_placement,
     order_reduction,
     order_write_plans,
+    order_write_response,
 )
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details.load import read_trials
@@ -41,6 +42,35 @@ class PlacementTests(unittest.TestCase):
                 for metrics in case["sdkOver"].values():
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
+
+    def test_write_response(self):
+        """Recompute the published and matched comparisons, including the provider clocks."""
+        for name, orders in (
+            ("result", 110592),
+            ("result-pair", 110592),
+            ("result-commands", 18432),
+        ):
+            reports = order_batching.replay(PROBE, order_batching.STUDIES[name])
+            self.assertEqual(sum(r["orders"] for r in reports.values()), orders)
+        report = order_write_response.summarize(PROBE)
+        self.assertEqual(report, read_json(PROBE / "result/summary.json"))
+        self.assertEqual(report["paired"]["sdkOver"]["scalar"]["waitUs"]["pairs"], 36)
+
+    def test_response_clock_rejection(self):
+        """A second read or invalid clock breaks attribution to a single receive."""
+        trial = read_trials(PROBE / "result/default", ("first",))["first"]
+        item = trial["samples"][0]["intervals"][0]
+        point = order_write_response.point(item)
+        for change in (
+            {"Reads": 2},
+            {"Received": point["Posted"] - 1},
+            {"End": point["End"] + 1},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "response clocks"),
+            ):
+                order_write_response.point({**item, "Write": {**point, **change}})
 
     def test_primary_key_write_plans(self):
         """Replay the command, throughput and SQL controls without depending on a speedup."""

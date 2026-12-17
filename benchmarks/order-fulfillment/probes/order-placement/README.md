@@ -1,5 +1,69 @@
 # Native order placement
 
+## Confirming the write through the final insert
+
+[SDK 56d9223a](https://github.com/cohesivesystems/cohesive/commit/56d9223a540880cfec4b7dce818f2075cddbd657) reduced the shared-SKU write gap to EF Core. With stock Npgsql the [new command profile](result/profile/summary.json) measured **+8.0 µs per order** (trial medians +6.5, +8.7, +7.2), compared with [the earlier +41.9 µs](primary/profile/summary.json). These are separate runs. The paired experiment below measures the change directly.
+
+### What took the time
+
+On [121f555d](https://github.com/cohesivesystems/cohesive/commit/121f555d48c9f016d277536ba5447449456a5b82), the provider spent the extra time **waiting for the response**. The [Npgsql clocks](result/summary.json) cover the third command, after both locking reads. This command contains the entire write for Cohesive and EF Core. Raw Npgsql issues four individual writes, so its third command alone is excluded from this comparison.
+
+| Paired difference in µs/order | Activity | Socket read posted to resumed | Resumed to activity end | Provider entry to activity end |
+|---|---:|---:|---:|---:|
+| Prior SDK vs EF Core | +31.8 | +35.0 | −0.9 | +21.6 |
+| Prior SDK vs EF Core, inline completions | +30.0 | +34.1 | −1.3 | +13.6 |
+| Final insert count vs prior scalar, same process | −59.7 | −52.3 | −3.4 | −59.2 |
+
+Each column is a separate median of 36 paired differences of 128-order means. Activity begins after some provider setup. The receive interval includes PostgreSQL, socket delivery and scheduling. Only 4 of 4,608 SDK writes resumed on a different managed thread in the default run. Forcing inline completions removed those switches and left almost the same gap. Processing the response was already slightly faster than EF Core. The SDK keeps the asynchronous provider path and existing socket settings.
+
+In a separate [PostgreSQL protocol log](result/protocol.json.gz), mean Execute duration fell from **69.0 to 42.9 µs** across 1,795 logged executions per SDK arm. Mean Bind fell from 17.3 to 14.4 µs. The sum of EF's four mean Execute durations was 36.0 µs. These server observations include setup checks, warmups and logging overhead. They show a substantial server contribution. They cannot be subtracted from another run's socket clock to price the network or the continuation.
+
+### How the chain stays atomic
+
+Only the verified primary-key mode changes. The locked update still feeds the order, reservation and outbox inserts in sequence. Each step consumes its predecessor's returned row. The last insert now supplies the affected-row count through `ExecuteNonQueryAsync`, eliminating the four prefix counts and the scalar result row. A count of one proves that every predecessor succeeded provisionally. Zero is valid only with a staged update and reports the lost revision fence. Unexpected counts fail the operation.
+
+This relies on the existing admission checks for stable tables without user triggers or rules and immediate, unambiguous primary keys. An exact primary-key violation still identifies the failing transition. The reducer gets the provisional prefix and failure, and the transaction rolls back. The guarded policy still needs its prefix counts because it can skip an insert. Sequential execution remains the default. [Native SDK tests](https://github.com/cohesivesystems/cohesive/blob/56d9223a540880cfec4b7dce818f2075cddbd657/src/Cohesive.Tests/Postgres/PostgresAtomicProcessTests.cs) compare serialized decision evidence and operation values with sequential execution, including conflicts and chains without a parent update.
+
+### End-to-end order placement
+
+Direct Linux under Docker Desktop, PostgreSQL 17.10, three trials per schedule. Results are medians of 36 within-round ratios. Higher orders/s is better. CPU is application CPU and each p99 covers 128 placements. Every arm checks the committed order, inventory, reservation and outbox. The expanded run also traverses the SDK trace and checks all six completed operations.
+
+| [Published SDK, ordinary](result/ordinary/summary.json) | Control | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---|---:|---:|---:|---:|---:|
+| Single client | EF Core | −5.5% | −4.0% | −4.8% | +5.4% | −60.5% |
+| Eight independent SKUs | EF Core | −10.8% | −5.4% | −15.3% | +8.3% | −59.5% |
+| Eight sharing one SKU | EF Core | −7.8% | −6.5% | −4.6% | +7.9% | −60.1% |
+| Single client | Npgsql | −19.7% | −10.1% | +5.4% | +8.0% | +94.8% |
+| Eight independent SKUs | Npgsql | −11.7% | −16.3% | −8.0% | +17.4% | +97.8% |
+| Eight sharing one SKU | Npgsql | −26.2% | −22.2% | −0.9% | +25.8% | +108.7% |
+
+With [expanded evidence access](result/expanded/summary.json), shared-SKU throughput was 6.4% above EF Core, p99 was 6.1% lower and allocations were 53.9% lower. Relative to raw Npgsql, throughput was 24.2% higher and allocations were 141.2% higher. Single-client p99 remained higher than raw Npgsql (+8.4%).
+
+The [paired control](result/tag-sdk.patch) adds a bind-time switch to the prior SDK for measurement only. Both arms use the same verified keys, transactions, connection settings and stock provider. Replay checks the SQL against both published SDKs. The `guarded` arm of the published comparison is the older conflict policy, separate from this `scalar` control.
+
+| Final count vs scalar | p50 | p99 | Orders/s | Throughput wins |
+|---|---:|---:|---:|---:|
+| [Ordinary](result/pair/ordinary/summary.json), single | −4.1% | −6.3% | +5.4% | 24/36 |
+| Ordinary, independent | −3.0% | −7.3% | +3.8% | 23/36 |
+| Ordinary, shared | −6.4% | −8.6% | +8.6% | 26/36 |
+| [Expanded](result/pair/expanded/summary.json), single | −3.9% | −2.8% | +3.9% | 22/36 |
+| Expanded, independent | −2.9% | −7.2% | +3.5% | 25/36 |
+| Expanded, shared | −5.7% | −2.4% | +4.4% | 20/36 |
+
+Shared throughput trial changes were +2.7%, +18.1%, +6.7% ordinary and −6.8%, +10.0%, +3.2% expanded. The latter is less consistent. Allocations changed by less than 0.3% in every pairing. The instrumented A/B write won 35 of 36 rounds and its receive interval won all 36. Instrumentation changes absolute timings, so use the stock runs for end-to-end comparisons.
+
+### Replay the write response study
+
+The archives cover 294,912 measured placements across eight schedules, excluding the separate protocol log. Run from the evaluation repository root. Add `--sdk /path/to/cohesive --work /fresh/directory` to each command separately for new native data. Use a different output directory per command. Only the response diagnostics rebuild the pinned Npgsql source.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study result
+python3 -m cohesive_evals.order_batching "$probe" --study result-commands
+python3 -m cohesive_evals.order_batching "$probe" --study result-pair
+python3 -m cohesive_evals.order_write_response "$probe"
+```
+
 ## Verified primary keys for order placement
 
 [SDK 121f555d](https://github.com/cohesivesystems/cohesive/commit/121f555d48c9f016d277536ba5447449456a5b82) keeps the locked update and three dependent inserts in one statement. **Speculative insertion for `ON CONFLICT DO NOTHING` was the largest avoidable server cost.** The dependency chain is what prevents a failed stock fence from creating any children. We kept it.

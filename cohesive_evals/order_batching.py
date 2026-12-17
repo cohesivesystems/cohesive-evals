@@ -10,6 +10,7 @@ from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
 from cohesive_evals.paired import TRIALS, compare
+from cohesive_evals.runtime import run
 
 SCHEDULES = {"ordinary": False, "expanded": True}
 METRICS = ("cpuUs", *gate.METRICS)
@@ -34,6 +35,7 @@ class Study:
     commands: dict[str, int]
     overlays: tuple[str, ...] = ()
     timed_commands: bool = False
+    sdk_patches: tuple[str, ...] = ()
 
     @property
     def scenarios(self):
@@ -85,6 +87,20 @@ PRIMARY = Study(
 )
 
 
+RESULT = replace(
+    PRIMARY, folder="result", revision="56d9223a540880cfec4b7dce818f2075cddbd657"
+)
+PAIR = Study(
+    "result/pair",
+    PRIMARY.revision,
+    "scalar",
+    {"sdk": "Tag", "scalar": "Scalar", "ef": "EF Core", "csharp": "Npgsql"},
+    {"sdk": 3, "scalar": 3, "ef": 3, "csharp": 6},
+    (*PRIMARY.overlays, "result/tag.patch"),
+    sdk_patches=("result/tag-sdk.patch",),
+)
+
+
 def profile(study, name):
     """Instrument either pinned study in a separate binary with the same controls."""
     return replace(
@@ -102,6 +118,9 @@ STUDIES = {
     "after": profile(LOCKED, "locked/after"),
     "primary": PRIMARY,
     "commands": profile(PRIMARY, "primary"),
+    "result": RESULT,
+    "result-commands": profile(RESULT, "result"),
+    "result-pair": PAIR,
 }
 
 
@@ -112,6 +131,11 @@ def patches(probe, study=CREATIONS):
         probe / "batching/driver.patch",
         *(probe / name for name in study.overlays),
     )
+
+
+def inputs_for(probe, study):
+    """Include any experimental SDK overlays in the archived source hashes."""
+    return (*patches(probe, study), *(probe / name for name in study.sdk_patches))
 
 
 def phases(row, expected):
@@ -201,7 +225,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
     for metric in metrics:
         candidate = [row[candidate_arm][metric] for row in rows]
         baseline = [row[control][metric] for row in rows]
-        if metric in PHASES:
+        if metric not in METRICS:
             differences = [x - y for x, y in zip(candidate, baseline, strict=True)]
             result[metric] = {
                 "deltaUs": median(differences),
@@ -235,7 +259,7 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
-        folder, probe / "matrix", patches(probe, study), TRIALS
+        folder, probe / "matrix", inputs_for(probe, study), TRIALS
     )
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
@@ -297,13 +321,20 @@ def replay(probe, study=CREATIONS):
     return reports
 
 
-def collect(probe, sdk, work, study=CREATIONS):
-    """Build once outside the checkout and preserve the selected schedules without replacing archives."""
-    work.mkdir()
+def build(probe, sdk, work, study):
+    """Apply control switches only to the exported SDK and build the matching driver."""
     gate.export_sdk(sdk, study.revision, work / "sdk")
+    for name in study.sdk_patches:
+        run("git", "apply", probe / name, cwd=work / "sdk")
+    return gate.build(probe / "matrix", work, patch=patches(probe, study))
+
+
+def collect(probe, sdk, work, study=CREATIONS):
+    """Build once outside the checkout and preserve each schedule without replacing archives."""
+    work.mkdir()
+    client = build(probe, sdk, work, study)
     source = probe / "matrix"
-    overlays = patches(probe, study)
-    client = gate.build(source, work, patch=overlays)
+    overlays = inputs_for(probe, study)
     for name, expanded in study.schedules.items():
         root = work / name
         root.mkdir()
