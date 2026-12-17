@@ -12,6 +12,18 @@ from repeat import FOLDER, HERE, IMAGE, MODEL, ORDER, files, reader, reconstruct
 from verify_pause import panel
 
 
+def submission_digest(folder, slot):
+    """Reconstruct the original diff from the published source and optional compressed export."""
+    patch = folder / "submissions" / (slot + ".patch")
+    lines = patch.read_bytes().splitlines(keepends=True)
+    # Public patches drop the single space on blank context lines.
+    raw = b"".join(b" \n" if line == b"\n" else line for line in lines)
+    export = patch.with_suffix(".export.patch.gz")
+    if export.exists():
+        raw = gzip.decompress(export.read_bytes()) + raw
+    return sha256(raw).hexdigest()
+
+
 class RepeatTests(TestCase):
     """Protect the source comparison and keep prerequisite failures visible."""
 
@@ -112,13 +124,6 @@ class EvidenceTests(TestCase):
             self.assertEqual(new["charged"], new["uncached"] + new["output"])
             self.assertEqual(set(new["checks"]), set(panel(None)))
             self.assertEqual(new["stop"], "token-budget")
-            patch = FOLDER / "submissions" / (new["slot"] + ".patch")
-            lines = patch.read_bytes().splitlines(keepends=True)
-            # The archived text uses empty lines for blank diff context.
-            raw = b"".join(b" \n" if line == b"\n" else line for line in lines)
-            export = patch.with_suffix(".export.patch.gz")
-            if export.exists():
-                raw = gzip.decompress(export.read_bytes()) + raw
-            self.assertEqual(sha256(raw).hexdigest(), new["patch"])
+            self.assertEqual(submission_digest(FOLDER, new["slot"]), new["patch"])
         self.assertEqual(rows[0]["tree"], read_json(FOLDER / "pins.json")["starter"])
         self.assertEqual(rows[0]["changed"], [])

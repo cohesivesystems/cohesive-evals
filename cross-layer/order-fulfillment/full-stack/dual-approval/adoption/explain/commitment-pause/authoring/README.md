@@ -10,6 +10,8 @@ The [fresh sessions on the partition SDK](fresh/README.md) repeat the original f
 
 The [unprompted preflight trial](check-discovery/README.md) repeats this assignment on the diagnostic SDK and separates author behavior from an offline replay.
 
+The [development export trial](export-preflight/README.md) enables partner and payment checks in the starter and runs them before refreshing the snapshot.
+
 ## What changed since [#339](../README.md)
 
 **All three submissions with code used the new actor-only overload on both literal paths.** One came from the source-only arm. Neither CLI author invoked `cohesive explain` or another CLI command. The second CLI author read installed XML documentation. The new overload's summary was visible in shell output in both CLI sessions. This comparison cannot attribute adoption to CLI execution.

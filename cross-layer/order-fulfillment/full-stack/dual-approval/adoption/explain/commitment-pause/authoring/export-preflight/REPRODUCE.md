@@ -46,3 +46,7 @@ python3.13 "$Q/export_trial.py" report "${args[@]}"
 ```
 
 Review the actual command, output and following edits for each reported signal. Keep the raw traces private. Never infer successful export from a shell exit code alone.
+
+## Check the final trees offline
+
+For each reconstructed submission, copy its full tree to a fresh working directory in the pinned image. From the root of that copy, run `dotnet run --project Development -- "$PWD"` with no configured connection. Compare the exit, service results or earlier registration error with `frozenExport` in [export-evidence.json](export-evidence.json). A successful run can overwrite the snapshot, so discard the copy. Never run export in the frozen or graded trees. The `author` entries came from contemporaneous command output and cannot be reconstructed from a final tree.

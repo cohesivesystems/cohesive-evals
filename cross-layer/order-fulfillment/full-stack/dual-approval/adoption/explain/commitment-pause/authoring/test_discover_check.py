@@ -91,18 +91,12 @@ class DiscoveryEvidenceTests(TestCase):
 
     def test_frozen_submissions(self):
         """Restore blank patch context and compressed exports before checking dispatch hashes."""
-        import gzip
-        from hashlib import sha256
         from cohesive_evals.evidence import read_json
         from discover_check import DATA
+        from test_repeat import submission_digest
 
         for row in read_json(DATA / "results.json"):
-            path = DATA / "submissions" / (row["slot"] + ".patch")
-            export = path.with_suffix(".export.patch.gz")
-            snapshot = gzip.decompress(export.read_bytes()) if export.exists() else b""
-            lines = path.read_bytes().splitlines(keepends=True)
-            raw = snapshot + b"".join(b" \n" if line == b"\n" else line for line in lines)
-            self.assertEqual(sha256(raw).hexdigest(), row["patch"], row["slot"])
+            self.assertEqual(submission_digest(DATA, row["slot"]), row["patch"], row["slot"])
 
     def test_offline_replay_is_separate(self):
         """Link checks to source hashes without awarding behavior credit after a blocked first grade."""

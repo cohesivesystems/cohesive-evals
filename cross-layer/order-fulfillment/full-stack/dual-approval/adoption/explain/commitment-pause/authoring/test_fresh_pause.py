@@ -78,18 +78,9 @@ class MatchedEvidenceTests(TestCase):
 
     def test_submissions(self):
         """Verify the original diff, including its generated snapshot, without private logs."""
-        from hashlib import sha256
-        import gzip
-
         from cohesive_evals.evidence import read_json
         from fresh_pause import DATA
+        from test_repeat import submission_digest
 
         for row in read_json(DATA / "results.json"):
-            patch = DATA / "submissions" / (row["slot"] + ".patch")
-            # Public patches omit the one space in empty context lines, just as in #350.
-            lines = patch.read_bytes().splitlines(keepends=True)
-            raw = b"".join(b" \n" if line == b"\n" else line for line in lines)
-            export = patch.with_suffix(".export.patch.gz")
-            if export.exists():
-                raw = gzip.decompress(export.read_bytes()) + raw
-            self.assertEqual(sha256(raw).hexdigest(), row["patch"], row["slot"])
+            self.assertEqual(submission_digest(DATA, row["slot"]), row["patch"], row["slot"])
