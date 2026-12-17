@@ -49,5 +49,25 @@ class EditionChecks(unittest.TestCase):
             self.assertEqual((name, arm, check), (row["name"], row["arm"], row["failed"]))
 
 
+def report():
+    """Verify both checkpoint hashes, scope, counters and grades before reporting matched costs."""
+    from summary import describe, verified
+
+    rows = list(verified(HERE, schedule, starter, len(IDS)))
+    for arm in ("Conventional", "Cohesive"):
+        group = [r for r in rows if r["arm"] == arm]
+        print(arm, describe(group))
+        for condition in ("build", "exercise"):
+            subset = [r for r in group if r["condition"] == condition]
+            draft = sum(r["draft"]["scope"][k] for r in subset for k in ("added", "removed"))
+            print(condition, "draft changed lines", draft, describe(subset))
+    for row in rows:
+        scope = row["final"]["scope"]
+        print(row["name"], row["condition"], row["charged"], scope["added"] + scope["removed"])
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if not unittest.main(exit=False).result.wasSuccessful():
+        raise SystemExit(1)
+    if (HERE/"results/results.json").exists():
+        report()
