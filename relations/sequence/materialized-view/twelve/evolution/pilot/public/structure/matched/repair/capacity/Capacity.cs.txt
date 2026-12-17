@@ -1,0 +1,37 @@
+
+    Next("EV-17-3");
+    await Sql("""
+        truncate loads, customers;
+        insert into customers(id,name) values ('only','Shared');
+        insert into loads(id,reference,customer_id)
+            select 'wide'||i,'ref','only' from generate_series(1,101) i;
+        """);
+    await using (var sql = await live.OpenConnectionAsync())
+    {
+        var wideLoads = new Search(sql,db,"wideLoads",101,operators);
+        var wideRoutes = new RouteSearch(sql,db,"wideRoutes",101,operators);
+        await wideLoads.InitializeAsync();
+        await wideRoutes.InitializeAsync();
+        foreach (string? expectedBuyer in new string?[] { "Shared", null })
+        {
+            if (expectedBuyer == null) await Sql("truncate customers");
+            probe.Reset();
+            try
+            {
+                await wideLoads.BackfillAsync();
+                await wideRoutes.BackfillAsync();
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("source row limit"))
+            {
+                throw new Mismatch("Physical overflow reported for at most one matching customer");
+            }
+            for (int i = 1; i <= 101; i++)
+            {
+                var id = "wide" + i;
+                var loadDoc = await wideLoads.GetAsync(id);
+                var routeDoc = await wideRoutes.GetAsync(id);
+                Require(loadDoc?.Id == id && loadDoc.CustomerName == expectedBuyer, "wide load " + id);
+                Require(routeDoc?.Id == id && routeDoc.CustomerName == expectedBuyer, "wide route " + id);
+            }
+        }
+    }
