@@ -26,7 +26,7 @@ def scope(before, after):
 def build_activity(folder):
     """Distinguish compiler feedback during local verification from hidden grader outcomes."""
     builds = []
-    runs = 0
+    runs = []
     for event in map(json.loads, (folder/"events.jsonl").read_text().splitlines()):
         if event["method"] != "item/completed":
             continue
@@ -36,11 +36,19 @@ def build_activity(folder):
         if "dotnet build" in item["command"]:
             builds.append(item.get("exitCode"))
         if "dotnet run" in item["command"]:
-            runs += 1
-    return dict(buildCommands=builds, runCommands=runs)
+            output = item.get("aggregatedOutput") or ""
+            label = "success" if item.get("exitCode") == 0 else "other failure"
+            if label != "success":
+                for marker in ("Unknown source type", "Supply a path or bind a reader",
+                               "exceeded the source row limit", "error CS"):
+                    if marker in output:
+                        label = marker
+                        break
+            runs.append(label)
+    return dict(buildCommands=builds, runCommands=len(runs), runOutcomes=runs)
 
 
-def checkpoint(args, record, key):
+def checkpoint(args, record, key, starter, result):
     """Require receipt, scorer, application and image identities before archiving a grade."""
     name = record["name"]
     root = args.output/key
@@ -54,10 +62,10 @@ def checkpoint(args, record, key):
     target = args.archive/f"{name}-{key}.cs"
     shutil.copyfile(source, target)
     return dict(source=digest, scope=scope(starter(args.matched, record), source),
-                **result(grade, 12, name))
+                **result(grade, record["stage"], name))
 
 
-def export(args):
+def export(args, plan=plan, starter=starter, result=result, validate=validate):
     """Verify both phases and retain only source files, counters and structured outcomes."""
     validate(args)
     args.archive.mkdir()
@@ -83,8 +91,8 @@ def export(args):
         last, review, _ = phase(folder/"verify", first)
         writing.update(build_activity(folder/"draft"))
         review.update(build_activity(folder/"verify"))
-        draft = checkpoint(args, record, "draft")
-        final = checkpoint(args, record, "final")
+        draft = checkpoint(args, record, "draft", starter, result)
+        final = checkpoint(args, record, "final", starter, result)
         seal = read_json(folder/"seal.json")
         if (seal != dict(events=sha(folder/"draft/events.jsonl"), source=draft["source"])
                 or first["stop"] != "completed" or final["source"] != sha(folder/"work/Search.cs")):

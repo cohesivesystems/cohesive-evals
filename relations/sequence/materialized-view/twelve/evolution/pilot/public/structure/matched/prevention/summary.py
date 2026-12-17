@@ -10,17 +10,17 @@ from study import ARMS, plan, starter
 HERE = Path(__file__).resolve().parent
 
 
-def verified():
+def verified(root=HERE, plan=plan, starter=starter, required=31):
     """Bind every change and phase counter to the published schedule and starters."""
-    manifest = read_json(HERE/"manifest.json")
-    archive = read_json(HERE/"results/results.json")
-    if archive["manifest"] != sha(HERE/"manifest.json"):
+    manifest = read_json(root/"manifest.json")
+    archive = read_json(root/"results/results.json")
+    if archive["manifest"] != sha(root/"manifest.json"):
         raise ValueError("Changed manifest")
     for key, digest in manifest["sealed"].items():
-        if sha(HERE/key) != digest:
+        if sha(root/key) != digest:
             raise ValueError(key)
     for slot, record, row in zip(plan(), manifest["records"], archive["runs"], strict=True):
-        source = starter(HERE.parent, slot)
+        source = starter(root.parent, slot)
         name = slot["name"]
         if (any(record[k] != v or row[k] != v for k,v in slot.items())
                 or record["starter"] != sha(source) or record["files"]["work/Search.cs"] != sha(source)
@@ -31,9 +31,9 @@ def verified():
             raise ValueError(name)
         for key in ("draft", "final"):
             checkpoint = row[key]
-            file = HERE/"results"/f"{name}-{key}.cs"
+            file = root/"results"/f"{name}-{key}.cs"
             if (checkpoint["source"] != sha(file) or checkpoint["scope"] != scope(source, file)
-                    or checkpoint["kind"] == "passed" and (checkpoint["passed"] != 31
+                    or checkpoint["kind"] == "passed" and (checkpoint["passed"] != required
                     or checkpoint["failed"] or not checkpoint["reopened"])):
                 raise ValueError((name,key))
         yield row

@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Divergent stop visibility](structure/matched/visibility/README.md).** All 16 authors passed on the first draft. Cohesive used 44.4% fewer added and deleted application lines but 25.3% more charged tokens. Verification accounted for 72.8% of the gap. Four Cohesive authors needed retries to run their offline examples.
+
 **[Defect prevention during stop cancellation](structure/matched/prevention/README.md).** All 16 first drafts passed. Each Cohesive author changed one predicate. Each conventional author coordinated four. Separate omissions reproduced three opportunities for unnecessary refreshes. Drafting tokens were nearly equal and verification brought Cohesive's total 11.6% above conventional.
 
 **[Symptom-only diagnosis and repair](structure/matched/defects/incidents/README.md).** Given a single dispatcher report, GPT located all 12 seeded sites per stack and repaired all eight faulty applications per stack. Two-site charged tokens were nearly equal. Both stacks' reviewers missed an interaction in their explanations of how one defect could hide the other.
