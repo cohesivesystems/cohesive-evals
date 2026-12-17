@@ -71,10 +71,15 @@ index 22d9636..71c2356 100644
      }
 
 diff --git a/src/Fulfillment.Application/Program.cs b/src/Fulfillment.Application/Program.cs
-index 6cf76d1..8f7f648 100644
+index 6cf76d1..de85da2 100644
 --- a/src/Fulfillment.Application/Program.cs
 +++ b/src/Fulfillment.Application/Program.cs
-@@ -35,9 +35,7 @@ var app = await WebApplicationPreflight.BuildAsync(args, () =>
+@@ -1,3 +1,4 @@
++using Cohesive.Adapters.AspNet;
+ using Cohesive.Adapters.AspNet.Services;
+ using Cohesive.Adapters.Postgres;
+ using Cohesive.Adapters.Postgres.Integrations;
+@@ -35,9 +36,7 @@ var app = await WebApplicationPreflight.BuildAsync(args, () =>
          new(sp.GetRequiredService<PostgresPersistenceRegistration>().ForServices()));
      builder.Services.AddSingleton<FulfillmentStorage>();
      builder.Services.AddSingleton(sp => sp.GetRequiredService<FulfillmentStorage>().Bind());
@@ -85,40 +90,27 @@ index 6cf76d1..8f7f648 100644
      builder.Services.AddHttpClient(PartnerDelivery.ClientName, client => client.BaseAddress =
              new Uri(builder.Configuration["PartnerInventory:BaseAddress"] ?? "http://127.0.0.1:8181/"))
          .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-@@ -126,6 +124,17 @@ if (seedFile is not null)
+@@ -126,6 +125,8 @@ if (seedFile is not null)
      return;
  }
  HostSetup.Configure(app);
-+// Only previously published reads are independent of Orders during startup.
-+var partner = app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PartnerDelivery.ClientName);
-+var payment = app.Services.GetRequiredKeyedService<PostgresDeliveryWorker>(PaymentDelivery.ClientName);
-+app.Use(async (context, next) =>
-+{
-+    if ((publication.IsActive && context.GetEndpoint()?.Metadata.GetMetadata<PublishedRead>() is not null)
-+        || (app.Services.IsPostgresPartitionReady(site) && partner.IsSchemaValidated && payment.IsSchemaValidated))
-+        await next(context);
-+    else
-+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-+});
++app.UseStartupReadiness();
++var published = new StartupReadPolicy("warehouse-publication", () => publication.IsActive);
  // The local fixture has one host-provided identity/scope. It exposes no seed,
  // reset or arbitrary SQL route, and never derives identity from request JSON.
  app.MapPost("/orders", async (IFulfillmentBackend backend) =>
-@@ -144,10 +153,10 @@ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend ba
+@@ -144,10 +145,12 @@ app.MapGet("/orders/{id}/availability", async (string id, IFulfillmentBackend ba
          ? ReadResults.Reply(details.Reservations.Select(r => new AvailabilityView(r.Id, r.Sku, r.Quantity, r.AvailableStock)).ToArray(), details.Reservations.Count)
          : Results.NotFound());
  app.MapPost("/warehouse-publications", (WarehousePublication warehouse, CancellationToken ct) => warehouse.Start(ct));
 -app.MapGet("/warehouse-publications", (WarehousePublication warehouse) => warehouse.Status());
-+app.MapGet("/warehouse-publications", (WarehousePublication warehouse) => warehouse.Status()).WithMetadata(new PublishedRead());
++app.MapGet("/warehouse-publications", (WarehousePublication warehouse) => warehouse.Status())
++    .AllowDuringStartup(published);
  app.MapGet("/locations/{id}/pick-list", async (
      string id, IFulfillmentBackend backend, WarehousePublication warehouse, WarehousePageIndex index, CancellationToken ct) =>
 -    warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)));
-+    warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct))).WithMetadata(new PublishedRead());
++    warehouse.IsActive ? Results.Ok(await index.ReadItems(id, ct)) : Results.Ok(await backend.GetPickList(id, ct)))
++    .AllowDuringStartup(published);
  app.MapPickingImports();
  await app.MapServicesAsync<PartnerApi>();
  await app.MapServicesAsync<PaymentApi>();
-@@ -157,3 +166,5 @@ app.MapGet("/fulfillment/results/{operationId}", (string operationId, OperationQ
- app.Services.GetRequiredService<IFulfillmentBackend>().MapInventoryLimits(app);
- app.Services.GetRequiredService<IFulfillmentBackend>().MapLifecycle(app);
- await app.RunAsync();
-+
-+file sealed class PublishedRead;
