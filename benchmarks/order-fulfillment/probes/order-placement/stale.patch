@@ -1,0 +1,43 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -33,6 +33,10 @@
+             var ticks = new long[count];
+             var retries = new int[count];
+             var orders = new Order?[count];
++            var staleRead = new long[count];
++            var staleCommit = new long[count];
++            var finalRead = new long[count];
++            var finalCommit = new long[count];
+             var startBytes = GC.GetTotalAllocatedBytes(true);
+             var start = Stopwatch.GetTimestamp();
+             await Task.WhenAll(Enumerable.Range(0, clients).Select(Worker));
+@@ -43,7 +47,7 @@
+                     throw new InvalidDataException($"Wrong committed order {i}");
+             await Fixture.VerifyBatch(db, skus, count);
+             if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated });
++                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated, staleRead, staleCommit, finalRead, finalCommit });
+
+             async Task Worker(int worker)
+             {
+@@ -53,9 +57,19 @@
+                     while (true)
+                     {
+                         var request = requests[i];
++                        var started = Stopwatch.GetTimestamp();
+                         var stock = await store.ReadStock(request.Sku) ?? throw new InvalidDataException("Missing SKU");
++                        var acquired = Stopwatch.GetTimestamp();
+                         var outcome = await store.Commit(request with { Expected = stock.Revision });
+-                        if (outcome == Outcome.Stale && ++retries[i] < count) continue;
++                        var finished = Stopwatch.GetTimestamp();
++                        if (outcome == Outcome.Stale && ++retries[i] < count)
++                        {
++                            staleRead[i] += acquired - started;
++                            staleCommit[i] += finished - acquired;
++                            continue;
++                        }
++                        finalRead[i] = acquired - started;
++                        finalCommit[i] = finished - acquired;
+                         if (outcome != Outcome.Placed) throw new InvalidDataException($"Expected placement, got {outcome}");
+                         orders[i] = await store.ReadOrder(request.Id);
+                         break;

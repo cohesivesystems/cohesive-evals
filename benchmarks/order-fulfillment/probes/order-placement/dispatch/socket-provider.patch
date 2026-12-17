@@ -1,0 +1,30 @@
+--- a/src/Npgsql/NpgsqlCommand.cs
++++ b/src/Npgsql/NpgsqlCommand.cs
+@@ -30,5 +30,5 @@
+ public class NpgsqlCommand : DbCommand, ICloneable, IComponent
+ {
+-    static readonly Action<NpgsqlCommand, string>? Probe =
++    internal static readonly Action<NpgsqlCommand, string>? Probe =
+         AppContext.GetData("Placement.Probe") as Action<NpgsqlCommand, string>;
+     #region Fields
+--- a/src/Npgsql/Internal/NpgsqlConnector.cs
++++ b/src/Npgsql/Internal/NpgsqlConnector.cs
+@@ -247,4 +247,5 @@
+     /// </summary>
+     NpgsqlCommand? _currentCommand;
++    internal NpgsqlCommand? DispatchedCommand => _currentCommand;
+
+     bool _sendResetOnClose;
+--- a/src/Npgsql/Internal/NpgsqlWriteBuffer.cs
++++ b/src/Npgsql/Internal/NpgsqlWriteBuffer.cs
+@@ -149,5 +149,9 @@
+             if (async)
+             {
+-                await Underlying.WriteAsync(Buffer, 0, WritePosition, finalCt).ConfigureAwait(false);
++                var command = Connector.DispatchedCommand;
++                if (command != null) NpgsqlCommand.Probe?.Invoke(command, "FlushSetup");
++                var write = Underlying.WriteAsync(Buffer, 0, WritePosition, finalCt);
++                if (command != null) NpgsqlCommand.Probe?.Invoke(command, "Socket");
++                await write.ConfigureAwait(false);
+                 await Underlying.FlushAsync(finalCt).ConfigureAwait(false);
+                 if (Timeout > TimeSpan.Zero)

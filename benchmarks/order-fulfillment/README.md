@@ -21,6 +21,8 @@ The [development pilot](tasks/README.md) contains the current task packets, grad
 
 The [TypeScript shipping replay](campaigns/typescript-preview-01) exercises conventional TypeScript, Effect and Alchemy. All three applications run the shared submission, inventory and lifecycle checks. The [multi-model plan](campaigns/multi-model-preview-01) separates the author, condition and available tools. The matched G0 fixtures below remain the two .NET applications.
 
+The [native order placement benchmark](probes/order-placement/README.md) compares Cohesive and hand-written Npgsql from the initial stock read through the committed order read, including retry costs under contention.
+
 ## Baseline fixtures
 
 These are the matched G0 starting applications for the [pilot protocol](protocol.md).

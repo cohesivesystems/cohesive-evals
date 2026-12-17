@@ -1,0 +1,43 @@
+--- a/src/Cohesive.Processes/Execution/EphemeralProcessExecutor.cs
++++ b/src/Cohesive.Processes/Execution/EphemeralProcessExecutor.cs
+@@ -133,2 +133,5 @@
+
++    /// <summary>Allocation counters for one synchronous diagnostic activation.</summary>
++    public static long DeadlineBytes, StateBytes, ActivationBytes, HostBytes, ObserveBytes, SnapshotBytes;
++
+     async ValueTask<EphemeralProcessResult> ExecuteCoreAsync(OperationContext context,
+@@ -143,2 +146,3 @@
+             throw new ArgumentException("Ephemeral execution requires activation-local delivery.", nameof(activationContext));
++        var mark = GC.GetAllocatedBytesForCurrentThread();
+         context.ThrowIfCancellationRequested();
+@@ -147,8 +151,16 @@
+         var scoped = context.WithCancellationToken(cancellation.Token);
++        DeadlineBytes = GC.GetAllocatedBytesForCurrentThread() - mark;
++        mark = GC.GetAllocatedBytesForCurrentThread();
+         var state = ProcessReferenceInterpreter.Create(Plan, continuation, input);
++        StateBytes = GC.GetAllocatedBytesForCurrentThread() - mark;
++        mark = GC.GetAllocatedBytesForCurrentThread();
+         var activation = new ProcessActivation(new("ephemeral/0"), ProcessActivationCause.Start,
+             context.UtcNow, activationContext);
++        ActivationBytes = GC.GetAllocatedBytesForCurrentThread() - mark;
+         await using var session = atomic is null ? null
+             : await atomic.BeginAsync(scoped, activationContext).ConfigureAwait(false);
++        ObserveBytes = 0;
++        mark = GC.GetAllocatedBytesForCurrentThread();
+         var observedHost = new ObservedHost(session ?? host ?? throw new InvalidOperationException("Missing atomic session."), attribution);
++        HostBytes = GC.GetAllocatedBytesForCurrentThread() - mark;
+         try
+@@ -164,3 +176,5 @@
+                 await staged.FlushAsync(scoped).ConfigureAwait(false);
++            mark = GC.GetAllocatedBytesForCurrentThread();
+             var evidence = Snapshot();
++            SnapshotBytes = GC.GetAllocatedBytesForCurrentThread() - mark;
+             if (session is not null && decision.Disposition == ProcessActivationDisposition.Completed)
+@@ -220,2 +234,3 @@
+         {
++            var start = GC.GetAllocatedBytesForCurrentThread();
+             if (result is null || !result.IsValidOutcome())
+@@ -226,2 +241,3 @@
+                 Results.Add(node, result);
++            ObserveBytes += GC.GetAllocatedBytesForCurrentThread() - start;
+             InFlight = null;

@@ -1,0 +1,95 @@
+--- a/Program.cs
++++ b/Program.cs
+@@ -3,7 +3,7 @@
+ using Npgsql;
+
+-var trial = int.Parse(args[1]);
++var arm = args[1];
+ var count = int.Parse(args[2]);
+-var rounds = int.Parse(args[3]);
++var profile = bool.Parse(args[3]);
+ var options = new NpgsqlConnectionStringBuilder
+ {
+@@ -12,21 +12,33 @@
+ };
+ await using var db = NpgsqlDataSource.Create(options.ConnectionString);
+-await Fixture.Create(db);
+-var stores = new Dictionary<string, IStore> { ["sdk"] = new SdkStore(db), ["csharp"] = new ConventionalStore(db) };
++if (arm == "primary")
++{
++    await Fixture.Create(db);
++    if (profile)
++    {
++        await using var enable = db.CreateCommand("CREATE EXTENSION pg_stat_statements");
++        await enable.ExecuteNonQueryAsync();
++    }
++}
++var store = new SdkStore(db);
+ try
+ {
+-    foreach (var store in stores.Values) await Fixture.CheckBehavior(db, store);
+-    var samples = new List<object>();
+-    const int warmups = 2;
+-    var scenarios = new[] { ("single", 1, 1), ("parallel", 8, 8), ("contended", 8, 1) };
+-    for (int round = -warmups; round < rounds; round++)
+-    for (int step = 0; step < scenarios.Length; step++)
++    await Fixture.CheckBehavior(db, store);
++    var library = typeof(Cohesive.Processes.Execution.EphemeralProcessExecutor).Assembly.Location;
++    var digest = System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(library));
++    Console.WriteLine(JsonSerializer.Serialize(new { arm, profile, count, frequency = Stopwatch.Frequency,
++        processes = Convert.ToHexStringLower(digest), runtime = Environment.Version.ToString() }));
++    // Each process stays warm, but only the addressed process touches the database.
++    while (Console.ReadLine() is { } command)
+     {
+-        var (name, clients, skus) = scenarios[(step + trial + round + scenarios.Length) % scenarios.Length];
+-        var arms = (round + trial) % 2 == 0 ? new[] { "sdk", "csharp" } : new[] { "csharp", "sdk" };
+-        foreach (var arm in arms)
++        var round = int.Parse(command);
++        const int clients = 8, skus = 1;
++        await Fixture.Reset(db, skus, count * 3);
++        if (profile)
+         {
+-            var store = stores[arm];
+-            await Fixture.Reset(db, skus, count * 3);
++            await using var clear = db.CreateCommand("SELECT pg_stat_statements_reset()");
++            await clear.ExecuteNonQueryAsync();
++        }
++        {
+             var requests = Enumerable.Range(0, count)
+                 .Select(i => new Request($"o{i}", $"sku{i % skus}", 1 + i % 3, -1)).ToArray();
+@@ -42,8 +54,20 @@
+                 if (orders[i] != new Order($"o{i}", "local", $"sku{i % skus}", 1 + i % 3, "Submitted"))
+                     throw new InvalidDataException($"Wrong committed order {i}");
++            var statements = new List<object>();
++            if (profile)
++            {
++                await using var query = db.CreateCommand("""
++                    SELECT query, calls, rows, total_exec_time FROM pg_stat_statements
++                    WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
++                      AND query ILIKE '%FOR UPDATE%'
++                    ORDER BY query
++                    """);
++                await using var reader = await query.ExecuteReaderAsync();
++                while (await reader.ReadAsync())
++                    statements.Add(new { sql = reader.GetString(0), calls = reader.GetInt64(1),
++                        rows = reader.GetInt64(2), ms = reader.GetDouble(3) });
++            }
+             await Fixture.VerifyBatch(db, skus, count);
+-            if (round >= 0)
+-                samples.Add(new { name, arm, round, clients, skus, elapsed, ticks, retries, allocated });
+-
++            Console.WriteLine(JsonSerializer.Serialize(new { arm, round, clients, skus, elapsed, ticks, retries, allocated, statements }));
+             async Task Worker(int worker)
+             {
+@@ -66,11 +90,4 @@
+         }
+     }
+-    Console.WriteLine(JsonSerializer.Serialize(new
+-    {
+-        trial, count, rounds, warmups, frequency = Stopwatch.Frequency,
+-        strategies = new { sdk = "BindAtomic", csharp = "Npgsql" },
+-        checks = new[] { "missing", "invalid", "insufficient", "stale", "replay", "conflict", "rollback", "last-unit", "duplicate" },
+-        samples
+-    }));
+ }
+ catch (InvalidDataException failure)

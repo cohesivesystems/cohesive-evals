@@ -1,0 +1,71 @@
+using System.Text.Json;
+using Cohesive.Execution;
+using Cohesive.Model;
+using Cohesive.Transitions.Authoring;
+using Cohesive.Transitions.Execution;
+using Cohesive.Transitions.IR;
+using static Shop;
+
+const int count = 16384;
+var request = new Request("o0", "sku0", 2, 0);
+var stock = new Stock("sku0", "local", 384, 0);
+var results = new Dictionary<string, object>();
+try
+{
+    Run();
+}
+catch (InvalidDataException error)
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { failure = error.Message }));
+}
+
+void Run()
+{
+    Measure("debit", Inventory, Debit, new Stock("sku0", "local", 382, 1), stock);
+    Measure("submit", Orders, Submit, new Order("o0", "local", "sku0", 2, "Submitted"));
+    Measure("hold", Holds, Hold, new Reservation("o0", "local", "sku0", 2));
+    Measure("enqueue", Events, Enqueue, new PlacedEvent("o0", "local", "sku0", 2, "OrderPlaced"));
+    var runtime = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+    Console.WriteLine(JsonSerializer.Serialize(new { count, runtime, version = Environment.Version.ToString(), results }));
+}
+
+void Measure<T, TResult>(string name, DomainEntity<T> entity, Transition<T, Request, TResult> transition,
+    T expected, T? existing = null) where T : class
+{
+    var plan = transition.Compile().Plan ?? throw new InvalidOperationException("Uncompiled transition");
+    var input = PortableValue.Concrete(plan.Definition.Input, ObservationValue.FromObject(request));
+    var id = existing == null ? request.Id : request.Sku;
+    var current = existing == null ? null : entity.Definition.CreateSnapshot(id, existing);
+    var state = current == null ? null : PortableValue.Concrete(plan.Definition.Observation, current.Observation.Value);
+    ActivationId activation = new("placement");
+    TransitionDecision Decide() => state == null
+        ? TransitionReferenceInterpreter.DecideCreation(plan, activation, input)
+        : TransitionReferenceInterpreter.DecideFullState(plan, activation, input, state);
+    var decision = Decide();
+    var projected = TransitionStateProjector.ApplyToEntity(entity.Definition, id, decision, current);
+    if (decision.Kind != TransitionDecisionKind.Applied ||
+        !expected.Equals(projected.Snapshot.Observation.Value.Deserialize<T>()) ||
+        projected.Version != (existing == null ? 0 : 1))
+        throw new InvalidDataException($"Wrong {name} result");
+    var fields = projected.Snapshot.Observation.Fields;
+    var initial = state ?? decision.Evidence.InitialObservation!;
+    // These controls overlap. Only decision and projection are consecutive steps.
+    results[name] = new
+    {
+        decide = Bytes(() => GC.KeepAlive(Decide())),
+        project = Bytes(() => GC.KeepAlive(TransitionStateProjector.ApplyToEntity(entity.Definition, id, decision, current))),
+        typed = Bytes(() => GC.KeepAlive(entity.Definition.CreateSnapshot(id, expected, projected.Version))),
+        construct = Bytes(() => GC.KeepAlive(entity.Definition.CreateState(id, fields, projected.Version))),
+        validate = Bytes(() => entity.Definition.ValidateState(projected)),
+        fullFrame = Bytes(() => GC.KeepAlive(TransitionObservationFrame.Full(initial))),
+        emptyFrame = Bytes(() => GC.KeepAlive(TransitionObservationFrame.Sparse([])))
+    };
+}
+
+static double Bytes(Action action)
+{
+    for (int i = 0; i < 1024; i++) action();
+    var before = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < count; i++) action();
+    return (GC.GetAllocatedBytesForCurrentThread() - before) / (double)count;
+}

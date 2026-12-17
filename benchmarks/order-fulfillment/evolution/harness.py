@@ -276,7 +276,7 @@ def verify(args):
         raise
     finally:
         if started:
-            subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, check=True)
+            subprocess.run(['docker', 'rm', '-fv', name], stdout=subprocess.DEVNULL, check=True)
 
 
 def detected(result_code, failure, obligation, assertion):
