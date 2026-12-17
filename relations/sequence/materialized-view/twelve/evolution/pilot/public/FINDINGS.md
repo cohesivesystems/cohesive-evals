@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Stage 17 controlled repair](structure/matched/repair/README.md).** Build-only reviewers repaired 20/20 faulty applications and executable reviewers 18/20. Both failures were Cohesive moves. Four edits intended to accommodate shared customers broke a distinct-customer overflow check, including three edits to clean controls. Reverting only the page cap fixed all four in separate replays.
+
 **[Stage 16 dispatch labels](structure/matched/labels/README.md).** All 16 drafts and finals passed. Neither review condition had an observed defect to repair. Cohesive changed 49.1% fewer lines at nearly identical total charged cost. All eight authors assigned executable review ran checks, with different coverage of production logic.
 
 **[Inferred preview limits and empty tables](structure/matched/visibility/inferred/README.md).** All 16 drafts and finals passed. Cohesive changed 45.1% fewer lines and used 4.4% more charged tokens. Seven of eight authors opted into empty tables and all eight supplied explicit limits. Cohesive authors ran extra offline checks.

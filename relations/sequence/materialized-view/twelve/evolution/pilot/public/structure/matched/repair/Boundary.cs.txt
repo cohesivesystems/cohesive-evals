@@ -1,0 +1,34 @@
+using Cohesive.Relations.Authoring;
+using Npgsql;
+using MongoDB.Driver;
+const string connection = "Host=127.0.0.1;Database=demo;Username=demo;Pooling=false";
+await using var sql = new NpgsqlConnection(connection);
+var db = new MongoClient("mongodb://127.0.0.1").GetDatabase("demo");
+foreach (string settings in new[] {connection, connection+";Enlist=false"})
+{
+    await using var operators = NpgsqlDataSource.Create(settings);
+    foreach (bool route in new[]{false,true})
+    {
+        try
+        {
+            if (route) _ = new RouteSearch(sql, db, "route",101,operators);
+            else _ = new Search(sql, db, "main",101,operators);
+            Console.WriteLine($"route={route} enlist={new NpgsqlConnectionStringBuilder(settings).Enlist} created");
+        }
+        catch (ArgumentException e) { Console.WriteLine($"route={route} {e.Message}"); }
+    }
+}
+var samples = new RootedSamples().Add(new Customer("c","Buyer")).EmptyRemaining();
+foreach (var count in new[]{100,101})
+{
+    var loads = Enumerable.Range(1,count).Select(i=>new Load(i.ToString(),"ref",null,"c",null)).ToArray();
+    foreach (var bound in new[]{100,101})
+    {
+        try
+        {
+            var page = await LoadSearch.Plan.PreviewAsync(loads,samples,new(101,bound,10000));
+            Console.WriteLine($"count={count} bound={bound} projected {page.Rows.Count}");
+        }
+        catch (InvalidOperationException e) { Console.WriteLine(e.Message); }
+    }
+}
