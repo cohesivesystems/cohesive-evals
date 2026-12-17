@@ -66,6 +66,7 @@ class Study:
     trials: tuple[str, ...] = TRIALS
     reader: EvidenceProfile | None = None
     repeat_of: str | None = None
+    server_args: tuple[str, ...] = ()
     two_line: order_multi.Schedule | None = None
     mixed: order_mixed.Schedule | order_races.Launch | None = None
 
@@ -376,6 +377,52 @@ PIPELINE_PROFILE = replace(
     two_line=order_multi.Schedule.PIPELINE_PROFILE,
     overlays=(*MULTI_AFTER.overlays, "multi-pipeline/profile.patch"),
 )
+LOCK_PROFILE = replace(
+    PIPELINED,
+    folder="lock-time/initial",
+    two_line=order_multi.Schedule.OCCUPANCY,
+    strategies={
+        arm: label for arm, label in PIPELINED.strategies.items() if arm != "csharp"
+    },
+    overlays=(*PIPELINED.overlays, "lock-time/clocks.patch"),
+    sdk_patches=("lock-time/clocks-sdk.patch",),
+    server_args=(
+        "-c",
+        "track_commit_timestamp=on",
+        "-c",
+        "shared_preload_libraries=pg_stat_statements",
+        "-c",
+        "pg_stat_statements.track_planning=on",
+    ),
+)
+SELECTIVE = replace(
+    PIPELINED,
+    folder="lock-time/matched",
+    revision="96027259ce2fdbfb81977ad7610cfcd7f1bdfd06",
+    strategies=PIPELINED.strategies | {"sdk": "Selective", "batched": "Counted"},
+    overlays=(*PIPELINED.overlays, "lock-time/control.patch"),
+    sdk_patches=("lock-time/control-sdk.patch",),
+)
+SELECTIVE_REVERSED = replace(
+    SELECTIVE,
+    folder="lock-time/reverse",
+    two_line=order_multi.Schedule.REVERSED,
+    overlays=(*PIPELINE_REVERSED.overlays, "lock-time/control.patch"),
+)
+SELECTIVE_PROFILE = replace(
+    LOCK_PROFILE,
+    folder="lock-time/profile",
+    revision=SELECTIVE.revision,
+    strategies={
+        arm: label for arm, label in SELECTIVE.strategies.items() if arm != "csharp"
+    },
+    overlays=(*LOCK_PROFILE.overlays, "lock-time/measured.patch"),
+    sdk_patches=(
+        *SELECTIVE.sdk_patches,
+        "lock-time/clock-context.patch",
+        *LOCK_PROFILE.sdk_patches,
+    ),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -481,6 +528,10 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "lock-initial": LOCK_PROFILE,
+    "lock-matched": SELECTIVE,
+    "lock-reverse": SELECTIVE_REVERSED,
+    "lock-profile": SELECTIVE_PROFILE,
     "multi-pipeline": PIPELINED,
     "multi-pipeline-reverse": PIPELINE_REVERSED,
     "multi-pipeline-profile": PIPELINE_PROFILE,
@@ -1305,7 +1356,11 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
     if study.two_line and study.two_line.profiled:
-        statements = read_json(probe / "multi-writes/statements.json")
+        lock_time = study.two_line == order_multi.Schedule.OCCUPANCY
+        statements = (
+            None if lock_time else read_json(probe / "multi-writes/statements.json")
+        )
+        report = order_multi.lock_summary if lock_time else order_multi.profile_summary
         batches = [
             batch
             for index, name in enumerate(study.trials)
@@ -1315,7 +1370,7 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         ]
         return {
             "orders": len(batches) * matrix.COUNT * len(study.strategies),
-            **order_multi.profile_summary(batches, study.strategies),
+            **report(batches, study.strategies),
         }
     metrics = PHASES if study.timed_commands else METRICS
     rows = {case: [] for case, _, _ in study.scenarios}
@@ -1383,13 +1438,16 @@ def summarize(probe, folder, expanded, study=CREATIONS):
     return result
 
 
-def pipeline_comparison(probe):
+def pipeline_comparison(probe, *, selective=False):
     """Pool ordered rounds from both launch directions without pairing unrelated requests."""
     rows = []
-    for study in (PIPELINED, PIPELINE_REVERSED):
+    forward, reverse = (
+        (SELECTIVE, SELECTIVE_REVERSED) if selective else (PIPELINED, PIPELINE_REVERSED)
+    )
+    for study in (forward, reverse):
         folder = probe / study.folder / "validated"
         inputs = read_json(folder / "inputs.json")
-        if inputs["sdk"] != PIPELINED.revision or "environment" in inputs:
+        if inputs["sdk"] != forward.revision or "environment" in inputs:
             raise ValueError("Unexpected pipeline build")
         trials = matrix.verified_trials(
             folder, probe / "matrix", inputs_for(probe, study), study.trials
@@ -1401,11 +1459,11 @@ def pipeline_comparison(probe):
                 if case == "ordered"
             )
     return {
-        "sdk": PIPELINED.revision,
+        "sdk": forward.revision,
         "scenario": "ordered",
-        "orders": len(rows) * matrix.COUNT * len(PIPELINED.strategies),
+        "orders": len(rows) * matrix.COUNT * len(forward.strategies),
         "sdkOver": {
-            arm: effect(rows, arm) for arm in PIPELINED.strategies if arm != "sdk"
+            arm: effect(rows, arm) for arm in forward.strategies if arm != "sdk"
         },
         "batchedOverEf": effect(rows, "ef", candidate_arm="batched"),
     }
@@ -1473,6 +1531,7 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
             overlays,
             study.trials,
             "multi" if study.two_line else str(expanded),
+            server_args=study.server_args,
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])

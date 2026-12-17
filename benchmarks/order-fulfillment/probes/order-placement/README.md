@@ -1,5 +1,54 @@
 # Native order placement
 
+## First inventory lock through commit
+
+[SDK #1099 at 96027259](https://github.com/cohesivesystems/cohesive/commit/96027259ce2fdbfb81977ad7610cfcd7f1bdfd06) changed the final write for projected creations. On shared, canonically ordered SKU pairs it delivered **3.0% more orders/s** than the previous SQL, winning 48/72 rounds and all six trial medians. Throughput was **0.7% below EF Core** with **63.9% fewer allocated bytes/order**. Cohesive won 35/72 rounds against EF. These data do not establish a throughput lead for either implementation.
+
+### Where time went
+
+The [initial profile](lock-time/initial/validated/summary.json) on `3bbfbe58` excluded the wait for the first inventory lock. The largest excess over EF was **74.7 µs** between receipt of the final write and recorded commit. Cohesive reached that write earlier. The overall first-lock-to-commit excess was 18.6 µs in paired rounds. Planning and executing the final command took 59.9 µs per order, 22.7 µs more than EF's save. Application work from completing the write to requesting commit took another 50.2 µs, including checking the reducer's results and finishing the execution evidence. EF returns directly from SaveChanges to commit.
+
+The SDK keeps the dependent write order and the revision check. For a verified primary key, only the last insert into each table can surface a unique violation. The backend must identify the exact schema, table and admitted key. Earlier inserts into a repeated table retain explicit conflict suppression. In this fixture that leaves one explicit fence on the first reservation. A successful chain needs only the last returned row. If absent, the query checks the predecessor of each possible silent conflict in reverse order. A stale inventory revision suppresses every insert. The reducer still checks the actual transition sequence before commit. A failed operation, missing result or mismatch rolls back the transaction.
+
+The [matched profile](lock-time/profile/validated/summary.json) compares both SQL shapes with the same first-update pipeline. Each profile covers 13,824 placements in three trials. Differences are medians of paired batch means. Individual medians need not add up.
+
+| Interval | New SQL minus counted SQL | Rounds shorter |
+|---|---:|---:|
+| PostgreSQL planning and execution of the final save | −24.4 µs | 34/36 |
+| Final write received to recorded commit | −31.8 µs | 28/36 |
+| First lock acquired to recorded commit | −7.6 µs | 18/36 |
+| First row observed by client to commit acknowledgement | −16.7 µs | 19/36 |
+
+The final save improved consistently. **Total lock occupancy remains inconclusive.** In the matched profile the final write through commit still took 45.5 µs longer than EF, with 60.0 µs of client work between completing the write and requesting commit. The database save itself was within 1.5 µs of EF. The two profiles ran at different absolute speeds, so compare arms within each profile.
+
+The diagnostic wraps each locking read with a PostgreSQL clock sampled after the locked row is returned. Transaction-local values on the order row, `statement_timestamp()` and `pg_xact_commit_timestamp(xmin)` locate the two acquisitions, receipt of the final write and recorded commit on one clock. Recorded commit precedes final WAL flush and lock release. The independent client clock runs from the first row callback through commit acknowledgement. Neither interval measures the precise lock release instant. The server resets `pg_stat_statements` before each batch. The final save includes all EF writes and the final combined SDK command, excluding the SDK update already sent with the second lock. These measurements overlap and must not be added together.
+
+### Native rotations without timing hooks
+
+The [forward](lock-time/matched/validated/summary.json) and [reverse](lock-time/reverse/validated/summary.json) rotations compare four arms on Linux and PostgreSQL 17.10. The [benchmark-only control](lock-time/control-sdk.patch) gives both SDK arms the same pipeline and restores the prior SQL generator for `batched` (Counted). The `sdk` arm uses Selective. Both run the same process and retain its execution history. EF Core and raw Npgsql match the durable effects and omit that history. The [combined report](lock-time/ordered.json) pools 72 within-round ratios from 36,864 ordered placements in waves of eight, with two clients per SKU pair.
+
+| Ordered shared pairs | Selective vs Counted | Selective vs EF Core | Selective vs raw Npgsql |
+|---|---:|---:|---:|
+| Orders/s | +3.0% | −0.7% | −26.1% |
+| p50 | −4.4% | +3.0% | +31.3% |
+| p99 | −1.9% | +7.5% | +32.0% |
+| Application CPU/order | −0.3% | −11.0% | +44.2% |
+| Allocated bytes/order | +0.03% | −63.9% | 4.17× |
+
+Counted trailed EF by 3.0% in these same rounds. The earlier 4.0% was a separate run. The p99 change against Counted varied from +2.8% in forward rotation to −6.2% in reverse, with only 37/72 wins overall. Disjoint throughput improved 3.7% and 8.2% respectively. Opposed-order throughput changed by less than 1% in either direction of launch.
+
+Across the three scenarios, 110,592 placements passed in 128,422 attempts. No ordered or disjoint requests deadlocked. All 17,830 opposed-order deadlock aborts recovered under the bounded caller retry policy. Six of those aborts occurred on retries. Each arm also checked insufficient-stock rollback, a forced deadlock, winner-only state and an ordered retry before timing.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in lock-initial lock-profile lock-matched lock-reverse; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_selective_orders
+```
+
+For native recollection, add `--sdk /path/to/cohesive --work /new/scratch/directory` with a fresh directory per study. The two profile recipes enable PostgreSQL commit tracking and statement statistics only in their disposable databases.
+
 ## Pipelining the first update and second lock
 
 On [SDK #1099 at 3bbfbe58](https://github.com/cohesivesystems/cohesive/commit/3bbfbe58fdfc19d9a37627e0e1f81dcbee00fc24), the new opt-in `PipelinedLockedUpdates` policy narrowed the ordered two-item throughput gap to EF Core from **10.1% to 4.0%**. This compares both SDK policies in the same binaries. The previous policy is `LockedUpdateAndPrimaryKeyCreations`. Both produce the same six transition results.

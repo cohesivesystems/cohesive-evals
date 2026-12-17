@@ -218,6 +218,53 @@ class PlacementTests(unittest.TestCase):
                     row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
                 )
 
+    def test_lock_diagnostics(self):
+        """Check both profiles and reject missing, misordered or misattributed samples."""
+        for study in (order_batching.LOCK_PROFILE, order_batching.SELECTIVE_PROFILE):
+            result = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(result["orders"], 13824)
+        folder = PROBE / "lock-time/profile/validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        metrics = order_multi.lock_metrics(row, selective=True)
+        self.assertAlmostEqual(
+            metrics["heldUs"],
+            sum(
+                sample["secondLockUs"] + sample["toWriteUs"] + sample["toCommitUs"]
+                for sample in row["server"]
+            )
+            / 128,
+        )
+        with self.assertRaisesRegex(ValueError, "insert policy"):
+            order_multi.lock_metrics(row, selective=False)
+        for field, change in (
+            ("server", {"id": "o1"}),
+            ("server", {"toWriteUs": -1}),
+            ("client", {"commit": row["ticks"][0]}),
+            ("statements", {"rows": 0}),
+        ):
+            items = row[field].copy()
+            items[0] = items[0] | change
+            with (
+                self.subTest(field=field, change=change),
+                self.assertRaises(ValueError),
+            ):
+                order_multi.lock_metrics(row | {field: items}, selective=True)
+
+    def test_selective_orders(self):
+        """Require both clean rotations and reproduce the paired shared-pair result."""
+        for study in (order_batching.SELECTIVE, order_batching.SELECTIVE_REVERSED):
+            report = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(report["orders"], 55296)
+            self.assertEqual(
+                report["attempts"],
+                55296 + sum(report["cases"]["opposed"]["deadlocks"].values()),
+            )
+        combined = order_batching.pipeline_comparison(PROBE, selective=True)
+        self.assertEqual(combined, read_json(PROBE / "lock-time/ordered.json"))
+        self.assertEqual(combined["orders"], 36864)
+        self.assertEqual(combined["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)
+
     def test_pipelined_orders(self):
         """Verify both run orders independently, including every deadlock abort."""
         for study in (order_batching.PIPELINED, order_batching.PIPELINE_REVERSED):

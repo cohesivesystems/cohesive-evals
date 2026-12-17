@@ -20,6 +20,7 @@ class Schedule(Enum):
     PIPELINED = auto()
     REVERSED = auto()
     PIPELINE_PROFILE = auto()
+    OCCUPANCY = auto()
 
     @property
     def comparator(self):
@@ -28,12 +29,18 @@ class Schedule(Enum):
             Schedule.CONTROL: "serial",
             Schedule.PIPELINED: "batched",
             Schedule.REVERSED: "batched",
+            Schedule.OCCUPANCY: "batched",
         }.get(self)
 
     @property
     def profiled(self):
         """Only instrument the ordered case and keep timings separate from the headline."""
-        return self in (Schedule.BEFORE, Schedule.AFTER, Schedule.PIPELINE_PROFILE)
+        return self in (
+            Schedule.BEFORE,
+            Schedule.AFTER,
+            Schedule.PIPELINE_PROFILE,
+            Schedule.OCCUPANCY,
+        )
 
 
 def preflight(check):
@@ -168,30 +175,130 @@ def phases(row, commands, statements, schedule):
     return {key: value / (1000 * matrix.COUNT) for key, value in totals.items()}
 
 
-def profile_summary(batches, strategies):
-    """Pair SDK and EF within rounds, including queue time in the first lock call."""
-    paired = "batched" in strategies
-    phases = PIPELINE_PHASES if paired else PHASES
+SERVER = ("secondLockUs", "toWriteUs", "toCommitUs")
+CLIENT = ("betweenLocks", "prepare", "write", "finish", "commit")
 
-    def differences(candidate, control):
-        """Subtract within each round before taking medians across trials."""
+
+def lock_metrics(row, *, selective):
+    """Validate clocks and write totals, returning independent per-order means in µs."""
+    count = matrix.COUNT
+    if len(row["server"]) != count or len(row["client"]) != count:
+        raise ValueError("Incomplete lock clocks")
+    for i, (server, client) in enumerate(
+        zip(row["server"], row["client"], strict=True)
+    ):
+        if (
+            server["id"] != f"o{i}"
+            or any(type(server[k]) is not int or server[k] <= 0 for k in SERVER)
+            or any(
+                type(client[k]) is not int or client[k] < int(k != "finish")
+                for k in CLIENT
+            )
+            or sum(client.values()) > row["ticks"][i]
+        ):
+            raise ValueError("Invalid lock interval or order identity")
+
+    # The clocks have different origins. Only sum intervals on the same clock.
+    result = {k: sum(x[k] for x in row["server"]) / count for k in SERVER}
+    result["heldUs"] = sum(result.values())
+    result.update(
+        {k + "Us": sum(x[k] for x in row["client"]) / (1000 * count) for k in CLIENT}
+    )
+    result["throughAckUs"] = sum(result[k + "Us"] for k in CLIENT)
+    statements = row["statements"]
+    if not statements:
+        raise ValueError("Missing PostgreSQL write statistics")
+    if row["arm"] == "ef":
+        expected = (
+            ("INSERT INTO orders ", 1),
+            ("INSERT INTO outbox ", 1),
+            ("INSERT INTO reservations ", 2),
+            ("UPDATE stock ", 2),
+        )
+    else:
+        expected = (
+            ('UPDATE "public"."stock"', 1),
+            ('WITH w0 AS (UPDATE "public"."stock"', 1),
+        )
+        sql = statements[-1]["sql"]
+        if (
+            sql.count("ON CONFLICT") != (1 if selective else 4)
+            or sql.count("count(*)") != (0 if selective else 5)
+            or ("COALESCE" in sql) != selective
+        ):
+            raise ValueError("Wrong projected insert policy")
+    for item, (prefix, multiple) in zip(statements, expected, strict=True):
+        if (
+            not item["sql"].startswith(prefix)
+            or item["calls"] != multiple * count
+            or item["rows"] != item["calls"]
+            or not item["executionMs"] > 0
+            or not item["planningMs"] >= 0
+        ):
+            raise ValueError("Unexpected PostgreSQL write statistics")
+    # EF sends all changes during SaveChanges. Cohesive has already sent
+    # its first UPDATE in the second lock call, outside the final write.
+    save = statements if row["arm"] == "ef" else statements[-1:]
+    result["saveUs"] = (
+        sum(s["executionMs"] + s["planningMs"] for s in save) * 1000 / count
+    )
+    for metric in ("execution", "planning"):
+        result[metric + "Us"] = sum(s[metric + "Ms"] for s in statements) * 1000 / count
+    return result
+
+
+def lock_summary(batches, strategies):
+    """Pair batch means within rounds, keeping server and client timings distinct."""
+    fields = (
+        *SERVER,
+        "heldUs",
+        *(k + "Us" for k in CLIENT),
+        "executionUs",
+        "planningUs",
+        "saveUs",
+        "throughAckUs",
+    )
+
+    result = paired_phases(batches, strategies, fields)
+    result["sdkFasterRounds"] = {
+        arm: {
+            key: sum(batch["sdk"][key] < batch[arm][key] for batch in batches)
+            for key in fields
+        }
+        for arm in strategies
+        if arm != "sdk"
+    }
+    return result
+
+
+def paired_phases(batches, strategies, fields):
+    """Compare phase means within a rotation before aggregating across trials."""
+
+    def medians(arm, reference=None):
+        """Take the median after optional subtraction of the same round's control."""
         return {
             key: median(
-                batch[candidate][key] - batch[control][key] for batch in batches
+                batch[arm][key] - (batch[reference][key] if reference else 0)
+                for batch in batches
             )
-            for key in phases
+            for key in fields
         }
 
     result = {
-        "meanUsPerOrder": {
-            arm: {key: median(batch[arm][key] for batch in batches) for key in phases}
-            for arm in strategies
-        },
-        "sdkMinusEfUs": differences("sdk", "ef"),
+        "meanUsPerOrder": {arm: medians(arm) for arm in strategies},
+        "sdkMinusEfUs": medians("sdk", "ef"),
     }
+    if "batched" in strategies:
+        result["sdkMinusBatchedUs"] = medians("sdk", "batched")
+        result["batchedMinusEfUs"] = medians("batched", "ef")
+    return result
+
+
+def profile_summary(batches, strategies):
+    """Pair SDK and EF within rounds, including queue time in the first lock call."""
+    paired = "batched" in strategies
+    result = paired_phases(batches, strategies, PIPELINE_PHASES if paired else PHASES)
     if paired:
-        result["batchedMinusEfUs"] = differences("batched", "ef")
-        result["sdkMinusBatchedUs"] = differences("sdk", "batched")
         result["batchedMiddleUs"] = {
             key: median(batch["batched"][key] for batch in batches)
             for key in ("firstUpdateUs", "secondLockUs")
@@ -242,10 +349,16 @@ def checked(data, index, strategies, schedule, statements=None):
                     data["frequency"],
                     bounded=schedule.comparator is not None,
                 )
-                if schedule.profiled:
+                if schedule == Schedule.OCCUPANCY:
+                    batch[arm].update(
+                        lock_metrics(row, selective=strategies[arm] == "Selective")
+                    )
+                elif schedule.profiled:
                     batch[arm].update(
                         phases(row, data["commands"], statements, schedule)
                     )
-                elif "calls" in row:
+                elif any(
+                    key in row for key in ("calls", "server", "client", "statements")
+                ):
                     raise ValueError("Instrumented placement in ordinary trial")
             yield scenario[0], batch

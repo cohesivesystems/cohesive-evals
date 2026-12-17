@@ -1,0 +1,95 @@
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicCreationBatch.cs
+@@ -72,5 +72,5 @@
+                 if (steps.Count < 2) continue;
+                 batches.Add(first.Id, new([.. steps], ValidateCreationKeys,
+-                    projected ? plan : null));
++                    projected ? plan : null, writeMode == PostgresAtomicWriteMode.LockedUpdateAndPrimaryKeyCreations));
+                 foreach (var step in steps) assigned.Add(step.Node.Id);
+             }
+@@ -84,5 +84,5 @@
+                 // A direct repeat uses the same repository and templates. Do not
+                 // predict the next key or cross a choice, receipt or read.
+-                if (writeMode == PostgresAtomicWriteMode.PipelinedLockedUpdates
++                if (ValidateCreationKeys
+                     && !creations.ContainsKey(node.Transition) && node.Receipt is null
+                     && plan.GetNode(target) is InvokeTransitionProcessNode { Receipt: null } successor
+@@ -97,10 +97,10 @@
+     readonly record struct Arguments(string Id, PortableValue Input);
+
+-    sealed class CreationBatch(Step[] steps, bool validateKeys, CompiledProcessPlan? projection)
++    sealed class CreationBatch(Step[] steps, bool validateKeys, CompiledProcessPlan? projection, bool counted)
+     {
+         internal bool Projected => projection is not null;
+         bool UseCommandTag => validateKeys && !Projected;
+         internal Step[] Steps { get; } = steps;
+-        readonly PostgresCommandPool inserts = new(BuildSql(steps, validateKeys, validateKeys && projection is null));
++        readonly PostgresCommandPool inserts = new(BuildSql(steps, counted, validateKeys, validateKeys && projection is null));
+         // Keys come only from this binding's finite registration, never from user values.
+         readonly ConcurrentDictionary<PostgresEntityRepository, PostgresCommandPool> combined = new();
+@@ -151,6 +151,45 @@
+         }
+
+-        static string BuildSql(Step[] steps, bool admitted, bool useCommandTag, SqlCommandTemplate? update = null)
+-        {
++        static string CountedSql(Step[] steps, bool primaryKeys, SqlCommandTemplate? update = null)
++        {
++            var dialect = PostgresSqlDialect.Instance;
++            var writes = new List<string>();
++            var counts = primaryKeys ? null : new List<string>();
++            var slot = 0;
++            if (update is not null)
++            {
++                // Reuse the repository's exact key, partition, xmin and RETURNING clause.
++                // A lost update fence must suppress *all* inserts.
++                writes.Add($"w0 AS ({update.Text})");
++                counts?.Add("(SELECT count(*) FROM w0)");
++                slot = update.Parameters.Length;
++            }
++            for (var i = 0; i < steps.Length; i++)
++            {
++                var mapping = steps[i].Creation.Writer.Mapping;
++                var columns = mapping.Fields.Select(field => field.Column.ToSql(dialect))
++                    .Append(mapping.VersionColumn.ToSql(dialect));
++                var values = mapping.Fields.Select(_ => "$" + ++slot).Append("0::bigint");
++                var keys = new[] { mapping.PartitionField, mapping.IdentityField }.Distinct()
++                    .Select(name => mapping.FieldByName[name].Column.ToSql(dialect));
++                var index = writes.Count;
++                var source = index == 0 ? "" : $" FROM w{index - 1}";
++                var conflict = primaryKeys ? "" : $" WHERE TRUE ON CONFLICT ({string.Join(", ", keys)}) DO NOTHING";
++                var insert = $"INSERT INTO {mapping.Table.ToSql(dialect)} ({string.Join(", ", columns)}) " +
++                    $"SELECT {string.Join(", ", values)}{source}{conflict}";
++                // Admitted primary-key inserts either write one row or throw. A final
++                // INSERT tag confirms the whole chain without a scalar result set.
++                if (primaryKeys && i == steps.Length - 1)
++                    return $"WITH {string.Join(", ", writes)} {insert}";
++                writes.Add($"w{index} AS ({insert} RETURNING 1)");
++                counts?.Add($"(SELECT count(*) FROM w{index})");
++            }
++            if (counts is null) throw new InvalidOperationException("Missing final insert.");
++            return $"WITH {string.Join(", ", writes)} SELECT {string.Join(" + ", counts)}";
++        }
++
++        static string BuildSql(Step[] steps, bool counted, bool admitted, bool useCommandTag, SqlCommandTemplate? update = null)
++        {
++            if (counted) return CountedSql(steps, useCommandTag, update);
+             var dialect = PostgresSqlDialect.Instance;
+             var writes = new List<string>();
+@@ -235,6 +274,6 @@
+             var update = session.Update;
+             var commands = update is null ? inserts : combined.GetOrAdd(update.Repository,
+-                static (repo, args) => new PostgresCommandPool(BuildSql(args.Steps, args.validateKeys,
+-                    args.UseCommandTag, repo.LocalReplace)), (Steps, validateKeys, UseCommandTag));
++                static (repo, args) => new PostgresCommandPool(BuildSql(args.Steps, args.counted, args.validateKeys,
++                    args.UseCommandTag, repo.LocalReplace)), (Steps, counted, validateKeys, UseCommandTag));
+             var command = commands.Take();
+             var results = new ProcessOperationResult[Steps.Length];
+--- a/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
++++ b/src/adapters/Cohesive.Adapters.Postgres/PostgresAtomicProcess.cs
+@@ -220,5 +220,5 @@
+             validateResource?.Invoke(repository.EntityDefinition);
+             var creation = plan.Definition.SubjectCreation is null ? null : repository.PrepareLocalCreation();
+-            var pipeline = writeMode == PostgresAtomicWriteMode.PipelinedLockedUpdates && creation is null
++            var pipeline = ValidateCreationKeys && creation is null
+                 ? new PostgresEntityRepository.UpdateAndLock(repository) : null;
+             if (creation is not null)
