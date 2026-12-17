@@ -26,3 +26,28 @@ python3.13 "$Q/second_site_results.py" "${args[@]}" "$work/reported"
 ```
 
 To grade without new authors, copy the pinned starter for each slot. Apply the optional decompressed export patch and the source patch with `trial.apply`. Verify `trial.tool_digest` against the submitted tree before invoking `verify_pause.grade` with all schedules. For runnable hosts, call `registration_results.other_warehouse` on the same tree and a separate output directory with `recheck_first=True`. Keep historical outcomes and telemetry immutable.
+
+## Separate maintainer check after authoring
+
+This reuses the negative control from the gate. Copy it first, then apply the already published #366 startup patch. Only run the added schedule and the development export. These records never enter the author scores.
+
+```sh
+export T DB SRC
+python3.13 - <<'PY'
+import os
+from pathlib import Path
+import shutil
+from partition_replay import validate
+from second_site import PRIOR, apply, other_warehouse, sha
+root = Path(os.environ["T"])
+work = root / "positive"
+change = PRIOR / "partition/1-cli.patch"
+shutil.copytree(root / "guard-only", work)
+apply(work, change)
+record = validate(work)
+record["patch"] = sha(change)
+record["secondWarehouse"] = other_warehouse(
+    work, Path(os.environ["DB"]), Path(os.environ["SRC"]), root / "other/positive", recheck_first=True)
+print(record)
+PY
+```

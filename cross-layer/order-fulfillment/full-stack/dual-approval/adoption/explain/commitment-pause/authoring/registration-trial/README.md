@@ -4,7 +4,7 @@ Three authors corrected the same HTTP mapping error after development export exp
 
 [Protocol](protocol.md) · [Assignment](pins.json) · [First grades](results.json) · [Observed edits](corrections.json) · [Matched measurements](comparison.json) · [Reproduce](REPRODUCE.md)
 
-The [separate SDK replay](partition/README.md) tests reachable markers and per-warehouse startup on copies. First grades stay frozen.
+The [separate SDK replay](partition/README.md) tests reachable markers and per-warehouse startup on copies. First grades stay frozen. The [fresh second-warehouse trial](../second-site/README.md) adds that requirement before authoring.
 
 ## First submission per slot
 

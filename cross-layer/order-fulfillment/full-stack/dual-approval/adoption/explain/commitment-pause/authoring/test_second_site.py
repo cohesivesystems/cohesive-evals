@@ -70,3 +70,55 @@ class SecondSiteTests(TestCase):
                 second_result(root, row)
             row["checks"]["control.authority"]["kind"] = "behavioral"
             self.assertEqual(second_result(root, row), dict(kind="passed"))
+
+
+class PublishedSecondSiteTests(TestCase):
+    """Reconcile the four public first grades, original checks and separate startup control."""
+
+    def test_evidence(self):
+        """Require the published SDK pin, measured costs, unchanged trees and zero-byte patches."""
+        from collections import Counter
+        from test_repeat import submission_digest
+
+        pins = read_json(DATA / "pins.json")
+        results = read_json(DATA / "results.json")
+        previous = read_json(PRIOR / "results.json")
+        comparison = read_json(DATA / "comparison.json")
+        self.assertEqual(pins["prompt"], ticket())
+        self.assertEqual(pins["sdk"], read_json(DATA / "sdk.json"))
+        self.assertEqual([row["slot"] for row in results], list(baseline.ORDER))
+        for old, row in zip(previous, results, strict=True):
+            slot = row["slot"]
+            self.assertEqual(old["slot"], slot)
+            self.assertEqual(row["checks"].keys(), old["checks"].keys())
+            self.assertEqual(row["patch"], submission_digest(DATA, slot))
+            self.assertEqual(row["charged"], row["uncached"] + row["output"])
+            self.assertEqual(row["stop"], "token-budget")
+            self.assertGreaterEqual(row["charged"], pins["budget"])
+            self.assertEqual(old["trace"], comparison[slot]["previous"]["trace"])
+            self.assertEqual(row["trace"], comparison[slot]["current"]["trace"])
+            outcomes = Counter(check["kind"] for check in row["checks"].values())
+            if slot == "1-source":
+                self.assertEqual(outcomes, {"build": 1, "blocked": 26})
+                self.assertEqual(row["secondWarehouse"]["kind"], "blocked")
+                continue
+            self.assertEqual(row["tree"], pins["starter"])
+            self.assertEqual(row["changed"], [])
+            self.assertEqual(outcomes, {"passed": 14, "behavioral": 13})
+            self.assertEqual(row["secondWarehouse"]["assertion"], "control.pause")
+            self.assertEqual(row["secondWarehouse"]["observed"], [404, None])
+
+    def test_discovery_and_startup(self):
+        """Keep shell visibility, targeted search and the later maintainer pass distinguishable."""
+        from cohesive_evals.evidence import sha
+
+        pairs = read_json(DATA / "comparison.json")
+        for slot, pair in pairs.items():
+            self.assertEqual(pair["previous"]["mentions"]["AddPostgresPartition"]["outputs"], [])
+            seen = pair["current"]["mentions"]["AddPostgresPartition"]
+            self.assertEqual(seen["commands"], [18] if slot == "1-cli" else [])
+            self.assertEqual(bool(seen["outputs"]), slot == "1-cli")
+        control = read_json(DATA / "startup-control.json")
+        self.assertEqual(control["patch"], sha(PRIOR / "partition/1-cli.patch"))
+        self.assertEqual(control["secondWarehouse"]["kind"], "passed")
+        self.assertNotIn(control["tree"], [row["tree"] for row in read_json(DATA / "results.json")])
