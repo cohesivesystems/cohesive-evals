@@ -1,0 +1,10 @@
+{
+  "arm": "cohesive-mcp",
+  "wireControl": false,
+  "waves": [],
+  "kind": "behavioral",
+  "assertion": "scanner-rollback-update",
+  "expected": "scanner UPDATE accepts whole units before ROLLBACK",
+  "observed": "ERROR:  column \"id\" can only be updated to DEFAULT\nDETAIL:  Column \"id\" is an identity column defined as GENERATED ALWAYS.\nCONTEXT:  SQL statement \"INSERT INTO public.warehouse_publication_edit (location, started_at, writer, kind, traceparent, version)\n        VALUES (site, started, TG_ARGV[0], TG_ARGV[1], parent, source_version)\n        ON CONFLICT (location) DO UPDATE\n            SET id = excluded.id, started_at = excluded.started_at, writer = excluded.writer,\n                kind = excluded.kind, traceparent = excluded.traceparent, version = excluded.version\"\nPL/pgSQL function capture_warehouse_edit() line 24 at SQL statement\n",
+  "classification": "manual from psql exit 3 during the inherited scanner rollback probe"
+}

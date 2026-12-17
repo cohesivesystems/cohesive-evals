@@ -2,6 +2,41 @@
 
 [SDK issue #1060](https://github.com/cohesivesystems/cohesive/issues/1060) · [SDK PR #1062](https://github.com/cohesivesystems/cohesive/pull/1062) · [Previous trials](../publication-telemetry-361/README.md) · [Unchanged telemetry task](../../tasks/publication-telemetry/task.md)
 
+## Five fresh trials per SDK
+
+All five new submissions used `ObservePublication` without a task-specific prompt hint. Four passed the independent live grader, up from two. The cap still bound every session. The [new rows](results.csv) and [original rows](../publication-telemetry-361/results.csv) use the same measurement rules.
+
+| Cohesive with CLI and MCP | 55be1866 | 4550e414 |
+| --- | ---: | ---: |
+| Live grades passed | 2/5 | 4/5 |
+| Token-budget stops | 5/5 | 5/5 |
+| Median charged tokens | 62,257 | 62,164 |
+| Median gross tokens | 830,268 | 833,206 |
+| Median production LOC change, all submissions | +228 | +241 |
+| Median production LOC change, passing submissions | +317.5 | +242 |
+| Median test LOC change, all submissions | 0 | +295 |
+| Median scan entries, passing submissions | 19,069.5 | 13,715 |
+
+Every passing submission produced five accepted telemetry records and survived two injected search failures. The medians among passes compare different subsets. Use the fixed port below to isolate the source reduction. The original failures include a submission with only inspection utilities. Reading the all-submission LOC median alone obscures that difference. Five trials per revision with a binding token cap provide limited evidence about expected success and no demonstrated token savings.
+
+### Remaining failure
+
+Trial 3 generated a PostgreSQL trigger with `SET id = excluded.id` against a `GENERATED ALWAYS` identity. The inherited rollback probe failed at the scanner UPDATE before reaching rollback. The grader propagated the SQL command error. We classified it manually as [scanner-rollback-update](scanner-failure.json) using the original PostgreSQL error, saved that grade and resumed with the same author patch. A [separate diagnostic replay](diagnosis.json) changed only that assignment to `SET id = DEFAULT`. It passed at 13,713 reads. The original failure remains in the denominator.
+
+### Submitted tests
+
+All five authors added tests. We ran the submitted projects separately from the application grades against clean restored PostgreSQL fixtures with the same vacuum and analyze step. Only trial 4 passed unchanged. Earlier author-side attempts used a relative DLL path or a database without refreshed statistics. The [replay helper](participant_tests.py) passes an absolute application path for trials 1–3 and uses the project defaults for 4–5.
+
+| Trial | Application | Unchanged test replay |
+| --- | --- | --- |
+| 1 | Pass | Test gateway parsed compressed request bytes as JSON |
+| 2 | Pass | Test gateway timed out waiting for the page |
+| 3 | Fail | Same PostgreSQL identity error as the live probe |
+| 4 | Pass | Pass, 13,639 scan entries |
+| 5 | Pass | Test gateway failed compilation with ASP0016 on the request delegate |
+
+For trials 1 and 2, adding only ASP.NET request decompression to the test doubles made both pass on separate copies. Reproduce with `python3.13 participant_tests.py "$ROOT" TRIAL` and append `--decompress` for those two diagnostic runs. Production source and official grades were unchanged. The next useful control is a working Elasticsearch test double with compressed input and a verified migration launch command, holding the SDK and token limit fixed.
+
 ## Fixed application comparison
 
 The application is the passing Cohesive trial 3 from #361. Apply the [port](reference.patch) to that submission with the new SDK. Keep the SQL capture, source labels, collector and page contract. Compare with the same application before changing its publication binding. This is a manual positive control, excluded from the fresh author results.

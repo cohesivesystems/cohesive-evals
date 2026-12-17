@@ -35,6 +35,8 @@ Raw SQL trial 2 completed its author turn before the author-side Elasticsearch p
 
 Run `python3.13 audit.py "$ROOT" results.csv` from this campaign directory with retained private runs. The audit verifies the 15 unique slots, saved source manifests, patch hashes, token arithmetic, LOC, independent grade records and five deliveries with two injected search failures per pass.
 
+The [#1060 repeat](../publication-observation-1060/README.md) compares the same five Cohesive slots after adding publication observation.
+
 ## Reproduction
 
 Use a private writable ROOT, the OUT trees from [#359](../../tasks/incremental-publication/README.md), the verified CAPTURE workspace from #351, and its pinned BINARY. Run in the publication-telemetry task directory. New logical dumps and search snapshots have independent digests. Reuse the exact archived inputs for a byte-identical replay. Keep private artifacts outside author workspaces.
