@@ -1,0 +1,106 @@
+{
+  "tests": {
+    "tree": "638b0420f97db0541232071530a6817683231d9cc258452b078b642e2891ece7",
+    "offlineExit": 0,
+    "httpExit": 1
+  },
+  "migratedTests": {
+    "tree": "638b0420f97db0541232071530a6817683231d9cc258452b078b642e2891ece7",
+    "offlineExit": 0,
+    "httpExit": 0
+  },
+  "restart": {
+    "1-source": {
+      "tree": "455c37d08f47c1e8c162fe4d1a64bef86ad961b36aebe001ec07cad35e1d73bf",
+      "exit": 1,
+      "activeRead": false,
+      "connectionRefused": true,
+      "deliveryStartup": false,
+      "transaction": true,
+      "retry": false
+    },
+    "1-cli": {
+      "tree": "638b0420f97db0541232071530a6817683231d9cc258452b078b642e2891ece7",
+      "exit": 1,
+      "activeRead": false,
+      "connectionRefused": true,
+      "deliveryStartup": true,
+      "transaction": true,
+      "retry": true
+    }
+  },
+  "starterRestart": {
+    "starter": {
+      "tree": "48467dc42afef8b82f97584382282bc77830e3f4158a85fe8b204c8b4c735a69",
+      "exit": 1,
+      "activeRead": false,
+      "connectionRefused": true,
+      "deliveryStartup": true,
+      "transaction": false,
+      "retry": false
+    },
+    "prior": {
+      "tree": "1dcde3d0f2734fd7db1738b8bf419ae12b8c840021779bb80f5dc921fe6ba3b9",
+      "exit": 1,
+      "activeRead": false,
+      "connectionRefused": true,
+      "deliveryStartup": true,
+      "transaction": false,
+      "retry": false
+    }
+  },
+  "binding": {
+    "write-field": {
+      "tree": "c84dd5e1aa3605d1eca7df478a8de7fb8ecf063116919b431beae8042c8ab20c",
+      "check": {
+        "kind": "passed"
+      }
+    },
+    "empty-command": {
+      "tree": "9942e157ee64ad26e084273e7bc942ab4c2b12f5b9a37ed2557755d55760a7ee",
+      "check": {
+        "kind": "passed"
+      }
+    }
+  },
+  "control": {
+    "1-source": {
+      "kind": "behavioral",
+      "assertion": "control.pause",
+      "expected": [
+        204,
+        null
+      ],
+      "observed": [
+        400,
+        {
+          "code": "services.input.invalid",
+          "message": "The request body failed validation.",
+          "issues": [
+            {
+              "field": null,
+              "code": "services.input.invalid",
+              "message": "The request body failed validation."
+            }
+          ],
+          "target": null,
+          "status": null,
+          "title": null,
+          "detail": null
+        }
+      ]
+    },
+    "2-source": {
+      "kind": "behavioral",
+      "assertion": "control.denied.anonymous",
+      "expected": [
+        401,
+        null
+      ],
+      "observed": [
+        404,
+        null
+      ]
+    }
+  }
+}
