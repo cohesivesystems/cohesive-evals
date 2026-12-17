@@ -218,6 +218,69 @@ class PlacementTests(unittest.TestCase):
                     row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
                 )
 
+    def test_projected_write_trials(self):
+        """Replay both timing profiles and pair the uninstrumented controls in all 36 rounds."""
+        for study in (order_batching.MULTI_BEFORE, order_batching.MULTI_AFTER):
+            profile = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(profile["orders"], 13824)
+            self.assertEqual(set(profile["sdkMinusEfUs"]), set(order_multi.PHASES))
+        report = order_batching.replay(PROBE, order_batching.MULTI_WRITES)["validated"]
+        self.assertEqual(report["orders"], 55296)
+        for name, case in report["cases"].items():
+            self.assertEqual(case["serialOverEf"]["ordersPerSecond"]["pairs"], 36)
+            self.assertEqual(case["sdkOver"]["serial"]["ordersPerSecond"]["pairs"], 36)
+            if name != "opposed":
+                self.assertFalse(any(case["deadlocks"].values()))
+        opposed = report["cases"]["opposed"]
+        self.assertEqual(
+            report["attempts"], report["orders"] + sum(opposed["deadlocks"].values())
+        )
+        self.assertEqual(sum(opposed["repeatVictims"].values()), 2)
+
+    def test_write_profile_needs_both_locks_and_exact_sql(self):
+        """Reject a swapped command, missing second read, or duration exceeding request time."""
+        folder = PROBE / "multi-writes"
+        data = read_trials(folder / "after/validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        sql = read_json(folder / "statements.json")
+        calls = row["calls"][0]
+        for bad in (
+            calls[:2] + calls[3:],
+            [calls[1], calls[0], *calls[2:]],
+            [calls[0] | {"ns": row["ticks"][0]}, *calls[1:]],
+        ):
+            with self.assertRaises(ValueError):
+                order_multi.phases(
+                    row | {"calls": [bad, *row["calls"][1:]]},
+                    data["commands"],
+                    sql,
+                    order_multi.Schedule.AFTER,
+                )
+
+    def test_repeated_victim_requires_separate_postgres_abort(self):
+        """Every extra retry must follow a distinct deadlock and respect the three-retry cap."""
+        data = read_trials(PROBE / "multi-writes/matched/validated", ("first",))[
+            "first"
+        ]
+        row = next(r for r in data["samples"] if any(r["retryErrors"]))
+        victim = row["retries"].index(2)
+        for errors, retries in ((None, 2), (["40001"], 2), (["40P01"] * 3, 4)):
+            changed = row | {
+                "retries": row["retries"].copy(),
+                "retryErrors": row["retryErrors"].copy(),
+            }
+            changed["retries"][victim] = retries
+            changed["retryErrors"][victim] = errors
+            with self.assertRaises(ValueError):
+                order_multi.check_batch(
+                    changed,
+                    ("opposed", 8, 4),
+                    0,
+                    row["round"],
+                    data["frequency"],
+                    bounded=True,
+                )
+
     def test_stock_races(self):
         """Verify complete concurrency studies and count actual retries across all arms."""
         for study in (order_batching.STOCK_RACES, order_batching.ROTATED_RACES):

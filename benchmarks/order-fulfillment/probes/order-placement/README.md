@@ -1,5 +1,50 @@
 # Native order placement
 
+## Batched two-item orders
+
+[SDK #1099](https://github.com/cohesivesystems/cohesive/pull/1099) reduced the number of Npgsql commands per two-item order from **eight to four**. With ordered shared pairs, batching delivered **24.4% more orders/s** than sequential Cohesive, winning all 36 rounds. The throughput gap to EF Core measured **10.1%**, down from 28.6% for the simultaneous sequential control. The earlier 31.3% was a separate run on the merged SDK.
+
+### What held the locks
+
+The original SDK sent a locking read and an update twice, then four separate inserts. The creation batcher required the same input and subject on each step and distinct target tables. Here the two reservation lines have different IDs and inputs, and both target the reservation table. EF sent two locking reads and one save command containing all six writes.
+
+The [before](multi-writes/before/validated/summary.json) and [after](multi-writes/after/validated/summary.json) profiles recorded Npgsql activities for 27,648 ordered placements on [872fb7c1](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c) and [ae983f88](https://github.com/cohesivesystems/cohesive/commit/ae983f88e13c5ec8156bcda7856c5c50bc67d398). The checker verifies each request's command sequence against [exact SQL](multi-writes/statements.json). Times below are medians of 36 paired Cohesive minus EF differences in batch mean µs/order.
+
+| Npgsql activity | Before | After |
+|---|---:|---:|
+| First locking read, including waits | +308 | −8 |
+| Second locking read | −47 | −26 |
+| Write commands | +623 | +153 |
+| Time outside those activities | +22 | −142 |
+
+The **write calls** showed the largest excess. Lock waits also reflect the work done by the other holder. Activity durations include network and client scheduling, and the remainder includes transaction completion and process execution. Independent medians need not add up. Host speed differed between profile runs, so the comparison below uses an uninstrumented, interleaved control to isolate batching.
+
+The primary-key mode now combines the second locked update and four independent creations in one statement. The first update still completes before the second lock request. Each insert depends on its predecessor's returned row, so a failed concurrency or identity check stops later inserts. The successful prefix identifies a conflict even when both reservations target the same table. The reducer checks each actual subject and input and retains each operation's evidence.
+
+### Matched native results
+
+The [matched run](multi-writes/matched/validated/summary.json) switched only the SDK write policy between the two Cohesive arms in a single binary. Three fresh native Linux processes and PostgreSQL 17.10 databases ran two warmups and 12 measured rounds each, rotating four implementations. Each batch launched 128 orders in waves of eight. Table entries are medians of per-batch metrics for four shared pairs locked consistently. Comparisons use within-round ratios, so they can differ from ratios of table entries.
+
+| Implementation | Orders/s | p50 | p99 | App CPU µs/order | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Cohesive sequential | 3,865 | 1.55 ms | 2.90 ms | 588 | 33,284 |
+| Cohesive batched | 4,845 | 1.19 ms | 2.59 ms | 390 | 30,804 |
+| EF Core | 5,077 | 1.02 ms | 2.44 ms | 396 | 82,702 |
+| Raw Npgsql | 7,532 | 0.77 ms | 1.68 ms | 242 | 7,171 |
+
+Relative to sequential Cohesive, batching cut p50 by 24.6%, p99 by 9.5%, CPU by 33.4% and allocations by 7.4%. Compared with EF Core, p99 was 14.8% higher and allocations were 62.8% lower. EF and Npgsql match the durable effects and omit the SDK execution history. Disjoint pairs gained 25.6% throughput over sequential. Under opposing lock orders the gain was 3.7%, with the 10 ms deadlock detection timeout dominating.
+
+All **55,296 orders in 64,157 attempts** passed the same database checks as the original study. No disjoint or consistently ordered transaction deadlocked. The [first collection stopped](multi-writes/aborted.txt) on an unhandled deadlock before completing a trial. The rerun [recorded repeated victims](multi-writes/retries.patch) and allowed up to three fresh, canonical retries only for PostgreSQL `40P01` in the opposed case. All 8,861 deadlock aborts recovered. One sequential SDK order and one raw Npgsql order needed a second retry. The original study and its one-retry evidence remain unchanged.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in multi-before multi-after multi-writes; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+```
+
+To recollect, supply `--sdk /path/to/cohesive --work /new/scratch/directory` with a different scratch path per study and both SDK commits available locally.
+
 ## Two-item orders and lock ordering
 
 **Taking both inventory locks in the same order avoided every observed deadlock.** On the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c), this gave 5.21× the throughput of opposing lock orders (35/36 paired rounds) and reduced p99 by 77.5% (34/36). This measures a deliberately adversarial workload with a 10 ms PostgreSQL `deadlock_timeout`. The timeout and synchronized arrivals strongly affect the cost of a deadlock.

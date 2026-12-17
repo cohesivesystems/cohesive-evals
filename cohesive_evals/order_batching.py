@@ -66,12 +66,13 @@ class Study:
     trials: tuple[str, ...] = TRIALS
     reader: EvidenceProfile | None = None
     repeat_of: str | None = None
+    two_line: order_multi.Schedule | None = None
     mixed: order_mixed.Schedule | order_races.Launch | None = None
 
     @property
     def scenarios(self):
         """Choose the workloads for a diagnostic or the full native schedule."""
-        if self == MULTI:
+        if self.two_line:
             return order_multi.SCENARIOS
         if isinstance(self.mixed, order_races.Launch):
             return order_races.SCENARIOS
@@ -86,7 +87,7 @@ class Study:
     @property
     def schedules(self):
         """Profiles record individual command clocks separately from ordinary throughput."""
-        if self.mixed or self == MULTI:
+        if self.mixed or self.two_line:
             return {"validated": True}
         if self.tail == TailProfile.VARIABILITY:
             return {"profile": True}
@@ -312,6 +313,7 @@ STOCK_RACES = replace(
 )
 MULTI = Study(
     folder="multi",
+    two_line=order_multi.Schedule.ORIGINAL,
     revision=STOCK_RACES.revision,
     control="ef",
     reference="csharp",
@@ -319,6 +321,35 @@ MULTI = Study(
     commands={},
     sources=(*ROLLBACK_FIXED.sources, "multi/TwoLines.cs", "multi/RunPairs.cs"),
     overlays=(*ROLLBACK_FIXED.overlays, "multi/multi.patch"),
+)
+MULTI_WRITES = replace(
+    MULTI,
+    folder="multi-writes/matched",
+    revision="ae983f88e13c5ec8156bcda7856c5c50bc67d398",
+    two_line=order_multi.Schedule.CONTROL,
+    strategies={
+        "sdk": "Atomic",
+        "serial": "Sequential",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    overlays=(
+        *MULTI.overlays,
+        "multi-writes/control.patch",
+        "multi-writes/retries.patch",
+    ),
+)
+MULTI_BEFORE = replace(
+    MULTI,
+    folder="multi-writes/before",
+    two_line=order_multi.Schedule.BEFORE,
+    overlays=(*MULTI.overlays, "multi-writes/profile.patch"),
+)
+MULTI_AFTER = replace(
+    MULTI_BEFORE,
+    folder="multi-writes/after",
+    two_line=order_multi.Schedule.AFTER,
+    revision=MULTI_WRITES.revision,
 )
 ROTATED_RACES = replace(
     STOCK_RACES,
@@ -422,6 +453,9 @@ STUDIES = {
     "rollback-success": ROLLBACK_SUCCESS,
     STOCK_RACES.folder: STOCK_RACES,
     MULTI.folder: MULTI,
+    "multi-writes": MULTI_WRITES,
+    "multi-before": MULTI_BEFORE,
+    "multi-after": MULTI_AFTER,
     ROTATED_RACES.folder: ROTATED_RACES,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
@@ -588,8 +622,8 @@ def check_rules(data, study):
 
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
-    if study == MULTI:
-        yield from order_multi.checked(data, index, study.strategies)
+    if study.two_line:
+        yield from order_multi.checked(data, index, study.strategies, study.two_line)
         return
     long_run = study.tail == TailProfile.VARIABILITY
     count = matrix.COUNT * (4 if long_run else 1)
@@ -1172,12 +1206,20 @@ def decoder_report(trials, study):
 
 def workload_details(batches, study):
     """Summarize handoffs for success-only runs or per-outcome medians for mixed traffic."""
-    if study == MULTI:
+    if study.two_line:
+        extra = {}
+        if study.two_line == order_multi.Schedule.CONTROL:
+            extra["serialOverEf"] = effect(batches, "ef", candidate_arm="serial")
+            extra["repeatVictims"] = {
+                arm: sum(batch[arm]["repeatVictims"] for batch in batches)
+                for arm in study.strategies
+            }
         return {
+            **extra,
             "deadlocks": {
                 arm: sum(batch[arm]["retries"] for batch in batches)
                 for arm in study.strategies
-            }
+            },
         }
     if not study.mixed:
         return {
@@ -1233,6 +1275,19 @@ def summarize(probe, folder, expanded, study=CREATIONS):
         return variability_report(trials, expanded, study)
     if study.tail == TailProfile.CROSSOVER:
         return tail_report(trials, expanded, study)
+    if study.two_line and study.two_line.profiled:
+        statements = read_json(probe / "multi-writes/statements.json")
+        batches = [
+            batch
+            for index, name in enumerate(study.trials)
+            for _, batch in order_multi.checked(
+                trials[name], index, study.strategies, study.two_line, statements
+            )
+        ]
+        return {
+            "orders": len(batches) * matrix.COUNT * len(study.strategies),
+            **order_multi.profile_summary(batches, study.strategies),
+        }
     metrics = PHASES if study.timed_commands else METRICS
     rows = {case: [] for case, _, _ in study.scenarios}
     for index, trial in enumerate(study.trials):
@@ -1272,7 +1327,7 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             for case, batches in rows.items()
         },
     }
-    if study == MULTI:
+    if study.two_line:
         # Compare policies within the same implementation, trial and round.
         result["orderedOverOpposed"] = {
             arm: effect(
@@ -1285,7 +1340,7 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             )
             for arm in study.strategies
         }
-    if study.mixed or study == MULTI:
+    if study.mixed or study.two_line:
         result["attempts"] = result["orders"] + sum(
             costs["retries"]
             for batches in rows.values()
@@ -1360,7 +1415,7 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
             study.revision,
             overlays,
             study.trials,
-            "multi" if study == MULTI else str(expanded),
+            "multi" if study.two_line else str(expanded),
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])
