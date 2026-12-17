@@ -43,6 +43,47 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_decode_profiles(self):
+        """Check the two replay paths and every matched decoder pair."""
+        for study in (order_batching.DECODE_BASE, order_batching.DECODE_PAIR):
+            result = order_batching.replay(PROBE, study)["profile"]
+            self.assertEqual(result["orders"], 384)
+            self.assertEqual(result["decodesPerReaderPerPass"], 73728)
+        for metric in result["preparedOverJson"].values():
+            self.assertEqual(metric["pairs"], 36)
+            self.assertEqual(len(metric["trialRatios"]), 3)
+
+    def test_decoder_rejects_incomplete_reads(self):
+        """Reject missing operations, overlapping stages, and a missing reference pass."""
+        study = order_batching.DECODE_PAIR
+        trials = read_trials(PROBE / study.folder / "profile")
+        sample = trials["first"]["profile"][0]
+        blocks = sample["blocks"]
+        for key, changed in (
+            ("Lookup", {"Calls": 5 * 2048}),
+            ("Scalar", {"Calls": 0}),
+            ("Order", {"Ticks": blocks["Total"]["Ticks"]}),
+            ("Stock", {"Bytes": blocks["Total"]["Bytes"] + 1}),
+        ):
+            broken = {**blocks, key: {**blocks[key], **changed}}
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_batching.decode_costs(sample["plain"], broken)
+        del sample["legacy"]
+        with self.assertRaisesRegex(ValueError, "decoder pair"):
+            order_batching.decoder_report(trials, study)
+
+    def test_prepared_reader_keeps_evidence_and_commands(self):
+        """Verify all histories and SQL against the previous domain comparison."""
+        study = order_batching.PREPARED_EVIDENCE
+        reports = order_batching.replay(PROBE, study)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        for name in reports:
+            original = read_trials(PROBE / "ef-repeat" / name)
+            for trial, data in read_trials(PROBE / study.folder / name).items():
+                self.assertEqual(data["examples"], original[trial]["examples"])
+                self.assertEqual(data["commands"], original[trial]["commands"])
+                self.assertEqual(sum(row["verified"] for row in data["samples"]), 9216)
+
     def test_single_client_crossover(self):
         """Require complete native trials with two adjacent pairs and two same-store controls per round."""
         reports = order_batching.replay(PROBE, order_batching.SINGLE_TAIL)

@@ -45,6 +45,7 @@ class Study:
     evidence_arms: tuple[str, ...] = ()
     crossover: bool = False
     trials: tuple[str, ...] = TRIALS
+    decoders: tuple[str, ...] = ()
 
     @property
     def scenarios(self):
@@ -58,7 +59,7 @@ class Study:
     @property
     def schedules(self):
         """Profiles record individual command clocks separately from ordinary throughput."""
-        return {"profile": False} if self.timed_commands else SCHEDULES
+        return {"profile": False} if self.timed_commands or self.decoders else SCHEDULES
 
 
 CREATIONS = Study(
@@ -191,6 +192,26 @@ SINGLE_TAIL = replace(
     trials=(*TRIALS, "fourth", "fifth", "sixth"),
 )
 EF_REPEAT = replace(EF_EVIDENCE, folder="ef-repeat")
+PREPARED_EVIDENCE = replace(
+    EF_EVIDENCE,
+    folder="decode",
+    revision="035d5d1ab696320080452a756e0814ee9cd4632e",
+    overlays=(*EF_EVIDENCE.overlays, "decode/prepared.patch"),
+)
+DECODE_BASE = replace(
+    EF_EVIDENCE,
+    folder="decode/base",
+    revision="058fb481fd6a0c51c6faebb02aca09ff2237b648",
+    overlays=(*EF_EVIDENCE.overlays, "decode/stages.patch"),
+    decoders=("json",),
+)
+DECODE_PAIR = replace(
+    DECODE_BASE,
+    folder="decode/compare",
+    revision=PREPARED_EVIDENCE.revision,
+    overlays=(*DECODE_BASE.overlays, "decode/compare.patch"),
+    decoders=("prepared", "json"),
+)
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -227,6 +248,9 @@ STUDIES = {
     EF_EVIDENCE.folder: EF_EVIDENCE,
     SINGLE_TAIL.folder: SINGLE_TAIL,
     EF_REPEAT.folder: EF_REPEAT,
+    PREPARED_EVIDENCE.folder: PREPARED_EVIDENCE,
+    "decode-base": DECODE_BASE,
+    "decode-compare": DECODE_PAIR,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,
@@ -371,6 +395,21 @@ def expected_examples():
     return histories
 
 
+def check_rules(data, study):
+    """Check the untimed rule fixture and normalized records for both native drivers."""
+    if study.rule_checks is not None and data.get("rules") != study.rule_checks:
+        raise ValueError("Unexpected placement rule outcomes")
+
+    if study.evidence_arms:
+        examples = expected_examples()
+        histories = {arm: examples for arm in study.evidence_arms}
+        # JSON comparison also distinguishes boolean operation results from counts.
+        if json.dumps(data.get("examples"), sort_keys=True) != json.dumps(
+            histories, sort_keys=True
+        ):
+            raise ValueError("Incorrect execution evidence or rollback state")
+
+
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
     if (
@@ -389,20 +428,12 @@ def checked(data, index, expanded, study=CREATIONS):
     if {arm: len(sql) for arm, sql in data["commands"].items()} != study.commands:
         raise ValueError("Unexpected PostgreSQL dispatch count")
 
-    if study.rule_checks is not None:
-        if data.get("rules") != study.rule_checks:
-            raise ValueError("Unexpected placement rule outcomes")
-        if data["commands"][study.control] != data["commands"][study.reference]:
-            raise ValueError("Changed EF domain SQL")
-
-    if study.evidence_arms:
-        examples = expected_examples()
-        histories = {arm: examples for arm in study.evidence_arms}
-        # JSON comparison also distinguishes boolean operation results from counts.
-        if json.dumps(data.get("examples"), sort_keys=True) != json.dumps(
-            histories, sort_keys=True
-        ):
-            raise ValueError("Incorrect execution evidence or rollback state")
+    check_rules(data, study)
+    if (
+        study.rule_checks is not None
+        and data["commands"][study.control] != data["commands"][study.reference]
+    ):
+        raise ValueError("Changed EF domain SQL")
 
     # The four cyclic permutations of 0,1,3,2 balance position and predecessor.
     labels = ("sdk", study.control, study.reference, "csharp")
@@ -644,14 +675,115 @@ def repeat_tails(probe, inputs, trials, expanded):
     }
 
 
+DECODE_COUNT = matrix.COUNT * 16
+DECODE_CALLS = {
+    "Total": 1,
+    "Lookup": DECODE_COUNT * 6,
+    "Relation": DECODE_COUNT * 2,
+    "Stock": DECODE_COUNT,
+    "Order": DECODE_COUNT,
+    "Scalar": DECODE_COUNT * 3,
+    "Terminal": DECODE_COUNT,
+}
+
+
+def decode_costs(plain, blocks):
+    """Require complete disjoint clocks and normalize one round by full record decodes."""
+    if set(blocks) != set(DECODE_CALLS):
+        raise ValueError("Incomplete decoder stages")
+    for key, clock in {"Plain": plain, **blocks}.items():
+        if (
+            type(clock.get("Calls")) is not int
+            or clock["Calls"] != DECODE_CALLS.get(key, 1)
+            or type(clock.get("Ticks")) is not int
+            or clock["Ticks"] <= 0
+            or type(clock.get("Bytes")) is not int
+            or clock["Bytes"] < 0
+        ):
+            raise ValueError("Invalid decoder clock or operation count")
+    costs = {}
+    for source, unit in (("Ticks", "Ns"), ("Bytes", "Bytes")):
+        remaining = blocks["Total"][source]
+        for key, clock in blocks.items():
+            if key != "Total":
+                remaining -= clock[source]
+                costs[key + unit] = clock[source] / DECODE_COUNT
+        if remaining < 0:
+            raise ValueError("Overlapping decoder stages")
+        # The residual includes trace validation, record assembly and probe overhead.
+        costs["remaining" + unit] = remaining / DECODE_COUNT
+        costs["plain" + unit] = plain[source] / DECODE_COUNT
+    return costs
+
+
+def decoder_report(trials, study):
+    """Check real retained results, then pair old and prepared readers within each round."""
+    rows = []
+    paired = len(study.decoders) == 2
+    for index, name in enumerate(study.trials):
+        data = trials[name]
+        if (
+            data["trial"] != index
+            or data["frequency"] != 1_000_000_000
+            or data["count"] != matrix.COUNT
+            or data["rounds"] != matrix.ROUNDS
+            or len(data["profile"]) != matrix.ROUNDS
+        ):
+            raise ValueError("Unexpected evidence profile setup")
+        check_rules(data, study)
+        for number, sample in enumerate(data["profile"]):
+            if sample["round"] != number or any(
+                (key in sample) != paired for key in ("legacy", "legacyBlocks")
+            ):
+                raise ValueError("Missing or reordered decoder pair")
+            row = {study.decoders[0]: decode_costs(sample["plain"], sample["blocks"])}
+            if paired:
+                row["json"] = decode_costs(sample["legacy"], sample["legacyBlocks"])
+            rows.append(row)
+
+    result = {
+        "orders": len(trials) * matrix.COUNT,
+        "decodesPerReaderPerPass": len(rows) * DECODE_COUNT,
+        "medians": {
+            reader: {
+                metric: median(row[reader][metric] for row in rows)
+                for metric in rows[0][reader]
+            }
+            for reader in study.decoders
+        },
+    }
+    if paired:
+        # Compare total passes without per-stage clocks. Keep all three process ratios.
+        result["preparedOverJson"] = {}
+        for key in ("plainNs", "plainBytes"):
+            values = [row["prepared"][key] for row in rows]
+            controls = [row["json"][key] for row in rows]
+            result["preparedOverJson"][key] = {
+                **compare(values, controls),
+                "trialRatios": [
+                    compare(
+                        values[i : i + matrix.ROUNDS], controls[i : i + matrix.ROUNDS]
+                    )["pairedRatio"]
+                    for i in range(0, len(rows), matrix.ROUNDS)
+                ],
+            }
+    return result
+
+
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
-        folder, probe / "matrix", inputs_for(probe, study), study.trials
+        folder,
+        probe / "matrix",
+        inputs_for(probe, study),
+        study.trials,
+        strategy_key="rules" if study.decoders else "strategies",
     )
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
+    if study.decoders:
+        return decoder_report(trials, study)
     if study.crossover:
         return tail_report(trials, expanded, study)
     metrics = PHASES if study.timed_commands else METRICS
