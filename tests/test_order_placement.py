@@ -17,6 +17,7 @@ from cohesive_evals import (
     order_handoff,
     order_insert_dispatch,
     order_inserts,
+    order_multi,
     order_placement,
     order_races,
     order_reduction,
@@ -166,6 +167,56 @@ class PlacementTests(unittest.TestCase):
         for case in report["cases"].values():
             for effect in ("efCommitOverRollback", "sdkOverEfCommit"):
                 self.assertEqual(case[effect]["Conflict"]["pairs"], 36)
+
+    def test_two_item_orders(self):
+        """Replay every round and reconcile deadlock victims with whole-order attempts."""
+        report = order_batching.replay(PROBE, order_batching.MULTI)["validated"]
+        self.assertEqual(report["orders"], 41472)
+        for case in ("disjoint", "ordered"):
+            self.assertFalse(any(report["cases"][case]["deadlocks"].values()))
+        victims = report["cases"]["opposed"]["deadlocks"]
+        self.assertTrue(all(0 < count <= 2304 for count in victims.values()))
+        self.assertEqual(report["attempts"], report["orders"] + sum(victims.values()))
+        for arm in victims:
+            self.assertEqual(report["orderedOverOpposed"][arm]["p99Us"]["pairs"], 36)
+
+    def test_reject_inconsistent_forced_deadlock(self):
+        """A victim must leave no row before the retry and reacquire in canonical order."""
+        data = read_trials(PROBE / "multi/validated", ("first",))["first"]
+        check = data["checks"]["sdk"]
+        order_multi.preflight(check)
+        for change in (
+            {"beforeRetry": check["victim"]},
+            {"retryLocks": ["sku1", "sku0"]},
+            {"held": ["sku0", "sku0"]},
+            {"afterRetry": [1]},
+            {"states": ["40P01", "40P01"]},
+            {"insufficientRolledBack": False},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                order_multi.preflight(check | change)
+
+    def test_reject_impossible_two_item_schedule(self):
+        """Reject order drift, double victims, missing retries and other SQL errors."""
+        data = read_trials(PROBE / "multi/validated", ("first",))["first"]
+        row = next(r for r in data["samples"] if r["scenario"] == "opposed")
+        for change in (
+            {"first": row["second"]},
+            {"states": ["40001", *row["states"][1:]]},
+            {
+                "states": ["40P01", *row["states"][1:]],
+                "retries": [0, *row["retries"][1:]],
+            },
+            {
+                "states": ["40P01", "40P01", *row["states"][2:]],
+                "retries": [1, 1, *row["retries"][2:]],
+            },
+            {"verified": 127},
+        ):
+            with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
+                order_multi.check_batch(
+                    row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
+                )
 
     def test_stock_races(self):
         """Verify complete concurrency studies and count actual retries across all arms."""

@@ -8,7 +8,7 @@ from enum import Enum, auto
 from pathlib import Path
 from statistics import median
 
-from cohesive_evals import order_budgets, order_mixed, order_races
+from cohesive_evals import order_budgets, order_mixed, order_multi, order_races
 from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
@@ -71,6 +71,8 @@ class Study:
     @property
     def scenarios(self):
         """Choose the workloads for a diagnostic or the full native schedule."""
+        if self == MULTI:
+            return order_multi.SCENARIOS
         if isinstance(self.mixed, order_races.Launch):
             return order_races.SCENARIOS
         if self.mixed:
@@ -84,7 +86,7 @@ class Study:
     @property
     def schedules(self):
         """Profiles record individual command clocks separately from ordinary throughput."""
-        if self.mixed:
+        if self.mixed or self == MULTI:
             return {"validated": True}
         if self.tail == TailProfile.VARIABILITY:
             return {"profile": True}
@@ -308,6 +310,16 @@ STOCK_RACES = replace(
     overlays=(*ROLLBACK_FIXED.overlays, "races/races.patch"),
     mixed=order_races.Launch.FIXED,
 )
+MULTI = Study(
+    folder="multi",
+    revision=STOCK_RACES.revision,
+    control="ef",
+    reference="csharp",
+    strategies={"sdk": "Atomic", "ef": "EF Core", "csharp": "Npgsql"},
+    commands={},
+    sources=(*ROLLBACK_FIXED.sources, "multi/TwoLines.cs", "multi/RunPairs.cs"),
+    overlays=(*ROLLBACK_FIXED.overlays, "multi/multi.patch"),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -409,6 +421,7 @@ STUDIES = {
     "rollback-ends": ROLLBACK_END,
     "rollback-success": ROLLBACK_SUCCESS,
     STOCK_RACES.folder: STOCK_RACES,
+    MULTI.folder: MULTI,
     ROTATED_RACES.folder: ROTATED_RACES,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
@@ -575,6 +588,9 @@ def check_rules(data, study):
 
 def checked(data, index, expanded, study=CREATIONS):
     """Yield matched measurements after checking schedule, handoffs and command counts."""
+    if study == MULTI:
+        yield from order_multi.checked(data, index, study.strategies)
+        return
     long_run = study.tail == TailProfile.VARIABILITY
     count = matrix.COUNT * (4 if long_run else 1)
     if (
@@ -1156,6 +1172,13 @@ def decoder_report(trials, study):
 
 def workload_details(batches, study):
     """Summarize handoffs for success-only runs or per-outcome medians for mixed traffic."""
+    if study == MULTI:
+        return {
+            "deadlocks": {
+                arm: sum(batch[arm]["retries"] for batch in batches)
+                for arm in study.strategies
+            }
+        }
     if not study.mixed:
         return {
             "handoffs": {
@@ -1249,7 +1272,20 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             for case, batches in rows.items()
         },
     }
-    if study.mixed:
+    if study == MULTI:
+        # Compare policies within the same implementation, trial and round.
+        result["orderedOverOpposed"] = {
+            arm: effect(
+                [
+                    {"ordered": a[arm], "opposed": b[arm]}
+                    for a, b in zip(rows["ordered"], rows["opposed"], strict=True)
+                ],
+                "opposed",
+                candidate_arm="ordered",
+            )
+            for arm in study.strategies
+        }
+    if study.mixed or study == MULTI:
         result["attempts"] = result["orders"] + sum(
             costs["retries"]
             for batches in rows.values()
@@ -1318,7 +1354,13 @@ def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
         root = work / name
         root.mkdir()
         folder = matrix.capture_trials(
-            source, client, root, study.revision, overlays, study.trials, str(expanded)
+            source,
+            client,
+            root,
+            study.revision,
+            overlays,
+            study.trials,
+            "multi" if study == MULTI else str(expanded),
         )
         reports[name] = summarize(probe, folder, expanded, study)
         dump(folder / "summary.json", reports[name])

@@ -1,5 +1,38 @@
 # Native order placement
 
+## Two-item orders and lock ordering
+
+**Taking both inventory locks in the same order avoided every observed deadlock.** On the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c), this gave 5.21× the throughput of opposing lock orders (35/36 paired rounds) and reduced p99 by 77.5% (34/36). This measures a deliberately adversarial workload with a 10 ms PostgreSQL `deadlock_timeout`. The timeout and synchronized arrivals strongly affect the cost of a deadlock.
+
+Each [order](multi/TwoLines.cs) reserves one unit each of two distinct SKUs. The six transitions debit two stock rows, submit the order, create two reservations and enqueue one outbox event in a single read-committed transaction. Each order ID is unique. Only lock order changes between the shared-pair cases. The driver keeps line identities and the event payload fixed.
+
+| Eight-client workload | Deadlocks, SDK / EF / Npgsql | SDK orders/s | SDK p50 | SDK p99 | SDK bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Eight disjoint pairs | 0 / 0 / 0 | 5,015 | 1.37 ms | 2.31 ms | 33,432 |
+| Four shared pairs, same order | 0 / 0 / 0 | 3,107 | 2.04 ms | 3.43 ms | 33,313 |
+| Four shared pairs, opposing orders | 2,297 / 2,133 / 2,095 | 603 | 12.54 ms | 14.47 ms | 51,577 |
+
+The [driver](multi/RunPairs.cs) launched waves of eight asynchronous requests. Each shared pair has two contenders. In the opposed case one takes A then B and the other B then A. They swap directions between rounds. The application retries the entire order in a fresh transaction once, in canonical order, only after PostgreSQL identifies a deadlock victim (`40P01`). The clock includes that retry. No barrier runs inside timed transactions. Ordering and retry are caller policies in this benchmark. The SDK remains unchanged.
+
+The [three trials](multi/validated/summary.json) covered **41,472 completed orders in 47,997 attempts**. All 6,525 victims recovered. Every batch checked the exact rows and versions of both inventory items, orders, reservations and outbox, including an untouched tenant. Before timing, each implementation also had to pass three checks in each fresh database.
+
+1. Submit the reversed pair in canonical order and observe the two locks. Check the SDK's six successful transition results in order and the terminal trace.
+2. Exhaust the second SKU. Reject the order and verify the first debit rolled back.
+3. Pause each transaction after its first lock to force a cycle. Require exactly one victim and verify only the winner's effects **before** retry. Check the SDK's interrupted second operation, observe canonical reacquisition and verify both orders exactly once.
+
+With ordered shared pairs, Cohesive delivered **31.3% less throughput than EF Core**, with 35.4% higher p99 and 59.7% fewer allocated bytes per order. Raw Npgsql reached 6,337 orders/s and EF Core reached 4,430. These controls match durable effects. EF uses tracked entities and locking reads. Npgsql uses conditional updates and one creation statement. Neither control builds the SDK's execution history, so these comparisons have a different scope from the journaled single-item study below.
+
+### Replay the two-item study
+
+The [checker](../../../../cohesive_evals/order_multi.py) verifies the schedule, both requested keys, victim states and retry counts. The shared collector verifies source and trial hashes. Table values are medians across 36 measured batches per case and implementation. Percentage changes use the median of within-round ratios. Each of three fresh Linux processes and PostgreSQL 17.10 databases ran two warmup rounds and 12 measured rounds of 128 orders per batch with rotating case and implementation order.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study multi
+```
+
+To recollect, append `--sdk /path/to/cohesive --work /new/scratch/directory` with the pinned revision available locally.
+
 ## Racing for limited inventory
 
 On the [merged SDK](https://github.com/cohesivesystems/cohesive/commit/872fb7c19017e96eee6dd0b4f10dcf7722f6052c), eight clients compete for the same inventory. **With four units for eight buyers, rollback of unwritten decisions increased throughput by 68–73% against SDK commit and 15% against EF Core with equivalent evidence.** These short synchronized bursts exercise saturation of one locked SKU. They do not predict service capacity at a general traffic mix.
