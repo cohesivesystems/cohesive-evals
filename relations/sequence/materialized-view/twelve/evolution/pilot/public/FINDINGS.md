@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Shared offline preview rerun](structure/matched/visibility/shared/README.md).** All 16 final applications passed. Four authors used the shared dataset and none encountered unrelated-table errors. Both strict-mode preview users did. Verification cost remained higher for Cohesive, and opening cache differences exceeded the overall token gap.
+
 **[Divergent stop visibility](structure/matched/visibility/README.md).** All 16 authors passed on the first draft. Cohesive used 44.4% fewer added and deleted application lines but 25.3% more charged tokens. Verification accounted for 72.8% of the gap. Four Cohesive authors needed retries to run their offline examples.
 
 **[Defect prevention during stop cancellation](structure/matched/prevention/README.md).** All 16 first drafts passed. Each Cohesive author changed one predicate. Each conventional author coordinated four. Separate omissions reproduced three opportunities for unnecessary refreshes. Drafting tokens were nearly equal and verification brought Cohesive's total 11.6% above conventional.
