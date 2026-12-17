@@ -35,6 +35,15 @@ class DefectChecks(unittest.TestCase):
         for text in ("", "{}", "null", '{"faults":[],' + json.dumps(answer)[1:]):
             self.assertEqual(diagnosis(text, "clean", None)["status"], "malformed")
 
+    def test_results(self):
+        """Replay diagnoses and verify that all twenty graded sources are present."""
+        from summarize_defects import verified
+        rows = verified()
+        self.assertEqual(len(rows), 20)
+        for row in rows:
+            self.assertEqual(row["review"]["successfulBuildCommands"], 0)
+            self.assertGreaterEqual(row["repair"]["successfulBuildCommands"], 1)
+
     def test_archive(self):
         """Regenerate all mutations from the qualified parent and verify the exact first failed check."""
         manifest = read_json(HERE / "manifest.json")

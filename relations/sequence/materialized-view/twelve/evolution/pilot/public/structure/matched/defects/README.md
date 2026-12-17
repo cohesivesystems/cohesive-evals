@@ -2,6 +2,42 @@
 
 This study separates three questions. Which mistakes meet a barrier before a bad result, which mistakes can a fresh reviewer diagnose, and which repairs survive the full independent database suite? No composite quality score is used.
 
+## Results
+
+**GPT detected and repaired all eight seeded defects on each stack.** It identified the exact line in every case and left both clean controls per stack unchanged. The clearest difference in quality came from the [prevention probes](#separate-prevention-probes). Cohesive caught a stale field at compile time and a repeated composite key column during model initialization. Conventional C# exposed those mistakes at database execution and through wrong results respectively.
+
+All 20 gpt-6.2-sol sessions completed within budget. The [archive](results/results.json) links each diagnosis to its [input](manifest.json) and graded C# submission by case number. No reviewer received feedback before repair.
+
+| Outcome | Conventional C# | Cohesive |
+|---|---:|---:|
+| Exact fault set on faulty applications | 8/8 | 8/8 |
+| Located the introducing line | 8/8 | 8/8 |
+| Correct predictions on faulty applications | 32/32 | 32/32 |
+| Correct predictions on clean applications | 8/8 | 8/8 |
+| Repairs passing all 31 checks and fresh-process readback | 8/8 | 8/8 |
+| Both diagnosed and repaired | 8/8 | 8/8 |
+| False alarms / unnecessary edits in two clean controls | 0 / 0 | 0 / 0 |
+
+Each of the four reports was predicted correctly in 10/10 sessions per stack, including both instances where that report was true. Every submission matched its original clean application byte for byte. Grading used behavior and readback independently of that match. Each repair replaced one line or deleted the injected early return. These prompted, single-site defects were too easy to distinguish repair quality. A useful follow-up would give reviewers a user-visible symptom without the four candidate explanations and include faults spanning multiple sites.
+
+### Effort
+
+Charged tokens are uncached input plus output. The second turn includes building and any optional verification, even on clean controls. We subtracted first-turn usage from cumulative thread counters and reconciled both phases against individual usage events.
+
+| Cohort | Phase | Conventional C# | Cohesive |
+|---|---|---:|---:|
+| Eight faulty cases per stack | Diagnosis | 82,719 | 53,386 |
+| | Repair and verification | 12,095 | 20,255 |
+| | Combined | 94,814 | 73,641 |
+| Two clean controls per stack | Diagnosis | 20,553 | 9,338 |
+| | Verification | 1,490 | 12,997 |
+| | Combined | 22,043 | 22,335 |
+| All ten per stack | Combined | 116,857 | 95,976 |
+
+Cohesive used **22.3% fewer charged tokens on faulty cases**, with lower combined cost in all eight pairs. Diagnosis used 35.5% fewer tokens. The sessions issued similar numbers of inspection commands (40 vs 39), but received about 70 KB of shell output versus 191 KB. Repair and verification used 67.5% more tokens and 26 commands versus 16. Across the faulty cases, summed session time was about 180 seconds for Cohesive versus 158 seconds for conventional C#. Token savings did not translate to faster completion.
+
+The two clean Cohesive sessions both ran temporary offline previews that reproduced the four predicted observations. Conventional sessions built the project without those previews. One clean Cohesive session also opened with just 48 uncached tokens versus the usual 3,888. Across all ten pairs Cohesive used 17.9% fewer charged tokens, winning nine pairs. Subtracting opening uncached input from both stacks leaves 60,936 versus 76,847 tokens. That sensitivity check cannot remove later caching effects. These are descriptive results from two implementations per stack.
+
 ## Qualification
 
 Two conventional C# and two Cohesive stage 12 applications came from [cumulative trials 2 and 3](../chains/results/results.json). Both stacks passed every original check in these trials, without diagnostic observers. The two trials provide repeated implementations of the same task. The study does not estimate production defect frequencies.
@@ -43,6 +79,7 @@ In the evolution pilot environment include the matched directory on PYTHONPATH. 
 
 ```sh
 python3.13 check_defects.py
+python3.13 summarize_defects.py
 python3.13 controls.py "$MATCHED" "$LOCKED" "$MATRIX" "$SCRATCH/qualified"
 python3.13 prepare_defects.py "$MATCHED" "$LOCKED" "$SCRATCH/qualified" "$SCRATCH/packets"
 cmp manifest.json "$SCRATCH/packets/manifest.json"
@@ -50,3 +87,9 @@ python3.13 session.py "$SCRATCH/packets" "$LOCKED" "$MATRIX" "$BINARY" "$SCRATCH
 ```
 
 The last command validates the study offline. Only use its additional --live flag with cohort-specific authorization. Keep transcripts, command text and prompts local.
+
+After a live run, export into a fresh directory with the following command. Review the structured answers and graded sources before publishing.
+
+```sh
+python3.13 collect_defects.py "$SCRATCH/packets" "$SCRATCH/qualified" "$MATRIX" "$SCRATCH/run" "$SCRATCH/results"
+```

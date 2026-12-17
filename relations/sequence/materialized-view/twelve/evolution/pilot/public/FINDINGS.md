@@ -1,5 +1,7 @@
 # Load Search authoring with public compiled plans
 
+**[Matched defect prevention, diagnosis and repair](structure/matched/defects/README.md).** GPT located and repaired all eight seeded defects per stack and left all four clean controls unchanged. Cohesive used 22.3% fewer charged tokens on faulty cases despite spending more on repair and verification. Separate probes found earlier rejection of two mistakes and no separate reverse filter to keep in sync.
+
 **[Matched read-only GPT review](structure/matched/review/README.md).** Both arms correctly predicted all 48 refresh sets and all eight change-impact sets. Conventional C# was fully correct in 8/8 sessions and Cohesive in 7/8. Opening cache differences exceeded the 3.3% aggregate token gap. These tasks showed no clear comprehension or cost advantage.
 
 **[Relationship guidance and offline verification](structure/matched/paths/README.md).** All 32 fixed-starter GPT sessions passed. Relationship notes alone reduced charged tokens by 27.2% versus the fresh control. The original runner alone added 3.6%. A [separate fitness pilot](structure/matched/quality/PLAN.md) measures edit dispersion and application structure. Shared grading remains unchanged.
