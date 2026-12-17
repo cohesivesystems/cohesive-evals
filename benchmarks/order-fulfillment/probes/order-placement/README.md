@@ -1,5 +1,43 @@
 # Native order placement
 
+## Pipelining the first update and second lock
+
+On [SDK #1099 at 3bbfbe58](https://github.com/cohesivesystems/cohesive/commit/3bbfbe58fdfc19d9a37627e0e1f81dcbee00fc24), the new opt-in `PipelinedLockedUpdates` policy narrowed the ordered two-item throughput gap to EF Core from **10.1% to 4.0%**. This compares both SDK policies in the same binaries. The previous policy is `LockedUpdateAndPrimaryKeyCreations`. Both produce the same six transition results.
+
+### Isolating the extra round trip
+
+The [paired Npgsql profile](multi-pipeline/profile/validated/summary.json) covers 18,432 orders across the four implementations. With the previous policy the first stock update ran separately before the second locking read. Together they cost **101.5 µs/order more** than EF's second locking read. The last write command cost 51.1 µs more than EF's save. The first read, including lock waits, was faster in this instrumented run. Tracing affects scheduling, so the profile locates costs and the separate uninstrumented trials measure the throughput effect.
+
+The new policy sends the first update and the following `SELECT … FOR UPDATE` in one Npgsql batch, cutting provider dispatches from four to three. Each statement keeps its SQL and result. The middle pair took **101.9 µs less** than the same two calls sent separately. That put it within 1 µs of EF's second read in this profile. The remaining final write excess was 51.5 µs. These differences use medians of within-round differences in batch mean activity durations, including provider and scheduling time.
+
+The reducer still supplies the actual second key. The server can request the next lock before the client checks the first update result, which is why pipelining is opt-in. The SDK checks the returned concurrency token before consuming the second result. A missing token aborts the transaction at the first operation. A deadlock on the next lock interrupts the second operation and rolls back both. The native SDK tests compare same-row and distinct-row updates, refusal, a missing second row, authorization denial and a suppressed first update.
+
+### Throughput and latency
+
+The [original rotation](multi-pipeline/matched/validated/summary.json) and [reverse rotation](multi-pipeline/reverse/validated/summary.json) each used three fresh Linux processes and PostgreSQL 17.10 databases. Both rotated all four implementations over 12 measured rounds per trial after two warmups. The [combined report](multi-pipeline/ordered.json) takes the median of all 72 within-round ratios on ordered shared pairs. Each batch contained 128 orders in waves of eight. Each pair of clients shared two SKUs.
+
+| Metric | Pipeline vs previous SDK | Pipeline vs EF Core | Pipeline vs raw Npgsql |
+|---|---:|---:|---:|
+| Orders/s | +8.8% | −4.0% | −30.0% |
+| p50 | −8.4% | +5.4% | +42.6% |
+| p99 | −1.3% | +10.5% | +49.4% |
+| Application CPU/order | −12.1% | −11.5% | +46.7% |
+| Allocated bytes/order | −2.8% | −63.9% | 4.17× |
+
+Throughput improved in all six trial medians and 51/72 rounds. The gain was 6.2% in the original rotation and 12.7% in reverse. **The p99 result is inconclusive.** It rose 1.3% in the first rotation and fell 5.8% in reverse, improving in 38/72 rounds. The EF Core and raw Npgsql controls match durable effects and omit the SDK execution history.
+
+Across all three scenarios the two uninstrumented schedules verified 110,592 orders in 128,334 attempts. All stock versions, reservations, orders, outbox rows and tenant checks passed. No ordered or disjoint request deadlocked. All 17,742 opposed-order deadlock aborts recovered, including six orders that needed a second retry. As in the earlier matched study, retries are bounded caller behavior on confirmed PostgreSQL `40P01` only, with a 10 ms detection timeout.
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+for study in multi-pipeline multi-pipeline-reverse multi-pipeline-profile; do
+  python3 -m cohesive_evals.order_batching "$probe" --study "$study"
+done
+python3 -m unittest tests.test_order_placement.PlacementTests.test_ordered_pipeline_comparison
+```
+
+For native recollection, add `--sdk /path/to/cohesive --work /new/scratch/directory` using a fresh path for each study. The replay test recomputes the combined result from the two checked-in schedules.
+
 ## Batched two-item orders
 
 [SDK #1099](https://github.com/cohesivesystems/cohesive/pull/1099) reduced the number of Npgsql commands per two-item order from **eight to four**. With ordered shared pairs, batching delivered **24.4% more orders/s** than sequential Cohesive, winning all 36 rounds. The throughput gap to EF Core measured **10.1%**, down from 28.6% for the simultaneous sequential control. The earlier 31.3% was a separate run on the merged SDK.

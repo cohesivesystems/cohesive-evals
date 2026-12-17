@@ -218,6 +218,63 @@ class PlacementTests(unittest.TestCase):
                     row | change, ("opposed", 8, 4), 0, row["round"], data["frequency"]
                 )
 
+    def test_pipelined_orders(self):
+        """Verify both run orders independently, including every deadlock abort."""
+        for study in (order_batching.PIPELINED, order_batching.PIPELINE_REVERSED):
+            result = order_batching.replay(PROBE, study)["validated"]
+            self.assertEqual(result["orders"], 55296)
+            cases = result["cases"]
+            self.assertEqual(
+                result["attempts"], 55296 + sum(cases["opposed"]["deadlocks"].values())
+            )
+            for case in ("ordered", "disjoint"):
+                self.assertFalse(any(cases[case]["deadlocks"].values()))
+            self.assertEqual(
+                cases["ordered"]["batchedOverEf"]["ordersPerSecond"]["pairs"], 36
+            )
+            self.assertEqual(
+                cases["ordered"]["sdkOver"]["batched"]["p99Us"]["pairs"], 36
+            )
+
+    def test_ordered_pipeline_comparison(self):
+        """Pool all six ordered trials using the same verified schedules as the individual reports."""
+        result = order_batching.pipeline_comparison(PROBE)
+        self.assertEqual(result, read_json(PROBE / "multi-pipeline/ordered.json"))
+        self.assertEqual(result["orders"], 36864)
+        self.assertEqual(result["sdkOver"]["batched"]["ordersPerSecond"]["pairs"], 72)
+
+    def test_pipeline_profile_verifies_update_before_lock(self):
+        """Reject reversing the two statements even though the command count stays fixed."""
+        profile = order_batching.replay(PROBE, order_batching.PIPELINE_PROFILE)[
+            "validated"
+        ]
+        self.assertEqual(profile["orders"], 18432)
+        folder = PROBE / "multi-pipeline/profile/validated"
+        data = read_trials(folder, ("first",))["first"]
+        row = next(r for r in data["samples"] if r["arm"] == "sdk")
+        sql = read_json(PROBE / "multi-writes/statements.json")
+        commands = data["commands"].copy()
+        commands[commands.index(sql["update"] + ";\n" + sql["lock"])] = (
+            sql["lock"] + ";\n" + sql["update"]
+        )
+        with self.assertRaisesRegex(ValueError, "Npgsql command"):
+            order_multi.phases(
+                row, commands, sql, order_multi.Schedule.PIPELINE_PROFILE
+            )
+
+    def test_overlay_hashes_survive_repeated_names(self):
+        """Require each same-named overlay to contribute to the archived source hashes."""
+        study = order_batching.PIPELINE_PROFILE
+        files = order_batching.inputs_for(PROBE, study)
+        sources = order_batching.matrix.sources(PROBE / "matrix", files)
+        self.assertNotEqual(
+            sources["profile.patch"], sources["multi-pipeline/profile.patch"]
+        )
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            order_batching.matrix.sources(
+                PROBE / "matrix", (*files, PROBE / "multi-pipeline/profile.patch")
+            )
+
     def test_projected_write_trials(self):
         """Replay both timing profiles and pair the uninstrumented controls in all 36 rounds."""
         for study in (order_batching.MULTI_BEFORE, order_batching.MULTI_AFTER):

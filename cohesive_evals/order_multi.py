@@ -11,17 +11,29 @@ DEADLOCK = "40P01"
 
 
 class Schedule(Enum):
-    """Distinguish uninstrumented runs from the two pinned Npgsql dispatch profiles."""
+    """Distinguish uninstrumented runs from the pinned Npgsql dispatch profiles."""
 
     ORIGINAL = auto()
     CONTROL = auto()
     BEFORE = auto()
     AFTER = auto()
+    PIPELINED = auto()
+    REVERSED = auto()
+    PIPELINE_PROFILE = auto()
+
+    @property
+    def comparator(self):
+        """Return the earlier SDK policy in matched runs with bounded deadlock retries."""
+        return {
+            Schedule.CONTROL: "serial",
+            Schedule.PIPELINED: "batched",
+            Schedule.REVERSED: "batched",
+        }.get(self)
 
     @property
     def profiled(self):
         """Only instrument the ordered case and keep timings separate from the headline."""
-        return self in (Schedule.BEFORE, Schedule.AFTER)
+        return self in (Schedule.BEFORE, Schedule.AFTER, Schedule.PIPELINE_PROFILE)
 
 
 def preflight(check):
@@ -87,20 +99,44 @@ def check_batch(row, scenario, trial, round_index, frequency, *, bounded=False):
     return metrics
 
 
+PIPELINE_PHASES = ("firstStockUs", "middleUs", "finalUs", "outsideUs", "requestUs")
 PHASES = ("firstStockUs", "secondStockUs", "writesUs", "outsideUs", "requestUs")
 
 
 def phases(row, commands, statements, schedule):
     """Check every Npgsql activity against pinned SQL and split each request into disjoint intervals."""
+    batched = ("lock", "update", "lock", "combined")
+    sdk = {
+        Schedule.BEFORE: (
+            "lock",
+            "update",
+            "lock",
+            "update",
+            "submit",
+            "hold",
+            "hold",
+            "enqueue",
+        ),
+        Schedule.AFTER: batched,
+        Schedule.PIPELINE_PROFILE: ("lock", "updateThenLock", "combined"),
+    }[schedule]
     layout = {
         "ef": ("efLock", "efLock", "efSave"),
         "csharp": ("rawUpdate", "rawUpdate", "rawCreate"),
-        "sdk": ("lock", "update", "lock", "combined")
-        if schedule == Schedule.AFTER
-        else ("lock", "update", "lock", "update", "submit", "hold", "hold", "enqueue"),
+        "sdk": sdk,
+        "batched": batched,
     }[row["arm"]]
-    second = 2 if row["arm"] == "sdk" else 1
-    totals = dict.fromkeys(PHASES, 0)
+    # The provider reports both batch statements in one activity. Never
+    # attribute that whole interval to either the update or the lock alone.
+    paired = schedule == Schedule.PIPELINE_PROFILE
+    if paired:
+        statements = statements | {
+            "updateThenLock": statements["update"] + ";\n" + statements["lock"]
+        }
+    second = 2 if layout[1] == "update" else 1
+    totals = dict.fromkeys(PIPELINE_PHASES if paired else PHASES, 0)
+    if paired and row["arm"] == "batched":
+        totals.update(firstUpdateUs=0, secondLockUs=0)
     for calls, elapsed in zip(row["calls"], row["ticks"], strict=True):
         durations = []
         for call, key in zip(calls, layout, strict=True):
@@ -118,8 +154,15 @@ def phases(row, commands, statements, schedule):
         if outside < 0:
             raise ValueError("Overlapping PostgreSQL activity")
         totals["firstStockUs"] += durations[0]
-        totals["secondStockUs"] += durations[second]
-        totals["writesUs"] += sum(durations) - durations[0] - durations[second]
+        if paired:
+            totals["middleUs"] += sum(durations[1:-1])
+            totals["finalUs"] += durations[-1]
+            if row["arm"] == "batched":
+                totals["firstUpdateUs"] += durations[1]
+                totals["secondLockUs"] += durations[2]
+        else:
+            totals["secondStockUs"] += durations[second]
+            totals["writesUs"] += sum(durations) - durations[0] - durations[second]
         totals["outsideUs"] += outside
         totals["requestUs"] += elapsed
     return {key: value / (1000 * matrix.COUNT) for key, value in totals.items()}
@@ -127,21 +170,42 @@ def phases(row, commands, statements, schedule):
 
 def profile_summary(batches, strategies):
     """Pair SDK and EF within rounds, including queue time in the first lock call."""
-    return {
+    paired = "batched" in strategies
+    phases = PIPELINE_PHASES if paired else PHASES
+
+    def differences(candidate, control):
+        """Subtract within each round before taking medians across trials."""
+        return {
+            key: median(
+                batch[candidate][key] - batch[control][key] for batch in batches
+            )
+            for key in phases
+        }
+
+    result = {
         "meanUsPerOrder": {
-            arm: {key: median(batch[arm][key] for batch in batches) for key in PHASES}
+            arm: {key: median(batch[arm][key] for batch in batches) for key in phases}
             for arm in strategies
         },
-        "sdkMinusEfUs": {
-            key: median(batch["sdk"][key] - batch["ef"][key] for batch in batches)
-            for key in PHASES
-        },
+        "sdkMinusEfUs": differences("sdk", "ef"),
     }
+    if paired:
+        result["batchedMinusEfUs"] = differences("batched", "ef")
+        result["sdkMinusBatchedUs"] = differences("sdk", "batched")
+        result["batchedMiddleUs"] = {
+            key: median(batch["batched"][key] for batch in batches)
+            for key in ("firstUpdateUs", "secondLockUs")
+        }
+    return result
 
 
 def checked(data, index, strategies, schedule, statements=None):
     """Yield paired rounds only after checking all controls and their rotated launch order."""
-    arms = tuple(strategies)
+    arms = (
+        tuple(reversed(strategies))
+        if schedule == Schedule.REVERSED
+        else tuple(strategies)
+    )
     cases = 1 if schedule.profiled else len(SCENARIOS)
     if (
         data["trial"] != index
@@ -176,7 +240,7 @@ def checked(data, index, strategies, schedule, statements=None):
                     index,
                     r,
                     data["frequency"],
-                    bounded=schedule == Schedule.CONTROL,
+                    bounded=schedule.comparator is not None,
                 )
                 if schedule.profiled:
                     batch[arm].update(

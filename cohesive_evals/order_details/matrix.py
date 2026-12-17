@@ -52,7 +52,12 @@ def sources(folder, patches=()):
         file.name: sha(file) for file in sorted(folder.glob("*.cs*")) if file.is_file()
     }
     for patch in patches:
-        files[patch.name] = sha(patch)
+        # Keep historical manifest keys. A follow-up overlay can share a basename
+        # with a pinned predecessor, but must never silently replace its digest.
+        key = patch.name if patch.name not in files else f"{patch.parent.name}/{patch.name}"
+        if key in files:
+            raise ValueError(f"Ambiguous matrix source {key}")
+        files[key] = sha(patch)
     return files
 
 

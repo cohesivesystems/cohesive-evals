@@ -351,6 +351,31 @@ MULTI_AFTER = replace(
     two_line=order_multi.Schedule.AFTER,
     revision=MULTI_WRITES.revision,
 )
+PIPELINED = replace(
+    MULTI_WRITES,
+    folder="multi-pipeline/matched",
+    revision="3bbfbe58fdfc19d9a37627e0e1f81dcbee00fc24",
+    two_line=order_multi.Schedule.PIPELINED,
+    strategies={
+        "sdk": "Pipelined",
+        "batched": "Batched",
+        "ef": "EF Core",
+        "csharp": "Npgsql",
+    },
+    overlays=(*MULTI_WRITES.overlays, "multi-pipeline/matched.patch"),
+)
+PIPELINE_REVERSED = replace(
+    PIPELINED,
+    folder="multi-pipeline/reverse",
+    two_line=order_multi.Schedule.REVERSED,
+    overlays=(*PIPELINED.overlays, "multi-pipeline/reverse.patch"),
+)
+PIPELINE_PROFILE = replace(
+    PIPELINED,
+    folder="multi-pipeline/profile",
+    two_line=order_multi.Schedule.PIPELINE_PROFILE,
+    overlays=(*MULTI_AFTER.overlays, "multi-pipeline/profile.patch"),
+)
 ROTATED_RACES = replace(
     STOCK_RACES,
     folder="races-rotated",
@@ -456,6 +481,9 @@ STUDIES = {
     "multi-writes": MULTI_WRITES,
     "multi-before": MULTI_BEFORE,
     "multi-after": MULTI_AFTER,
+    "multi-pipeline": PIPELINED,
+    "multi-pipeline-reverse": PIPELINE_REVERSED,
+    "multi-pipeline-profile": PIPELINE_PROFILE,
     ROTATED_RACES.folder: ROTATED_RACES,
     "trace-stages": TRACE_STAGES,
     "trace-pair": TRACE_PAIR,
@@ -1208,8 +1236,9 @@ def workload_details(batches, study):
     """Summarize handoffs for success-only runs or per-outcome medians for mixed traffic."""
     if study.two_line:
         extra = {}
-        if study.two_line == order_multi.Schedule.CONTROL:
-            extra["serialOverEf"] = effect(batches, "ef", candidate_arm="serial")
+        if study.two_line.comparator:
+            arm = study.two_line.comparator
+            extra[f"{arm}OverEf"] = effect(batches, "ef", candidate_arm=arm)
             extra["repeatVictims"] = {
                 arm: sum(batch[arm]["repeatVictims"] for batch in batches)
                 for arm in study.strategies
@@ -1352,6 +1381,34 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             probe, inputs, trials, expanded, STUDIES[study.repeat_of]
         )
     return result
+
+
+def pipeline_comparison(probe):
+    """Pool ordered rounds from both launch directions without pairing unrelated requests."""
+    rows = []
+    for study in (PIPELINED, PIPELINE_REVERSED):
+        folder = probe / study.folder / "validated"
+        inputs = read_json(folder / "inputs.json")
+        if inputs["sdk"] != PIPELINED.revision or "environment" in inputs:
+            raise ValueError("Unexpected pipeline build")
+        trials = matrix.verified_trials(
+            folder, probe / "matrix", inputs_for(probe, study), study.trials
+        )
+        for index, name in enumerate(study.trials):
+            rows.extend(
+                batch
+                for case, batch in checked(trials[name], index, True, study)
+                if case == "ordered"
+            )
+    return {
+        "sdk": PIPELINED.revision,
+        "scenario": "ordered",
+        "orders": len(rows) * matrix.COUNT * len(PIPELINED.strategies),
+        "sdkOver": {
+            arm: effect(rows, arm) for arm in PIPELINED.strategies if arm != "sdk"
+        },
+        "batchedOverEf": effect(rows, "ef", candidate_arm="batched"),
+    }
 
 
 def replay(probe, study=CREATIONS):
