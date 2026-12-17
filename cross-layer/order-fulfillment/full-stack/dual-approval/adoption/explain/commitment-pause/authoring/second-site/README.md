@@ -1,5 +1,7 @@
 # Warehouse pause before the first reservation
 
+[Follow-up with a starter guide](../starter-guide/README.md) holds the SDK, task and budget fixed.
+
 One author found the startup example. **No author submitted an SDK initializer.** Three reached the budget with the starter unchanged. The only changed app failed to build.
 
 [Assignment](pins.json) · [Protocol](protocol.md) · [First grades](results.json) · [Trace and change measures](comparison.json) · [Reviewed edits](observations.json) · [Reproduce](REPRODUCE.md)
