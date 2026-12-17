@@ -10,7 +10,7 @@ from transfer import catalog, read_json, record, sha
 TOOLS = read_json(Path(__file__).with_name("pins.json"))["tools"]
 
 
-async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough")):
+async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough"), database=False):
     """Fail on inventory drift, stale inputs or mismatched examples and method details."""
     work = work or root / "trees/search-cutover/cohesive-mcp/work"
     config, mounts = catalog(root, work)
@@ -32,7 +32,8 @@ async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough
                                                    clientInfo=dict(name="warehouse", version="1")), jsonrpc=True)
         proc.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         listing = await codex.rpc(proc, 2, "tools/list", {}, jsonrpc=True)
-        if sorted(tool["name"] for tool in listing["tools"]) != TOOLS:
+        expected = sorted([*TOOLS, "database"]) if database else TOOLS
+        if sorted(tool["name"] for tool in listing["tools"]) != expected:
             raise ValueError("Unexpected tool inventory")
         from repair_panel import cli
 
@@ -51,6 +52,18 @@ async def check(root, *, work=None, examples=("WatchMapped", "WatchMappedThrough
             if snippet != example["content"].strip() or (f"new {name}(" if name == "ElasticPublicationFixture" else f".{name}<") not in snippet:
                 raise ValueError(f"Example mismatch for {name}")
             evidence["examples"][name] = dict(content=snippet, method=result["items"][0]["signature"])
+        if database:
+            digest = read_json(root / "inspection.json")["export"]
+            evidence["database"] = digest
+            evidence["checked"] = []
+            for serial, selector in enumerate(({}, {"relation": "public.picking_line"},
+                                               {"relation": "public.picking_lines"}, {"fixture": "picking"}), 100):
+                response = await call(serial, "database", expectedSnapshot=digest, **selector)
+                args = [part for key, value in selector.items() for part in ("--" + key, value)]
+                result = cli(root, work, "database", "--snapshot", digest, *args)
+                if result != response or result["snapshotId"] != digest:
+                    raise ValueError(f"Database inspection mismatch for {selector}")
+                evidence["checked"].append(selector)
         record(root / "parity.json", evidence)
     finally:
         proc.stdin.close()

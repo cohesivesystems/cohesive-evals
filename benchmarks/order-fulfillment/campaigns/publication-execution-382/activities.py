@@ -1,4 +1,4 @@
-"""Reconcile archived #1060 and #375 controller usage by adjacent activity without exposing transcripts."""
+"""Reconcile archived publication controller usage by adjacent activity without exposing transcripts."""
 from collections import Counter, defaultdict
 import csv
 from pathlib import Path
@@ -15,12 +15,14 @@ HERE = Path(__file__).resolve().parent
 def kind(item):
     """Classify one completed action, keeping SDK probes separate from application commands."""
     if item["type"] == "mcpToolCall":
-        return "discovery"
+        return "inspection" if item.get("tool") == "database" else "discovery"
     if item["type"] == "fileChange":
         return "edit"
     if item["type"] != "commandExecution":
         return None
     cmd = item.get("command", "").partition("<<")[0].lower()
+    if re.search(r"\bcohesive\s+database\b", cmd):
+        return "inspection"
     if "/tmp/warehouse-probe" in cmd:
         return "database"
     if re.search(r"/tmp/[^ ]*reflect|/sdk-cli/|nuget_packages|\bcohesive (snippet|find|learn|lookup)", cmd):
@@ -82,8 +84,13 @@ def report(root, campaign):
 
 
 if __name__ == "__main__":
-    before, after = map(Path, sys.argv[1:])
+    roots = list(map(Path, sys.argv[1:]))
+    if len(roots) not in (2, 3):
+        raise ValueError("Expected #1060 and #375, optionally followed by #384")
+    before, after = roots[:2]
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["campaign", "trial", "activity", "requests", "uncached", "output", "cached", "charged"])
     writer.writerows(report(before, "publication-observation-1060"))
     writer.writerows(report(after, "publication-context-375"))
+    if len(roots) == 3:
+        writer.writerows(report(roots[2], "publication-inspection-384"))

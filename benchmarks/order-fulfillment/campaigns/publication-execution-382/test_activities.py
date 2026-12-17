@@ -34,6 +34,14 @@ class Activities(unittest.TestCase):
         rows = measure([completed("mcpToolCall"), completed("commandExecution", command="dotnet build"), usage(1)])
         self.assertEqual(rows["mixed"]["requests"], 1)
 
+    def test_inspection(self):
+        """Combine equivalent database tool calls while distinguishing general SDK discovery."""
+        rows = measure([completed("mcpToolCall", tool="database"),
+                        completed("commandExecution", command="cohesive database --fixture picking"),
+                        usage(1), completed("mcpToolCall", tool="learn"), usage(2)])
+        self.assertEqual(rows["inspection"]["uncached"], 6)
+        self.assertEqual(rows["discovery"]["output"], 2)
+
     def test_gap(self):
         """An omitted usage update must not become a large single activity."""
         with self.assertRaises(ValueError):

@@ -20,6 +20,7 @@ REVISIONS = {
     "375": "ca46a6c41fee0552773de523439840733ae7234e",
 }
 SDK = REVISIONS["1060"]
+INSPECTION = False
 
 
 def pins(root, binary):
@@ -56,10 +57,23 @@ def pins(root, binary):
         raise ValueError("Discovery snapshot drift")
     if read_json(root / "reference.json")["kind"] != "passed":
         raise ValueError("Reference upgrade did not qualify")
-    return dict(checks, sdk=SDK, tools=base["tools"], discovery=tool_digest(root / "tools"),
+    fixed = dict(checks, sdk=SDK, tools=base["tools"], discovery=tool_digest(root / "tools"),
                 snapshot=sha(root / "packages.json"), tree=tool_digest(work), stage=tool_digest(stage),
                 packet=sha(stage / "task.md"), database=controls["database"], search=controls["search"],
                 runner=sha(Path(__file__)), order=sha(root / "order.json"))
+    if INSPECTION:
+        historical = read_json(HERE.parent / "publication-context-375/pins.json")
+        if any(fixed[key] != value for key, value in historical.items() if key not in ("runner", "discovery")):
+            raise ValueError("Unexpected drift from #375")
+        export = read_json(root / "inspection.json")
+        if export["database"] != fixed["database"] or export["export"] != read_json(root / "parity.json")["database"]:
+            raise ValueError("Database inspection provenance drift")
+        for tool in ("Cohesive.Sdk.Cli", "Cohesive.Adapters.Mcp.Development"):
+            if sha(root / "tools" / tool / "cohesive.database.json") != export["export"]:
+                raise ValueError("Database inspection content drift")
+        fixed.update(tools=sorted([*fixed["tools"], "database"]), inspection=export,
+                     toolSource="0ab53e9c412f4514db0f25717e3b3940064f8c1d")
+    return fixed
 
 
 def prepare(root, binary, original):
@@ -134,7 +148,8 @@ if __name__ == "__main__":
     # A campaign selector follows the existing positional arguments. Carry it into every subprocess.
     selector = 4 if sys.argv[3] == "batch" else 5
     if len(sys.argv) > selector:
-        SDK = REVISIONS[sys.argv[selector]]
+        INSPECTION = sys.argv[selector] == "384"
+        SDK = REVISIONS["375" if INSPECTION else sys.argv[selector]]
     if sys.argv[3] == "prepare":
         prepare(root, binary, Path(sys.argv[4]))
     elif sys.argv[3] == "run":
