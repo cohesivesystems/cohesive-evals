@@ -43,6 +43,58 @@ class PlacementTests(unittest.TestCase):
                     self.assertEqual(metrics["cpuUs"]["pairs"], 36)
                     self.assertEqual(len(metrics["ordersPerSecond"]["trialRatios"]), 3)
 
+    def test_single_client_crossover(self):
+        """Require complete native trials with two adjacent pairs and two same-store controls per round."""
+        reports = order_batching.replay(PROBE, order_batching.SINGLE_TAIL)
+        for report in reports.values():
+            self.assertEqual(report["orders"], 36864)
+            for control in report["arms"].values():
+                self.assertEqual(control["firstOverSecond"]["pairs"], 72)
+            self.assertEqual(len(report["pooledTrialRatios"]), 6)
+            for metric in report["sdkOverEvidence"].values():
+                self.assertEqual(metric["pairs"], 144)
+                self.assertEqual(len(metric["trialRatios"]), 6)
+
+    def test_single_client_stage_boundaries(self):
+        """Attribute stages to the second-slowest request and reject clock or layout drift."""
+        study = order_batching.SINGLE_TAIL
+        data = read_trials(PROBE / study.folder / "ordinary", ("first",))["first"]
+        rows = data["samples"]
+        row = rows[0]
+        index = sorted(range(128), key=row["ticks"].__getitem__)[-2]
+        clocks = order_batching.stage_costs(row, False)
+        self.assertEqual(clocks["tailIndex"], index)
+        self.assertEqual(clocks["commitNs"], row["commitNs"][index])
+        for key, value in (
+            ("stockNs", []),
+            ("checkNs", [1] * 128),
+            ("commitNs", row["ticks"]),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                order_batching.stage_costs({**row, key: value}, False)
+        rows[2], rows[3] = rows[3], rows[2]
+        with self.assertRaisesRegex(ValueError, "placement order"):
+            list(order_batching.checked(data, 0, False, study))
+
+    def test_uninstrumented_repeat(self):
+        """Keep all requests in headline p99 and detect a recycled measurement."""
+        reports = order_batching.replay(PROBE, order_batching.EF_REPEAT)
+        self.assertEqual(sum(item["orders"] for item in reports.values()), 110592)
+        for report in reports.values():
+            self.assertEqual(report["sensitivity"]["combined"]["skip0"]["pairs"], 72)
+            actual = report["cases"]["single"]["sdkOver"]["evidence"]["p99Us"]
+            # The sensitivity uses raw ticks while headline latency uses microseconds.
+            self.assertAlmostEqual(
+                report["sensitivity"]["repeat"]["skip0"]["pairedRatio"],
+                actual["ratio"],
+                places=14,
+            )
+        inputs = read_json(PROBE / "ef-evidence/ordinary/inputs.json")
+        with self.assertRaisesRegex(ValueError, "Reused original"):
+            order_batching.repeat_tails(PROBE, inputs, {}, False)
+        with self.assertRaisesRegex(ValueError, "Changed repeat build"):
+            order_batching.repeat_tails(PROBE, {**inputs, "binaries": {}}, {}, False)
+
     def test_execution_evidence(self):
         """Verify paired costs, retained result counts and unchanged commands across schedules."""
         study = order_batching.EF_EVIDENCE

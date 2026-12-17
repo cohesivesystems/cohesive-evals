@@ -1,5 +1,51 @@
 # Native order placement
 
+## Single-client p99 investigation
+
+The [original evidence comparison](#equivalent-order-placement-evidence) showed Cohesive p99 above EF with evidence by 7.56% for retention and 2.49% for reading and validating the record. **The follow-up found no repeatable end-to-end SDK penalty.** The SDK remains [17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532). The two experiments below measured 184,320 additional orders on native Linux and PostgreSQL 17.10.
+
+### Sensitivity to batch order and resets
+
+A batch’s nearest-rank p99 is the second-slowest of 128 placements. Every batch follows a truncate and reseed. In the original ordinary run, excluding just the first placement changed the paired difference from +7.56% to −0.48%. This sensitivity check cannot identify which part of the reset affects latency. All headline measurements include the entire batch.
+
+The [diagnostic](single-tail/clock.patch) ran six fresh processes and databases per schedule with a single client. Each of 12 rounds ran the SDK and EF twice, alternating ABBA and BAAB. Pairing adjacent batches gives 144 comparisons per schedule. Comparing each store’s first appearance against its second gives 72 same-store comparisons. The [retained](single-tail/ordinary/summary.json) and [expanded](single-tail/expanded/summary.json) reports keep trial ratios separately because batches within a process share conditions.
+
+| Median paired p99 change | Retain | Read and validate |
+|---|---:|---:|
+| SDK vs EF with evidence | −8.23% | −10.37% |
+| SDK first vs second | +11.53% | −2.72% |
+| EF first vs second | +5.31% | −4.36% |
+| SDK vs EF stock read | −8.93% | −10.99% |
+| SDK vs EF atomic commit | −14.41% | −17.83% |
+| SDK vs EF order readback | −6.78% | −4.42% |
+
+The SDK had lower end-to-end p99 in five of six trials per schedule. Commit was the largest measured phase and favored Cohesive in all twelve trials. Checking the evidence did cost more on the SDK. For each batch’s p99 request, median check time was 18.15 µs for Cohesive and 0.67 µs for EF, which already held typed results. This check only runs inside the expanded timer. Stage percentiles come from separate rankings and cannot be added. These instrumented timings serve as diagnostics only.
+
+### Original benchmark repeated without instrumentation
+
+The six repeat trials used the original assembly hashes, SDK, SQL, runtime and four-arm schedule with fresh processes and databases. Each row compares Cohesive to EF with evidence over 36 within-round ratios. Negative costs and positive throughput favor Cohesive.
+
+| Schedule and workload | CPU/order | p50 | p99 | Orders/s | Bytes/order |
+|---|---:|---:|---:|---:|---:|
+| Ordinary, one client | −4.86% | −3.58% | −10.23% | +1.95% | −65.69% |
+| Ordinary, eight independent SKUs | −6.10% | −0.96% | −0.44% | +3.95% | −64.76% |
+| Ordinary, eight sharing one SKU | −8.22% | −4.72% | −8.02% | +8.25% | −65.60% |
+| Expanded, one client | −3.86% | −1.69% | −5.75% | +3.69% | −57.40% |
+| Expanded, eight independent SKUs | −4.97% | −2.33% | −0.56% | +3.32% | −56.44% |
+| Expanded, eight sharing one SKU | −5.40% | −2.60% | −2.04% | +2.61% | −56.84% |
+
+In the repeat, all three trial medians favored Cohesive on single-client p99 in each schedule. Combining all original and repeat pairs gives −3.17% (39/72 faster) for [retention](ef-repeat/ordinary/summary.json) and +0.08% (36/72 faster) for [validation](ef-repeat/expanded/summary.json). With the same binaries the result changed direction, and the combined win counts were near half. Treat the earlier gap as benchmark variability. The repeat alone is also insufficient to claim a durable p99 advantage. The allocation savings held in all paired batches and throughput was higher in the six repeat summaries.
+
+### Replay both checks
+
+```sh
+probe=benchmarks/order-fulfillment/probes/order-placement
+python3 -m cohesive_evals.order_batching "$probe" --study single-tail
+python3 -m cohesive_evals.order_batching "$probe" --study ef-repeat
+```
+
+For fresh diagnostics, add `--sdk /path/to/cohesive --work /new/diagnostic-directory` to the first command. To repeat an existing evidence build, add `--reuse /original/ef-evidence-work --work /new/repeat-directory` to the second. Reuse checks assembly hashes against the archived [original manifest](ef-evidence/ordinary/inputs.json). Replay rejects a changed build, SQL, runtime or recycled trial file.
+
 ## Equivalent order placement evidence
 
 This comparison uses [Cohesive 17570d3b](https://github.com/cohesivesystems/cohesive/commit/17570d3beaa1c20117b6823a41ef5060a5d1c532) and the [EF domain model](domain/Placement.cs) below. It measures the cost of recording **what happened to an order**. EF runs with and without a journal in the same executable. Both use the same domain logic, context pooling, locking reads and batched save. The untimed command probe checks identical SQL between the two EF arms. The fourth arm is hand-written Npgsql. The previous plain EF comparison remains archived below.

@@ -11,6 +11,7 @@ from cohesive_evals import order_handoff as gate
 from cohesive_evals import order_placement as placement
 from cohesive_evals.evidence import dump, read_json
 from cohesive_evals.order_details import matrix
+from cohesive_evals.order_details.load import build_output, percentile
 from cohesive_evals.paired import TRIALS, compare
 from cohesive_evals.runtime import run
 
@@ -42,10 +43,14 @@ class Study:
     rule_checks: dict[str, dict[str, str]] | None = None
     reference: str = "ef"
     evidence_arms: tuple[str, ...] = ()
+    crossover: bool = False
+    trials: tuple[str, ...] = TRIALS
 
     @property
     def scenarios(self):
-        """The serialized profile can add transaction times only for one shared key."""
+        """Choose the workloads for a diagnostic or the full native schedule."""
+        if self.crossover:
+            return tuple(case for case in placement.SCENARIOS if case[0] == "single")
         if self.timed_commands:
             return tuple(case for case in placement.SCENARIOS if case[0] == "contended")
         return placement.SCENARIOS
@@ -178,6 +183,14 @@ EF_EVIDENCE = Study(
     reference="domain",
     evidence_arms=("sdk", "evidence"),
 )
+SINGLE_TAIL = replace(
+    EF_EVIDENCE,
+    folder="single-tail",
+    overlays=(*EF_EVIDENCE.overlays, "single-tail/clock.patch"),
+    crossover=True,
+    trials=(*TRIALS, "fourth", "fifth", "sixth"),
+)
+EF_REPEAT = replace(EF_EVIDENCE, folder="ef-repeat")
 PAIR = Study(
     "result/pair",
     PRIMARY.revision,
@@ -212,6 +225,8 @@ STUDIES = {
     PROCESS_PREFIX.folder: PROCESS_PREFIX,
     DOMAIN.folder: DOMAIN,
     EF_EVIDENCE.folder: EF_EVIDENCE,
+    SINGLE_TAIL.folder: SINGLE_TAIL,
+    EF_REPEAT.folder: EF_REPEAT,
     "result": RESULT,
     "result-commands": profile(RESULT, "result"),
     "result-pair": PAIR,
@@ -397,8 +412,18 @@ def checked(data, index, expanded, study=CREATIONS):
             scenario = (step + index + number) % len(study.scenarios)
             name, clients, skus = study.scenarios[scenario]
             batch = {}
-            for offset in (0, 1, 3, 2):
-                arm = labels[(number + index + offset) % len(labels)]
+            if study.crossover:
+                # Within each round split ABBA or BAAB into adjacent AB and BA pairs.
+                first = study.evidence_arms
+                if (number + index) % 2:
+                    first = first[::-1]
+                order = first + first[::-1]
+            else:
+                order = tuple(
+                    labels[(number + index + offset) % len(labels)]
+                    for offset in (0, 1, 3, 2)
+                )
+            for arm in order:
                 row = next(rows)
                 if (
                     row["round"] != number
@@ -425,8 +450,14 @@ def checked(data, index, expanded, study=CREATIONS):
                     costs.update(phases(row, study.commands[arm]))
                 elif "intervals" in row:
                     raise ValueError("Instrumented data in a throughput schedule")
+                if study.crossover:
+                    costs.update(stage_costs(row, expanded))
                 batch[arm] = costs
-            yield name, batch
+                if study.crossover and len(batch) == 2:
+                    yield name, batch
+                    batch = {}
+            if batch:
+                yield name, batch
 
 
 def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
@@ -466,20 +497,169 @@ def effect(rows, control, metrics=METRICS, *, candidate_arm="sdk"):
     return result
 
 
+def stage_costs(row, expanded):
+    """Check disjoint request clocks and locate each batch's latency-ranked request."""
+    clocks = ("stockNs", "commitNs", "checkNs", "readbackNs")
+    for key in (*clocks, "collections"):
+        values = row.get(key, [])
+        if len(values) != matrix.COUNT or any(
+            type(t) is not int or t < 0 for t in values
+        ):
+            raise ValueError("Incomplete single-client clocks")
+    for i, elapsed in enumerate(row["ticks"]):
+        times = [row[key][i] for key in clocks]
+        if (
+            sum(times) > elapsed
+            or min(row["stockNs"][i], row["commitNs"][i], row["readbackNs"][i]) == 0
+            or (row["checkNs"][i] > 0) != expanded
+        ):
+            raise ValueError("Overlapping or missing single-client stages")
+    ticks = row["ticks"]
+    index = ticks.index(percentile(ticks))
+    return {
+        "tailIndex": index,
+        "tailCollection": row["collections"][index] > 0,
+        "firstUs": ticks[0] / 1000,
+        "afterFirstUs": percentile(ticks[1:]) / 1000,
+        "afterEightUs": percentile(ticks[8:]) / 1000,
+        **{key: row[key][index] for key in clocks},
+        **{f"{key}P99": percentile(row[key]) for key in clocks},
+    }
+
+
+def tail_report(trials, expanded, study):
+    """Compare adjacent SDK and EF runs, repeated stores and pooled trial tails."""
+    arms = study.evidence_arms
+    batches = {arm: [] for arm in arms}
+    trial_ratios = []
+    for index, trial in enumerate(study.trials):
+        data = trials[trial]
+        pooled = {arm: [] for arm in arms}
+        for _, pair in checked(data, index, expanded, study):
+            for arm in arms:
+                batches[arm].append(pair[arm])
+        for sample in data["samples"]:
+            pooled[sample["arm"]].extend(sample["ticks"])
+        sdk, ef = (percentile(pooled[arm]) for arm in arms)
+        trial_ratios.append(sdk / ef)
+
+    def ratios(left, right):
+        """Keep the trial as the unit of replication, including same-store controls."""
+        width = len(left) // len(trials)
+        return {
+            **compare(left, right),
+            "trialRatios": [
+                compare(left[i : i + width], right[i : i + width])["pairedRatio"]
+                for i in range(0, len(left), width)
+            ],
+        }
+
+    controls = {}
+    for arm, rows in batches.items():
+        tails = [row["p99Us"] for row in rows]
+        controls[arm] = {
+            "firstOverSecond": ratios(tails[::2], tails[1::2]),
+            "firstEight": sum(row["tailIndex"] < 8 for row in rows),
+            "withCollection": sum(row["tailCollection"] for row in rows),
+            "medians": {
+                key: median(row[key] for row in rows)
+                for key in (
+                    "p99Us",
+                    "firstUs",
+                    "stockNs",
+                    "commitNs",
+                    "checkNs",
+                    "readbackNs",
+                )
+            },
+        }
+    metrics = [
+        "p50Us",
+        "p99Us",
+        "firstUs",
+        "afterFirstUs",
+        "afterEightUs",
+        "stockNsP99",
+        "commitNsP99",
+        "readbackNsP99",
+    ]
+    if expanded:
+        metrics.append("checkNsP99")
+    return {
+        "orders": sum(map(len, batches.values())) * matrix.COUNT,
+        "arms": controls,
+        "pooledTrialRatios": trial_ratios,
+        "sdkOverEvidence": {
+            key: ratios(*([row[key] for row in batches[arm]] for arm in arms))
+            for key in metrics
+        },
+    }
+
+
+def repeat_tails(probe, inputs, trials, expanded):
+    """Check the same build and report sensitivity to batch boundaries without trimming scores."""
+    baseline = probe / EF_EVIDENCE.folder / ("expanded" if expanded else "ordinary")
+    previous = read_json(baseline / "inputs.json")
+    if any(
+        previous[key] != inputs[key]
+        for key in ("sources", "binaries", "sdk", "linux", "postgres")
+    ):
+        raise ValueError("Changed repeat build")
+    if set(previous["trials"].values()).intersection(inputs["trials"].values()):
+        raise ValueError("Reused original trial")
+    original = matrix.verified_trials(
+        baseline, probe / "matrix", inputs_for(probe, EF_EVIDENCE), TRIALS
+    )
+    for name, data in trials.items():
+        if any(
+            data[key] != original[name][key]
+            for key in ("commands", "postgresImage", "runtimes")
+        ):
+            raise ValueError("Changed repeat SQL or runtime")
+
+    def sensitivity(*runs):
+        """Compute the same paired statistic after skipping the first one or eight requests."""
+        sdk, ef = (
+            [
+                row["ticks"]
+                for samples in runs
+                for data in samples.values()
+                for row in data["samples"]
+                if row["arm"] == arm and row["name"] == "single"
+            ]
+            for arm in EF_EVIDENCE.evidence_arms
+        )
+        return {
+            f"skip{skip}": compare(
+                [percentile(ticks[skip:]) for ticks in sdk],
+                [percentile(ticks[skip:]) for ticks in ef],
+            )
+            for skip in (0, 1, 8)
+        }
+
+    return {
+        "original": sensitivity(original),
+        "repeat": sensitivity(trials),
+        "combined": sensitivity(original, trials),
+    }
+
+
 def summarize(probe, folder, expanded, study=CREATIONS):
     """Verify the SDK, driver, assemblies and raw files before pairing any workloads."""
     trials = matrix.verified_trials(
-        folder, probe / "matrix", inputs_for(probe, study), TRIALS
+        folder, probe / "matrix", inputs_for(probe, study), study.trials
     )
     inputs = read_json(folder / "inputs.json")
     if inputs["sdk"] != study.revision or "environment" in inputs:
         raise ValueError("Unexpected SDK or runtime override")
+    if study.crossover:
+        return tail_report(trials, expanded, study)
     metrics = PHASES if study.timed_commands else METRICS
     rows = {case: [] for case, _, _ in study.scenarios}
-    for index, trial in enumerate(TRIALS):
+    for index, trial in enumerate(study.trials):
         for case, batch in checked(trials[trial], index, expanded, study):
             rows[case].append(batch)
-    return {
+    result = {
         "orders": sum(map(len, rows.values())) * len(study.strategies) * matrix.COUNT,
         "commands": study.commands,
         "cases": {
@@ -516,6 +696,9 @@ def summarize(probe, folder, expanded, study=CREATIONS):
             for case, batches in rows.items()
         },
     }
+    if study == EF_REPEAT:
+        result["sensitivity"] = repeat_tails(probe, inputs, trials, expanded)
+    return result
 
 
 def replay(probe, study=CREATIONS):
@@ -550,40 +733,66 @@ def build(probe, sdk, work, study):
     return gate.build(source, work, patch=patches(probe, study))
 
 
-def collect(probe, sdk, work, study=CREATIONS):
+def collect(probe, sdk, work, study=CREATIONS, *, reuse=None):
     """Build once outside the checkout and preserve each schedule without replacing archives."""
+    if study == EF_REPEAT and reuse is None:
+        raise ValueError("Use --reuse with the original ef-evidence work directory")
+    if reuse is not None:
+        if study != EF_REPEAT or sdk is not None:
+            raise ValueError("Reuse only the original evidence build for ef-repeat")
+        client = build_output(reuse / "matrix")
+        original = read_json(probe / EF_EVIDENCE.folder / "ordinary/inputs.json")
+        if matrix.binaries(client) != original["binaries"]:
+            raise ValueError("Changed repeat assemblies")
     work.mkdir()
-    client = build(probe, sdk, work, study)
+    if reuse is None:
+        client = build(probe, sdk, work, study)
     source = probe / "matrix"
     overlays = inputs_for(probe, study)
     for name, expanded in study.schedules.items():
         root = work / name
         root.mkdir()
         folder = matrix.capture_trials(
-            source, client, root, study.revision, overlays, TRIALS, str(expanded)
+            source, client, root, study.revision, overlays, study.trials, str(expanded)
         )
         dump(folder / "summary.json", summarize(probe, folder, expanded, study))
 
 
 def main():
-    """Replay by default or require a checkout and fresh output path for collection."""
+    """Replay archived results or collect to a new path from a checkout or pinned build."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path)
-    parser.add_argument("--sdk", type=Path)
+    build_from = parser.add_mutually_exclusive_group()
+    build_from.add_argument("--sdk", type=Path)
+    build_from.add_argument(
+        "--reuse", type=Path, help="Original ef-evidence work directory"
+    )
     parser.add_argument("--work", type=Path)
     parser.add_argument("--study", choices=STUDIES, default="batching")
     args = parser.parse_args()
     study = STUDIES[args.study]
     probe = args.probe.resolve()
-    if args.sdk is None and args.work is None:
+    if not (args.sdk or args.reuse or args.work):
         reports = replay(probe, study)
         print(
             f"Verified {sum(report['orders'] for report in reports.values()):,} placements"
         )
-    elif args.sdk and args.work and not args.work.resolve().is_relative_to(probe):
-        collect(probe, args.sdk.resolve(), args.work.resolve(), study)
+    elif (
+        (args.sdk or args.reuse)
+        and args.work
+        and not args.work.resolve().is_relative_to(probe)
+    ):
+        collect(
+            probe,
+            args.sdk and args.sdk.resolve(),
+            args.work.resolve(),
+            study,
+            reuse=args.reuse,
+        )
     else:
-        parser.error("Use --sdk and a new --work directory outside the probe together")
+        parser.error(
+            "Use --sdk or --reuse and a new --work directory outside the probe together"
+        )
 
 
 if __name__ == "__main__":
