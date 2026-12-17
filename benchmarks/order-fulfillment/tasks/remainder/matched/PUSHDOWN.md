@@ -57,9 +57,9 @@ cancellation. It made two catalog reads for each POST and one for the GET.
   checks the acquired rows and evaluates all logical operators. Only acquired
   candidates count against the 20,000-row snapshot budget.
 
-The next scaling experiment is an index for declared JSONB lookup fields
-across increasing table sizes. Measure write and storage costs alongside
-read latency. No such index was added in this run.
+The [subsequent scaling experiment](INDEXES.md) measures declared JSONB
+lookup indexes across increasing table sizes, including write and storage
+costs. No such index was added in this run.
 
 ## Evidence and reproduction
 

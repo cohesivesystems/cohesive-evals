@@ -22,8 +22,11 @@ def logs(db):
 def scans(node):
     """Retain base-table row counts, including rows discarded by a filter."""
     if "Relation Name" in node:
+        indexes = [part["Index Name"] for part in node.get("Plans", []) if "Index Name" in part]
         yield dict(table=node["Relation Name"], access=node["Node Type"], loops=node["Actual Loops"],
-                   rows=node["Actual Rows"], filtered=node.get("Rows Removed by Filter", 0))
+                   rows=node["Actual Rows"], filtered=node.get("Rows Removed by Filter", 0),
+                   **({"bitmapIndexes": indexes} if indexes else {}),
+                   **({"index": node["Index Name"]} if "Index Name" in node else {}))
     for child in node.get("Plans", []):
         yield from scans(child)
 

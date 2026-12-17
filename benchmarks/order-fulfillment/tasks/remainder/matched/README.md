@@ -2,6 +2,9 @@
 
 [Tracking #360](https://github.com/cohesivesystems/cohesive-evals/issues/360) · [Task](../task.md) · [Summary](evidence/report.json) · [Measurements and build hashes](evidence/timings.json.gz) · [Separate SQL traces](evidence/plans.json) · [Authoring pilot](AUTHORING.md)
 
+The [secondary index study](INDEXES.md) measures both access paths at 641,
+3,201 and 12,801 orders, including bulk write cost and storage.
+
 The [transactional pushdown rerun](PUSHDOWN.md) compares the new Rust host
 with a fresh control. The tables below preserve the original baseline.
 

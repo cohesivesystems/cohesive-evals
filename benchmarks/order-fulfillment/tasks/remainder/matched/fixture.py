@@ -48,21 +48,25 @@ READ = {
 }
 
 
-def setup(arm):
+def setup(arm, copies=2 * SIZE, *, explain=False):
     """Create one independent order and SKU per first cancellation, including warmups."""
     return f"""
         CREATE TEMP TABLE cases AS SELECT 'item'||n AS id,'sku'||n AS sku,'line'||n AS line
-          FROM generate_series(0,{2 * SIZE - 1}) n;
+          FROM generate_series(0,{copies - 1}) n;
+        {"EXPLAIN (ANALYZE, WAL, TIMING OFF, FORMAT JSON)" if explain else ""}
         {SETUP[arm]}
         ANALYZE;
     """
 
 
-def check(arm, rows, finished):
+def check(arm, rows, finished, copies=2 * SIZE):
     """Require exact order, reservation and stock values before and after, including the untouched parent."""
     expected = [["legacy", "Packed", 2, True, 1, 0, "res-legacy", "widget", 3, 7]]
     state = ["Cancelled", 0, False, 0, 2] if finished else ["Packed", 2, True, 1, 0]
     expected.extend([f"item{i}", *state, f"line{i}", f"sku{i}", 3, 9 if finished else 7]
                     for i in range(2 * SIZE))
+    # Additional background orders must remain entirely unchanged.
+    expected.extend([f"item{i}", "Packed", 2, True, 1, 0, f"line{i}", f"sku{i}", 3, 7]
+                    for i in range(2 * SIZE, copies))
     if sorted(rows) != sorted(expected):
         raise ValueError(f"{arm} physical ledger mismatch, finished={finished}, rows={len(rows)}, first={rows[:2]}")

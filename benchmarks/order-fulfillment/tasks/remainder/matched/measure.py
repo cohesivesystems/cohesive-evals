@@ -8,6 +8,7 @@ from cohesive_evals.evidence import dump, read_json, sha
 from cohesive_evals.harness.sandbox import SDK, files
 from cohesive_evals.runtimes import Runtime
 from cohesive_evals.runtime import capture
+from client import SIZE
 from fixture import READ, check, setup
 from sources import HERE, LOCK, PROJECT, REFERENCE, TASK
 from author_database import IMAGE, carried_database
@@ -63,11 +64,16 @@ def provision(host, db, arm, runtime):
 def timed(host, db, arm, runtime):
     """Check every key independently before and after a timed batch."""
     provision(host, db, arm, runtime)
+    return requests(host, db, arm, runtime)
+
+
+def requests(host, db, arm, runtime, copies=2 * SIZE):
+    """Exercise the same fixed request set while auditing all background orders too."""
     query = READ[arm]
 
     def audit(done):
         """Compare the same ordered field list for every fixture using a fresh connection."""
-        check(arm, [json.loads(line) for line in sql(db, query).splitlines()], done)
+        check(arm, [json.loads(line) for line in sql(db, query).splitlines()], done, copies)
 
     audit(False)
     with serve(host, runtime=runtime):
