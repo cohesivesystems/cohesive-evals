@@ -24,6 +24,9 @@ SDK = REVISIONS["1060"]
 INSPECTION = False
 RUNTIME = SDK == REVISIONS["386"]
 LIVE = HERE.parent / "publication-runtime-386"
+PERFORMANCE = False
+PERF = HERE.parent / "publication-performance-393"
+PERF_REVISION = "793efe76523b3ddb5b2148a3cb16ef737566d454"
 
 
 def pins(root, binary):
@@ -87,6 +90,16 @@ def pins(root, binary):
                          runtimeTools=sha(LIVE / "runtime_tools.py"),
                          controllerSource=sha(HERE.parents[3] / "cohesive_evals/harness/codex.py"),
                          sourceBase=historical["sdk"], inspectionDelta="0ab53e9c")
+    if PERFORMANCE:
+        evidence = read_json(root / "parity.json")["live"]
+        if not evidence.get("performance") or not evidence.get("routes"):
+            raise ValueError("Missing cost or routing qualification")
+        fixed.update(tools=sorted([*fixed["tools"], "performance"]), toolSource=PERF_REVISION,
+                     performanceTools=sha(PERF / "performance_tools.py"))
+        previous = read_json(LIVE / "pins.json")
+        for name, value in previous.items():
+            if name not in {"runner", "discovery", "toolSource", "tools", "runtimeTools"} and fixed[name] != value:
+                raise ValueError(f"Unexpected change from #386 in {name}")
     return fixed
 
 
@@ -119,8 +132,12 @@ def run(root, binary, slot):
         config, mounts = catalog(root, work)
         if RUNTIME:
             from runtime_tools import ENV, live_server
-            config = dict(config, server=live_server(config["server"], "__participant__"))
-            mounts = [*mounts, *ENV]
+            extra = []
+            if PERFORMANCE:
+                import performance_tools
+                extra = performance_tools.ENV
+            config = dict(config, server=live_server(config["server"], "__participant__", extra))
+            mounts = [*mounts, *ENV, *extra]
         return dict(config, tools=fixed["tools"]), mounts
 
     if not session.exists():
@@ -167,6 +184,10 @@ if __name__ == "__main__":
     selector = 4 if sys.argv[3] == "batch" else 5
     if len(sys.argv) > selector:
         key = sys.argv[selector]
+        PERFORMANCE = key == "393"
+        if PERFORMANCE:
+            sys.path.insert(0, str(PERF))
+            key = "386"
         RUNTIME = key == "386"
         INSPECTION = key in ("384", "386")
         SDK = REVISIONS["375" if key == "384" else key]

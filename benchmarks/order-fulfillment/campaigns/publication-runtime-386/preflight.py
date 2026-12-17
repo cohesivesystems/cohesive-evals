@@ -17,10 +17,11 @@ from telemetry import grade
 from transfer import catalog
 
 
-async def verify(root, work, host, db):
+async def verify(root, work, host, db, performance=None):
     """Exercise identical selectors before and after committed direct and indirect writes."""
     config, mounts = catalog(root, work)
-    server = live_server(config["server"], host)
+    extra = performance.ENV if performance else []
+    server = live_server(config["server"], host, extra)
     proc = await asyncio.create_subprocess_exec(server["command"], *server["args"], stdin=-1, stdout=-1, limit=16777216)
 
     async def compare(serial, name, **args):
@@ -31,7 +32,7 @@ async def verify(root, work, host, db):
         flags = [part for key, value in args.items() for part in ("--" + key, value)]
         command = ["docker", "run", "--rm", "--network", "container:" + host, "--read-only",
                    "--cap-drop", "ALL", "--user", "1654:1654", "--tmpfs", "/tmp", "-e", "DOTNET_CLI_HOME=/tmp",
-                   *ENV, *mounts, codex.SDK, "cohesive", name, *flags]
+                   *ENV, *extra, *mounts, codex.SDK, "cohesive", name, *flags]
         result = json.loads(subprocess.check_output(command, text=True, timeout=40))
         if reply["structuredContent"] != result:
             raise ValueError(f"CLI/MCP disagreement on {name}")
@@ -42,7 +43,10 @@ async def verify(root, work, host, db):
                         clientInfo=dict(name="warehouse", version="1")), jsonrpc=True)
         proc.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         listing = await codex.rpc(proc, 2, "tools/list", {}, jsonrpc=True)
-        if sorted(tool["name"] for tool in listing["tools"]) != sorted([*TOOLS, "database", "publication"]):
+        expected = [*TOOLS, "database", "publication"]
+        if performance:
+            expected.append("performance")
+        if sorted(tool["name"] for tool in listing["tools"]) != sorted(expected):
             raise ValueError("Unexpected live tool inventory")
         relation = await compare(3, "database", relation="picking_line")
         if relation["selected"] != "public.picking_line":
@@ -51,6 +55,9 @@ async def verify(root, work, host, db):
         if (before["target"], before["publication"], before["state"], before["activeGeneration"]) != (
                 TARGET, "warehouse/picks", "Active", "g1"):
             raise ValueError(before)
+        evidence = {}
+        if performance:
+            evidence["performance"] = await performance.costs(compare)
         sql(db, """UPDATE picking_stock SET units=units WHERE (location,sku) IN
                    (SELECT location,sku FROM picking_stock ORDER BY location,sku LIMIT 1);
                    UPDATE picking_line SET quantity=quantity WHERE id IN
@@ -59,13 +66,15 @@ async def verify(root, work, host, db):
         for field in ("pendingInputs", "pendingChanges"):
             if after[field] != before[field] + 1:
                 raise ValueError((before, after))
-        return dict(before=before, after=after, relation=relation["selected"])
+        if performance:
+            evidence["routes"] = await performance.routes(compare, before["captureColumns"])
+        return dict(before=before, after=after, relation=relation["selected"], **evidence)
     finally:
         proc.stdin.close()
         await codex.terminate(proc)
 
 
-def qualify(root, previous):
+def qualify(root, previous, performance=None):
     """Check packaged discovery, restoring pristine stores separately for the application grade."""
     work = root / "trees/cohesive-mcp/work"
     asyncio.run(check(root, work=work, examples=("CaptureContext", "ElasticPublicationFixture"), database=True))
@@ -73,7 +82,7 @@ def qualify(root, previous):
     with compiled_host(work, runtime=DOTNET) as (host, build):
         build.check_returncode()
         with carried_database(host, parent / "database.dump", read_json(parent / "checkpoint.json")["databaseSha256"]) as db:
-            live = asyncio.run(asyncio.wait_for(verify(root, work, host, db), timeout=120))
+            live = asyncio.run(asyncio.wait_for(verify(root, work, host, db, performance), timeout=120))
     evidence = read_json(root / "parity.json")
     record(root / "parity.json", dict(evidence, live=live))
     print(live, flush=True)
@@ -93,4 +102,10 @@ def qualify(root, previous):
 
 
 if __name__ == "__main__":
-    qualify(*map(Path, sys.argv[1:]))
+    extension = None
+    if sys.argv[3:] == ["--performance"]:
+        sys.path.insert(0, str(HERE.parent / "publication-performance-393"))
+        import performance_tools as extension
+    elif sys.argv[3:]:
+        raise ValueError("Unknown qualification option")
+    qualify(Path(sys.argv[1]), Path(sys.argv[2]), extension)

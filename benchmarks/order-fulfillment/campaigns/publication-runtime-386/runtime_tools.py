@@ -5,11 +5,11 @@ TARGET = "warehouse-pick-pages-milli"
 ENV = ["-e", f"COHESIVE_PUBLICATION_TARGET={TARGET}", "-e", f"COHESIVE_PUBLICATION_CONNECTION={CONNECTION}"]
 
 
-def live_server(server, participant):
+def live_server(server, participant, extra=()):
     """Use the same disconnected namespace as the private fixture. Never use host networking."""
     args = list(server["args"])
     index = args.index("--network")
     if args[index + 1] != "none":
         raise ValueError("Unexpected catalog network")
-    args[index:index + 2] = ["--network", "container:" + participant, *ENV]
+    args[index:index + 2] = ["--network", "container:" + participant, *ENV, *extra]
     return dict(server, args=args)
